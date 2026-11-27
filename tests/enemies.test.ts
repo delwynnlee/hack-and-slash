@@ -39,7 +39,8 @@ function runFor(w: World, seconds: number): void {
 describe('enemy definitions', () => {
   it('match the combat spec table', () => {
     const rows: [string, string, number, number, number, number][] = [
-      ['husk', 'swarmer', 34, 5, 2.4, 15],
+      // Husk poise 15 → 35 (balance pass 1): sweeps (15) no longer cancel a husk's wind-up.
+      ['husk', 'swarmer', 34, 5, 2.4, 35],
       ['grave_knight', 'guardian', 120, 30, 1.9, 90],
       ['ash_cultist', 'caster', 55, 10, 2.8, 25],
       ['gorehound', 'charger', 80, 20, 3.6, 40],
@@ -59,6 +60,22 @@ describe('enemy definitions', () => {
     expect(ENEMIES.grave_knight.guard).toEqual({ halfAngle: (70 * Math.PI) / 180, reduction: 0.8, active: true });
     expect(ENEMIES.training_dummy.behaviour).toBe('dummy');
     expect(ENEMIES.training_dummy.moveSpeed).toBe(0);
+  });
+
+  it('carry the balance-pass-1 attack numbers (docs/M1_COMBAT_SPEC.md revision log)', () => {
+    const husk = ENEMIES.husk.tuning, knight = ENEMIES.grave_knight.tuning;
+    expect(husk.clawDamage).toBe(12);
+    expect(husk.clawWindup).toBe(0.45);
+    expect(husk.clawCooldown).toBe(1.6);
+    expect(knight.bashDamage).toBe(14);
+    expect(knight.bashWindup).toBe(0.5);
+    expect(knight.bashCooldown).toBe(2.8);
+    expect(knight.riposteWindow).toBe(0.8);
+    expect(knight.cleaveDamage).toBe(26);
+    expect(knight.cleaveWindup).toBe(1.0);
+    // A light sweep (stagger 15) must not break a fresh husk's poise; two sweeps + the slam must.
+    expect(ENEMIES.husk.maxPoise).toBeGreaterThan(15);
+    expect(ENEMIES.husk.maxPoise).toBeLessThanOrEqual(15 + 15 + 45);
   });
 
   it('every id key matches its definition and rig', () => {

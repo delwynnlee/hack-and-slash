@@ -1,8 +1,15 @@
 /**
  * Isometric follow camera (pure math, no PixiJS — unit-tested in tests/render-camera.test.ts).
  *
- * - Frames ~TILES_ACROSS tile diamonds across the long screen axis.
- * - Follows a target with a critically damped spring plus a small lead toward movement.
+ * - Frames ~TILES_ACROSS tile diamonds across the long screen axis (close enough that the Revenant
+ *   reads at phone size; a foe 8–9 u away stays on screen thanks to the focus lead below).
+ * - Follows a target with a critically damped spring, a small lead toward movement, and a slower
+ *   bias toward a focus point (the current target), so the fight sits in frame.
+ * - The followed point is drawn at (0.5, anchorY) of the viewport (the player stands a little above
+ *   centre, clear of the bottom thumb zones).
+ * - Optional map bounds: the camera keeps off-map void within a small margin, but never at the cost
+ *   of pushing the followed point out of its safe rectangle (clear of the joystick, the button
+ *   cluster and the top HUD band).
  * - Trauma-based shake (offset ∝ trauma^1.5) scaled by the user's screen-shake setting.
  * - Implements CameraView exactly consistent with the projection used to draw the scene,
  *   including the current shake offset, so a tap lands on the world point drawn under the finger.
@@ -20,6 +27,47 @@ const FOLLOW_SMOOTH_TIME = 0.17;
 const LEAD_TIME = 0.2;
 const LEAD_MAX = 1.3;
 const SNAP_DISTANCE = 10;
+/** Share of the distance to the focus point the camera leans toward, and the max lean (world units). */
+const FOCUS_SHARE = 0.4;
+const FOCUS_MAX = 3;
+/** Focus points further than this are ignored (world units). */
+const FOCUS_RANGE = 12;
+
+/** World-space AABB of the map plus how far (world units) the view may overhang it. */
+export interface CameraBounds { x0: number; y0: number; x1: number; y1: number; margin: number }
+
+/**
+ * Viewport-relative rectangle the followed point must stay inside (fractions of width/height).
+ * Defaults keep the Revenant's feet clear of the joystick (bottom-left), the button cluster
+ * (bottom-right) and the top HUD band on an 852 × 393 pt landscape phone (feet no higher than 42 %
+ * of the height, so the ~55 pt figure's head stays below the wave counter and target frame).
+ */
+export interface SafeRect { x0: number; y0: number; x1: number; y1: number }
+export const DEFAULT_SAFE_RECT: Readonly<SafeRect> = { x0: 0.33, y0: 0.42, x1: 0.64, y1: 0.6 };
+
+function clampRange(v: number, lo: number, hi: number): number {
+  if (lo > hi) return (lo + hi) * 0.5;
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+/** Displacements faster than this (units/s) are teleports / spawns, not motion: no lead. */
+const LEAD_TELEPORT_SPEED = 40;
+
+/**
+ * The velocity the camera should lead along: the entity's ACTUAL motion over the last sim step
+ * ((pos − prevPos) / step), not its intended locomotion velocity. A Revenant holding the stick while
+ * swinging (moveMult 0.25), drinking, staggered or pushing into a wall barely moves, and the camera
+ * must not drift up to a unit ahead of it.
+ */
+export function motionVelocity(prev: Vec2, pos: Vec2, step: number, out: Vec2): Vec2 {
+  const vx = (pos.x - prev.x) / step, vy = (pos.y - prev.y) / step;
+  if (!(step > 0) || !Number.isFinite(vx) || !Number.isFinite(vy) || Math.hypot(vx, vy) > LEAD_TELEPORT_SPEED) {
+    out.x = 0; out.y = 0;
+  } else {
+    out.x = vx; out.y = vy;
+  }
+  return out;
+}
 
 /** Zoom that makes `tiles` 64-point diamonds span the longer viewport axis. */
 export function fitZoom(viewW: number, viewH: number, tiles = TILES_ACROSS): number {
@@ -60,13 +108,23 @@ export class Camera implements CameraView {
   private velY = { v: 0 };
   private leadX = 0;
   private leadY = 0;
+  private focusX = 0;
+  private focusY = 0;
   private hasTarget = false;
+  /** Vertical viewport fraction where the camera point (x, y) is drawn (0.5 = centre). */
+  anchorY = 0.5;
+  bounds: CameraBounds | null = null;
+  safe: SafeRect = { ...DEFAULT_SAFE_RECT };
+  private readonly tmp = { x: 0, y: 0 };
 
   setViewport(w: number, h: number): void {
     this.viewW = Math.max(1, w);
     this.viewH = Math.max(1, h);
     this.zoom = fitZoom(this.viewW, this.viewH);
   }
+
+  /** Map bounds for void clamping (null = unbounded). */
+  setBounds(b: CameraBounds | null): void { this.bounds = b ? { ...b } : null; }
 
   /** Jump to a point immediately (map load, respawn, teleport). */
   snapTo(x: number, y: number): void {
@@ -76,26 +134,95 @@ export class Camera implements CameraView {
     this.velY.v = 0;
     this.leadX = 0;
     this.leadY = 0;
+    this.focusX = 0;
+    this.focusY = 0;
     this.hasTarget = true;
   }
 
+  /** Snap so that (x, y) is framed as follow() would frame a standing player there (bounds applied). */
+  snapFraming(x: number, y: number): void {
+    this.snapTo(x, y);
+    this.frame(x, y, x, y, this.tmp);
+    this.x = this.tmp.x;
+    this.y = this.tmp.y;
+  }
+
   /**
-   * Advance the follow spring toward (tx, ty) with a lead along the target's velocity (vx, vy units/s).
+   * Advance the follow spring toward (tx, ty) with a lead along the target's velocity (vx, vy units/s)
+   * and, when given, a bias toward a focus point (fx, fy) such as the current combat target.
    * `dt` is real seconds since the last rendered frame.
    */
-  follow(tx: number, ty: number, vx: number, vy: number, dt: number): void {
-    if (!this.hasTarget || Math.hypot(tx - this.x, ty - this.y) > SNAP_DISTANCE) {
-      this.snapTo(tx, ty);
-      return;
-    }
+  follow(tx: number, ty: number, vx: number, vy: number, dt: number, fx?: number, fy?: number): void {
     let lx = vx * LEAD_TIME, ly = vy * LEAD_TIME;
     const ll = Math.hypot(lx, ly);
     if (ll > LEAD_MAX) { lx *= LEAD_MAX / ll; ly *= LEAD_MAX / ll; }
+    let bx = 0, by = 0;
+    if (fx !== undefined && fy !== undefined) {
+      const dx = fx - tx, dy = fy - ty;
+      const d = Math.hypot(dx, dy);
+      if (d > 1e-6 && d < FOCUS_RANGE) {
+        const lean = Math.min(FOCUS_MAX, d * FOCUS_SHARE);
+        bx = (dx / d) * lean; by = (dy / d) * lean;
+      }
+    }
     const k = 1 - Math.exp(-3.5 * dt);
+    const kf = 1 - Math.exp(-2.2 * dt);
     this.leadX += (lx - this.leadX) * k;
     this.leadY += (ly - this.leadY) * k;
-    this.x = smoothDamp(this.x, tx + this.leadX, this.velX, FOLLOW_SMOOTH_TIME, dt);
-    this.y = smoothDamp(this.y, ty + this.leadY, this.velY, FOLLOW_SMOOTH_TIME, dt);
+    this.focusX += (bx - this.focusX) * kf;
+    this.focusY += (by - this.focusY) * kf;
+    const goal = this.frame(tx, ty, tx + this.leadX + this.focusX, ty + this.leadY + this.focusY, this.tmp);
+    if (!this.hasTarget || Math.hypot(goal.x - this.x, goal.y - this.y) > SNAP_DISTANCE) {
+      const lead = [this.leadX, this.leadY, this.focusX, this.focusY] as const;
+      this.snapTo(goal.x, goal.y);
+      [this.leadX, this.leadY, this.focusX, this.focusY] = lead;
+      return;
+    }
+    this.x = smoothDamp(this.x, goal.x, this.velX, FOLLOW_SMOOTH_TIME, dt);
+    this.y = smoothDamp(this.y, goal.y, this.velY, FOLLOW_SMOOTH_TIME, dt);
+    // The spring may lag behind a fast move; the followed point never leaves the safe rectangle.
+    this.keepInSafe(tx, ty, this.x, this.y, this.tmp);
+    this.x = this.tmp.x;
+    this.y = this.tmp.y;
+  }
+
+  /**
+   * Camera point for following (px, py) when the unconstrained wish is (wx, wy): clamped to the map
+   * bounds (void ≤ margin), then corrected so (px, py) stays inside the safe rectangle.
+   */
+  frame(px: number, py: number, wx: number, wy: number, out: { x: number; y: number }): { x: number; y: number } {
+    let cx = wx, cy = wy;
+    const b = this.bounds;
+    if (b) {
+      // Screen-corner offsets from the anchor, in iso points, mapped onto the world axes: the view
+      // rectangle covers [cx + ex0, cx + ex1] × [cy + ey0, cy + ey1] in world units.
+      const z = this.zoom;
+      const L = this.viewW * 0.5 / z / ISO_X, R = L;
+      const T = this.viewH * this.anchorY / z / ISO_Y, B = this.viewH * (1 - this.anchorY) / z / ISO_Y;
+      const ex0 = (-L - T) * 0.5, ex1 = (R + B) * 0.5;
+      const ey0 = (-T - R) * 0.5, ey1 = (B + L) * 0.5;
+      cx = clampRange(cx, b.x0 - b.margin - ex0, b.x1 + b.margin - ex1);
+      cy = clampRange(cy, b.y0 - b.margin - ey0, b.y1 + b.margin - ey1);
+    }
+    return this.keepInSafe(px, py, cx, cy, out);
+  }
+
+  /** Shift camera point (cx, cy) the least amount (in screen space) so (px, py) lies in the safe rect. */
+  private keepInSafe(px: number, py: number, cx: number, cy: number, out: { x: number; y: number }): { x: number; y: number } {
+    const z = this.zoom, s = this.safe;
+    // Screen position of p relative to the anchor point, in iso points.
+    const ax = 0.5 * this.viewW, ay = this.anchorY * this.viewH;
+    let dx = ((px - py) - (cx - cy)) * ISO_X;
+    let dy = ((px + py) - (cx + cy)) * ISO_Y;
+    const minX = (s.x0 * this.viewW - ax) / z, maxX = (s.x1 * this.viewW - ax) / z;
+    const minY = (s.y0 * this.viewH - ay) / z, maxY = (s.y1 * this.viewH - ay) / z;
+    const ndx = Math.min(maxX, Math.max(minX, dx)), ndy = Math.min(maxY, Math.max(minY, dy));
+    if (ndx === dx && ndy === dy) { out.x = cx; out.y = cy; return out; }
+    // Move the camera by the iso shift (dx − ndx, dy − ndy) expressed in world units.
+    const sx = (dx - ndx) / ISO_X, sy = (dy - ndy) / ISO_Y;
+    dx = (sx + sy) * 0.5; dy = (sy - sx) * 0.5;
+    out.x = cx + dx; out.y = cy + dy;
+    return out;
   }
 
   /** Add shake energy. `intensity` 0..1 (spec: slam 0.35, leap 0.5), `duration` seconds to settle. */
@@ -119,7 +246,7 @@ export class Camera implements CameraView {
 
   /** Screen-space translation applied to the iso plane (iso point → screen = iso · zoom + offset). */
   get offsetX(): number { return this.viewW * 0.5 + this.shakeX - (this.x - this.y) * ISO_X * this.zoom; }
-  get offsetY(): number { return this.viewH * 0.5 + this.shakeY - (this.x + this.y) * ISO_Y * this.zoom; }
+  get offsetY(): number { return this.viewH * this.anchorY + this.shakeY - (this.x + this.y) * ISO_Y * this.zoom; }
 
   /** Allocation-free projection into `out`. */
   project(x: number, y: number, z: number, out: ScreenPoint): ScreenPoint {

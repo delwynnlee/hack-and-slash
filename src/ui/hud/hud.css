@@ -355,37 +355,46 @@
   color: var(--hc-gold-hi);
 }
 
+/* Announcement banner: a compact band directly under the wave counter. It ends above ~28 % of the
+   viewport height so the centre of the fight (and the damage numbers, which keep out of the top
+   30 % band) is never covered. */
 .hc-banner {
   position: absolute;
-  top: calc(var(--hc-edge-top) + 64px);
+  top: calc(var(--hc-edge-top) + 52px);
   left: 50%;
   width: max-content;
-  max-width: min(400px, 52vw);
+  max-width: min(440px, 54vw);
+  padding: 3px 28px 4px;
   text-align: center;
+  white-space: nowrap;
   opacity: 0;
-  transform: translate(-50%, -8px);
-  transition: opacity 0.4s var(--hc-ease-in), transform 0.4s var(--hc-ease-in);
+  transform: translate(-50%, -6px);
+  background: radial-gradient(closest-side, rgba(5, 4, 3, 0.62), rgba(5, 4, 3, 0));
+  transition: opacity 0.35s var(--hc-ease-in), transform 0.35s var(--hc-ease-in);
 }
 
 .hc-banner.is-on {
   opacity: 1;
   transform: translate(-50%, 0);
-  transition: opacity 0.32s var(--hc-ease-out), transform 0.45s var(--hc-ease-out);
+  transition: opacity 0.28s var(--hc-ease-out), transform 0.4s var(--hc-ease-out);
 }
 
 .hc-banner__text {
-  font: 600 26px/1.05 var(--hc-serif);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 600 20px/1.05 var(--hc-serif);
   font-variant-caps: small-caps;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
   color: var(--hc-bone);
-  text-shadow: 0 2px 4px #000, 0 0 16px rgba(0, 0, 0, 0.95), 0 0 30px rgba(0, 0, 0, 0.6);
+  text-shadow: 0 1px 3px #000, 0 0 12px rgba(0, 0, 0, 0.95);
 }
 
+/* A short gold hairline between title and subtitle (the diamond stays as a small accent). */
 .hc-banner__rule {
   position: relative;
-  width: 70%;
+  width: 56%;
   height: 1px;
-  margin: 7px auto 6px;
+  margin: 4px auto 3px;
   background: linear-gradient(90deg, rgba(184, 145, 58, 0), var(--hc-gold) 25%, var(--hc-gold) 75%, rgba(184, 145, 58, 0));
 }
 
@@ -393,32 +402,35 @@
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 7px;
-  height: 7px;
+  width: 5px;
+  height: 5px;
   background: var(--hc-gold-hi);
-  box-shadow: 0 0 0 2px #0b0a09, 0 0 8px rgba(227, 196, 124, 0.6);
+  box-shadow: 0 0 0 1.5px #0b0a09;
   transform: translate(-50%, -50%) rotate(45deg);
 }
 
 .hc-banner__sub {
-  font: italic 400 15px/1.25 var(--hc-serif);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: italic 400 13px/1.2 var(--hc-serif);
   color: var(--hc-bone);
-  opacity: 0.88;
-  text-shadow: 0 1px 2px #000, 0 0 10px rgba(0, 0, 0, 0.95);
+  opacity: 0.9;
+  text-shadow: 0 1px 2px #000, 0 0 8px rgba(0, 0, 0, 0.95);
 }
 
-.hc-banner.no-sub .hc-banner__sub {
+.hc-banner.no-sub .hc-banner__sub,
+.hc-banner.no-sub .hc-banner__rule {
   display: none;
 }
 
 .hc-banner--victory .hc-banner__text {
   color: var(--hc-gold-hi);
-  font-size: 30px;
+  font-size: 23px;
 }
 
 .hc-banner--defeat .hc-banner__text {
   color: #e0705f;
-  font-size: 30px;
+  font-size: 23px;
 }
 
 .hc-banner--defeat .hc-banner__rule,
@@ -433,12 +445,12 @@
 
 .hc-banner--elite .hc-banner__text {
   color: #f0d79a;
-  font-size: 22px;
+  font-size: 18px;
 }
 
 .hc-banner--info .hc-banner__text {
-  font-size: 19px;
-  letter-spacing: 0.12em;
+  font-size: 17px;
+  letter-spacing: 0.1em;
 }
 
 /* ───────── top-right: target frame + DPS ───────── */
@@ -625,10 +637,10 @@
 
 @media (max-width: 700px), (max-height: 340px) {
   .hc-banner__text {
-    font-size: 22px;
+    font-size: 17px;
   }
 
   .hc-banner {
-    top: calc(var(--hc-edge-top) + 60px);
+    top: calc(var(--hc-edge-top) + 48px);
   }
 }

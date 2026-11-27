@@ -20,6 +20,7 @@ import { circleBlocked, hasLineOfSight } from '../physics';
 import { createPlayer } from '../player';
 import type { Entity, EntityId, PowerTierId, WorldLike } from '../types';
 import { arenaLayout } from './map';
+import { markLabRunning } from './state';
 import { LAB_WAVES, waveSize } from './waves';
 import type { WaveDef } from './waves';
 
@@ -209,6 +210,7 @@ export function startLab(w: WorldLike, opts: LabOptions): void {
   createEnemy(w, 'training_dummy', spot, { facing: Math.atan2(sp.y - spot.y, sp.x - spot.x) });
 
   runtimes.set(w, { playerId: player.id, queue: [], next: 0, cursor: 0 });
+  markLabRunning(w);
   w.emitFx({ type: 'announce', text: 'The Ashen Courtyard', sub: `Wave ${first} begins in ${INTRO_SECONDS} seconds`, style: 'info' });
 }
 

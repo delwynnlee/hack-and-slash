@@ -3,6 +3,10 @@
  * "Enemies" and GAME_BALANCE.md §4 exactly; everything not fixed by the spec (attack shapes,
  * cooldowns, recoveries, radii, masses, turn rates) is tuned here and nowhere else.
  *
+ * Balance pass 1 (harness-tuned, see GAME_BALANCE.md §10 and the spec's revision log): husk poise
+ * 15 → 35, claw 7 → 12 damage, claw wind-up 0.55 → 0.45 s; knight Shield Bash 10 → 14 damage and
+ * a 0.8 s shield riposte.
+ *
  * Each behaviour reads its numbers from `def.tuning` through the typed tuning aliases below
  * (`tuningOf` in src/sim/enemies/kit.ts). Angles are radians, times seconds at speed 1.0, distances
  * world units. Wind-ups are clamped at runtime to the fairness floors (0.45 s, heavy 0.8 s) even
@@ -65,6 +69,12 @@ export type GuardianTuning = {
   cleaveShake: number;
   /** Seconds the guard stays down after a stagger begins. */
   guardDropAfterStagger: number;
+  /**
+   * Shield riposte: for this many seconds after a hit lands on the raised guard, a ready Shield Bash
+   * starts at once (no think delay) whenever the attacker is inside the bash cone, instead of only
+   * inside the narrow attack arc. 0 disables. Hitting the shield is answered; flanking is not.
+   */
+  riposteWindow: number;
 };
 
 /** Caster (Ash Cultist): keeps range, strafes, Ember Bolt and Ash Ring. */
@@ -166,18 +176,18 @@ export const HUSK: Def<SwarmerTuning> = {
   moveSpeed: 2.4,
   radius: 0.4,
   mass: 1,
-  maxPoise: 15,
+  maxPoise: 35,
   xp: 4,
   tuning: {
     turnRate: 7,
     speedVariance: 0.15,
-    clawWindup: 0.55,
+    clawWindup: 0.45,
     clawStrike: 0.2,
     clawRecovery: 0.3,
     clawCooldown: 1.6,
     clawRange: 1.4,
     clawHalfAngle: deg(45),
-    clawDamage: 7,
+    clawDamage: 12,
     clawStagger: 6,
     clawKnockback: 1.5,
     clawLunge: 3.5,
@@ -212,7 +222,7 @@ export const GRAVE_KNIGHT: Def<GuardianTuning> = {
     bashCooldown: 2.8,
     bashRange: 1.8,
     bashHalfAngle: deg(50),
-    bashDamage: 10,
+    bashDamage: 14,
     bashStagger: 20,
     bashKnockback: 7,
     cleaveWindup: 1.0,
@@ -227,6 +237,7 @@ export const GRAVE_KNIGHT: Def<GuardianTuning> = {
     cleaveHitstopMs: 50,
     cleaveShake: 0.25,
     guardDropAfterStagger: 2,
+    riposteWindow: 0.8,
   },
   lore: 'Sworn to guard the covenant crypt, they kept the oath long after the flesh gave out.',
 };

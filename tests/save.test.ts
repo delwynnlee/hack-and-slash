@@ -203,6 +203,66 @@ describe('SaveStore', () => {
   });
 });
 
+describe('SaveStore rollback safety (a newer build\'s save is never destroyed)', () => {
+  it('an older build writes to the other slot when slot a holds a newer record', () => {
+    const ls = new FakeLocalStorage();
+    const future = encodeSlot(7, 2, JSON.stringify({ name: 'future', score: 5000 }));
+    ls.map.set('test.doc.a', future);
+    const v1 = makeStore(ls, 1);
+    expect(v1.load()).toEqual({ name: 'none', score: 0 });
+    expect(v1.lastLoad).toMatchObject({ source: 'defaults', rejectedSlots: 1, newerSlots: 1 });
+    expect(v1.save({ name: 'old build', score: 1 })).toBe(true);
+    expect(ls.map.get('test.doc.a')).toBe(future);
+    expect(decodeSlot(ls.map.get('test.doc.b')!)).toMatchObject({ seq: 8, version: 1 });
+    // Saving again keeps rotating away from the newer slot.
+    expect(v1.save({ name: 'old build', score: 2 })).toBe(true);
+    expect(ls.map.get('test.doc.a')).toBe(future);
+    expect(v1.load()).toEqual({ name: 'old build', score: 2 });
+    // Back on the newer build: it prefers its own (higher-version) record over the rollback's later
+    // write, and its next save replaces the rollback slot, not its own.
+    const v2 = makeStore(ls, 2, { 1: (old) => old });
+    expect(v2.load()).toEqual({ name: 'future', score: 5000 });
+    expect(v2.lastLoad).toMatchObject({ slot: 'a', source: 'newest' });
+    v2.save({ name: 'future', score: 5001 });
+    expect(decodeSlot(ls.map.get('test.doc.b')!)).toMatchObject({ version: 2, data: { score: 5001 } });
+  });
+
+  it('an older build keeps the slot it loaded from when the other slot is newer', () => {
+    const ls = new FakeLocalStorage();
+    const future = encodeSlot(9, 3, JSON.stringify({ name: 'future', score: 1 }));
+    ls.map.set('test.doc.a', future);
+    ls.map.set('test.doc.b', encodeSlot(4, 1, JSON.stringify({ name: 'mine', score: 3 })));
+    const v1 = makeStore(ls, 1);
+    expect(v1.load()).toEqual({ name: 'mine', score: 3 });
+    expect(v1.save({ name: 'mine', score: 4 })).toBe(true);
+    expect(ls.map.get('test.doc.a')).toBe(future);
+    expect(v1.load()).toEqual({ name: 'mine', score: 4 });
+  });
+
+  it('with both slots newer the store is read-only: save reports false and keeps the value in memory', () => {
+    const ls = new FakeLocalStorage();
+    const a = encodeSlot(5, 2, JSON.stringify({ name: 'fa', score: 1 }));
+    const b = encodeSlot(6, 2, JSON.stringify({ name: 'fb', score: 2 }));
+    ls.map.set('test.doc.a', a);
+    ls.map.set('test.doc.b', b);
+    const v1 = makeStore(ls, 1);
+    expect(v1.save({ name: 'session', score: 9 })).toBe(false);
+    expect(ls.map.get('test.doc.a')).toBe(a);
+    expect(ls.map.get('test.doc.b')).toBe(b);
+    expect(v1.lastLoad.newerSlots).toBe(2);
+    expect(v1.load()).toEqual({ name: 'session', score: 9 });
+  });
+
+  it('lab records: a rollback never wipes a newer build\'s lifetime record', () => {
+    const ls = new FakeLocalStorage();
+    const newer = encodeSlot(7, 2, JSON.stringify({ ...defaultRecords(), totalKills: 5000, runs: 120 }));
+    ls.map.set('hc.records.a', newer);
+    const store = createRecordsStore(ls);
+    store.save(applyRun(store.load(), { tier: 'hollow', wave: 2, victory: false, timeSec: 40, kills: 6 }).records);
+    expect(ls.map.get('hc.records.a')).toBe(newer);
+  });
+});
+
 describe('storage helpers', () => {
   it('probeStorage rejects throwing or missing storage', () => {
     const broken = new FakeLocalStorage();

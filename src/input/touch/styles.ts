@@ -39,6 +39,9 @@ const CSS = `
   align-items:center;justify-content:center;font:700 var(--hc-fs-badge,12px)/1 Georgia,'Times New Roman',serif;color:#f6ead0;
   background:radial-gradient(circle at 45% 38%,#7a1a1c,#2a0707);border:1.5px solid #a9802f;box-shadow:0 1px 4px rgba(0,0,0,.7)}
 .hc-ctl.is-dim .hc-ctl__badge{border-color:#5a4a2a;color:#a89c84}
+.hc-ctl--potion.is-unusable .hc-glyph{opacity:.42}
+.hc-ctl--potion.is-unusable .hc-ctl__body{opacity:.72}
+.hc-ctl--potion.is-unusable .hc-ctl__badge{border-color:#5a4a2a;color:#a89c84}
 .hc-input--lh .hc-ctl__badge{left:auto;right:-8%}
 .hc-ctl__glow{position:absolute;inset:-20%;border-radius:50%;opacity:0;transition:opacity .25s;
   background:radial-gradient(circle,rgba(255,170,70,.6) 0%,rgba(255,110,40,.28) 46%,rgba(255,90,30,0) 70%)}

@@ -2,9 +2,12 @@
  * SoundBank — owns every baked sound: queues the offline renders, keeps the PCM, and converts it into
  * AudioBuffers once an AudioContext exists.
  *
- * Synthesis does not need an AudioContext, so baking may start before the unlock gesture; PCM is
- * turned into AudioBuffers lazily on first use (a cheap copy) and then released. If the device
- * rejects a buffer sample rate, the PCM is resampled to the context rate instead.
+ * Synthesis does not need an AudioContext, so baking may start before the unlock gesture. Once a
+ * context is attached, PCM is turned into AudioBuffers ahead of use (a copy, then the PCM is
+ * released): keys baked earlier are converted by a time-sliced job queued on attach, keys baked
+ * later are converted as their bake completes. Nothing is converted or rendered on first play
+ * unless a sound is requested before its turn (get() then finishes it synchronously). If the
+ * device rejects a buffer sample rate, the PCM is resampled to the context rate instead.
  */
 import { resampleLinear } from '../dsp/buffer';
 import { AMBIENCE_IDS, createAmbienceTask, type AmbienceId } from '../ambience/assets';
@@ -67,11 +70,24 @@ export class SoundBank {
     }
   }
 
-  /** Bind to an AudioContext; buffers are created from now on. */
+  /** Bind to an AudioContext; buffers are created from now on (already baked PCM in the background). */
   attach(ctx: BaseAudioContext): void {
     if (this.ctx === ctx) return;
     this.ctx = ctx;
     this.buffers.clear();
+    if (this.pcm.size > 0) this.scheduler.enqueue(new ConvertJob(this));
+  }
+
+  /** Keys baked but not yet converted to AudioBuffers. */
+  get unconverted(): number { return this.pcm.size; }
+
+  /** Convert one baked key to AudioBuffers (no-op without a context). Returns false when none is left. */
+  convertNext(): boolean {
+    if (!this.ctx) return false;
+    const next = this.pcm.keys().next();
+    if (next.done) return false;
+    this.get(next.value, false);
+    return this.pcm.size > 0;
   }
 
   isBaked(key: AssetKey): boolean {
@@ -86,7 +102,12 @@ export class SoundBank {
     const ready = this.buffers.get(key);
     if (ready) return ready;
     if (!this.ctx) return null;
-    if (!this.pcm.has(key) && bakeNow) this.scheduler.flush(key);
+    if (!this.pcm.has(key) && bakeNow) {
+      this.scheduler.flush(key);
+      // A bake that completes with a context attached is converted on completion (see store).
+      const converted = this.buffers.get(key);
+      if (converted) return converted;
+    }
     const baked = this.pcm.get(key);
     if (!baked) return null;
     const list = baked.variations.map((channels) => toAudioBuffer(this.ctx as BaseAudioContext, channels, baked.rate));
@@ -103,8 +124,17 @@ export class SoundBank {
 
   private readonly store = (key: AssetKey, baked: Baked): void => {
     this.pcm.set(key, baked);
+    // With a context, convert right away (inside the same bake slice) so first play never copies.
+    if (this.ctx) this.get(key, false);
     this.onReady?.(key);
   };
+}
+
+/** Converts already-baked PCM to AudioBuffers, one key per step (queued when a context attaches). */
+class ConvertJob implements BakeJob {
+  readonly key = '__convert__';
+  constructor(private readonly bank: SoundBank) {}
+  step(): boolean { return !this.bank.convertNext(); }
 }
 
 /** Copy PCM channels into an AudioBuffer, resampling if the device rejects the bake sample rate. */

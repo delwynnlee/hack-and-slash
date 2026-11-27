@@ -19,7 +19,7 @@ export const SIM_DT = 1 / 60;
  *  7. director (waves, victory/defeat)                   8. bookkeeping (time, spatial hash, cleanup)
  */
 export function stepWorld(world: World, intent: InputIntent, dt: number = SIM_DT): void {
-  for (const e of world.entities) { e.prevPos.x = e.pos.x; e.prevPos.y = e.pos.y; }
+  for (const e of world.entities) { e.prevPos.x = e.pos.x; e.prevPos.y = e.pos.y; e.prevZ = e.z; }
   updatePlayer(world, intent, dt);
   updateAI(world, dt);
   updateActions(world, dt);

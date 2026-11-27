@@ -4,7 +4,9 @@
  * Standard mapping: left stick move, right stick aim, A attack (hold), X / Y / B abilities 1-3,
  * RB dodge, LB potion, Start pause. All connected pads are merged (buttons OR-ed, the most deflected
  * stick wins). Edges are detected against the previous poll; after `reset()` the first poll only
- * records state, so a button still held when a menu closes does not fire.
+ * records state, so a button still held when a menu closes does not fire — and its held level is
+ * masked too until it is released once (the A that confirmed "Resume" must not start a hold-attack,
+ * a held ability button must not start a channel).
  *
  * The input manager polls only after a 'gamepadconnected' event, so phones never pay for it.
  */
@@ -60,6 +62,9 @@ export class GamepadReader {
   private readonly prev = new Uint8Array(17);
   private readonly cur = new Uint8Array(17);
   private primed = false;
+  /** Buttons that were down on the first poll after reset(): their held level reads false until released. */
+  private readonly mask = new Uint8Array(17);
+  private maskPending = false;
   private readonly vec = { x: 0, y: 0 };
 
   private edge(b: number): boolean {
@@ -70,6 +75,11 @@ export class GamepadReader {
   reset(): void {
     this.primed = false;
     this.prev.fill(0);
+    this.maskPending = true;
+  }
+
+  private held(b: number): boolean {
+    return this.cur[b] === 1 && this.mask[b] === 0;
   }
 
   read(pads: ArrayLike<PadLike | null> | null | undefined): PadFrame {
@@ -93,6 +103,13 @@ export class GamepadReader {
       if (bm > rm) { rm = bm; rx = bx; ry = by; }
     }
 
+    if (this.maskPending) {
+      this.maskPending = false;
+      for (const b of WATCHED) this.mask[b] = this.cur[b];
+    } else {
+      for (const b of WATCHED) if (this.cur[b] === 0) this.mask[b] = 0;
+    }
+
     f.connected = connected;
     stickVector(lx, ly, PAD_STICK_DEAD_ZONE, STICK_SATURATION, this.vec);
     f.moveX = this.vec.x;
@@ -105,10 +122,10 @@ export class GamepadReader {
       f.aimX = 0; f.aimY = 0; f.aimMag = 0;
     }
 
-    f.attackHeld = this.cur[PAD_BUTTON.A] === 1;
+    f.attackHeld = this.held(PAD_BUTTON.A);
     f.attackPressed = this.edge(PAD_BUTTON.A);
     for (let s = 0; s < 3; s++) {
-      f.abilityHeld[s] = this.cur[ABILITY_BUTTONS[s]] === 1;
+      f.abilityHeld[s] = this.held(ABILITY_BUTTONS[s]);
       f.abilityPressed[s] = this.edge(ABILITY_BUTTONS[s]);
     }
     f.dodgePressed = this.edge(PAD_BUTTON.RB);

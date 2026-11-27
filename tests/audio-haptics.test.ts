@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, type Settings } from '../src/app/contracts';
-import { Haptics } from '../src/audio/Haptics';
+import { Haptics, PRESS_MAX_PER_SECOND } from '../src/audio/Haptics';
 import { isAppleTouchDevice, NullDriver, type HapticDriver } from '../src/audio/haptics/drivers';
 import { MAX_PULSES_PER_SECOND, strongerPattern, type HapticPattern } from '../src/audio/haptics/patterns';
 import type { FxEvent } from '../src/sim/types';
@@ -98,5 +98,42 @@ describe('isAppleTouchDevice', () => {
     expect(isAppleTouchDevice({ userAgent: mac, maxTouchPoints: 5, platform: 'MacIntel' })).toBe(true);
     expect(isAppleTouchDevice({ userAgent: mac, maxTouchPoints: 0, platform: 'MacIntel' })).toBe(false);
     expect(isAppleTouchDevice({ userAgent: android, maxTouchPoints: 5, platform: 'Linux armv8l' })).toBe(false);
+  });
+});
+
+describe('Haptics.press (gesture-bound control presses)', () => {
+  it('plays a single-pulse pattern synchronously, per control kind', () => {
+    const { h, played } = setup();
+    expect(h.press('attack')).toBe(true);
+    expect(h.press('dodge')).toBe(true);
+    expect(h.press('potion')).toBe(true);
+    expect(h.press('ability')).toBe(true);
+    // Played inside the call (no timer / frame in between) and never the two-pulse 'heavy'.
+    expect(played).toEqual(['light', 'medium', 'light', 'medium']);
+  });
+
+  it('is not starved by combat haptics (separate budget)', () => {
+    const { h, played } = setup();
+    for (let i = 0; i < MAX_PULSES_PER_SECOND * 2; i++) h.handleFx([haptic('heavy')]);
+    const events = played.length;
+    expect(h.press('attack')).toBe(true);
+    expect(played.length).toBe(events + 1);
+  });
+
+  it('caps runaway presses and recovers after the window', () => {
+    const { h, advance } = setup();
+    let ok = 0;
+    for (let i = 0; i < PRESS_MAX_PER_SECOND + 5; i++) if (h.press('attack')) ok++;
+    expect(ok).toBe(PRESS_MAX_PER_SECOND);
+    advance(1001);
+    expect(h.press('attack')).toBe(true);
+  });
+
+  it('respects the setting and devices without haptics', () => {
+    const { h, played } = setup({ haptics: false });
+    expect(h.press('attack')).toBe(false);
+    expect(played).toEqual([]);
+    const none = new Haptics(DEFAULT_SETTINGS, new NullDriver(), () => 0);
+    expect(none.press('dodge')).toBe(false);
   });
 });

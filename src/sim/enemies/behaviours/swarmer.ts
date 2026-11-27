@@ -106,7 +106,8 @@ function startClaw(w: WorldLike, e: Entity, def: EnemyDef, t: SwarmerTuning, tar
       const fx = Math.cos(self.facing), fy = Math.sin(self.facing);
       self.push.x += fx * t.clawLunge;
       self.push.y += fy * t.clawLunge;
-      w.emitFx({ type: 'swing', ownerId: self.id, pos: { x: self.pos.x, y: self.pos.y }, facing: self.facing, halfAngle: t.clawHalfAngle, radius: t.clawRange, style: 'sweep' });
+      // Claw rakes from the husk's right to its left (rig attack1: hand azimuth decreasing) → sweepDir -1.
+      w.emitFx({ type: 'swing', ownerId: self.id, pos: { x: self.pos.x, y: self.pos.y }, facing: self.facing, halfAngle: t.clawHalfAngle, radius: t.clawRange, style: 'sweep', sweepDir: -1 });
       for (const h of queryCone(w, self.pos, self.facing, t.clawRange, t.clawHalfAngle, self.team)) dealDamage(w, self, h, spec);
     },
   });

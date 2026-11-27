@@ -126,6 +126,8 @@ const dummy = world.spawn(makeEntity(world, {
   health: { hp: Infinity, max: Infinity, barrier: 0, lastDamagedAt: 0 },
 }));
 playerState.targetId = q.get('target') === '0' ? null : flag('dummy') ? dummy.id : foe.id;
+// The target frame only shows the training dummy when the player selected it (see hud/targetRule.ts).
+if (flag('dummy')) playerState.explicitTargetUntil = Infinity;
 
 const phase = (q.get('phase') ?? 'fighting') as DirectorState['phase'];
 Object.assign(world.director, { phase, wave: phase === 'intro' ? 0 : 4, totalWaves: 10, countdown: 3, enemiesAlive: 4, enemiesRemainingInWave: 4, dummyDps: 0 });

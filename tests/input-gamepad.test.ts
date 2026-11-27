@@ -49,6 +49,40 @@ describe('gamepad mapping', () => {
     expect(r.read([pad([PAD_BUTTON.A])]).attackPressed).toBe(false);
   });
 
+  it('masks the held level of buttons still down after reset until they are released once', () => {
+    const r = new GamepadReader();
+    r.read([pad()]);
+    r.read([pad([PAD_BUTTON.A, PAD_BUTTON.Y])]);
+    r.reset(); // a menu closed by pressing A while Y (Reaping Gale) was held
+    let f = r.read([pad([PAD_BUTTON.A, PAD_BUTTON.Y])]);
+    expect(f.attackHeld).toBe(false);
+    expect(f.abilityHeld).toEqual([false, false, false]);
+    f = r.read([pad([PAD_BUTTON.A, PAD_BUTTON.Y])]);
+    expect(f.attackHeld).toBe(false);
+    expect(f.abilityHeld[1]).toBe(false);
+    // Release A only: A is live again on its next press; Y stays masked while still held.
+    f = r.read([pad([PAD_BUTTON.Y])]);
+    expect(f.attackHeld).toBe(false);
+    f = r.read([pad([PAD_BUTTON.A, PAD_BUTTON.Y])]);
+    expect(f.attackPressed).toBe(true);
+    expect(f.attackHeld).toBe(true);
+    expect(f.abilityHeld[1]).toBe(false);
+    f = r.read([pad([PAD_BUTTON.A])]);
+    f = r.read([pad([PAD_BUTTON.A, PAD_BUTTON.Y])]);
+    expect(f.abilityPressed[1]).toBe(true);
+    expect(f.abilityHeld[1]).toBe(true);
+  });
+
+  it('a button pressed after reset (not held through it) reads as held normally', () => {
+    const r = new GamepadReader();
+    r.read([pad()]);
+    r.reset();
+    r.read([pad()]);
+    const f = r.read([pad([PAD_BUTTON.A])]);
+    expect(f.attackPressed).toBe(true);
+    expect(f.attackHeld).toBe(true);
+  });
+
   it('applies dead zones to the sticks and reports aim', () => {
     const r = new GamepadReader();
     const idle = r.read([pad([], [0.1, -0.1, 0.2, 0.1])]);

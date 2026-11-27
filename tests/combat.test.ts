@@ -282,7 +282,11 @@ describe('presentation feedback', () => {
   it('formats damage numbers', () => {
     expect(formatDamage(12.4)).toBe('12');
     expect(formatDamage(7)).toBe('7');
-    expect(formatDamage(2.5)).toBe('2.5');
+    expect(formatDamage(2.5)).toBe('3');
+    expect(formatDamage(5.4)).toBe('5');
+    expect(formatDamage(1.3)).toBe('1');
+    expect(formatDamage(0.3)).toBe('1');
+    expect(formatDamage(0)).toBe('0');
   });
 });
 

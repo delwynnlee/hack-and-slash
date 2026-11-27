@@ -63,6 +63,9 @@ export class InputManager {
   private enabledFlag = true;
   private schemeValue: InputScheme;
   private padConnected = false;
+  /** pollDevices() already read the pads since the last sample() (and what it found). */
+  private padPolled = false;
+  private padPolledActive = false;
   private readonly anchor: Vec2 = { x: 0, y: 0 };
   private hasAnchor = false;
   private readonly playerScreen: ScreenPoint = { x: 0, y: 0 };
@@ -131,8 +134,21 @@ export class InputManager {
   /** The game layer element (for z-ordering by the shell). */
   get element(): HTMLElement { return this.layer.el; }
 
+  /**
+   * Read devices that raise no events (gamepads) and buffer their button edges. The shell calls this
+   * once per rendered frame, before the simulation steps: frames that run no step (hit-stop, 120 Hz)
+   * still poll, so a quick tap (down and up within a hit-stop) is not lost. Touch, keyboard and mouse
+   * buffer their edges from events and need no polling.
+   */
+  pollDevices(): void {
+    if (!this.enabledFlag || this.destroyed) return;
+    this.padPolledActive = this.padPoll();
+    this.padPolled = true;
+  }
+
   sample(): InputIntent {
     if (!this.enabledFlag || this.destroyed) {
+      this.padPolled = false;
       this.acc.clear();
       return emptyIntent();
     }
@@ -157,7 +173,8 @@ export class InputManager {
     }
     // Gamepad (polled only once one has announced itself).
     let padAttack = false;
-    const padActive = this.padPoll();
+    const padActive = this.padPolled ? this.padPolledActive : this.padPoll();
+    this.padPolled = false;
     // Start may have opened the pause menu from inside padPoll (onPause → setEnabled(false)).
     if (!this.enabledFlag) return emptyIntent();
     if (padActive) {

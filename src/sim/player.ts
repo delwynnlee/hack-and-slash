@@ -14,7 +14,7 @@ export { POWER_TIERS, createRevenantStats, tierDef, tierEquipment, tierSource } 
 export { createPlayer, setPowerTier } from './player/create';
 export { updatePlayer } from './player/controller';
 export { abilityInSlot, canAfford, effectiveCooldown, slotUsable } from './player/slots';
-export { potionHealAmount, potionRefillFor } from './player/potion';
+export { potionHealAmount, potionRefillFor, potionUsable } from './player/potion';
 export { isRevenant, subscribeRevenantEvents, syncWrath, unsubscribeRevenantEvents } from './player/rage';
 export { isAbilityHeld } from './player/runtime';
 export * from './player/constants';

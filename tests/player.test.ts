@@ -4,7 +4,7 @@ import { LAST_COMBAT_KEY, dealDamage, killEntity, updateVitals } from '../src/si
 import { computeHit } from '../src/sim/damage';
 import { updatePhysics } from '../src/sim/physics';
 import {
-  POWER_TIERS, WRATH_SOURCE, createPlayer, potionHealAmount, setPowerTier, slotUsable, subscribeRevenantEvents, tierSource, updatePlayer,
+  POWER_TIERS, WRATH_SOURCE, createPlayer, potionHealAmount, potionUsable, setPowerTier, slotUsable, subscribeRevenantEvents, tierSource, updatePlayer,
 } from '../src/sim/player';
 import { updateProjectiles } from '../src/sim/projectiles';
 import { Stats } from '../src/sim/stats';
@@ -425,13 +425,16 @@ describe('Ichor Flask (potion)', () => {
     expect(potionHealAmount(p)).toBeCloseTo(48, 9);
   });
 
-  it('is refused at full life or without charges', () => {
+  it('is refused at full life or without charges (and potionUsable says so for the HUD)', () => {
     const { w, p } = setup();
+    expect(potionUsable(p)).toBe(false);
     step(w, input({ potionPressed: true }));
     expect(p.action).toBeNull();
     expect(p.player!.potionCharges).toBe(3);
     p.health!.hp = 10;
+    expect(potionUsable(p)).toBe(true);
     p.player!.potionCharges = 0;
+    expect(potionUsable(p)).toBe(false);
     step(w, input({ potionPressed: true }));
     expect(p.action).toBeNull();
   });

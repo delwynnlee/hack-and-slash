@@ -19,7 +19,7 @@ import { RAGE_PER_EXTRA_TARGET, RAGE_SWING_CAP_MULT, REVENANT_BASE_STATS } from 
 import { advancePlannedMove, planMove } from '../../player/motion';
 import { nextSwingId } from '../../player/runtime';
 import type { AbilityContext, AbilityDef, ActionInstance, ActionSpec, Entity, Tag, WorldLike } from '../../types';
-import { areaScale, emitSfx, emitSwing, makeHitSpec, num, pct, strikeAll } from './shared';
+import { SWEEP_RETURN, SWEEP_RISING, areaScale, emitSfx, emitSwing, makeHitSpec, num, pct, strikeAll } from './shared';
 import { ABILITY_IDS, GRAVE_CLEAVE } from './tuning';
 
 const C = GRAVE_CLEAVE;
@@ -112,7 +112,8 @@ function onMarker(w: WorldLike, self: Entity, id: string, inst: ActionInstance):
       emitSwing(w, self, 'overhead', self.facing, 0.6, SLAM_RIBBON_RADIUS);
       emitSfx(w, self, 'swing_heavy');
     } else {
-      emitSwing(w, self, 'sweep', self.facing, s.halfAngle, s.radius);
+      // Rising Sweep (attack1) cuts right → left of the character, Return Sweep (attack2) back.
+      emitSwing(w, self, 'sweep', self.facing, s.halfAngle, s.radius, s.anim === 'attack2' ? SWEEP_RETURN : SWEEP_RISING);
       emitSfx(w, self, 'swing_light');
     }
   } else if (id === 'hit') {

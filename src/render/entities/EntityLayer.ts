@@ -38,6 +38,8 @@ const BODY_FOR_RIG: Partial<Record<string, HumanoidBody>> = {
 };
 
 
+/** Back-light rim of the player's figure (see RigView.setRim). */
+export const PLAYER_RIM = { color: 0xf6cf98, alpha: 0.55, width: 1 } as const;
 
 export interface EntityLayerDeps {
   bank: TextureBank;
@@ -132,6 +134,8 @@ export class EntityLayer {
     v.height = v.spec.height;
     if (!v.rig) {
       v.rig = new RigView(this.d.bank, v.spec, JOINT_COUNT);
+      // The player's figure carries a warm back-light rim so the dark cloak reads against dark stone.
+      if (e.kind === 'player') v.rig.setRim(PLAYER_RIM);
       this.d.sorted.addChild(v.rig.root);
     } else v.rig.setSpec(v.spec);
     for (const g of v.glows) g.destroy();
@@ -150,7 +154,8 @@ export class EntityLayer {
     const py = e.prevPos.y + (e.pos.y - e.prevPos.y) * alpha;
     v.vx = (e.pos.x - e.prevPos.x) / SIM_STEP;
     v.vy = (e.pos.y - e.prevPos.y) / SIM_STEP;
-    v.wx = px; v.wy = py; v.z = e.z;
+    // Height is interpolated too: at 120 Hz a leap arc would otherwise stair-step every other frame.
+    v.wx = px; v.wy = py; v.z = e.prevZ === undefined ? e.z : e.prevZ + (e.z - e.prevZ) * alpha;
     v.ix = (px - py) * ISO_X;
     v.iy = (px + py) * ISO_Y;
     if (e.vis.rig === 'projectile') { updateProjectileView(v, e, dt, this.clock, this.d.emit, this.d.lights); return; }
@@ -197,8 +202,8 @@ export class EntityLayer {
     rig.update(sk, { facing: v.facing, flash, tint, fallDir: v.fallDir, time: this.clock, scale, alpha: fade });
     const visible = !v.gibbed && fade > 0.01;
     rig.root.visible = visible;
-    rig.root.position.set(v.ix, v.iy - e.z * ISO_Z);
-    const zi = depthKey(px, py, e.z) - (e.alive ? 0 : 0.45);
+    rig.root.position.set(v.ix, v.iy - v.z * ISO_Z);
+    const zi = depthKey(px, py, v.z) - (e.alive ? 0 : 0.45);
     if (rig.root.zIndex !== zi) rig.root.zIndex = zi;
     rig.setGroundClip(sk.sink > 0.002);
     if (visible) this.partsDrawn += spec.parts.length;
@@ -207,7 +212,7 @@ export class EntityLayer {
     const sh = v.shadow;
     sh.visible = visible;
     if (visible) {
-      const lift = 1 / (1 + e.z * 0.6);
+      const lift = 1 / (1 + v.z * 0.6);
       const r = spec.shadow * e.vis.scale * CHAR_SCALE * lift * (sk.sink > 0 ? Math.max(0.2, 1 - sk.sink / 1.5) : 1);
       sh.position.set(v.ix, v.iy);
       sh.scale.set((r * 2 * ISO_RX) / 64 * (1 + sk.fall * 0.6), (r * 2 * ISO_RX) / 64 * (1 + sk.fall * 0.2));
@@ -233,7 +238,7 @@ export class EntityLayer {
         // Rig-local joint → world space for the ember spawn.
         const jt = sk.joints[gd.joint];
         const cf = Math.cos(v.facing + sk.yaw), sf = Math.sin(v.facing + sk.yaw);
-        this.d.emit.embers(px + (jt.x * cf - jt.y * sf) * scale, py + (jt.x * sf + jt.y * cf) * scale, e.z + jt.z * scale, 1, 0.08, gd.color, 1.2);
+        this.d.emit.embers(px + (jt.x * cf - jt.y * sf) * scale, py + (jt.x * sf + jt.y * cf) * scale, v.z + jt.z * scale, 1, 0.08, gd.color, 1.2);
       }
     }
 
@@ -249,7 +254,7 @@ export class EntityLayer {
       const pulse = 0.75 + 0.25 * Math.sin(this.clock * 2.6 + e.id);
       v.aura.visible = true;
       v.aura.tint = auraColor;
-      v.aura.position.set(v.ix, v.iy - (e.z + spec.height * 0.45 * e.vis.scale) * ISO_Z);
+      v.aura.position.set(v.ix, v.iy - (v.z + spec.height * 0.45 * e.vis.scale) * ISO_Z);
       const s = (spec.height * e.vis.scale * CHAR_SCALE * ISO_Z * 1.25) / 64;
       v.aura.scale.set(s * 0.85, s * 1.15);
       v.aura.alpha = (e.vis.elite ? 0.26 : 0.3) * pulse * fade;
@@ -267,7 +272,7 @@ export class EntityLayer {
         v.ghostT = v.trailStyle === 'dodge' ? 0.03 : 0.045;
         const col = v.trailStyle === 'dodge' ? 0x7ea6ff : v.trailStyle === 'leap' ? 0xff8a3a : 0xc0302a;
         this.d.ghosts.spawn(rig, col, v.trailStyle === 'dodge' ? 0.42 : 0.32, 0.28);
-        if (v.trailStyle !== 'dodge') this.d.emit.streak(px, py, 0.6 + e.z, -v.vx * 0.3, -v.vy * 0.3, col, 0.22, 1.2);
+        if (v.trailStyle !== 'dodge') this.d.emit.streak(px, py, 0.6 + v.z, -v.vx * 0.3, -v.vy * 0.3, col, 0.22, 1.2);
       }
     } else if (v.trailStyle && this.clock >= v.trailUntil) v.trailStyle = null;
 
@@ -294,7 +299,7 @@ export class EntityLayer {
       v.statusT[idx] -= dt;
       if (v.statusT[idx] > 0) continue;
       v.statusT[idx] = interval / Math.max(0.35, em.density);
-      const z = e.z + height * (0.3 + em.rng.next() * 0.5);
+      const z = v.z + height * (0.3 + em.rng.next() * 0.5);
       switch (s.id) {
         case 'burn':
           em.embers(x, y, z, 1, 0.3, COL.ember, 2);
@@ -307,7 +312,7 @@ export class EntityLayer {
         case 'shock': em.sparks(x, y, z, 0, 0, 2, COL.shock, 3); break;
         case 'stun': {
           const a = this.clock * 7 + v.id;
-          em.motes(x + Math.cos(a) * 0.35, y + Math.sin(a) * 0.35, e.z + height + 0.15, 1, 0xfff0b0, 0.01, 0.05);
+          em.motes(x + Math.cos(a) * 0.35, y + Math.sin(a) * 0.35, v.z + height + 0.15, 1, 0xfff0b0, 0.01, 0.05);
           break;
         }
         case 'enrage': em.embers(x, y, z, 1, 0.35, 0xff3a2a, 1.4); break;
@@ -327,7 +332,7 @@ export class EntityLayer {
       const damaged = h.hp < h.max && since >= 0 && since < 3;
       const showBar = damaged ? Math.min(1, (3 - since) / 0.5) : 0;
       const showLabel = e.vis.elite ? 1 : 0;
-      cam.project(v.wx, v.wy, e.z + (v.height * e.vis.scale * CHAR_SCALE) + 0.28, scr);
+      cam.project(v.wx, v.wy, v.z + (v.height * e.vis.scale * CHAR_SCALE) + 0.28, scr);
       v.bar.root.position.set(Math.round(scr.x), Math.round(scr.y));
       v.bar.update(h.hp / Math.max(1, h.max), h.barrier / Math.max(1, h.max), showBar, showLabel, dt);
     }

@@ -10,7 +10,8 @@
  *
  * Attacks only start when the player is inside a narrow arc in front of the knight and a melee
  * attack token is free; the knight never turns during a wind-up, so side-stepping the telegraph
- * is always possible.
+ * is always possible. Shield riposte: for `riposteWindow` seconds after a blow lands on the raised
+ * guard, a ready bash starts at once against an attacker anywhere inside the bash cone.
  */
 import { fromAngle } from '../../../core/math';
 import type { GuardianTuning } from '../../../content/enemies';
@@ -36,6 +37,15 @@ export function updateGuard(w: WorldLike, e: Entity): void {
   const downUntil = e.ai?.mem[GUARD_DOWN_KEY] ?? -Infinity;
   const attackAction = !!e.action && e.action.data[WINDUP_END_KEY] !== undefined;
   g.active = e.alive && !isDisabled(w, e) && !attackAction && !(downUntil > w.time);
+}
+
+/** ai.mem key: world.time until which a ready bash answers a blocked hit (shield riposte). */
+const RIPOSTE_KEY = 'riposteUntil';
+
+/** A hit landed on the raised guard: arm the shield riposte (GuardianTuning.riposteWindow). */
+export function onGuardianBlocked(w: WorldLike, e: Entity, def: EnemyDef): void {
+  const t = tuningOf<GuardianTuning>(def);
+  if (e.ai && t.riposteWindow > 0) e.ai.mem[RIPOSTE_KEY] = w.time + t.riposteWindow;
 }
 
 /** A stagger drops the guard immediately and keeps it down for `guardDropAfterStagger` seconds. */
@@ -104,6 +114,12 @@ export function tickGuardian(w: WorldLike, e: Entity, def: EnemyDef, target: Ent
 
   const d = distance(e.pos, target.pos);
   if (d <= FACE_TARGET_RANGE) facePoint(e, target.pos, t.turnRate, dt);
+
+  // Shield riposte: a blow on the raised shield is answered with a bash if the attacker stands in its cone.
+  if ((ai.mem[RIPOSTE_KEY] ?? -Infinity) > w.time && ready(w, e, 'bash')
+    && d <= t.bashRange + target.radius * 0.5 && facingError(e, target.pos) <= t.bashHalfAngle) {
+    if (startBash(w, e, def, t, target)) { ai.mem[RIPOSTE_KEY] = -Infinity; stop(e); updateGuard(w, e); return; }
+  }
 
   if (facingError(e, target.pos) <= t.attackArc && w.time >= ai.nextThinkAt) {
     const cleaveReach = t.cleaveLength + target.radius * 0.5;

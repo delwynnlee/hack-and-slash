@@ -338,6 +338,8 @@ export interface Entity {
   push: Vec2;
   /** Height above ground (leaps, projectiles). */
   z: number;
+  /** Height at the start of the last sim step (renderer interpolates prevZ → z; absent = z). */
+  prevZ?: number;
   facing: number;
   radius: number;
   mass: number;

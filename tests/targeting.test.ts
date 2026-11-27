@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createPlayer } from '../src/sim/player';
+import { markLabRunning } from '../src/sim/arena/state';
+import { dealDamage, killEntity } from '../src/sim/combat';
 import {
-  DUMMY_PENALTY, EXPLICIT_TARGET_SECONDS, PICK_RADIUS, isWindingUp, pickAt, selectTarget,
+  DUMMY_AUTO_RANGE, DUMMY_EXCLUSION_RANGE, EXPLICIT_TARGET_SECONDS, PICK_RADIUS, isWindingUp, pickAt, selectTarget,
 } from '../src/sim/targeting';
 import { emptyIntent } from '../src/sim/types';
 import type { Entity, InputIntent } from '../src/sim/types';
-import { makeWorld, spawnFighter } from './helpers/combatHarness';
+import { makeWorld, spawnFighter, spec } from './helpers/combatHarness';
 
 const RANGE = 8;
 
@@ -87,15 +89,35 @@ describe('selectTarget: scored auto-target', () => {
     expect(selectTarget(w, p, intent(), RANGE)).toBe(threat);
   });
 
-  it('penalises training dummies while real enemies are in range, but targets a lone dummy', () => {
+  it('never auto-picks the training dummy while another hostile is within range + 2, but targets a lone dummy', () => {
     const { w, p } = setup();
     const dummy = spawnFighter(w, { kind: 'dummy', pos: { x: 17.5, y: 16 } });
     w.rebuildSpatial();
     expect(selectTarget(w, p, intent(), RANGE)).toBe(dummy);
-    const husk = spawnFighter(w, { pos: { x: 16 + DUMMY_PENALTY - 1, y: 16 } });
+    // A husk just outside auto-target range (but within range + 2) still excludes the dummy.
+    const husk = spawnFighter(w, { pos: { x: 16 + RANGE + DUMMY_EXCLUSION_RANGE - 0.5, y: 16 } });
+    w.rebuildSpatial();
+    expect(selectTarget(w, p, intent(), RANGE)).toBeNull();
+    expect(p.player!.targetId).toBeNull();
+    // Even as the current (sticky) target the dummy loses to a far husk in range.
+    p.player!.targetId = dummy.id;
+    husk.pos.x = 16 + RANGE - 0.5;
+    w.rebuildSpatial();
+    expect(selectTarget(w, p, intent(), RANGE)).toBe(husk);
+    // Husk beyond range + 2: the dummy is fair game again.
+    husk.pos.x = 16 + RANGE + DUMMY_EXCLUSION_RANGE + 0.5;
     w.rebuildSpatial();
     p.player!.targetId = null;
-    expect(selectTarget(w, p, intent(), RANGE)).toBe(husk);
+    expect(selectTarget(w, p, intent(), RANGE)).toBe(dummy);
+  });
+
+  it('explicit tap-selection still picks the dummy while enemies are near', () => {
+    const { w, p } = setup();
+    const dummy = spawnFighter(w, { kind: 'dummy', pos: { x: 19, y: 16 } });
+    spawnFighter(w, { pos: { x: 17.5, y: 16 } });
+    w.rebuildSpatial();
+    expect(selectTarget(w, p, intent({ selectAt: { x: 19, y: 16.2 } }), RANGE)).toBe(dummy);
+    expect(selectTarget(w, p, intent(), RANGE)).toBe(dummy);
   });
 
   it('hysteresis: keeps the current target against a marginally better one and up to range + 1', () => {
@@ -177,5 +199,83 @@ describe('selectTarget: explicit selection', () => {
     w.rebuildSpatial();
     expect(selectTarget(w, p, intent({ selectAt: { ...far.pos } }), RANGE)).toBe(far);
     expect(selectTarget(w, p, intent(), RANGE)).toBe(far);
+  });
+});
+
+describe('selectTarget: combat lull and deaths', () => {
+  function labSetup(phase: 'intro' | 'intermission' | 'fighting' | 'victory' | 'defeat') {
+    const { w, p } = setup();
+    markLabRunning(w);
+    w.director.phase = phase;
+    const dummy = spawnFighter(w, { kind: 'dummy', pos: { x: 17.5, y: 16 } });
+    w.rebuildSpatial();
+    return { w, p, dummy };
+  }
+
+  for (const phase of ['intro', 'intermission', 'victory', 'defeat'] as const) {
+    it(`acquires nothing during ${phase} unless the player attacks`, () => {
+      const { w, p, dummy } = labSetup(phase);
+      p.player!.targetId = dummy.id;
+      expect(selectTarget(w, p, intent(), RANGE)).toBeNull();
+      expect(p.player!.targetId).toBeNull();
+      expect(selectTarget(w, p, intent({ attackHeld: true }), RANGE)).toBe(dummy);
+      expect(selectTarget(w, p, intent({ abilityPressed: [false, true, false] }), RANGE)).toBe(dummy);
+      expect(selectTarget(w, p, intent(), RANGE)).toBeNull();
+    });
+  }
+
+  it('keeps the target while an attack action is still running after the button is released', () => {
+    const { w, p, dummy } = labSetup('intermission');
+    expect(selectTarget(w, p, intent({ attackPressed: true }), RANGE)).toBe(dummy);
+    p.action = { spec: { id: 'revenant.cleave.1', anim: 'attack1', duration: 0.48, moveMult: 0.25, turnRate: 14, cancelAfter: 1 }, t: 0.1, duration: 0.48, nextMarker: 0, aim: { x: 1, y: 0 }, aimPoint: null, targetId: dummy.id, data: {} };
+    expect(selectTarget(w, p, intent(), RANGE)).toBe(dummy);
+  });
+
+  it('a dummy beyond melee reach is never auto-picked: a tapped Leap between waves goes forward', () => {
+    const { w, p, dummy } = labSetup('intro');
+    dummy.pos.x = 16 + DUMMY_AUTO_RANGE + 2.5; // ~6 u away, inside auto-target range
+    w.rebuildSpatial();
+    expect(selectTarget(w, p, intent({ abilityPressed: [true, false, false] }), RANGE)).toBeNull();
+    expect(selectTarget(w, p, intent({ attackHeld: true }), RANGE)).toBeNull();
+    // Walk up to it and swing: within melee reach the dummy is faced as before.
+    dummy.pos.x = 16 + DUMMY_AUTO_RANGE - 0.5;
+    w.rebuildSpatial();
+    expect(selectTarget(w, p, intent({ attackHeld: true }), RANGE)).toBe(dummy);
+    // A tap on it still selects it from anywhere.
+    dummy.pos.x = 23;
+    w.rebuildSpatial();
+    expect(selectTarget(w, p, intent({ selectAt: { x: 23, y: 16 } }), RANGE)).toBe(dummy);
+  });
+
+  it('explicit selection works during a lull', () => {
+    const { w, p, dummy } = labSetup('intermission');
+    expect(selectTarget(w, p, intent({ selectAt: { x: 17.5, y: 16 } }), RANGE)).toBe(dummy);
+    expect(selectTarget(w, p, intent(), RANGE)).toBe(dummy);
+  });
+
+  it('auto-targets normally while fighting, and in worlds that never ran the lab', () => {
+    const { w, p, dummy } = labSetup('fighting');
+    expect(selectTarget(w, p, intent(), RANGE)).toBe(dummy);
+    const plain = setup();
+    const d2 = spawnFighter(plain.w, { kind: 'dummy', pos: { x: 17.5, y: 16 } });
+    plain.w.rebuildSpatial();
+    expect(plain.w.director.phase).toBe('intro');
+    expect(selectTarget(plain.w, plain.p, intent(), RANGE)).toBe(d2);
+  });
+
+  it('a target that dies is cleared from PlayerState.targetId at once (explicit lock too)', () => {
+    const { w, p } = setup();
+    const husk = spawnFighter(w, { pos: { x: 17.5, y: 16 }, life: 5 });
+    w.rebuildSpatial();
+    expect(selectTarget(w, p, intent({ selectAt: { x: 17.5, y: 16 } }), RANGE)).toBe(husk);
+    expect(p.player!.explicitTargetUntil).toBeGreaterThan(w.time);
+    dealDamage(w, p, husk, spec({ base: { physical: 50 } }));
+    expect(husk.alive).toBe(false);
+    expect(p.player!.targetId).toBeNull();
+    expect(p.player!.explicitTargetUntil).toBe(0);
+    const other = spawnFighter(w, { pos: { x: 18, y: 16 } });
+    p.player!.targetId = other.id;
+    killEntity(w, husk, null, null); // already dead: no effect on an unrelated target
+    expect(p.player!.targetId).toBe(other.id);
   });
 });

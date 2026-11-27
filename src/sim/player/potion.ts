@@ -34,6 +34,16 @@ export function potionHealAmount(e: Entity): number {
   return max * POTION_HEAL_FRACTION * Math.max(0, 1 + effect);
 }
 
+/**
+ * Would a flask press do anything now (the HUD's "usable" state)? True with a charge left and life
+ * below max — the same conditions drinkPotion checks before refusing a press outright. A press that
+ * is merely blocked by the current action (it buffers) still counts as usable.
+ */
+export function potionUsable(e: Entity): boolean {
+  const st = e.player, h = e.health;
+  return !!st && !!h && e.alive && st.potionCharges >= 1 && h.hp < h.max - 1e-6;
+}
+
 /** Drink a flask if possible. */
 export function drinkPotion(w: WorldLike, e: Entity): PressOutcome {
   const st = e.player, h = e.health;

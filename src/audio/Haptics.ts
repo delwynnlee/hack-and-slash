@@ -1,16 +1,29 @@
 /**
- * Haptics — tactile feedback for hits taken, heavy blows and UI (FxConsumer).
+ * Haptics — tactile feedback for control presses, hits taken, heavy blows and UI (FxConsumer).
  *
- * Reacts to `{ type: 'haptic' }` FxEvents (one pattern per drained frame: the strongest), and exposes
- * light()/medium()/heavy() plus a bound `click` for on-screen controls (`input.onButton = haptics.click`).
- * Output goes through the best available driver (see haptics/drivers.ts): the Vibration API where it
- * exists, the hidden-switch technique on iOS Safari 18+, otherwise nothing.
+ * Two paths with different guarantees:
  *
- * iOS haptics through the web are BEST-EFFORT: they depend on undocumented WebKit behaviour, have a
- * single fixed strength, may require a recent user gesture and can stop working in any iOS update.
+ *  1. press(kind) — on-screen control touch-down (attack / ability / dodge / potion; pause on release).
+ *     The shell calls it SYNCHRONOUSLY from the input layer's pointerdown handler (TouchController →
+ *     InputManager.onButton → Game → press), so the haptic is produced inside the user gesture. That is
+ *     the only context in which iOS Safari reliably plays the switch-haptic (see haptics/drivers.ts),
+ *     and the Vibration API also requires user activation. Presses have their own budget (they never
+ *     compete with combat events) and always use single-pulse patterns: a multi-pulse pattern's later
+ *     taps run from a timer, i.e. outside the gesture, and would be lost on iOS.
+ *     Do not defer this path (no rAF, promise or timer between the touch and press()).
  *
- * Pulses are capped at 12 per second (heavy costs two; when only one is left it degrades to medium)
- * and everything is off while `settings.haptics` is false.
+ *  2. handleFx() — `{ type: 'haptic' }` FxEvents from the simulation (one pattern per drained frame:
+ *     the strongest), played from the frame loop, i.e. OUTSIDE any gesture: BEST-EFFORT. Android
+ *     (Vibration API, after the first activation) plays them; iOS may drop any or all of them. Never
+ *     carry gameplay information only in haptics.
+ *
+ * Output goes through the best available driver: the Vibration API where it exists, the hidden-switch
+ * technique on iOS Safari 18+, otherwise nothing. iOS haptics through the web are BEST-EFFORT in
+ * general: undocumented WebKit behaviour, one fixed strength, silent with System Haptics off or in Low
+ * Power Mode, and liable to change in any iOS update.
+ *
+ * Event pulses are capped at 12 per second (heavy costs two; when only one is left it degrades to
+ * medium); presses at PRESS_MAX_PER_SECOND. Everything is off while `settings.haptics` is false.
  */
 import type { FxConsumer, Settings } from '../app/contracts';
 import type { FxEvent } from '../sim/types';
@@ -20,11 +33,23 @@ import { RateLimiter } from './policy/rateLimiter';
 
 export type { HapticPattern } from './haptics/patterns';
 
+/** On-screen control kinds (mirrors input/types ButtonKind; audio does not depend on input). */
+export type PressKind = 'attack' | 'ability' | 'dodge' | 'potion' | 'pause';
+
+/** Press haptics per second (two thumbs mashing stay well below this). */
+export const PRESS_MAX_PER_SECOND = 16;
+
+/** Single-pulse pattern per control (iOS plays every one as the same system tick). */
+const PRESS_PATTERN: Readonly<Record<PressKind, HapticPattern>> = {
+  attack: 'light', ability: 'medium', dodge: 'medium', potion: 'light', pause: 'light',
+};
+
 const defaultNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 export class Haptics implements FxConsumer {
   private enabled: boolean;
   private readonly limiter = new RateLimiter(MAX_PULSES_PER_SECOND, 1000);
+  private readonly pressLimiter = new RateLimiter(PRESS_MAX_PER_SECOND, 1000);
 
   /** Light tick for on-screen controls; bound, so it can be passed around as a callback. */
   readonly click = (): void => { this.trigger('light'); };
@@ -57,13 +82,24 @@ export class Haptics implements FxConsumer {
     if (best) this.trigger(best);
   }
 
+  /**
+   * Gesture-bound haptic for an on-screen control. Call synchronously from the pointer / touch event
+   * handler of the press (see the class comment); returns true if a pulse was sent to the driver.
+   */
+  press(kind: PressKind): boolean {
+    if (!this.enabled || this.driver.kind === 'none') return false;
+    if (!this.pressLimiter.tryAcquire(this.now(), 1)) return false;
+    this.driver.play(PRESS_PATTERN[kind]);
+    return true;
+  }
+
   light(): void { this.trigger('light'); }
   medium(): void { this.trigger('medium'); }
   heavy(): void { this.trigger('heavy'); }
 
   applySettings(s: Settings): void {
     this.enabled = s.haptics;
-    if (!this.enabled) this.limiter.reset();
+    if (!this.enabled) { this.limiter.reset(); this.pressLimiter.reset(); }
   }
 
   dispose(): void {

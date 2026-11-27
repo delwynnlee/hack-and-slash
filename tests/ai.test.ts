@@ -13,6 +13,7 @@ import { CHARGE_ID } from '../src/sim/enemies/behaviours/charger';
 import { BASH_ID, CLEAVE_ID } from '../src/sim/enemies/behaviours/guardian';
 import { CHANNEL_ID } from '../src/sim/enemies/behaviours/summoner';
 import { CLAW_ID } from '../src/sim/enemies/behaviours/swarmer';
+import { ENEMIES } from '../src/content/enemies';
 import { createEnemy } from '../src/sim/enemies/factory';
 import { SUMMONER_KEY, clearShot } from '../src/sim/enemies/kit';
 import { tokenHolders } from '../src/sim/enemies/tokens';
@@ -130,7 +131,7 @@ describe('swarmer (husk)', () => {
     const h = createEnemy(w, 'husk', { x: 11.3, y: 10 });
     const tgs = logTelegraphs(w);
     runUntil(w, () => !!h.action && h.action.spec.id === CLAW_ID, 4);
-    expect(tgs.at(-1)).toMatchObject({ ownerId: h.id, shape: 'cone', duration: 0.55, danger: 'normal' });
+    expect(tgs.at(-1)).toMatchObject({ ownerId: h.id, shape: 'cone', duration: 0.45, danger: 'normal' });
     // Step out of the cone during the wind-up: the claw whiffs.
     p.pos.x = 6;
     runFor(w, 0.8);
@@ -205,6 +206,37 @@ describe('guardian (grave knight)', () => {
     const own = tgs.filter((t) => t.ownerId === k.id);
     expect(own.some((t) => t.shape === 'cone' && t.danger === 'normal' && t.duration === 0.5)).toBe(true);
     expect(own.some((t) => t.shape === 'line' && t.danger === 'heavy' && t.duration === 1.0)).toBe(true);
+  });
+
+  it('shield riposte: a blow on the raised guard is answered at once by a bash (inside the bash cone only)', () => {
+    const w = makeWorld(20, 20, 4);
+    // 40° off its facing: inside the guard (70°) and the bash cone (50°), outside the 20° attack arc.
+    const a = (40 * Math.PI) / 180;
+    const p = sturdyPlayer(w, 10 + Math.cos(a) * 1.5, 10 + Math.sin(a) * 1.5);
+    const k = createEnemy(w, 'grave_knight', { x: 10, y: 10 }, { facing: 0, grace: 0 });
+    k.ai!.cooldowns.cleave = Infinity;
+    const started = attacks(w, k);
+    // Freeze its turning so only the riposte can start an attack from this angle.
+    const turn = ENEMIES.grave_knight.tuning.turnRate;
+    ENEMIES.grave_knight.tuning.turnRate = 0;
+    try {
+      runFor(w, 1);
+      expect(started).toEqual([]);
+      const r = dealDamage(w, p, k, spec({ base: { physical: 10 } }))!;
+      expect(r.blocked).toBe(true);
+      step(w);
+      expect(started).toEqual([BASH_ID]);
+      // A blow from behind (no guard) arms nothing.
+      runUntil(w, () => !k.action, 3);
+      k.ai!.cooldowns.bash = 0;
+      p.pos.x = 8.5; p.pos.y = 10;
+      const n = started.length;
+      expect(dealDamage(w, p, k, spec({ base: { physical: 10 } }))!.blocked).toBe(false);
+      runFor(w, 0.5);
+      expect(started.length).toBe(n);
+    } finally {
+      ENEMIES.grave_knight.tuning.turnRate = turn;
+    }
   });
 
   it('the overhead cleave is followed by a 0.9 s recovery with the guard down', () => {

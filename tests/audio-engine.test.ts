@@ -94,6 +94,8 @@ const sfx = (id: SfxId, pos?: { x: number; y: number }): FxEvent => ({ type: 'sf
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // Fake Date starts at the real clock unless pinned; the engine's default jitter seed reads it.
+  vi.setSystemTime(0);
   FakeContext.last = null;
   FakeContext.created = 0;
   vi.stubGlobal('window', { AudioContext: FakeContext });
@@ -132,7 +134,9 @@ describe('AudioEngine', () => {
       const src = sfxSources(c).at(-1) as FakeSource;
       return { src, pan: panOf(src), level: levelOf(src) };
     };
-    const right = playAt(0, { x: 15, y: 10 });
+    // 8 u away: distance gain 0.645 (−3.8 dB) exceeds the ±1.2 dB per-play volume jitter of both
+    // sounds, so "centre is louder" holds for every jitter roll, not just for a lucky seed.
+    const right = playAt(0, { x: 18, y: 10 });
     const left = playAt(1, { x: 10, y: 15 });
     const centre = playAt(2, { x: 10, y: 10 });
     expect(sfxSources(c)).toHaveLength(3);
@@ -142,6 +146,10 @@ describe('AudioEngine', () => {
     expect(left.pan).toBeLessThan(-0.2);
     expect(centre.pan).toBe(0);
     expect(centre.level).toBeGreaterThan(right.level);
+    // The attenuation itself: right/centre is distanceGain(8 u) within the two jitters (±2.4 dB).
+    const ratio = right.level / centre.level;
+    expect(ratio).toBeGreaterThan(0.645 * 10 ** (-2.4 / 20));
+    expect(ratio).toBeLessThan(0.645 * 10 ** (2.4 / 20));
     // Finished voices are disconnected when their channel is reused.
     expect(right.src.outputs).toHaveLength(0);
     // Playback rate carries the per-play pitch jitter (±1.2 semitones for flesh hits).
@@ -150,6 +158,27 @@ describe('AudioEngine', () => {
       expect(s.playbackRate.value).toBeLessThan(1.08);
     }
     audio.dispose();
+  });
+
+  it('per-play jitter is reproducible from an injected seed and independent of the clock', () => {
+    const levels = (seed: number, clock: number): number[] => {
+      vi.setSystemTime(clock);
+      const audio = new AudioEngine(DEFAULT_SETTINGS, { seed });
+      audio.unlock();
+      const c = ctx();
+      audio.setListener({ x: 0, y: 0 });
+      const out: number[] = [];
+      for (let i = 0; i < 4; i++) {
+        c.currentTime = i;
+        audio.handleFx([sfx('hit_flesh', { x: 0, y: 0 })]);
+        out.push(levelOf(sfxSources(c).at(-1) as FakeSource));
+      }
+      audio.dispose();
+      return out;
+    };
+    const a = levels(42, 0);
+    expect(levels(42, 1_795_780_800_010)).toEqual(a);
+    expect(levels(43, 0)).not.toEqual(a);
   });
 
   it('culls sounds beyond hearing range and plays unpositioned cues centred', () => {

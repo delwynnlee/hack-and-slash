@@ -37,7 +37,7 @@ export function createProjectileView(v: EntityView, e: Entity, bank: TextureBank
 export function updateProjectileView(v: EntityView, e: Entity, dt: number, clock: number, emit: Emitters, lights: LightBuffer): void {
   const vis = e.vis.projectile ?? 'firebolt';
   const def = PROJ[vis];
-  const z = e.z > 0.05 ? e.z : def.z;
+  const z = v.z > 0.05 ? v.z : def.z;
   const sx = v.ix, sy = v.iy - z * ISO_Z;
   const svx = (v.vx - v.vy) * ISO_X, svy = (v.vx + v.vy) * ISO_Y;
   const ang = Math.hypot(svx, svy) > 1e-3 ? Math.atan2(svy, svx) : (Math.cos(e.facing) - Math.sin(e.facing) >= 0 ? 0 : Math.PI);

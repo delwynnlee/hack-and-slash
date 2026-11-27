@@ -1,7 +1,8 @@
 /**
- * Target marker under the player's current target: a slowly rotating ring lying on the ground (iso
- * squash), subtle crimson for auto-targets, brighter gold with a bobbing chevron overhead when the
- * player explicitly selected the target.
+ * Target marker for the shown target (see ui/hud/targetRule.ts): a slowly rotating ring lying on the
+ * ground (iso squash) plus a small chevron over the head. Auto-targets get an ember-crimson ring and
+ * a small still chevron; an explicitly selected target gets a brighter gold ring and a larger,
+ * gently bobbing gold chevron.
  */
 import { Container, Sprite, type Texture } from 'pixi.js';
 import type { Camera } from '../camera';
@@ -42,7 +43,7 @@ export class TargetMarker {
     this.shown = target ? Math.min(1, this.shown + dt * 8) : Math.max(0, this.shown - dt * 6);
     const vis = this.shown > 0.01 && target !== null;
     this.ground.visible = vis;
-    this.chevron.visible = vis && explicit;
+    this.chevron.visible = vis;
     if (!vis || !target) return;
     const ix = (target.x - target.y) * ISO_X, iy = (target.x + target.y) * ISO_Y;
     this.ground.position.set(ix, iy);
@@ -51,18 +52,23 @@ export class TargetMarker {
     const pulse = explicit ? 1 + 0.06 * Math.sin(clock * 6) : 1;
     this.ring.scale.set(d * pulse);
     this.ring.rotation = clock * 0.6;
-    this.ring.tint = explicit ? 0xffc860 : 0xd23a2a;
-    this.ring.alpha = (explicit ? 0.95 : 0.55) * this.shown;
+    this.ring.tint = explicit ? 0xffc860 : 0xe2563a;
+    this.ring.alpha = (explicit ? 0.95 : 0.8) * this.shown;
     this.ringInner.scale.set(d * 0.72);
     this.ringInner.rotation = -clock * 0.9;
-    this.ringInner.tint = explicit ? 0xffe0a0 : 0x9a2a22;
-    this.ringInner.alpha = (explicit ? 0.5 : 0.22) * this.shown;
+    this.ringInner.tint = explicit ? 0xffe0a0 : 0xa8322a;
+    this.ringInner.alpha = (explicit ? 0.5 : 0.32) * this.shown;
+    cam.project(target.x, target.y, target.z + target.height * CHAR_SCALE + 0.4, scr);
     if (explicit) {
-      cam.project(target.x, target.y, target.z + target.height * CHAR_SCALE + 0.55, scr);
       this.chevron.position.set(Math.round(scr.x), Math.round(scr.y - 4 - Math.abs(Math.sin(clock * 4)) * 5));
       this.chevron.tint = 0xffc860;
       this.chevron.alpha = this.shown;
       this.chevron.scale.set(0.9);
+    } else {
+      this.chevron.position.set(Math.round(scr.x), Math.round(scr.y - 2));
+      this.chevron.tint = 0xe8603e;
+      this.chevron.alpha = 0.78 * this.shown;
+      this.chevron.scale.set(0.6);
     }
   }
 

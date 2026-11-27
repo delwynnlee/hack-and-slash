@@ -143,7 +143,8 @@ describe('ControlsViewBuilder', () => {
     expect(v.slots[1].usable).toBe(false);
     expect(v.slots[2].usable).toBe(false);
     expect(v.dodge).toEqual({ charges: 2, max: 2, rechargeFrac: 0 });
-    expect(v.potion).toEqual({ charges: 3, max: 3, fill: 0 });
+    // Full life: a flask press would be refused, so the flask reads as unusable.
+    expect(v.potion).toEqual({ charges: 3, max: 3, fill: 0, usable: false });
 
     const st = p.player!;
     st.slots[0]!.cooldown = st.slots[0]!.cooldownMax / 2;

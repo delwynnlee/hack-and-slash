@@ -43,7 +43,7 @@ function slam(w: WorldLike, e: Entity, t: ChargerTuning): void {
   const pos = { x: e.pos.x + Math.cos(e.facing) * e.radius, y: e.pos.y + Math.sin(e.facing) * e.radius };
   w.emitFx({ type: 'impact', pos, radius: 0.9, style: 'dust', dir: e.facing });
   w.emitFx({ type: 'sfx', id: 'slam', pos, volume: 0.7 });
-  w.emitFx({ type: 'text', pos: { x: e.pos.x, y: e.pos.y }, text: 'Stunned', kind: 'status' });
+  w.emitFx({ type: 'text', pos: { x: e.pos.x, y: e.pos.y }, text: 'Stunned', kind: 'status', entityId: e.id });
   stop(e);
   applyStatus(w, e, null, 'stun', t.wallStun, 0);
   setAnim(w, e, 'stagger', t.wallStun);

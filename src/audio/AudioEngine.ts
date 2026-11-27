@@ -13,7 +13,7 @@
  *   first pointerdown/keydown (any gesture, every time is fine): audio.unlock();
  *   each frame: audio.setListener(player.pos); audio.setCombatIntensity(combatIntensity(world.director));
  *               audio.handleFx(fx)      // the same drained FxEvent array the renderer receives
- *   run start / end: audio.startAmbience() / audio.stopAmbience();
+ *   run start / end: audio.prepareForRun(); audio.startAmbience() / audio.stopAmbience();
  *   page hidden / shown: audio.suspend() / audio.resume();   settings changed: audio.applySettings(s);
  *   menus: audio.playUi('ui_click' | 'ui_back' | 'ui_open').
  */
@@ -48,9 +48,13 @@ const STACK_WINDOW = 0.03;
 const STACK_MAX = 2;
 /** Level of a stacked repeat relative to the first. */
 const STACK_GAIN = 0.6;
-/** Bake slicing: work per slice and pause between slices (ms). */
+/** Bake slicing: work per slice and pause between slices (ms), during play and behind menus. */
 const BAKE_BUDGET_MS = 4;
 const BAKE_GAP_MS = 8;
+const MENU_BAKE_BUDGET_MS = 10;
+const MENU_BAKE_GAP_MS = 6;
+/** Retries (ms after the state change) to resume a context the OS suspended or interrupted. */
+const RECOVER_DELAYS_MS: readonly number[] = [250, 1000, 3000];
 
 export class AudioEngine implements FxConsumer, FxSink {
   private settings: Settings;
@@ -59,26 +63,36 @@ export class AudioEngine implements FxConsumer, FxSink {
   private pool: ChannelPool | null = null;
   private ambienceCtl: Ambience | null = null;
   private readonly scheduler: BakeScheduler;
+  private readonly bakeOpts: { budgetMs: number; gapMs: number; now(): number; defer(fn: () => void, ms: number): void };
   private readonly bank: SoundBank;
   private readonly limiter: VoiceLimiter<Channel>;
   private readonly listener: Vec2 = { x: 0, y: 0 };
   private readonly spatial: SpatialResult = { pan: 0, gain: 1 };
   private readonly lastVariation = new Map<BankId, number>();
-  private readonly rng = new Noise((Date.now() ^ 0x5bd1e995) >>> 0);
+  /** Per-play variation (pitch / volume jitter, variant choice). Presentation-only randomness. */
+  private readonly rng: Noise;
   private appSuspended = false;
   private ambienceWanted = false;
   private intensity = 0;
   private disposed = false;
+  private recoverTimer: ReturnType<typeof setTimeout> | null = null;
+  private recoverAttempt = 0;
 
-  constructor(settings: Settings) {
+  /**
+   * @param opts.seed seeds the per-play variation RNG (tests pin it; the game uses the wall clock so
+   *   repeated sessions do not sound identical).
+   */
+  constructor(settings: Settings, opts: { seed?: number } = {}) {
     this.settings = settings;
+    this.rng = new Noise((opts.seed ?? (Date.now() ^ 0x5bd1e995)) >>> 0);
     const browser = typeof window !== 'undefined' && typeof setTimeout === 'function';
-    this.scheduler = new BakeScheduler({
+    this.bakeOpts = {
       budgetMs: BAKE_BUDGET_MS,
       gapMs: BAKE_GAP_MS,
       now: () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
       defer: (fn, ms) => { setTimeout(fn, ms); },
-    });
+    };
+    this.scheduler = new BakeScheduler(this.bakeOpts);
     this.bank = new SoundBank(this.scheduler);
     this.bank.onReady = this.onAssetReady;
     this.limiter = new VoiceLimiter<Channel>(GLOBAL_VOICES, this.onSteal);
@@ -91,6 +105,16 @@ export class AudioEngine implements FxConsumer, FxSink {
     return this.ctx !== null && this.ctx.state === 'running' && !this.appSuspended;
   }
 
+  /** AudioContext state for diagnostics ('none' before the first unlock; iOS adds 'interrupted'). */
+  get contextState(): string {
+    return this.ctx ? this.ctx.state : 'none';
+  }
+
+  /** Sounds still waiting to be synthesised or converted (0 = nothing can stall a frame). */
+  get pendingBakes(): number {
+    return this.scheduler.pending + this.bank.unconverted;
+  }
+
   /**
    * Create/resume the AudioContext and play a silent buffer. Call from user gestures (iOS requires
    * it); idempotent and cheap, so calling it on every gesture also recovers from interruptions.
@@ -101,6 +125,7 @@ export class AudioEngine implements FxConsumer, FxSink {
       const ctx = createAudioContext();
       if (!ctx) return;
       this.ctx = ctx;
+      ctx.onstatechange = this.onStateChange;
       preferAmbientSession();
       this.mixer = new Mixer(ctx, this.settings);
       this.pool = new ChannelPool(ctx, this.mixer.sfx, GLOBAL_VOICES + SPARE_CHANNELS);
@@ -161,6 +186,31 @@ export class AudioEngine implements FxConsumer, FxSink {
     this.scheduler.flushAll();
   }
 
+  /**
+   * Background bake pace: 'menu' (title / results: larger slices, the menu backdrop renders at
+   * 30 fps and can spare the time, so baking finishes early) or 'play' (small slices). Read by the
+   * scheduler at every slice.
+   */
+  setBakePace(pace: 'menu' | 'play'): void {
+    this.bakeOpts.budgetMs = pace === 'menu' ? MENU_BAKE_BUDGET_MS : BAKE_BUDGET_MS;
+    this.bakeOpts.gapMs = pace === 'menu' ? MENU_BAKE_GAP_MS : BAKE_GAP_MS;
+  }
+
+  /**
+   * Call when a run starts (inside the screen transition). Background baking starts at boot and is
+   * normally done long before (≈ 0.5 s of CPU on a desktop core, in 10 ms slices on the title), so this is free; if
+   * the player started within those seconds, the rest is finished here in one go instead of as
+   * background slices and synchronous first-play renders (up to ~50 ms each) during the fight.
+   * Returns the milliseconds spent.
+   */
+  prepareForRun(): number {
+    if (this.disposed || this.pendingBakes === 0) return 0;
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.bakeAllNow();
+    while (this.bank.convertNext()) { /* convert the rest now that a context may exist */ }
+    return (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
+  }
+
   /** Listener (player) position in world units; positioned sounds pan and attenuate relative to it. */
   setListener(worldPos: Vec2): void {
     this.listener.x = worldPos.x;
@@ -187,6 +237,8 @@ export class AudioEngine implements FxConsumer, FxSink {
     this.appSuspended = false;
     this.scheduler.resume();
     if (this.ctx) resumeContext(this.ctx);
+    this.recoverAttempt = 0;
+    this.scheduleRecover();
   }
 
   /** Combat intensity 0..1 (see policy/intensity.ts): fades the ritual drum in and out. */
@@ -213,6 +265,8 @@ export class AudioEngine implements FxConsumer, FxSink {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.cancelRecover();
+    if (this.ctx) this.ctx.onstatechange = null;
     this.scheduler.clear();
     this.ambienceCtl?.dispose();
     this.limiter.clear();
@@ -223,6 +277,41 @@ export class AudioEngine implements FxConsumer, FxSink {
     if (ctx) {
       try { void ctx.close().catch(() => undefined); } catch { /* already closed */ }
     }
+  }
+
+  /**
+   * iOS interruptions (phone call, Siri, alarm, another app taking the audio session) move the context
+   * to 'interrupted' and, when they end, either back to 'running' (WebKit resumes by itself) or to
+   * 'suspended'. Whenever the context leaves 'running' while the game wants sound, a few delayed
+   * resume() attempts follow; resume() is allowed outside a gesture once the context has been started
+   * by one, but may stay pending until the interruption ends. Every later gesture also re-runs
+   * unlock() (Game wires onEveryGesture), which covers the cases WebKit refuses here.
+   */
+  private readonly onStateChange = (): void => {
+    const ctx = this.ctx;
+    if (!ctx || this.disposed) return;
+    if (ctx.state === 'running') { this.cancelRecover(); this.recoverAttempt = 0; return; }
+    if (!this.appSuspended && ctx.state !== 'closed') this.scheduleRecover();
+  };
+
+  private scheduleRecover(): void {
+    const ctx = this.ctx;
+    if (!ctx || this.disposed || this.appSuspended || ctx.state === 'running' || ctx.state === 'closed') return;
+    if (this.recoverTimer !== null || this.recoverAttempt >= RECOVER_DELAYS_MS.length) return;
+    if (typeof setTimeout !== 'function') return;
+    this.recoverTimer = setTimeout(() => {
+      this.recoverTimer = null;
+      this.recoverAttempt++;
+      const c = this.ctx;
+      if (!c || this.disposed || this.appSuspended || c.state === 'running') return;
+      resumeContext(c);
+      this.scheduleRecover();
+    }, RECOVER_DELAYS_MS[this.recoverAttempt]);
+  }
+
+  private cancelRecover(): void {
+    if (this.recoverTimer !== null) clearTimeout(this.recoverTimer);
+    this.recoverTimer = null;
   }
 
   private readonly onSteal = (channel: Channel): void => {

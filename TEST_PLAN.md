@@ -47,28 +47,36 @@ Single test file: `npx vitest run tests/<file>.test.ts`.
 - **Attack tokens.** In wave 9, never more than 3 melee attackers and 2 casts active at once (sampled every step).
 - **I-frames.** A scripted dodge through a Knight cleave takes 0 damage. The same timing without the dodge takes the full hit.
 - **Buffer.** An attack pressed 0.15 s before a swing ends starts on the first eligible frame; one pressed 0.25 s before is dropped.
-- **Determinism.** Two runs with the same seed and input script produce identical entity state hashes at t = 60 s.
+- **Determinism.** Two runs with the same seed and input script produce identical entity state hashes at t = 60 s (`tests/sim-acceptance.test.ts`, criterion 11: identical hashes every 10 s over 75 s, a different seed differs, and stepping another world in between every step changes nothing).
+- **Run recording.** A finished run is persisted on the frame it ends, before the results delay (`tests/integration.test.ts`).
 - **Waves.** A scripted Ascendant bot clears waves 1–10. A Hollow idle bot is defeated in wave 1–2 (proves enemies threaten).
 
-### 2.3 Simulation harness (headless, `scripts/`)
+### 2.3 Simulation harness (headless, `tests/balance/`, `npm run sim`)
 
 | Suite | Method | Pass criterion |
 |---|---|---|
-| TTK | Bot holds Grave Cleave vs each enemy, 200 seeds per tier | Median within ±10 % of GAME_BALANCE.md §5 |
-| Survival | Hollow bot with no dodges vs 3 husks | Median time to die 18 s ±20 % |
+| TTK | Bot holds Grave Cleave vs each enemy (cold / hot Rage), 160 trials per cell per tier | Mean within ±10 % of GAME_BALANCE.md §5 |
+| Survival | Hollow bot with no dodges or flasks vs 3 husks | Median time to die 10.8 s ±20 % (GAME_BALANCE.md §6, after balance pass 1) |
+| Full labs | 3 tiers × naive / skilled bots × 32 seeds, 10 waves | Tier feel targets in GAME_BALANCE.md §10 |
 | Loot | 1 000 simulated players over the §8.5 activity profiles | P10/P50/P90 within ±15 % of §8.6; pity triggers on < 12 % of Legendaries |
 | XP | Pacing model against the §7 table | Cumulative hours at Lv 15/40/60 within ±10 % |
 | Sim cost | 60 enemies plus projectiles, 10 000 steps | Mean step ≤ 1.0 ms on the CI runner (headroom for an iPhone at 60 Hz) |
 
-The harness writes a JSON report to `scripts/out/`. Each milestone report summary is appended to STATUS.md by the lead.
+The harness writes `docs/SIM_REPORT.md` (date, seeds, per-wave tables, verdicts; `SIM_OUT=-` writes nothing) and prints a summary. Overrides: `SIM_SEEDS`, `SIM_TIERS`, `SIM_BOTS`, `SIM_TTK_TRIALS`, `SIM_PATCH` (try enemy numbers without editing content). Loot and XP suites are planned for M2. Each milestone report summary is appended to STATUS.md by the lead.
 
-### 2.4 Smoke test (`npm run smoke`, Playwright, headless Chromium, landscape 844 × 390)
+### 2.4 Smoke test (`npm run smoke`, Playwright, headless Chromium)
 
-1. Boot the built app; no console errors or failed requests.
-2. Title → Hollow tier → wave 1 starts within 5 s.
-3. Scripted input for 10 s: move, attack, ability, dodge, flask. The kill counter is > 0.
-4. Pause, open settings, toggle damage numbers, resume.
-5. Screenshots: title, wave 1, results (stored as artefacts).
+Serves `dist/` with `vite preview` on port 5180 (`--build` rebuilds first); every page is opened with `?noGovernor`.
+
+1. **iPhone landscape (852 × 393 pt, touch, 3×).** Title → The Hollow: a real fight driven by CDP multi-touch (joystick, held attack, ability taps, Earthsplitter drag-aim, dodge, flask) until wave 1 is cleared and every ability was used. Asserts damage, kills, wave progress, movement health, HUD / controls separation, the flask's unusable state at full life, banners in the top 30 % of the screen, the floor-bake cache, frame pacing, no console errors.
+2. Pause → quit → The Ascendant: enemies die much faster. Forced WebGL context loss → the run pauses; restore → the floor is re-baked (luminance check).
+3. `?startWave=4` Hollow run: the Revenant walks up without attacking until the Grave Knight's heavy telegraph is filmed, then stands idle and falls → results screen with all M1 fields.
+4. Offline relaunch (context offline) → title served entirely by the service worker → a run starts.
+5. **Desktop (1280 × 720).** WASD + mouse + held click, Q/E/R, Space, F, Esc pause / resume; stubbed gamepad: a dodge tapped inside a hit-stop is kept, an A held through the pause menu does not attack; sandbox elites → defeat → results → records persisted.
+
+Short moments (a wind-up, a sweep, a spin, a fissure) are filmed through an in-page "moment freezer" (scripts/smoke/probe.mjs): after every simulation step it checks the wanted moments and, when one happens, holds the simulation with the game's own hit-stop until the screenshot is taken. Software WebGL renders ~4 fps, so without it a screenshot lands too late.
+
+Screenshots (`test-results/smoke/`): mobile-01-title, 02-hollow-fight-closeup (wave 1, else 2), 03-mid-swing, 04-enemy-telegraph, 05-earthsplitter-aim, 06-fissure, 07-leap, 08-reaping-gale, 09-pause, 10-ascendant-swing, 11-ascendant-fight, 12-banner-combat, 13-knight-heavy-telegraph, 14-results, 15-context-restored; desktop-01-title, 02-combat, 03-pause, 04-defeat, 05-results.
 
 ## 3. Manual
 

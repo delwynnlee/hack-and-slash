@@ -546,6 +546,55 @@ describe('Earthsplitter', () => {
     expect(p.action?.spec.id).toBe('combat.stagger');
     const fx = run(w, 0.3);
     expect(fxOfType(fx, 'impact').filter((f) => f.style === 'fissure').length).toBe(3);
+    // Erupted before the interrupt: the cost stays spent.
+    expect(p.resource!.current).toBeLessThan(100 - 35 + 1);
+  });
+
+  it('a slam interrupted before the eruption refunds its 35 Rage (the cooldown keeps running)', () => {
+    const { w, p } = setup();
+    setRage(w, p, 50);
+    step(w, press(2, { x: 1, y: 0 }));
+    expect(p.resource!.current).toBeCloseTo(15, 9);
+    run(w, 0.1);
+    dealDamage(w, null, p, spec({ base: { physical: 1 }, stagger: 999 }));
+    expect(p.action?.spec.id).toBe('combat.stagger');
+    expect(activeFissureCount(p)).toBe(0);
+    expect(p.resource!.current).toBeGreaterThanOrEqual(50 - 1e-6);
+    expect(p.player!.slots[2]!.cooldown).toBeGreaterThan(8);
+    const fx = run(w, 0.6);
+    expect(fxOfType(fx, 'impact').filter((f) => f.style === 'fissure')).toHaveLength(0);
+  });
+});
+
+describe('swing fx', () => {
+  it('Rising Sweep sweeps right → left of the character (sweepDir -1), Return Sweep back (+1), slam has none', () => {
+    const { w } = setup();
+    const fx = run(w, 1.8, () => input({ attackHeld: true }));
+    const swings = fxOfType(fx, 'swing').filter((f) => f.style === 'sweep' || f.style === 'overhead');
+    expect(swings.length).toBeGreaterThanOrEqual(3);
+    expect(swings[0]).toMatchObject({ style: 'sweep', sweepDir: -1 });
+    expect(swings[1]).toMatchObject({ style: 'sweep', sweepDir: 1 });
+    expect(swings[2].style).toBe('overhead');
+    expect(swings[2].sweepDir).toBeUndefined();
+  });
+
+  it('Reaping Gale spins with increasing angle (sweepDir +1)', () => {
+    const { w, p } = setup();
+    setRage(w, p, 50);
+    const fx = run(w, 0.5, () => (w.time === 0 ? press(1) : input()));
+    const spins = fxOfType(fx, 'swing').filter((f) => f.style === 'spin');
+    expect(spins.length).toBeGreaterThan(0);
+    for (const s of spins) expect(s.sweepDir).toBe(1);
+  });
+
+  it('damage numbers carry the entity they belong to', () => {
+    const { w, p } = setup();
+    const t = enemy(w, 17.5, 16);
+    const fx = run(w, 0.6, () => input({ attackHeld: true }));
+    const texts = fxOfType(fx, 'text');
+    expect(texts.length).toBeGreaterThan(0);
+    for (const x of texts) expect(x.entityId).toBe(t.id);
+    void p;
   });
 });
 

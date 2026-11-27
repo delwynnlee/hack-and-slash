@@ -13,8 +13,13 @@ export const ISO_RY = ISO_Y * Math.SQRT2;
 /** Procedural textures are painted at this many texture pixels per logical point (zoom 1). */
 export const PAINT_SCALE = 2;
 
-/** Number of 64-point tile diamonds that span the long screen axis (landscape phone framing). */
-export const TILES_ACROSS = 17.5;
+/**
+ * Number of 64-point tile diamonds that span the long screen axis (landscape phone framing).
+ * 16 gives zoom ≈ 0.83 on an 852 × 393 pt iPhone: the standing Revenant measures ~54 pt from boots
+ * to hood in the browser (creative brief: 45–55 pt; 13 drew ~67 pt, 14.5 ~60 pt), ~42 pt in a
+ * crouched swing, and the view reaches ~11 u to either side, so a caster 8–9 u away stays on screen.
+ */
+export const TILES_ACROSS = 16;
 export const ZOOM_MIN = 0.45;
 export const ZOOM_MAX = 2.4;
 

@@ -17,6 +17,7 @@ import { ISO_RX, ISO_X, ISO_Y } from '../constants';
 import type { Emitters } from '../fx/Emitters';
 import type { LightBuffer } from '../lighting/Lighting';
 import type { TextureBank } from '../paint/bank';
+import { floorBakeKey } from './bakeKey';
 
 const CHUNK = 512;
 
@@ -40,6 +41,10 @@ export class MapView {
   private walls: Wall[] = [];
   private props: Prop[] = [];
   private lights: MapLight[] = [];
+  /** Content key of the baked floor chunks (reused while a new map draws the same floor). */
+  private floorKey = '';
+  /** Number of floor bakes performed (diagnostics / tests of the cache). */
+  floorBakes = 0;
   ritualCenters: { x: number; y: number; r: number }[] = [];
 
   constructor(private readonly bank: TextureBank, private readonly sorted: Container, private readonly emissive: Container) {}
@@ -62,9 +67,23 @@ export class MapView {
     return m.solid[y * m.width + x] === 1;
   }
 
+  /**
+   * Forget the cached floor so the next bake() repaints it. Needed after a WebGL context loss: the
+   * chunk RenderTextures survive as objects but their GPU contents are gone (they would draw black).
+   */
+  invalidateFloor(): void {
+    this.floorKey = '';
+  }
+
   bake(map: MapData, renderer: Renderer, floorResolution: number): void {
-    this.clear();
-    this.bakeFloor(map, renderer, floorResolution);
+    const key = floorBakeKey(map, floorResolution);
+    this.clearLevel();
+    if (key !== this.floorKey || this.chunks.length === 0) {
+      this.clearFloor();
+      this.bakeFloor(map, renderer, floorResolution);
+      this.floorKey = key;
+      this.floorBakes++;
+    }
     this.buildWalls(map);
     this.buildProps(map);
     for (const l of map.lights) this.lights.push({ def: l, ix: (l.pos.x - l.pos.y) * ISO_X, iy: (l.pos.x + l.pos.y) * ISO_Y, phase: hash(Math.round(l.pos.x * 10), Math.round(l.pos.y * 10)) % 1000 / 159 });
@@ -336,14 +355,24 @@ export class MapView {
     return out;
   }
 
-  clear(): void {
-    for (const c of this.chunks) { c.sprite.destroy(); c.rt.destroy(true); }
+  /** Walls, props and lights (rebuilt on every bake; cheap). */
+  private clearLevel(): void {
     for (const w of this.walls) w.sprite.destroy();
     for (const p of this.props) { p.sprite?.destroy(); for (const f of p.flames) f.sprite.destroy(); p.glow?.destroy(); }
-    this.chunks = [];
     this.walls = [];
     this.props = [];
     this.lights = [];
+  }
+
+  private clearFloor(): void {
+    for (const c of this.chunks) { c.sprite.destroy(); c.rt.destroy(true); }
+    this.chunks = [];
     this.ritualCenters = [];
+    this.floorKey = '';
+  }
+
+  clear(): void {
+    this.clearLevel();
+    this.clearFloor();
   }
 }

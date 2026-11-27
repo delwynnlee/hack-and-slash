@@ -103,11 +103,28 @@ export function strikeAll(
   return landed;
 }
 
-/** Emit a weapon-swing ribbon. */
+/**
+ * Sweep direction of a swing ribbon (FxEvent 'swing'.sweepDir). 1 = the blade travels toward
+ * increasing world angle (clockwise on screen: right → left in front of a Revenant facing the
+ * camera, i.e. from the character's left to its right); -1 = the opposite. Matches the rig: the
+ * weapon azimuth of `attack1` (Rising Sweep) runs from the right (+) to the left (−) side, so
+ * world angle decreases; `attack2` (Return Sweep) runs back; the 'spin' yaw increases.
+ */
+export type SweepDir = 1 | -1;
+export const SWEEP_RISING: SweepDir = -1;
+export const SWEEP_RETURN: SweepDir = 1;
+export const SWEEP_SPIN: SweepDir = 1;
+
+/** Emit a weapon-swing ribbon. `sweepDir` is set for lateral sweeps and spins (not overheads/thrusts). */
 export function emitSwing(
   w: WorldLike, caster: Entity, style: Extract<FxEvent, { type: 'swing' }>['style'], facing: number, halfAngle: number, radius: number,
+  sweepDir?: SweepDir,
 ): void {
-  w.emitFx({ type: 'swing', ownerId: caster.id, pos: { x: caster.pos.x, y: caster.pos.y }, facing, halfAngle, radius, style });
+  const fx: Extract<FxEvent, { type: 'swing' }> = {
+    type: 'swing', ownerId: caster.id, pos: { x: caster.pos.x, y: caster.pos.y }, facing, halfAngle, radius, style,
+  };
+  if (sweepDir !== undefined) fx.sweepDir = sweepDir;
+  w.emitFx(fx);
 }
 
 /** Emit a positioned sound effect at the caster. */

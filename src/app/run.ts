@@ -15,11 +15,22 @@ export function randomSeed(): number {
   return Math.floor(Math.random() * 0x100000000) >>> 0;
 }
 
-/** New laboratory world: arena map, player at its spawn, training dummy, wave 1 intro. */
-export function createLabWorld(tier: PowerTierId, seed: number = randomSeed()): World {
+/** New laboratory world: arena map, player at its spawn, training dummy, intro to wave `startWave` (1). */
+export function createLabWorld(tier: PowerTierId, seed: number = randomSeed(), startWave?: number): World {
   const world = new World(createArenaMap(), seed);
-  startLab(world, { tier, seed });
+  startLab(world, startWave === undefined ? { tier, seed } : { tier, seed, startWave });
   return world;
+}
+
+/**
+ * Debug / automated-test hook: `?startWave=N` (2–10) makes laboratory runs open on wave N (the smoke
+ * test films the wave-4 Grave Knight fight this way). Such runs are not written to the records.
+ */
+export function startWaveFromQuery(search: string): number | undefined {
+  const m = /[?&]startWave=(\d+)(?:&|$)/.exec(search);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  return Number.isInteger(n) && n >= 2 && n <= 10 ? n : undefined;
 }
 
 /** Arena world with no player and no director: the animated backdrop behind the title screen. */
@@ -28,6 +39,30 @@ export function createBackdropWorld(): World {
 }
 
 export const isRunOver = (d: Pick<DirectorState, 'phase'>): boolean => d.phase === 'victory' || d.phase === 'defeat';
+
+/**
+ * Run-end sequencing for the shell. The run is recorded on the very first frame it is over ('record'),
+ * so pausing, quitting, restarting or the app being killed during the victory / defeat banner never
+ * drops it; the results screen follows `delayMs` later ('results').
+ */
+export class RunEndTracker {
+  private endedAt = -1;
+  constructor(private readonly delayMs: number) {}
+
+  reset(): void { this.endedAt = -1; }
+
+  /** True once the run has ended (and was reported as 'record'). */
+  get ended(): boolean { return this.endedAt >= 0; }
+
+  update(d: Pick<DirectorState, 'phase'>, now: number): 'record' | 'results' | null {
+    if (!isRunOver(d)) return null;
+    if (this.endedAt < 0) {
+      this.endedAt = now;
+      return 'record';
+    }
+    return now - this.endedAt >= this.delayMs ? 'results' : null;
+  }
+}
 
 /** Record input for persist/records from a finished run. */
 export function runRecord(world: WorldLike, tier: PowerTierId): RunRecordInput {

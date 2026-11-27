@@ -4,7 +4,7 @@
  *
  *  - The view is COPIED into an internal snapshot (the shell may reuse its object); the snapshot is
  *    also the input layer's source of truth for slot aim kinds, ranges and ability ids.
- *  - Discrete changes (icon, usable, charges, cooldown finished) are written immediately; continuous
+ *  - Discrete changes (icon, usable, charges, cooldown finished, flask usable) are written immediately; continuous
  *    ones (sweeps, fill arcs, seconds text) at most every CONTROLS_THROTTLE_MS. Each sink diffs again,
  *    so unchanged properties never touch the DOM.
  *  - While the controls are hidden nothing is written; the next visible update re-applies everything.
@@ -49,7 +49,7 @@ export function createControlsSnapshot(): ControlsView {
   return {
     slots: [makeSlot(), makeSlot(), makeSlot()],
     dodge: { charges: 0, max: 0, rechargeFrac: 0 },
-    potion: { charges: 0, max: 0, fill: 0 },
+    potion: { charges: 0, max: 0, fill: 0, usable: true },
     resourceFrac: 0,
   };
 }
@@ -89,6 +89,7 @@ export class ControlsPresenter {
     snap.potion.charges = view.potion.charges;
     snap.potion.max = view.potion.max;
     snap.potion.fill = view.potion.fill;
+    snap.potion.usable = view.potion.usable ?? view.potion.charges >= 1;
     snap.resourceFrac = view.resourceFrac;
     this.hasView = true;
     if (!visible) { this.stale = true; return; }
@@ -164,6 +165,8 @@ export class ControlsPresenter {
     const p = snap.potion;
     this.sinks.potion.setBadge(Math.max(0, p.charges));
     this.sinks.potion.setFlag(ButtonFlag.Dim, p.charges <= 0);
+    // Refused presses (full life, no charge, dead) dim the flask like an unusable ability slot.
+    this.sinks.potion.setFlag(ButtonFlag.Unusable, p.usable === false);
     if (due || p.charges >= p.max) this.sinks.potion.setRim(p.charges < p.max ? p.fill : 0);
   }
 }

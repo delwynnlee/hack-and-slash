@@ -1,41 +1,55 @@
 import { defineConfig, type Plugin } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { serviceWorkerSource } from './src/app/serviceWorkerSource.ts';
+
+/** Every file under `dir` (recursively) as a posix path relative to it; dotfiles are skipped. */
+function listFiles(dir: string, rel = ''): string[] {
+  const out: string[] = [];
+  for (const ent of readdirSync(path.join(dir, rel), { withFileTypes: true })) {
+    if (ent.name.startsWith('.')) continue;
+    const child = rel ? `${rel}/${ent.name}` : ent.name;
+    if (ent.isDirectory()) out.push(...listFiles(dir, child));
+    else if (ent.isFile()) out.push(child);
+  }
+  return out;
+}
 
 /**
- * Generates a precaching service worker (dist/sw.js) listing every emitted asset.
- * Cache name is derived from the asset list hash so each build invalidates the old cache.
+ * Generates the precaching service worker (dist/sw.js; strategy documented in
+ * src/app/serviceWorkerSource.ts). The precache list is every emitted file (index.html, hashed
+ * chunks and CSS) plus everything in public/ (manifest, every icon incl. apple-touch-icon and
+ * favicon.svg). The cache version hashes the CONTENT of all of them, so any change — code, HTML,
+ * an icon — produces a new worker, and an unchanged build produces the same one.
  */
 function serviceWorkerPlugin(): Plugin {
+  let publicDir = '';
   return {
     name: 'hc-service-worker',
     apply: 'build',
-    generateBundle(_opts, bundle) {
-      const files = Object.keys(bundle).filter((f) => !f.endsWith('.map'));
-      const assets = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', ...files.map((f) => './' + f)];
-      const version = createHash('sha256').update(assets.join('|') + Object.values(bundle).map((b: any) => (b.code ?? '').length).join(',')).digest('hex').slice(0, 12);
-      const sw = `/* Hollow Covenant service worker — generated at build */
-const CACHE = 'hc-${version}';
-const ASSETS = ${JSON.stringify(Array.from(new Set(assets)))};
-self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
-});
-self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('hc-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
-});
-self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET') return;
-  const url = new URL(e.request.url);
-  if (url.origin !== self.location.origin) return;
-  e.respondWith(
-    caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request).then((res) => {
-      if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
-      return res;
-    }).catch(() => caches.match('./index.html')))
-  );
-});
-`;
-      this.emitFile({ type: 'asset', fileName: 'sw.js', source: sw });
+    enforce: 'post',
+    configResolved(config) { publicDir = config.publicDir; },
+    generateBundle: {
+      order: 'post',
+      handler(_opts, bundle) {
+        const hash = createHash('sha256');
+        const emitted = Object.keys(bundle).filter((f) => !f.endsWith('.map') && f !== 'sw.js').sort();
+        for (const f of emitted) {
+          const out = bundle[f];
+          hash.update(f);
+          hash.update(out.type === 'chunk' ? out.code : out.source);
+        }
+        const pub = publicDir && existsSync(publicDir) ? listFiles(publicDir).sort() : [];
+        for (const f of pub) {
+          hash.update(f);
+          hash.update(readFileSync(path.join(publicDir, f)));
+        }
+        const assets = ['./', './index.html', ...pub.map((f) => `./${f}`), ...emitted.map((f) => `./${f}`)];
+        const version = hash.digest('hex').slice(0, 12);
+        this.emitFile({ type: 'asset', fileName: 'sw.js', source: serviceWorkerSource({ cacheName: `hc-${version}`, assets }) });
+      },
     },
   };
 }

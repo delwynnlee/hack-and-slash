@@ -8,7 +8,7 @@ import type { DamageType, Entity, FxEvent, RigId, StatusId } from '../../sim/typ
 import type { World } from '../../sim/world';
 import { COL } from '../art/palette';
 import type { Camera } from '../camera';
-import { ISO_X, ISO_Y } from '../constants';
+import { CHAR_SCALE, ISO_X, ISO_Y } from '../constants';
 import type { EntityLayer } from '../entities/EntityLayer';
 import type { LightBuffer } from '../lighting/Lighting';
 import type { DamageNumbers } from './DamageNumbers';
@@ -65,7 +65,7 @@ export class FxDirector {
         case 'swing': this.swing(ev, world); break;
         case 'impact': this.impact(ev); break;
         case 'shake': this.camera.addTrauma(ev.intensity, ev.duration); break;
-        case 'text': this.numbers.spawn(ev.kind, ev.text, ev.pos.x, ev.pos.y, 2.45, ev.color, this.emit.rng.next()); break;
+        case 'text': this.text(ev, world); break;
         case 'death': this.death(ev); break;
         case 'spawn': this.spawn(ev, simTime); break;
         case 'status': this.status(ev, world); break;
@@ -86,6 +86,30 @@ export class FxDirector {
         default: break; // sfx, haptic, announce are handled by audio / UI.
       }
     }
+  }
+
+  /**
+   * Floating text anchored at the struck entity's head (FxEvent text.entityId; falls back to the
+   * entity standing at the event position, then to the position at a generic head height).
+   */
+  private text(ev: Extract<FxEvent, { type: 'text' }>, world: World | null): void {
+    let e: Entity | undefined = ev.entityId != null ? world?.get(ev.entityId) : undefined;
+    if (!e && world) {
+      let best = 0.3;
+      for (const c of world.entities) {
+        if (c.vis.rig === 'none' || c.vis.rig === 'projectile' || c.kind === 'prop') continue;
+        const d = Math.hypot(c.pos.x - ev.pos.x, c.pos.y - ev.pos.y);
+        if (d < best) { best = d; e = c; }
+      }
+    }
+    let x = ev.pos.x, y = ev.pos.y, z = 2.2;
+    if (e) {
+      const v = this.entities.view(e.id);
+      if (v) { x = v.wx; y = v.wy; }
+      const h = v && v.height > 0 ? v.height : e.vis.rig === 'gorehound' ? 1.2 : 1.8;
+      z = e.z + h * e.vis.scale * CHAR_SCALE + 0.2;
+    }
+    this.numbers.spawn(ev.kind, ev.text, x, y, z, ev.color, this.emit.rng.next(), e ? e.id : -1);
   }
 
   private hit(ev: Extract<FxEvent, { type: 'hit' }>, world: World | null): void {
@@ -143,7 +167,8 @@ export class FxDirector {
       const w = owner?.vis.equipment.weapon;
       color = w === 'ascendant_greatsword' ? 0xff9a40 : w === 'risen_greatsword' ? 0xcfe0ff : owner?.vis.rig === 'revenant' ? 0xe0d4c0 : 0xc8ccd4;
     }
-    const dir = owner?.vis.anim === 'attack2' ? 1 : -1;
+    // Contract: sweepDir 1 = right→left on screen, -1 = left→right; older events fall back to the anim.
+    const dir = ev.sweepDir ?? (owner?.vis.anim === 'attack2' ? 1 : -1);
     this.trails.spawn(ev.style, ev.pos.x, ev.pos.y, ev.facing, ev.halfAngle, ev.radius, color, dir, ev.style === 'overhead' || ev.style === 'spin');
   }
 

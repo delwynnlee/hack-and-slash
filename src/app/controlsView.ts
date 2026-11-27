@@ -1,10 +1,11 @@
 /**
- * Builds the per-frame ControlsView (cooldown sweeps, usability, dodge / potion charges, Rage rim)
+ * Builds the per-frame ControlsView (cooldown sweeps, usability, dodge / potion charges and flask
+ * usability, Rage rim)
  * that the shell pushes into the touch controls, from the Revenant's PlayerState and ability
  * catalogue. The view object is owned and reused: building it never allocates.
  */
 import type { ControlSlotView, ControlsView } from './contracts';
-import { abilityInSlot, slotUsable } from '../sim/player';
+import { abilityInSlot, potionUsable, slotUsable } from '../sim/player';
 import type { Entity } from '../sim/types';
 
 const clamp01 = (v: number): number => (v > 0 ? (v < 1 ? v : 1) : 0);
@@ -17,7 +18,7 @@ export class ControlsViewBuilder {
   readonly view: ControlsView = {
     slots: [emptySlot(), emptySlot(), emptySlot()],
     dodge: { charges: 0, max: 0, rechargeFrac: 0 },
-    potion: { charges: 0, max: 0, fill: 0 },
+    potion: { charges: 0, max: 0, fill: 0, usable: false },
     resourceFrac: 0,
   };
 
@@ -59,9 +60,12 @@ export class ControlsViewBuilder {
       v.potion.charges = st.potionCharges;
       v.potion.max = st.potionMax;
       v.potion.fill = st.potionCharges >= st.potionMax ? 0 : clamp01(st.potionFill);
+      // The sim's own refusal rule (no charge, full life, dead): a press would be rejected outright.
+      v.potion.usable = alive && potionUsable(player);
     } else {
       v.dodge.charges = v.dodge.max = v.dodge.rechargeFrac = 0;
       v.potion.charges = v.potion.max = v.potion.fill = 0;
+      v.potion.usable = false;
     }
     const r = player.resource;
     v.resourceFrac = r && r.max > 0 ? clamp01(r.current / r.max) : 0;

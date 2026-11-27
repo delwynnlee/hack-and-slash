@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Camera, fitZoom, smoothDamp } from '../src/render/camera';
+import { Camera, DEFAULT_SAFE_RECT, fitZoom, motionVelocity, smoothDamp } from '../src/render/camera';
+import { CHAR_SCALE, ISO_Z, TILES_ACROSS } from '../src/render/constants';
 import { depthKey, isoToWorld, isoX, isoY, projectDir, worldAngleToScreen } from '../src/render/iso';
 
 function makeCamera(): Camera {
@@ -47,9 +48,9 @@ describe('iso projection', () => {
 });
 
 describe('Camera', () => {
-  it('frames ~17.5 tile diamonds across a landscape phone', () => {
+  it('frames TILES_ACROSS tile diamonds across a landscape phone', () => {
     const z = fitZoom(852, 393);
-    expect(852 / (64 * z)).toBeCloseTo(17.5, 6);
+    expect(852 / (64 * z)).toBeCloseTo(TILES_ACROSS, 6);
     // Portrait uses the long axis so framing does not collapse.
     expect(fitZoom(393, 852)).toBeCloseTo(z, 10);
     // Clamped on huge displays.
@@ -182,5 +183,178 @@ describe('Camera', () => {
       expect(w.y).toBeGreaterThanOrEqual(b.y0 - 1e-9);
       expect(w.y).toBeLessThanOrEqual(b.y1 + 1e-9);
     }
+  });
+});
+
+/** iPhone 17 Pro landscape in points, as the renderer configures it. */
+function phoneCamera(): Camera {
+  const cam = new Camera();
+  cam.setViewport(852, 393);
+  cam.anchorY = 0.47;
+  return cam;
+}
+
+/** Follow (px, py) for `seconds` at 60 fps, optionally leaning toward a focus point. */
+function settle(cam: Camera, px: number, py: number, seconds: number, focus?: { x: number; y: number }): void {
+  for (let i = 0; i < seconds * 60; i++) cam.follow(px, py, 0, 0, 1 / 60, focus?.x, focus?.y);
+}
+
+/** Largest overhang (world units, per axis) of the visible ground beyond the bounds rectangle. */
+function overhang(cam: Camera, b: { x0: number; y0: number; x1: number; y1: number }): number {
+  let worst = 0;
+  for (const s of [{ x: 0, y: 0 }, { x: 852, y: 0 }, { x: 0, y: 393 }, { x: 852, y: 393 }]) {
+    const w = cam.screenToWorld(s);
+    worst = Math.max(worst, b.x0 - w.x, w.x - b.x1, b.y0 - w.y, w.y - b.y1);
+  }
+  return worst;
+}
+
+describe('Camera framing on a phone (creative notes 1 and 2)', () => {
+  it('draws the standing Revenant within the brief\'s 45-55 pt (boots to hood) at 852 x 393', () => {
+    const cam = phoneCamera();
+    // Rig height 1.9 u; the hood top sits at ~1.75 u of it. CHAR_SCALE applies on top. In the browser
+    // the standing figure (boots included) measures ~4 % more than this estimate: ~54 pt.
+    const hood = 1.75 * CHAR_SCALE * ISO_Z * cam.zoom;
+    expect(hood * 1.04).toBeGreaterThan(45);
+    expect(hood * 1.04).toBeLessThan(56);
+    // Crouched combat poses (~75 % height) stay readable (> 38 pt).
+    expect(hood * 0.75).toBeGreaterThan(38);
+  });
+
+  it('draws the followed point at the anchor (a little above centre)', () => {
+    const cam = phoneCamera();
+    cam.snapTo(12.3, 7.9);
+    const s = cam.worldToScreen({ x: 12.3, y: 7.9 });
+    expect(s.x).toBeCloseTo(426, 6);
+    expect(s.y).toBeCloseTo(393 * 0.47, 6);
+    const back = cam.screenToWorld({ x: 100, y: 300 });
+    const again = cam.worldToScreen(back);
+    expect(again.x).toBeCloseTo(100, 6);
+    expect(again.y).toBeCloseTo(300, 6);
+  });
+
+  it('keeps a target 8-9 u away on screen by leaning toward it', () => {
+    for (const ang of [0, 0.7, 1.6, 2.4, 3.14, 3.9, 4.7, 5.5]) {
+      const cam = phoneCamera();
+      const p = { x: 30, y: 30 };
+      const f = { x: p.x + Math.cos(ang) * 8.5, y: p.y + Math.sin(ang) * 8.5 };
+      cam.snapTo(p.x, p.y);
+      settle(cam, p.x, p.y, 3, f);
+      const s = cam.worldToScreen(f);
+      expect(s.x, `angle ${ang}`).toBeGreaterThan(0);
+      expect(s.x, `angle ${ang}`).toBeLessThan(852);
+      expect(s.y, `angle ${ang}`).toBeGreaterThan(0);
+      expect(s.y, `angle ${ang}`).toBeLessThan(393);
+      // The player itself stays inside the safe rectangle.
+      const ps = cam.worldToScreen(p);
+      expect(ps.x).toBeGreaterThanOrEqual(852 * DEFAULT_SAFE_RECT.x0 - 1e-6);
+      expect(ps.x).toBeLessThanOrEqual(852 * DEFAULT_SAFE_RECT.x1 + 1e-6);
+      expect(ps.y).toBeGreaterThanOrEqual(393 * DEFAULT_SAFE_RECT.y0 - 1e-6);
+      expect(ps.y).toBeLessThanOrEqual(393 * DEFAULT_SAFE_RECT.y1 + 1e-6);
+    }
+  });
+
+  it('ignores focus points out of range and returns to the player when the focus goes away', () => {
+    const cam = phoneCamera();
+    cam.snapTo(5, 5);
+    settle(cam, 5, 5, 2, { x: 40, y: 40 });
+    expect(Math.hypot(cam.x - 5, cam.y - 5)).toBeLessThan(1e-3);
+    settle(cam, 5, 5, 2, { x: 9, y: 5 });
+    expect(cam.x).toBeGreaterThan(6);
+    settle(cam, 5, 5, 4);
+    expect(Math.hypot(cam.x - 5, cam.y - 5)).toBeLessThan(0.05);
+  });
+
+  it('clamps to the map so off-map void stays within the margin where the player allows it', () => {
+    const b = { x0: 0, y0: 0, x1: 26, y1: 26, margin: 2.2 };
+    // Far from every wall (middle of a 40 x 40 hall) the clamp leaves the camera on the player.
+    const mid = phoneCamera();
+    mid.setBounds({ x0: 0, y0: 0, x1: 40, y1: 40, margin: 2.2 });
+    mid.snapFraming(20, 20);
+    expect(mid.x).toBeCloseTo(20, 6);
+    expect(mid.y).toBeCloseTo(20, 6);
+    // In the middle of the 26 x 26 courtyard (narrower than the view along one diagonal) the camera
+    // centres on the courtyard and the player stays near the anchor.
+    const court = phoneCamera();
+    court.setBounds(b);
+    court.snapFraming(13, 13);
+    expect(Math.hypot(court.x - 13, court.y - 13)).toBeLessThan(0.75);
+    // Spawn against the south wall: void shrinks compared with an unclamped follow.
+    const free = phoneCamera();
+    free.snapTo(13, 23);
+    const clamped = phoneCamera();
+    clamped.setBounds(b);
+    clamped.snapFraming(13, 23);
+    expect(overhang(clamped, b)).toBeLessThan(overhang(free, b) - 2);
+    // ...without pushing the player under the thumb controls.
+    const ps = clamped.worldToScreen({ x: 13, y: 23 });
+    expect(ps.x).toBeGreaterThanOrEqual(852 * DEFAULT_SAFE_RECT.x0 - 1e-6);
+    expect(ps.y).toBeLessThanOrEqual(393 * DEFAULT_SAFE_RECT.y1 + 1e-6);
+    // Following keeps the same framing once settled.
+    settle(clamped, 13, 23, 3);
+    const ps2 = clamped.worldToScreen({ x: 13, y: 23 });
+    expect(ps2.x).toBeCloseTo(ps.x, 1);
+    expect(ps2.y).toBeCloseTo(ps.y, 1);
+  });
+
+  it('never lets the followed point leave the safe rectangle, even mid-sprint', () => {
+    const cam = phoneCamera();
+    cam.setBounds({ x0: 0, y0: 0, x1: 26, y1: 26, margin: 2.2 });
+    cam.snapFraming(13, 13);
+    let x = 13;
+    for (let i = 0; i < 180; i++) {
+      x = Math.min(24, x + 9 / 60);
+      cam.follow(x, 13, 9, 0, 1 / 60);
+      const s = cam.worldToScreen({ x, y: 13 });
+      expect(s.x).toBeGreaterThanOrEqual(852 * DEFAULT_SAFE_RECT.x0 - 1e-6);
+      expect(s.x).toBeLessThanOrEqual(852 * DEFAULT_SAFE_RECT.x1 + 1e-6);
+      expect(s.y).toBeGreaterThanOrEqual(393 * DEFAULT_SAFE_RECT.y0 - 1e-6);
+      expect(s.y).toBeLessThanOrEqual(393 * DEFAULT_SAFE_RECT.y1 + 1e-6);
+    }
+  });
+});
+
+describe('camera lead velocity (actual motion, not intended locomotion)', () => {
+  const STEP = 1 / 60;
+  it('a Revenant swinging at moveMult 0.25 leads by its real 1.25 u/s, not the 5 u/s stick intent', () => {
+    const out = { x: 0, y: 0 };
+    // vel (intent) would be 5 u/s; physics moved it 5 × 0.25 / 60 u this step.
+    motionVelocity({ x: 10, y: 10 }, { x: 10 + (5 * 0.25) / 60, y: 10 }, STEP, out);
+    expect(out.x).toBeCloseTo(1.25, 6);
+    expect(out.y).toBe(0);
+  });
+
+  it('a staggered or wall-blocked Revenant (no displacement) gets no lead', () => {
+    const out = { x: 9, y: 9 };
+    motionVelocity({ x: 3, y: 4 }, { x: 3, y: 4 }, STEP, out);
+    expect(out).toEqual({ x: 0, y: 0 });
+  });
+
+  it('teleports (spawn, world swap) are not motion', () => {
+    const out = { x: 0, y: 0 };
+    motionVelocity({ x: 0, y: 0 }, { x: 12, y: 0 }, STEP, out);
+    expect(out).toEqual({ x: 0, y: 0 });
+  });
+
+  it('the camera stays much closer to a swinging player than when it led by the stick intent', () => {
+    // The player creeps at 1.25 u/s (a swing at moveMult 0.25) while the stick asks for 5 u/s.
+    const aheadBy = (leadFromIntent: boolean): number => {
+      const cam = new Camera();
+      cam.setViewport(852, 393);
+      cam.snapFraming(10, 10);
+      const prev = { x: 10, y: 10 }, pos = { x: 10, y: 10 }, v = { x: 0, y: 0 };
+      for (let i = 0; i < 120; i++) {
+        prev.x = pos.x; pos.x += 1.25 / 60;
+        const lead = leadFromIntent ? { x: 5, y: 0 } : motionVelocity(prev, pos, 1 / 60, v);
+        cam.follow(pos.x, pos.y, lead.x, lead.y, 1 / 60);
+      }
+      const centre = cam.screenToWorld({ x: 426, y: 393 * cam.anchorY });
+      return Math.hypot(centre.x - pos.x, centre.y - pos.y);
+    };
+    const actual = aheadBy(false), intent = aheadBy(true);
+    // Lead 0.2 s × 1.25 u/s = 0.25 u (minus spring lag) against 0.2 s × 5 u/s = 1.0 u.
+    expect(actual).toBeLessThan(0.3);
+    expect(intent).toBeGreaterThan(0.7);
+    expect(actual).toBeLessThan(intent * 0.35);
   });
 });

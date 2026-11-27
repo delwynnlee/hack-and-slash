@@ -8,7 +8,9 @@
  *     BEST-EFFORT ONLY: this relies on undocumented WebKit behaviour, gives one fixed tap strength,
  *     may only fire while handling (or shortly after) a user gesture, is silent when the system
  *     "System Haptics" setting is off or in Low Power Mode, and could change in any iOS update.
- *     Never rely on it for gameplay information.
+ *     Never rely on it for gameplay information. The reliable use is Haptics.press(), called
+ *     synchronously from the touch-down handler; the second tap of 'heavy' runs from a timer and
+ *     events from the frame loop run outside any gesture, so both may be dropped on iOS.
  *  3. NullDriver — nothing supported.
  *
  * The hidden switch never takes focus or affects layout: it lives in <head> with display:none,

@@ -68,7 +68,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
     id: 'audio',
     label: 'Audio',
     fields: [
-      slider('masterVolume', 'Master volume', formatPercent),
+      slider('masterVolume', 'Master volume', formatPercent, 'The iPhone\'s silent switch mutes the game'),
       slider('sfxVolume', 'Effects', formatPercent, 'Blows, spells and footfalls'),
       slider('ambienceVolume', 'Ambience', formatPercent, 'Wind, fire and the crypt'),
     ],
@@ -113,7 +113,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
       },
       choice('frameRateCap', 'Frame rate', { 60: '60 fps', 120: '120 fps' }, '120 needs a ProMotion display'),
       { kind: 'toggle', key: 'reducedFlashes', label: 'Reduce flashes', hint: 'Softer hit flashes and no pulsing' },
-      { kind: 'toggle', key: 'showFps', label: 'Show frame rate' },
+      { kind: 'toggle', key: 'showFps', label: 'Show performance stats', hint: 'Frame time, draw calls and memory' },
     ],
   },
 ];

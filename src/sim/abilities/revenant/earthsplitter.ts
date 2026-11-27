@@ -9,7 +9,8 @@
  *
  * Once erupted, the fissure is a world effect owned by the caster (pooled in
  * `entity.data['revenant.fissures']`): it completes even if the slam is interrupted. The fissure
- * stops at the first wall along its path.
+ * stops at the first wall along its path. A slam interrupted BEFORE the eruption refunds its 35
+ * Rage (the cooldown still runs).
  */
 import type { Vec2 } from '../../../core/math';
 import { startAction } from '../../actions';
@@ -159,13 +160,26 @@ export function updateFissures(w: WorldLike, e: Entity): void {
 }
 
 function onMarker(w: WorldLike, self: Entity, id: string, inst: ActionInstance): void {
-  if (id === 'erupt') startFissure(w, self, inst.aim.x, inst.aim.y);
+  if (id !== 'erupt') return;
+  inst.data.erupted = 1;
+  startFissure(w, self, inst.aim.x, inst.aim.y);
+}
+
+/**
+ * A slam broken before the fissure erupts (stagger, stun, death) refunds its Rage cost; the
+ * cooldown keeps running (a refunded cast is not free to spam). The refund is restored directly —
+ * it is not a 'resourceGained' (no gain procs, no resourceGen scaling).
+ */
+function onEnd(_w: WorldLike, self: Entity, inst: ActionInstance, interrupted: boolean): void {
+  if (!interrupted || inst.data.erupted === 1 || !self.alive) return;
+  const r = self.resource;
+  if (r && r.kind === 'rage') r.current = Math.min(r.max, r.current + E.cost);
 }
 
 function activate(w: WorldLike, caster: Entity, ctx: AbilityContext): boolean {
   const l = Math.hypot(ctx.aimDir.x, ctx.aimDir.y);
   const aim = l > 1e-9 ? { x: ctx.aimDir.x / l, y: ctx.aimDir.y / l } : { x: Math.cos(caster.facing), y: Math.sin(caster.facing) };
-  const inst = startAction(w, caster, EARTHSPLITTER_SPEC, { aim, targetId: ctx.targetId, onMarker });
+  const inst = startAction(w, caster, EARTHSPLITTER_SPEC, { aim, targetId: ctx.targetId, onMarker, onEnd });
   if (!inst) return false;
   caster.facing = Math.atan2(aim.y, aim.x);
   emitSfx(w, caster, 'swing_heavy');

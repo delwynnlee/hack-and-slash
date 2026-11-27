@@ -9,7 +9,7 @@
  */
 import './style.css';
 import { Game, type GameRoots } from './app/Game';
-import { registerServiceWorker } from './app/platform';
+import { applyWaitingUpdate, registerServiceWorker } from './app/platform';
 import type { World } from './sim/world';
 
 export interface HcDebugApi {
@@ -42,6 +42,9 @@ function showStartupError(err: unknown): void {
 }
 
 async function start(): Promise<void> {
+  // A service-worker update downloaded during an earlier session is applied now, before the game
+  // loads any lazily imported file: the page reloads once into the new build (the veil stays up).
+  if (await applyWaitingUpdate()) return;
   const roots: GameRoots = { game: root('game'), controls: root('controls'), hud: root('hud'), ui: root('ui') };
   const game = await Game.create(roots);
   window.__hc = {

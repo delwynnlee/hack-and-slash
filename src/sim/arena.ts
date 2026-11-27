@@ -10,3 +10,4 @@ export {
   INTERMISSION_SECONDS, INTRO_SECONDS, MIN_SPAWN_DISTANCE, SPAWN_SPREAD_SECONDS, spawnNearPlayer, startLab, updateDirector,
 } from './arena/director';
 export type { LabOptions } from './arena/director';
+export { inCombatLull, labRunning } from './arena/state';

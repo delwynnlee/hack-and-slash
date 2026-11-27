@@ -58,8 +58,8 @@ Hold: spin; every 0.25 s (÷ attack speed) hits circle r 2.4 for ×0.55, 35 % ch
 ## Enemies (fixed stats — not scaled to player)
 | Enemy | Role | Life | Armor | Speed | Poise | Key behaviour |
 |---|---|---|---|---|---|---|
-| **Husk** | swarmer | 34 | 5 | 2.4 ±15 % | 15 | Rises from ground. Surrounds (takes a ring slot). Claw lunge: wind-up 0.55 s (cone 1.4), 7 dmg, CD 1.6 s. |
-| **Grave Knight** | guardian | 120 | 30 | 1.9 | 90 | Frontal guard (half-angle 70°, −80 %) when not attacking. Slow turn (2.2 rad/s) → flank him. Shield Bash wind-up 0.5 s (cone 1.8) 10 dmg + knock. Overhead Cleave wind-up 1.0 s heavy line 3×1.2, 26 dmg; 0.9 s recovery with guard down. Stagger drops guard 2 s. |
+| **Husk** | swarmer | 34 | 5 | 2.4 ±15 % | 35 | Rises from ground. Surrounds (takes a ring slot). Claw lunge: wind-up 0.45 s (cone 1.4), 12 dmg, CD 1.6 s. Flinches under sweeps; only a poise break (e.g. sweep + sweep + slam) cancels its wind-up. |
+| **Grave Knight** | guardian | 120 | 30 | 1.9 | 90 | Frontal guard (half-angle 70°, −80 %) when not attacking. Slow turn (2.2 rad/s) → flank him. Shield Bash wind-up 0.5 s (cone 1.8) 14 dmg + knock. Overhead Cleave wind-up 1.0 s heavy line 3×1.2, 26 dmg; 0.9 s recovery with guard down. Stagger drops guard 2 s. Shield riposte: for 0.8 s after a blow lands on the raised guard, a ready Bash starts at once against an attacker inside the bash cone (still telegraphed, still needs a melee token). |
 | **Ash Cultist** | caster | 55 | 10 (fire res 50 %) | 2.8 | 25 | Keeps 6–9 u away, strafes, backs off < 4 u. Ember Bolt: 0.7 s cast, projectile 9 u/s, 12 fire, burn 2 s. Ash Ring every ~8 s: circle r 1.8 under player, 1.2 s, 18 fire. |
 | **Gorehound** | charger | 80 | 20 | 3.6 | 40 | Circles at 5–7 u. Charge: wind-up 0.8 s line telegraph, 14 u/s up to 9 u, 18 dmg + knock 9. Hitting a wall/pillar stuns it 1.5 s. Bite 6 dmg in melee. |
 | **Bone Caller** | summoner | 70 | 8 | 2.2 | 20 | Stays behind allies, flees when approached. Every 7 s channels 1.2 s (telegraph circles) raising 2 husks (max 6 summoned alive). Staggering it cancels the channel. |
@@ -70,3 +70,17 @@ Hold: spin; every 0.25 s (÷ attack speed) hits circle r 2.4 for ×0.55, 35 % ch
 ## Waves (combat laboratory)
 1. 3 Husks · 2. 6 Husks · 3. 4 Husks + Ash Cultist · 4. Grave Knight + 3 Husks · 5. 2 Gorehounds + 2 Husks · 6. Bone Caller + 2 Grave Knights + Ash Cultist · 7. 8 Husks + 2 Cultists (elite Husk) · 8. 2 Gorehounds + 2 Cultists + elite Grave Knight · 9. 2 Bone Callers + 2 Knights + 6 Husks · 10. **The Ashen Vigil**: elite Grave Knight captain + 2 Gorehounds + 2 Cultists + Bone Caller + 4 Husks.
 Intro countdown 3 s, intermission 4 s. After wave 10 → victory. Player death → defeat. Results show time, kills, damage dealt/taken, highest hit, potions, dodges.
+
+## Revision log
+Numbers here are authoritative; GAME_BALANCE.md §10 holds the harness evidence (`npm run sim` → docs/SIM_REPORT.md).
+
+| Date | Change (before → after) | Why / evidence |
+|---|---|---|
+| 2026-11-27 | **Husk poise 15 → 35** | Spec intent "light enemies flinch but only lose their wind-up when poise breaks": at 15, every sweep (stagger 15) cancelled the wind-up, so a husk under attack never struck back (Hollow waves 1–2: 0 % life lost, naive and skilled bots). Reverting only this change drops the skilled bot's wave-4 damage from 27 % to 8 %. |
+| 2026-11-27 | **Husk claw damage 7 → 12** | "Every husk is a duel": 8.6 % of Hollow life per claw after armour. Without it: wave-4 skilled damage 17 %. |
+| 2026-11-27 | **Husk claw wind-up 0.55 → 0.45 s** | At (not below) the 0.45 s fairness floor. Without it: 20 %; claw 13–14 at 0.55 s only reaches 22 %. |
+| 2026-11-27 | **Grave Knight Shield Bash damage 10 → 14** | Makes standing in front of the knight costly. Without it: 23 %. |
+| 2026-11-27 | **Grave Knight shield riposte (new, 0.8 s)** | Hitting the raised shield is answered by a telegraphed Bash; flanking or Earthsplitter avoid it ("Flank him, or break it"). Without it: 25 %. |
+| 2026-11-27 | Result (32 seeds per tier × bot) | Hollow: naive dies in waves 4–8 in 28/32 runs and always clears waves 1–2; skilled clears wave 10 in 32/32 and loses 26 % of its life in wave 4. Risen: both bots 32/32. Ascendant: 0 deaths, wave 7 ≤ 9.4 s. TTK 54/54 within ±10 % of GAME_BALANCE.md §5 (recomputed with roll distributions). |
+| 2026-11-27 | Non-numeric: auto-targeting never picks the training dummy while another hostile is within range + 2, acquires nothing between waves unless the player attacks, and forgets a target the moment it dies; damage numbers display whole numbers; an Earthsplitter interrupted before its eruption refunds its 35 Rage (cooldown still runs). | Creative-director notes 5 and 7; integration report. |
+| 2026-11-27 | Non-numeric (integration): the training dummy is auto-targeted only within melee reach (3.5 u, the magnetism range), so a tapped Leap between waves goes 5 u forward instead of flying at the dummy (tap-selecting it still works from anywhere); a run is recorded the moment it ends; gamepad buttons held through a menu do not act until released. | QA findings (targeting, records, gamepad). |

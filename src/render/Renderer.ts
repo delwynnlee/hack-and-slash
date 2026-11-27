@@ -11,16 +11,32 @@
  *   light map        multiply, screen space, reduced resolution
  *   emissive (camera) glows · afterimages · swing ribbons · additive particles · embers
  *   screen           vignette · low-life pulse · health bars · damage numbers · target chevron
+ *
+ * Camera: follows the interpolated player (drawn a little above centre), leans toward the shown
+ * target, and stays within the map bounds (a small overhang of void) without letting the player
+ * drift under the thumb controls. The player carries a warm flickering light and a back-light rim.
+ *
+ * WebGL context loss (iOS drops contexts under memory pressure and after long backgrounding): Pixi
+ * restores the context itself, but RenderTexture contents (the baked floor) are lost, so the floor
+ * is re-baked on the first frame after 'webglcontextrestored'. `onContextLost` lets the shell pause
+ * the run while nothing can be drawn.
+ *
+ * Adaptive resolution: a ResolutionGovernor watches gameplay frame intervals and steps the render
+ * resolution down (×0.85, ×0.7 of the settings' pixel ratio, never below DPR 1) when frames miss
+ * their budget for ~2 s, and back up after ~6 s of headroom. `?noGovernor` in the URL or
+ * localStorage `hc.debug.noGovernor` = '1' pins full resolution (automated tests).
  */
 import { Application, Container, Texture } from 'pixi.js';
 import type { CameraView, FxConsumer, ScreenPoint, Settings } from '../app/contracts';
 import type { Vec2 } from '../core/math';
 import type { FxEvent } from '../sim/types';
 import type { World } from '../sim/world';
+// Shared with the HUD target frame so the ring, chevron and frame always agree on the shown target.
+import { isExplicitTarget, shownTarget } from '../ui/hud/targetRule';
 import { paintFogTexture, paintTrailTexture, paintVignetteTexture } from './art/fx';
 import { bakeTextures } from './art/index';
-import { Camera } from './camera';
-import { EFFECTS_BUDGETS, SIM_STEP } from './constants';
+import { Camera, motionVelocity } from './camera';
+import { EFFECTS_BUDGETS, ISO_Z, SIM_STEP } from './constants';
 import { EntityLayer } from './entities/EntityLayer';
 import type { AimPreview } from './fx/aim';
 import { Atmosphere } from './fx/Atmosphere';
@@ -34,6 +50,7 @@ import { ParticleLayer } from './fx/Particles';
 import { SwingTrails } from './fx/SwingTrails';
 import { TargetMarker } from './fx/TargetMarker';
 import { Telegraphs } from './fx/Telegraphs';
+import { governorDisabledByEnvironment, ResolutionGovernor } from './governor';
 import { Lighting, LightBuffer } from './lighting/Lighting';
 import { MapView, type ViewRect } from './map/MapView';
 import type { TextureBank } from './paint/bank';
@@ -41,6 +58,18 @@ import type { TextureBank } from './paint/bank';
 export type { AimPreview } from './fx/aim';
 
 const DECAL_CAP = { low: 16, medium: 30, high: 48 } as const;
+/** Viewport fraction where the player's feet are framed (a little above centre). */
+const PLAYER_ANCHOR_Y = 0.47;
+/** How far (world units) the view may overhang the map's floor bounds. */
+const MAP_OVERHANG = 2.6;
+/** A world counts as live (gameplay) for this long after its clock last moved (covers hit-stop). */
+const LIVE_GRACE = 0.3;
+
+/** Player-carried light: warm, ~4.6 u, with a subtle torch flicker; plus a small body fill light. */
+const PLAYER_LIGHT = { radius: 4.6, color: 0xffc890, intensity: 0.82 } as const;
+const PLAYER_FILL = { radius: 1.5, color: 0xffe2b8, intensity: 0.5, height: 0.95 } as const;
+
+interface TargetInfo { id: number; x: number; y: number; z: number; radius: number; height: number }
 
 /** Everything that exists only after init(). */
 interface Systems {
@@ -70,6 +99,9 @@ export class Renderer implements CameraView, FxConsumer {
   private world: World | null = null;
   private bakedMap: World['map'] | null = null;
   private bakedRes = 0;
+  private readonly governor = new ResolutionGovernor();
+  private lastWorldTime = Number.NaN;
+  private liveFor = Infinity;
 
   private readonly scene = new Container();
   private readonly floorLayer = new Container();
@@ -92,10 +124,27 @@ export class Renderer implements CameraView, FxConsumer {
   private playerScreen: ScreenPoint = { x: 0, y: 0 };
   private resizeObserver: ResizeObserver | null = null;
   private readonly onWindowResize = (): void => this.resize();
-  private readonly targetInfo = { id: 0, x: 0, y: 0, z: 0, radius: 0.4, height: 1.8 };
+  private readonly targetInfo: TargetInfo = { id: 0, x: 0, y: 0, z: 0, radius: 0.4, height: 1.8 };
+  private readonly leadVel: Vec2 = { x: 0, y: 0 };
+  private contextLost = false;
+  private floorLost = false;
+  private contextRestores = 0;
+  /** Called when the WebGL context is lost (the shell pauses the run). */
+  onContextLost: (() => void) | null = null;
+  private readonly handleContextLost = (): void => {
+    this.contextLost = true;
+    this.onContextLost?.();
+  };
+  private readonly handleContextRestored = (): void => {
+    this.contextLost = false;
+    this.floorLost = true;
+    this.contextRestores++;
+  };
 
   constructor(private readonly parent: HTMLElement, settings: Settings) {
     this.settings = { ...settings };
+    this.camera.anchorY = PLAYER_ANCHOR_Y;
+    this.governor.setEnabled(!governorDisabledByEnvironment());
   }
 
   async init(): Promise<void> {
@@ -104,7 +153,7 @@ export class Renderer implements CameraView, FxConsumer {
     await app.init({
       width: Math.max(1, rect.width),
       height: Math.max(1, rect.height),
-      resolution: this.pixelRatio(),
+      resolution: this.renderResolution(),
       autoDensity: true,
       antialias: false,
       powerPreference: 'high-performance',
@@ -120,6 +169,9 @@ export class Renderer implements CameraView, FxConsumer {
     canvas.style.height = '100%';
     canvas.style.touchAction = 'none';
     this.parent.appendChild(canvas);
+    // Registered after Pixi's own handlers, so Pixi has re-created its GL state when ours run.
+    canvas.addEventListener('webglcontextlost', this.handleContextLost, false);
+    canvas.addEventListener('webglcontextrestored', this.handleContextRestored, false);
 
     installFonts(app.renderer.resolution);
     const bank = bakeTextures();
@@ -174,13 +226,21 @@ export class Renderer implements CameraView, FxConsumer {
     if (this.world) this.setWorld(this.world);
   }
 
+  /** The settings' pixel ratio (device DPR capped by maxPixelRatio, at least 1). */
   private pixelRatio(): number {
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     return Math.max(1, Math.min(dpr, this.settings.maxPixelRatio));
   }
 
+  /** Render resolution: the settings' pixel ratio scaled by the governor, never below DPR 1. */
+  private renderResolution(): number {
+    const full = this.pixelRatio();
+    return Math.max(1, Math.round(full * this.governor.scale * 100) / 100);
+  }
+
+  /** Floor bake resolution follows the settings, not the governor, so a step never re-bakes. */
   private floorResolution(): number {
-    return Math.min(this.sys ? this.sys.app.renderer.resolution : 1, 1.5);
+    return Math.min(this.pixelRatio(), 1.5);
   }
 
   /** Bind a World: bakes its map and resets every transient view. */
@@ -198,9 +258,12 @@ export class Renderer implements CameraView, FxConsumer {
     s.fx.clear();
     s.lighting.setAmbient(world.map.ambientColor);
     this.bakeMap(world);
+    this.camera.setBounds(mapBounds(world.map, MAP_OVERHANG));
     const p = world.player();
-    const c = p ? p.pos : world.map.playerSpawn;
-    this.camera.snapTo(c.x, c.y);
+    if (p) this.camera.snapFraming(p.pos.x, p.pos.y);
+    else this.camera.snapTo(world.map.playerSpawn.x, world.map.playerSpawn.y);
+    this.lastWorldTime = Number.NaN;
+    this.liveFor = Infinity;
   }
 
   private bakeMap(world: World): void {
@@ -214,22 +277,38 @@ export class Renderer implements CameraView, FxConsumer {
   render(world: World, alpha: number, realDt: number): void {
     const s = this.sys;
     if (!s) return;
+    if (this.contextLost) return;
+    if (this.floorLost) {
+      // The context came back: the floor chunks' GPU contents are gone, repaint them.
+      this.floorLost = false;
+      s.mapView.invalidateFloor();
+      if (world === this.world) this.bakeMap(world);
+    }
     if (world !== this.world) this.setWorld(world);
     else if (world.map !== this.bakedMap) this.bakeMap(world);
     const dt = Math.max(0, Math.min(0.1, realDt));
     this.clock += dt;
     if (dt > 0) this.fpsSmoothed += (1 / Math.max(1e-3, dt) - this.fpsSmoothed) * 0.08;
+    this.governFrame(world, realDt);
     const a = Math.max(0, Math.min(1, alpha));
     this.simTime = world.time - SIM_STEP + a * SIM_STEP;
     this.lights.reset();
 
-    // Camera follows the interpolated player with a lead toward movement.
+    // Camera follows the interpolated player with a lead toward movement and a lean toward the
+    // shown target, inside the map bounds.
     const cam = this.camera;
     const player = world.player();
+    const shown = shownTarget(world);
     if (player) {
       const px = player.prevPos.x + (player.pos.x - player.prevPos.x) * a;
       const py = player.prevPos.y + (player.pos.y - player.prevPos.y) * a;
-      cam.follow(px, py, player.vel.x, player.vel.y, dt);
+      // Lead along the actual motion of the last step (not the intended locomotion velocity).
+      const lv = motionVelocity(player.prevPos, player.pos, SIM_STEP, this.leadVel);
+      if (shown && player.alive) {
+        const fx = shown.prevPos.x + (shown.pos.x - shown.prevPos.x) * a;
+        const fy = shown.prevPos.y + (shown.pos.y - shown.prevPos.y) * a;
+        cam.follow(px, py, lv.x, lv.y, dt, fx, fy);
+      } else cam.follow(px, py, lv.x, lv.y, dt);
     }
     cam.updateShake(dt, this.settings.screenShake);
     this.scene.position.set(cam.offsetX, cam.offsetY);
@@ -243,26 +322,29 @@ export class Renderer implements CameraView, FxConsumer {
     const pv = player ? s.entities.view(player.id) : undefined;
     if (pv) {
       cam.project(pv.wx, pv.wy, pv.z, this.playerScreen);
-      this.lights.push(pv.ix, pv.iy, 5.4, 0xffe6c8, 0.78);
+      if (player?.alive !== false) {
+        // Carried light: a warm pool with a slow torch flicker, plus a small fill on the body.
+        const t = this.clock;
+        const fl = 0.94 + 0.035 * Math.sin(t * 7.3) + 0.02 * Math.sin(t * 17.9 + 1.3) + 0.01 * Math.sin(t * 31.7 + 0.4);
+        const L = PLAYER_LIGHT, F = PLAYER_FILL;
+        this.lights.push(pv.ix, pv.iy - pv.z * ISO_Z, L.radius * (0.985 + 0.015 * fl), L.color, L.intensity * fl);
+        this.lights.push(pv.ix, pv.iy - (pv.z + F.height) * ISO_Z, F.radius, F.color, F.intensity * fl);
+      } else this.lights.push(pv.ix, pv.iy, 3, 0xd8b090, 0.4);
     }
     s.entities.updateOverlays(world, cam, this.simTime, dt);
 
     // Level.
     s.mapView.update(dt, this.clock, this.viewRect, pv ? { x: pv.wx, y: pv.wy } : null, this.lights, s.emitters);
 
-    // Target marker.
-    let tgt: typeof this.targetInfo | null = null;
+    // Target marker: the same target the HUD frame shows (never a stale, dead or auto-picked dummy).
+    let tgt: TargetInfo | null = null;
     let explicit = false;
-    const tid = player?.player?.targetId;
-    if (player && tid != null) {
-      const te = world.get(tid);
-      const tv = s.entities.view(tid);
-      if (te && te.alive && tv) {
-        tgt = this.targetInfo;
-        tgt.id = tid; tgt.x = tv.wx; tgt.y = tv.wy; tgt.z = tv.z; tgt.radius = te.radius; tgt.height = tv.height * te.vis.scale;
-        explicit = (player.player?.explicitTargetUntil ?? 0) > world.time;
-        this.lights.push(tv.ix, tv.iy, 1.6, explicit ? 0xffd080 : 0xff5040, explicit ? 0.35 : 0.2);
-      }
+    const tv = shown ? s.entities.view(shown.id) : undefined;
+    if (shown && tv) {
+      tgt = this.targetInfo;
+      tgt.id = shown.id; tgt.x = tv.wx; tgt.y = tv.wy; tgt.z = tv.z; tgt.radius = shown.radius; tgt.height = tv.height * shown.vis.scale;
+      explicit = isExplicitTarget(world);
+      this.lights.push(tv.ix, tv.iy, 1.7, explicit ? 0xffd080 : 0xff6a4a, explicit ? 0.4 : 0.3);
     }
     s.target.update(tgt, explicit, this.clock, dt, cam);
 
@@ -290,12 +372,22 @@ export class Renderer implements CameraView, FxConsumer {
     this.sys.fx.handle(events, this.world, this.world ? this.world.time : this.simTime);
   }
 
+  /** Feed the resolution governor with gameplay frames only (menus redraw slowly on purpose). */
+  private governFrame(world: World, realDt: number): void {
+    if (world.time !== this.lastWorldTime) {
+      this.lastWorldTime = world.time;
+      this.liveFor = 0;
+    } else this.liveFor += Math.max(0, realDt);
+    if (this.liveFor > LIVE_GRACE || !(realDt > 0)) return;
+    if (this.governor.sample(realDt) && this.sys && this.sys.app.renderer.resolution !== this.renderResolution()) this.resize();
+  }
+
   resize(): void {
     const s = this.sys;
     if (!s) return;
     const rect = this.parent.getBoundingClientRect();
     const w = Math.max(1, Math.round(rect.width)), h = Math.max(1, Math.round(rect.height));
-    s.app.renderer.resize(w, h, this.pixelRatio());
+    s.app.renderer.resize(w, h, this.renderResolution());
     this.camera.setViewport(w, h);
     s.lighting.resize(w, h);
     s.atmosphere.resize(w, h);
@@ -303,6 +395,7 @@ export class Renderer implements CameraView, FxConsumer {
 
   applySettings(next: Settings): void {
     const prevRes = this.pixelRatio();
+    const prevCap = this.settings.frameRateCap;
     this.settings = { ...next };
     const s = this.sys;
     if (!s) return;
@@ -315,7 +408,8 @@ export class Renderer implements CameraView, FxConsumer {
     s.atmosphere.setBudget(budget.fog, budget.ash);
     s.fx.maxLights = budget.lights;
     s.numbers.enabled = next.damageNumbers;
-    if (this.pixelRatio() !== prevRes) {
+    if (this.pixelRatio() !== prevRes || next.frameRateCap !== prevCap) this.governor.reset();
+    if (this.pixelRatio() !== prevRes || s.app.renderer.resolution !== this.renderResolution()) {
       this.resize();
       if (this.world && this.floorResolution() !== this.bakedRes) this.bakeMap(this.world);
     }
@@ -328,12 +422,16 @@ export class Renderer implements CameraView, FxConsumer {
 
   getPlayerScreenPos(): ScreenPoint { return { x: this.playerScreen.x, y: this.playerScreen.y }; }
 
-  debugStats(): { fps?: number; sprites: number; particles: number } {
+  debugStats(): { fps?: number; sprites: number; particles: number; resolutionScale: number; resolution: number; governor: boolean; floorBakes: number; contextRestores: number } {
     const s = this.sys;
-    if (!s) return { sprites: 0, particles: 0 };
+    const gov = {
+      resolutionScale: this.governor.scale, resolution: s ? s.app.renderer.resolution : this.renderResolution(), governor: this.governor.enabled,
+      contextRestores: this.contextRestores,
+    };
+    if (!s) return { sprites: 0, particles: 0, floorBakes: 0, ...gov };
     const particles = s.particlesNormal.count + s.particlesAdd.count;
     const sprites = s.entities.partsDrawn + s.mapView.spriteCount + s.decals.count + s.ghosts.count + s.numbers.count;
-    return { fps: Math.round(this.fpsSmoothed), sprites, particles };
+    return { fps: Math.round(this.fpsSmoothed), sprites, particles, floorBakes: s.mapView.floorBakes, ...gov };
   }
 
   // ── CameraView ──
@@ -350,6 +448,9 @@ export class Renderer implements CameraView, FxConsumer {
     window.removeEventListener('orientationchange', this.onWindowResize);
     if (!s) return;
     this.sys = null;
+    s.app.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
+    s.app.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
+    this.onContextLost = null;
     s.entities.clear();
     s.mapView.clear();
     s.lighting.destroy();
@@ -367,4 +468,17 @@ export class Renderer implements CameraView, FxConsumer {
     s.bank.destroy();
     uninstallFonts();
   }
+}
+
+/** World AABB of the map's drawn floor (void tiles excluded) plus the allowed overhang. */
+function mapBounds(m: World['map'], margin: number): { x0: number; y0: number; x1: number; y1: number; margin: number } | null {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let y = 0; y < m.height; y++) {
+    for (let x = 0; x < m.width; x++) {
+      if (m.floor[y * m.width + x] === 0 && m.solid[y * m.width + x] === 0) continue;
+      if (x < x0) x0 = x; if (x + 1 > x1) x1 = x + 1;
+      if (y < y0) y0 = y; if (y + 1 > y1) y1 = y + 1;
+    }
+  }
+  return Number.isFinite(x0) ? { x0, y0, x1, y1, margin } : null;
 }

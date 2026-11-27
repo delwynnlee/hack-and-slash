@@ -131,11 +131,14 @@ function dominantType(byType: Partial<Record<DamageType, number>>, spec: DamageS
   return 'physical';
 }
 
-/** Damage-number text: whole numbers from 10 up, one decimal below. */
+/**
+ * Damage-number text: always a whole number (rounded half up); anything that dealt damage but rounds
+ * below 1 shows "1", so a landed hit never reads as "0". The exact value stays in the 'hit' fx and
+ * the statistics.
+ */
 export function formatDamage(v: number): string {
-  if (v >= 10) return String(Math.round(v));
-  const r = round1(v);
-  return Number.isInteger(r) ? String(r) : r.toFixed(1);
+  if (!(v > 0)) return '0';
+  return String(Math.max(1, Math.round(v)));
 }
 
 function rigOf(e: Entity): RigId | 'none' {
@@ -179,7 +182,7 @@ export function dealDamage(w: WorldLike, source: Entity | null, target: Entity, 
   const pos = { x: target.pos.x, y: target.pos.y };
 
   if (result.evaded) {
-    if (!isDot) w.emitFx({ type: 'text', pos, text: 'Evaded', kind: 'info' });
+    if (!isDot) w.emitFx({ type: 'text', pos, text: 'Evaded', kind: 'info', entityId: target.id });
     return result;
   }
 
@@ -280,9 +283,9 @@ function emitHitFeedback(
 
   if (total >= 0.05) {
     const kind = isDot ? 'status' : targetIsPlayer ? 'player_damage' : result.crit ? 'crit' : 'damage';
-    w.emitFx({ type: 'text', pos, text: formatDamage(total), kind });
+    w.emitFx({ type: 'text', pos, text: formatDamage(total), kind, entityId: target.id });
   } else if (result.blocked && !isDot) {
-    w.emitFx({ type: 'text', pos, text: 'Blocked', kind: 'info' });
+    w.emitFx({ type: 'text', pos, text: 'Blocked', kind: 'info', entityId: target.id });
   }
   if (isDot) return;
 
@@ -313,9 +316,17 @@ function emitHitFeedback(
   }
 }
 
+/** Forget `dead` as the player's target (auto or explicit) so the HUD never shows a corpse. */
+function clearDeadTarget(w: WorldLike, dead: Entity): void {
+  if (dead.player) { dead.player.targetId = null; dead.player.explicitTargetUntil = 0; }
+  const st = w.player()?.player;
+  if (st && st.targetId === dead.id) { st.targetId = null; st.explicitTargetUntil = 0; }
+}
+
 export function killEntity(w: WorldLike, target: Entity, killer: Entity | null, spec: DamageSpec | null): void {
   if (!target.alive) return;
   target.alive = false;
+  clearDeadTarget(w, target);
   if (target.health) target.health.hp = Math.min(target.health.hp, 0);
   interruptAction(w, target);
   setAnim(w, target, 'death', 0.9);

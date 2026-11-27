@@ -5,6 +5,10 @@
  *
  * Coordinates: `root` sits at the entity's feet in iso-plane points; `body` holds the parts and carries
  * scale, squash, topple rotation and tremble.
+ *
+ * Optional rim (setRim): silhouette copies of every part, offset a point or two up and to the sides
+ * and drawn behind the body, read as a thin back-light along the top and flanks of the figure — the
+ * Revenant's dark cloak keeps an edge against dark walls and floor.
  */
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { AtlasEntry } from '../paint/atlas';
@@ -44,6 +48,14 @@ export interface RigFrame {
 const HALF_PI = Math.PI / 2;
 const DEPTH_Z = 0.05;
 
+/**
+ * Rim offsets in iso-plane points (≈ screen points at zoom 1): up-left, up-right, up. The copies peek
+ * out along the top and upper flanks only — a back-light, not a sticker outline.
+ */
+const RIM_OFFSETS: readonly number[] = [-1.1, -0.8, 1.1, -0.8, 0, -1.4];
+
+export interface RimStyle { color: number; alpha: number; /** Offset multiplier (1 ≈ 1.5 pt). */ width: number }
+
 export class RigView {
   readonly root = new Container();
   readonly body = new Container();
@@ -59,6 +71,9 @@ export class RigView {
   private bodySy = 1;
   private bodyX = 0;
   private bodyY = 0;
+  private rim: Container | null = null;
+  private rimSprites: Sprite[] = [];
+  private rimStyle: RimStyle | null = null;
 
   constructor(private readonly bank: TextureLookup, spec: RigSpec, jointCount: number) {
     this.spec = spec;
@@ -84,6 +99,65 @@ export class RigView {
       flash.visible = false;
       this.body.addChild(sprite, flash);
       this.parts.push({ def, sprite, flash, front, back, side, frontOpen, sideOpen });
+    }
+    if (this.rimStyle) this.buildRim();
+  }
+
+  /** Turn the back-light rim on (style) or off (null). */
+  setRim(style: RimStyle | null): void {
+    this.rimStyle = style ? { ...style } : null;
+    if (!style) {
+      this.rim?.destroy({ children: true });
+      this.rim = null;
+      this.rimSprites = [];
+      return;
+    }
+    this.buildRim();
+  }
+
+  private buildRim(): void {
+    if (!this.rim) {
+      this.rim = new Container();
+      this.root.addChildAt(this.rim, 0);
+    }
+    for (const s of this.rimSprites) s.destroy();
+    this.rimSprites = [];
+    const k = RIM_OFFSETS.length / 2;
+    for (let i = 0; i < this.parts.length * k; i++) {
+      const s = new Sprite(Texture.EMPTY);
+      this.rim.addChild(s);
+      this.rimSprites.push(s);
+    }
+  }
+
+  private updateRim(): void {
+    const rim = this.rim, st = this.rimStyle;
+    if (!rim || !st) return;
+    rim.position.copyFrom(this.body.position);
+    rim.scale.copyFrom(this.body.scale);
+    rim.rotation = this.body.rotation;
+    rim.alpha = this.body.alpha * st.alpha;
+    // Offsets are wanted in iso points; undo the body transform (rotation, then scale).
+    const c = Math.cos(-this.bodyRot), sn = Math.sin(-this.bodyRot);
+    const sx = this.bodySx || 1, sy = this.bodySy || 1;
+    const k = RIM_OFFSETS.length / 2;
+    let n = 0;
+    for (const part of this.parts) {
+      const src = part.sprite;
+      const tex = part.flash.texture;
+      for (let j = 0; j < k; j++) {
+        const s = this.rimSprites[n++];
+        if (!s) continue;
+        if (tex === Texture.EMPTY) { s.visible = false; continue; }
+        s.visible = true;
+        if (s.texture !== tex) s.texture = tex;
+        s.anchor.copyFrom(src.anchor);
+        const ox = RIM_OFFSETS[j * 2] * st.width, oy = RIM_OFFSETS[j * 2 + 1] * st.width;
+        s.position.set(src.position.x + (ox * c - oy * sn) / sx, src.position.y + (ox * sn + oy * c) / sy);
+        s.rotation = src.rotation;
+        s.scale.copyFrom(src.scale);
+        s.tint = st.color;
+      }
     }
   }
 
@@ -219,6 +293,7 @@ export class RigView {
     this.body.rotation = this.bodyRot;
     this.body.position.set(this.bodyX, this.bodyY);
     this.body.alpha = f.alpha * sk.alpha;
+    if (this.rim) this.updateRim();
   }
 
   /**

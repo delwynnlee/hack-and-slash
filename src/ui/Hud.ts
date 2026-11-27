@@ -20,6 +20,7 @@ import { DpsMeter, FpsCounter } from './hud/Readouts';
 import { ClassSlot } from './hud/slots';
 import { statusSpriteMarkup } from './hud/statusIcons';
 import { TargetFrame } from './hud/TargetFrame';
+import { shownTarget } from './hud/targetRule';
 import { Vignette } from './hud/Vignette';
 import { VitalsPanel } from './hud/VitalsPanel';
 import { WaveCounter } from './hud/WaveCounter';
@@ -27,6 +28,12 @@ import './hud/hud.css';
 
 /** Player hits at or above this share of max life trigger the hurt flash at full strength. */
 const HEAVY_HIT_FRAC = 0.2;
+/**
+ * Longest frame step the HUD advances by. Banner timing, the DPS clock and bar trails run on real
+ * time even at low frame rates (a 4 fps frame must advance banners by 0.25 s, not 0.1 s); only
+ * pauses longer than this (backgrounded tab) are clipped.
+ */
+export const HUD_MAX_STEP = 0.5;
 
 export class Hud implements FxConsumer {
   readonly el: HTMLElement;
@@ -41,6 +48,8 @@ export class Hud implements FxConsumer {
   private world: WorldLike | null = null;
   private clock = 0;
   private visible = true;
+  private fpsWanted = false;
+  private fpsSuppressed = false;
   private playerId = -1;
 
   constructor(root: HTMLElement, settings: Settings) {
@@ -66,7 +75,7 @@ export class Hud implements FxConsumer {
   /** Read the world and refresh the HUD. Call once per rendered frame with the frame's real dt. */
   update(world: WorldLike, dt: number): void {
     this.world = world;
-    const step = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : 0;
+    const step = Number.isFinite(dt) && dt > 0 ? Math.min(dt, HUD_MAX_STEP) : 0;
     this.clock += step;
     this.banner.update(step);
     this.fps.update(step);
@@ -81,13 +90,16 @@ export class Hud implements FxConsumer {
       }
       this.vitals.update(player, step);
       this.vignette.update(this.vitals.lifeFrac, this.vitals.alive);
-      this.target.update(player.player ? world.get(player.player.targetId) : undefined, step);
+      // Hidden when the player or the target is dead, and for an auto-targeted training dummy.
+      this.target.update(shownTarget(world), step);
     } else {
       this.vignette.update(1, true);
       this.target.update(undefined, step);
     }
     this.wave.update(world.director);
-    this.dps.update(world.director.dummyDps, this.clock, step);
+    // The DPS meter lingers on the simulation clock, the same clock as the director's 5 s DPS window
+    // (banners and bar trails stay on real time).
+    this.dps.update(world.director.dummyDps, world.time, step);
   }
 
   handleFx(events: readonly FxEvent[]): void {
@@ -103,7 +115,7 @@ export class Hud implements FxConsumer {
           if (max > 0) this.vignette.flash(ev.amount / (max * HEAVY_HIT_FRAC), this.clock);
         } else {
           const t = w.get(ev.targetId);
-          if (t && t.kind === 'dummy') this.dps.noteHit(this.clock);
+          if (t && t.kind === 'dummy') this.dps.noteHit(w.time);
         }
       }
     }
@@ -114,8 +126,18 @@ export class Hud implements FxConsumer {
     this.fps.setFps(fps);
   }
 
+  /**
+   * Hide the small fps readout while the shell's perf overlay (which shows the same and more) is
+   * open, so "Show performance stats" never shows two frame-rate readouts.
+   */
+  setFpsSuppressed(suppressed: boolean): void {
+    this.fpsSuppressed = suppressed;
+    this.fps.setEnabled(this.fpsWanted && !suppressed);
+  }
+
   setSettings(s: Settings): void {
-    this.fps.setEnabled(s.showFps);
+    this.fpsWanted = s.showFps;
+    this.fps.setEnabled(s.showFps && !this.fpsSuppressed);
     this.vignette.setReducedFlashes(s.reducedFlashes);
     this.el.classList.toggle('hc-hud--lh', s.leftHanded);
     this.el.classList.toggle('hc-hud--calm', s.reducedFlashes);

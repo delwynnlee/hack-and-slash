@@ -128,6 +128,13 @@ export async function fight(page, device, { seconds, onTick, until, force = true
       continue;
     }
     const t = s.time - startTime;
+    // "Used" means the game actually performed it (a press can be dropped at a few frames per
+    // second, e.g. while a swing cannot be cancelled); until then a forced use is retried.
+    if (s.casts.includes('ruinous_leap')) used.leap = true;
+    if (s.casts.includes('reaping_gale')) used.gale = true;
+    if (s.casts.includes('earthsplitter')) used.earth = true;
+    if (p.stats.dodges > 0) used.dodge = true;
+    if (p.stats.potionsUsed > 0) used.potion = true;
     if (prev) travelled += Math.hypot(p.x - prev.x, p.y - prev.y);
     prev = { x: p.x, y: p.y };
 
@@ -152,13 +159,18 @@ export async function fight(page, device, { seconds, onTick, until, force = true
       const dx = s.centre.x - p.s.x, dy = s.centre.y - p.s.y;
       if (Math.hypot(dx, dy) > 70) dir = unit(dx, dy);
     }
-    // Player movement health: walking at a distant foe must close the distance.
+    // Player movement health: walking at a distant foe must close the distance — or at least move
+    // the Revenant (a retreating Ash Cultist can keep its distance; a body pinned in place cannot).
     if (tg && dir && !p.action) {
-      if (!walkStart || walkStart.id !== tg.id) walkStart = { id: tg.id, t: s.time, d: tg.d };
+      if (!walkStart || walkStart.id !== tg.id) walkStart = { id: tg.id, t: s.time, d: tg.d, x: p.x, y: p.y };
       else if (s.time - walkStart.t > 2.5) {
         const progress = walkStart.d - tg.d;
-        if (progress < 0.5) worstWalk++;
-        walkStart = { id: tg.id, t: s.time, d: tg.d };
+        const moved = Math.hypot(p.x - walkStart.x, p.y - walkStart.y);
+        if (progress < 0.5 && moved < 1) {
+          worstWalk++;
+          console.log(`      stall: walking at ${tg.name} #${tg.id} (d ${walkStart.d.toFixed(2)} → ${tg.d.toFixed(2)}), moved ${moved.toFixed(2)} u, player (${p.x.toFixed(2)}, ${p.y.toFixed(2)}), t=${s.time.toFixed(1)}`);
+        }
+        walkStart = { id: tg.id, t: s.time, d: tg.d, x: p.x, y: p.y };
       }
     } else {
       walkStart = null;
@@ -206,7 +218,6 @@ export async function fight(page, device, { seconds, onTick, until, force = true
       const q = s.player;
       const g = s.target;
       lastUse[acted] = t;
-      used[acted] = true;
       if (acted === 'potion') await device.potion();
       else if (acted === 'dodge') {
         // Roll sideways relative to the foe (keeps the fight going, leaves the telegraph).

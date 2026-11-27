@@ -116,6 +116,10 @@ export class ButtonView {
     if (has === on) return;
     this.flags = on ? this.flags | flag : this.flags & ~flag;
     this.el.classList.toggle(FLAG_CLASS[flag], on);
+    if (flag === ButtonFlag.Unusable) {
+      if (on) this.el.setAttribute('aria-disabled', 'true');
+      else this.el.removeAttribute('aria-disabled');
+    }
   }
 
   hasFlag(flag: ButtonFlag): boolean { return (this.flags & flag) !== 0; }

@@ -38,7 +38,14 @@ export interface ControlSlotView {
 export interface ControlsView {
   slots: [ControlSlotView, ControlSlotView, ControlSlotView];
   dodge: { charges: number; max: number; rechargeFrac: number };
-  potion: { charges: number; max: number; fill: number };
+  potion: {
+    charges: number; max: number; fill: number;
+    /**
+     * Would a flask press do anything now (a charge left, life below max, alive)? The flask is
+     * dimmed when false. Absent = treat as `charges >= 1` (views built before this field existed).
+     */
+    usable?: boolean;
+  };
   /** Rage 0..1 — the attack button rim glows as rage fills. */
   resourceFrac: number;
 }
