@@ -51,6 +51,9 @@ export function tryDodge(w: WorldLike, e: Entity, dir: Vec2 | null): PressOutcom
   if (!inst) return 'blocked';
 
   const from = { x: e.pos.x, y: e.pos.y };
+  // Where the roll began: strikes that would have hit here while the i-frames run are negated by them (Riposte).
+  inst.data.fromX = from.x;
+  inst.data.fromY = from.y;
   const to = planMove(w, e, { x: e.pos.x + ux * DODGE_DISTANCE, y: e.pos.y + uy * DODGE_DISTANCE }, inst.data);
   e.facing = Math.atan2(uy, ux);
   st.dodgeCharges -= 1;

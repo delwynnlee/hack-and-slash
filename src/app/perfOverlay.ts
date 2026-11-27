@@ -11,8 +11,9 @@
  *  - frame interval p50 / p95 / max (ms) and the resulting fps,
  *  - sim ms per frame (fixed steps only) p50 / p95 / max, and sim steps per frame (mean / max),
  *  - the rest of the shell's CPU work per frame (render submit, FX, HUD, audio) p95 / max,
- *  - WebGL draw calls per frame (mean / max; counted by wrapping the context's draw functions while
- *    the panel is open — the renderer does not count them itself),
+ *  - WebGL draw calls per frame (mean / max; counted by wrapping the context's draw functions — the
+ *    renderer does not count them itself. The shell owns one shared counter for the run telemetry
+ *    and passes each frame's count in PerfSample.draws; a standalone overlay counts while open),
  *  - entity count, renderer debugStats() (sprites, particles, resolution × governor scale),
  *  - JS heap (Chromium only; iOS Safari does not expose it) and the AudioContext state.
  *
@@ -45,6 +46,8 @@ export interface PerfSample {
   workMs: number;
   steps: number;
   entities: number;
+  /** Draw calls of this frame, when the caller counts them (shared counter); else the overlay counts. */
+  draws?: number;
 }
 
 /** Window statistics (all ms unless noted). */
@@ -64,6 +67,8 @@ export interface PerfSources {
   renderer?: () => { sprites: number; particles: number; resolutionScale?: number; resolution?: number; governor?: boolean };
   audioState?: () => string;
   heapBytes?: () => number | null;
+  /** A draw counter owned (attached and drained) by the caller; the overlay then only reads PerfSample.draws. */
+  sharedDraws?: GlDrawCounter;
 }
 
 /**
@@ -212,7 +217,8 @@ const f2 = (v: number): string => (Number.isFinite(v) ? v.toFixed(2) : '-');
 export class PerfOverlay {
   readonly el: HTMLPreElement;
   readonly ring = new PerfRing();
-  readonly draws = new GlDrawCounter();
+  readonly draws: GlDrawCounter;
+  private readonly ownsDraws: boolean;
   private visible = false;
   private lastDom = Number.NEGATIVE_INFINITY;
   private text = '';
@@ -224,6 +230,8 @@ export class PerfOverlay {
     private readonly canvas: () => HTMLCanvasElement | null,
     private readonly sources: PerfSources = {},
   ) {
+    this.draws = sources.sharedDraws ?? new GlDrawCounter();
+    this.ownsDraws = !sources.sharedDraws;
     const el = doc.createElement('pre');
     el.className = 'hc-perf';
     el.setAttribute('aria-hidden', 'true');
@@ -240,10 +248,10 @@ export class PerfOverlay {
     this.visible = on;
     this.el.style.display = on ? 'block' : 'none';
     if (on) {
-      this.draws.attach(this.canvas());
+      if (this.ownsDraws) this.draws.attach(this.canvas());
       this.ring.clear();
       this.lastDom = Number.NEGATIVE_INFINITY;
-    } else {
+    } else if (this.ownsDraws) {
       this.draws.detach();
     }
   }
@@ -251,14 +259,20 @@ export class PerfOverlay {
   /** Record one gameplay frame (allocation-free) and refresh the text if due. */
   frame(s: PerfSample): void {
     if (!this.visible) return;
-    if (!this.draws.attached) this.draws.attach(this.canvas());
-    this.ring.record(s, this.draws.take());
+    let draws: number;
+    if (this.ownsDraws) {
+      if (!this.draws.attached) this.draws.attach(this.canvas());
+      draws = this.draws.take();
+    } else {
+      draws = s.draws ?? 0;
+    }
+    this.ring.record(s, draws);
     if (s.now - this.lastDom >= PERF_REFRESH_MS) this.refresh(s.now);
   }
 
   /** A frame without gameplay (menus): drop draw calls counted meanwhile. */
   idle(): void {
-    if (this.visible) this.draws.take();
+    if (this.visible && this.ownsDraws) this.draws.take();
   }
 
   /** Clear the window (a new run started). */
@@ -267,7 +281,7 @@ export class PerfOverlay {
   }
 
   dispose(): void {
-    this.draws.detach();
+    if (this.ownsDraws) this.draws.detach();
     this.el.remove();
   }
 

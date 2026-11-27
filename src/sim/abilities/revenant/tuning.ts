@@ -76,6 +76,10 @@ export const GRAVE_CLEAVE = {
   magnetStop: 1.3,
   /** The lunge completes at this fraction of the wind-up (before the hit marker). */
   lungeEnd: 0.8,
+  /** Hit-stop (ms) of a sweep (steps 1–2) that lands a killing blow (feel; light hits otherwise 0). */
+  killHitstopMs: 18,
+  /** At most one kill hit-stop per this many seconds. */
+  killHitstopInterval: 0.25,
 } as const;
 
 export const RUINOUS_LEAP = {

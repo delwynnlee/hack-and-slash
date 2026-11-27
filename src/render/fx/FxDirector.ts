@@ -3,6 +3,17 @@
  * flares, block clangs, impacts (slam/leap shockwaves and cracks, fissure spikes, fire explosions,
  * bone/blood bursts), death bursts on overkill, rise/portal/summon spawns, dodge afterimages, trails,
  * heal glows, status pops, camera shake, swing ribbons, floating text and short-lived impact lights.
+ *
+ * Polish round 2:
+ *   - a swing ribbon whose owner lands a hit within STRUCK_WINDOW (sim time) is "struck" (white-hot
+ *     core, SwingTrails.strike);
+ *   - Sundering Slam and Ruinous Leap landings leave a glowing crack web (ImpactMarks) over the dark
+ *     crack decal, plus shock and dust rings;
+ *   - additive flashes near the player are capped (Emitters.guard, flashCap.ts);
+ *   - riposte (FxEvent 'riposte'): 'ready' → gold rim + aura on the Revenant (EntityLayer), a gold ring
+ *     and motes, and the sim's "Riposte" info text drawn large and gold (our own only if the sim sent
+ *     none); 'spent' → a gold slash accent across the riposte's crit hit(s); 'expired' → the gold
+ *     simply fades.
  */
 import type { DamageType, Entity, FxEvent, RigId, StatusId } from '../../sim/types';
 import type { World } from '../../sim/world';
@@ -11,8 +22,9 @@ import type { Camera } from '../camera';
 import { CHAR_SCALE, ISO_X, ISO_Y } from '../constants';
 import type { EntityLayer } from '../entities/EntityLayer';
 import type { LightBuffer } from '../lighting/Lighting';
-import type { DamageNumbers } from './DamageNumbers';
+import type { DamageNumbers, TextKind } from './DamageNumbers';
 import type { Emitters } from './Emitters';
+import type { ImpactMarks } from './ImpactMarks';
 import type { SwingTrails } from './SwingTrails';
 
 interface TLight { x: number; y: number; r: number; c: number; a: number; life: number; max: number }
@@ -23,6 +35,31 @@ const DAMAGE_COLOR: Record<DamageType, number> = {
   physical: 0xffe2b0, fire: 0xff7a2a, cold: 0xa8d4ff, lightning: 0xbcd4ff, void: 0xa07aff, poison: 0x9ccc5a, blood: 0xd0202a,
 };
 
+/** A hit from a swing's owner within this many sim seconds of its ribbon marks the ribbon as struck. */
+export const STRUCK_WINDOW = 0.15;
+/** Riposte window length assumed when 'ready' carries no `until`. */
+const RIPOSTE_DEFAULT_SEC = 1.2;
+const RIPOSTE_GOLD = 0xffc83a;
+const RIPOSTE_TEXT = /^riposte!?$/i;
+
+/** True when a sim 'text' event is the riposte call-out (styled gold instead of plain info). */
+export function isRiposteText(ev: { kind: string; text: string }): boolean {
+  return ev.kind === 'info' && RIPOSTE_TEXT.test(ev.text.trim());
+}
+
+/** Floating-text style for a sim text event (the riposte call-out gets its own gold style). */
+export function textKindFor(ev: { kind: Extract<FxEvent, { type: 'text' }>['kind']; text: string }): TextKind {
+  return isRiposteText(ev) ? 'riposte' : ev.kind;
+}
+
+/** Screen-space angle (radians) of a slash drawn across a hit travelling along world direction (dx, dy). */
+export function slashAngle(dx: number, dy: number): number {
+  const sx = (dx - dy) * ISO_X, sy = (dx + dy) * ISO_Y;
+  const a = Math.hypot(sx, sy) > 1e-6 ? Math.atan2(sy, sx) : 0;
+  // Across the blow, tilted so it never reads as a flat horizontal line.
+  return a + Math.PI / 2 - 0.45;
+}
+
 const STATUS_COLOR: Partial<Record<StatusId, number>> = {
   burn: COL.ember, bleed: 0xb0141a, poison: COL.poison, chill: COL.frost, shock: COL.shock, stun: 0xfff0b0,
   vulnerable: 0xff6050, fortify: 0xffd080, enrage: 0xff4a2a, weaken: 0x9a9090, slow: 0xa0b0c8,
@@ -31,6 +68,12 @@ const STATUS_COLOR: Partial<Record<StatusId, number>> = {
 export class FxDirector {
   private tlights: TLight[] = [];
   maxLights = 20;
+  /** Latest ribbon per swing owner (serial + sim time) for struck-ribbon correlation. */
+  private readonly lastSwing = new Map<number, { serial: number; at: number }>();
+  /** Entities whose riposte was spent in the batch being handled, and whether its accent was drawn. */
+  private readonly spentBy = new Map<number, boolean>();
+  private riposteTextInBatch = false;
+  private lastPlayerCrit = { x: 0, y: 0, z: 0, dx: 1, dy: 0, at: -Infinity, source: -1 };
 
   constructor(
     private readonly emit: Emitters,
@@ -38,6 +81,7 @@ export class FxDirector {
     private readonly numbers: DamageNumbers,
     private readonly entities: EntityLayer,
     private readonly camera: Camera,
+    private readonly marks: ImpactMarks | null = null,
   ) {}
 
   private light(x: number, y: number, r: number, c: number, a: number, life: number): void {
@@ -47,6 +91,7 @@ export class FxDirector {
 
   /** Decay transient lights into the light buffer. */
   update(dt: number, lights: LightBuffer): void {
+    this.emit.tick(dt);
     for (let i = this.tlights.length - 1; i >= 0; i--) {
       const l = this.tlights[i];
       l.life -= dt;
@@ -56,13 +101,32 @@ export class FxDirector {
     }
   }
 
-  clear(): void { this.tlights = []; }
+  clear(): void {
+    this.tlights = [];
+    this.lastSwing.clear();
+    this.spentBy.clear();
+    this.lastPlayerCrit.at = -Infinity;
+  }
 
   handle(events: readonly FxEvent[], world: World | null, simTime: number): void {
+    // The near-player flash cap follows the living player.
+    const pl = world?.player();
+    const g = this.emit.guard;
+    g.active = !!pl && pl.alive;
+    if (pl) { g.x = pl.pos.x; g.y = pl.pos.y; }
+    // Riposte bookkeeping for this batch: a 'spent' accents the crit hit(s) it belongs to, and the
+    // sim's own "Riposte" text replaces ours.
+    this.spentBy.clear();
+    this.riposteTextInBatch = false;
+    for (const ev of events) {
+      if (ev.type === 'riposte' && ev.phase === 'spent') this.spentBy.set(ev.entityId, false);
+      else if (ev.type === 'text' && isRiposteText(ev)) this.riposteTextInBatch = true;
+    }
     for (const ev of events) {
       switch (ev.type) {
-        case 'hit': this.hit(ev, world); break;
-        case 'swing': this.swing(ev, world); break;
+        case 'hit': this.hit(ev, world, simTime); break;
+        case 'swing': this.swing(ev, world, simTime); break;
+        case 'riposte': this.riposte(ev, world, simTime); break;
         case 'impact': this.impact(ev); break;
         case 'shake': this.camera.addTrauma(ev.intensity, ev.duration); break;
         case 'text': this.text(ev, world); break;
@@ -109,15 +173,80 @@ export class FxDirector {
       const h = v && v.height > 0 ? v.height : e.vis.rig === 'gorehound' ? 1.2 : 1.8;
       z = e.z + h * e.vis.scale * CHAR_SCALE + 0.2;
     }
-    this.numbers.spawn(ev.kind, ev.text, x, y, z, ev.color, this.emit.rng.next(), e ? e.id : -1);
+    const kind = textKindFor(ev);
+    this.numbers.spawn(kind, ev.text, x, y, z + (kind === 'riposte' ? 0.25 : 0), kind === 'riposte' ? undefined : ev.color, this.emit.rng.next(), e ? e.id : -1);
   }
 
-  private hit(ev: Extract<FxEvent, { type: 'hit' }>, world: World | null): void {
+  private riposte(ev: Extract<FxEvent, { type: 'riposte' }>, world: World | null, simTime: number): void {
+    const e = world?.get(ev.entityId);
+    const x = e ? e.pos.x : ev.pos.x, y = e ? e.pos.y : ev.pos.y;
+    const em = this.emit;
+    switch (ev.phase) {
+      case 'ready': {
+        const secs = ev.until !== undefined && ev.until > simTime ? ev.until - simTime : RIPOSTE_DEFAULT_SEC;
+        this.entities.setRiposte(ev.entityId, secs);
+        em.shockwave(x, y, 1.6, RIPOSTE_GOLD, 0.4, true, false);
+        em.motes(x, y, 0.3, 14, RIPOSTE_GOLD, 0.55, 2.2);
+        em.sparks(x, y, 1.1, 0, 0, 8, 0xffe7a0, 5);
+        em.flash(x, y, 1, 1.1, RIPOSTE_GOLD, 0.16, 0.55);
+        this.light(x, y, 3.2, 0xffc860, 0.9, 0.5);
+        if (!this.riposteTextInBatch) {
+          let z = 2.25;
+          const v = e ? this.entities.view(e.id) : undefined;
+          if (e) z = e.z + (v && v.height > 0 ? v.height : 1.9) * e.vis.scale * CHAR_SCALE + 0.45;
+          this.numbers.spawn('riposte', 'Riposte', v ? v.wx : x, v ? v.wy : y, z, undefined, this.emit.rng.next(), e ? e.id : -1);
+        }
+        break;
+      }
+      case 'spent': {
+        this.entities.setRiposte(ev.entityId, null);
+        // The accent normally lands on the crit hit(s) of this batch (see hit()); otherwise use the
+        // player's latest crit, else the event position.
+        if (this.spentBy.get(ev.entityId) === false) {
+          const c = this.lastPlayerCrit;
+          if (c.source === ev.entityId && simTime - c.at <= 0.25) this.goldSlash(c.x, c.y, c.z, c.dx, c.dy, true);
+          else this.goldSlash(ev.pos.x, ev.pos.y, 1, 1, 0, true);
+          this.spentBy.set(ev.entityId, true);
+        }
+        break;
+      }
+      case 'expired':
+        this.entities.setRiposte(ev.entityId, null);
+        break;
+    }
+  }
+
+  /** Gold slash accent of a spent riposte across a hit point. */
+  private goldSlash(x: number, y: number, z: number, dx: number, dy: number, first: boolean): void {
+    const a = slashAngle(dx, dy);
+    const len = first ? 120 : 80;
+    this.marks?.slash(x, y, z, a, len, RIPOSTE_GOLD, 1);
+    if (first) this.marks?.slash(x, y, z, a + 0.95, len * 0.55, 0xffe8a0, 0.9);
+    this.emit.sparks(x, y, z, dx, dy, first ? 12 : 6, 0xffd870, 9);
+    this.light(x, y, 2.6, 0xffc860, first ? 0.9 : 0.5, 0.3);
+  }
+
+  private hit(ev: Extract<FxEvent, { type: 'hit' }>, world: World | null, simTime: number): void {
     const em = this.emit;
     const target: Entity | undefined = world?.get(ev.targetId);
     const z = target ? target.z + 0.9 * (target.vis.rig === 'gorehound' ? 0.6 : 1) : 0.9;
     const x = ev.pos.x, y = ev.pos.y;
     const dx = ev.dir.x, dy = ev.dir.y;
+    if (ev.sourceId !== null) {
+      // A connecting swing: light its ribbon's white-hot core (gold for a riposte's blow).
+      const sw = this.lastSwing.get(ev.sourceId);
+      const riposteBlow = ev.crit && this.spentBy.has(ev.sourceId);
+      if (sw && simTime - sw.at <= STRUCK_WINDOW && simTime >= sw.at) this.trails.strike(sw.serial, riposteBlow ? RIPOSTE_GOLD : undefined);
+      if (ev.crit && !ev.blocked) {
+        const c = this.lastPlayerCrit;
+        c.x = x; c.y = y; c.z = z; c.dx = dx; c.dy = dy; c.at = simTime; c.source = ev.sourceId;
+        const spent = this.spentBy.get(ev.sourceId);
+        if (spent !== undefined) {
+          this.goldSlash(x, y, z, dx, dy, !spent);
+          this.spentBy.set(ev.sourceId, true);
+        }
+      }
+    }
     const big = ev.heavy || ev.crit;
     const n = Math.min(16, 4 + ev.amount / 10) * (big ? 1.5 : 1);
     const col = DAMAGE_COLOR[ev.damageType];
@@ -160,7 +289,7 @@ export class FxDirector {
     }
   }
 
-  private swing(ev: Extract<FxEvent, { type: 'swing' }>, world: World | null): void {
+  private swing(ev: Extract<FxEvent, { type: 'swing' }>, world: World | null, simTime: number): void {
     const owner = world?.get(ev.ownerId);
     let color = ev.color;
     if (color === undefined) {
@@ -169,7 +298,10 @@ export class FxDirector {
     }
     // Contract: sweepDir 1 = right→left on screen, -1 = left→right; older events fall back to the anim.
     const dir = ev.sweepDir ?? (owner?.vis.anim === 'attack2' ? 1 : -1);
-    this.trails.spawn(ev.style, ev.pos.x, ev.pos.y, ev.facing, ev.halfAngle, ev.radius, color, dir, ev.style === 'overhead' || ev.style === 'spin');
+    const serial = this.trails.spawn(ev.style, ev.pos.x, ev.pos.y, ev.facing, ev.halfAngle, ev.radius, color, dir, ev.style === 'overhead' || ev.style === 'spin');
+    const last = this.lastSwing.get(ev.ownerId);
+    if (last) { last.serial = serial; last.at = simTime; } else this.lastSwing.set(ev.ownerId, { serial, at: simTime });
+    if (this.lastSwing.size > 64) this.lastSwing.clear();
   }
 
   private impact(ev: Extract<FxEvent, { type: 'impact' }>): void {
@@ -183,7 +315,10 @@ export class FxDirector {
         em.slamImpact(x, y, r, leap);
         em.flash(x, y, 0.3, r * 0.9, 0xffc890, 0.18, leap ? 0.5 : 0.4);
         if (leap) em.shockwave(x, y, r * 1.4, 0xff8a40, 0.5, true, false);
+        // Glowing crack web that cools over ~1.5 s (reads above the light pass on dark stone).
+        this.marks?.hotCrack(x, y, r * (leap ? 1.0 : 0.95), em.rng.next());
         this.light(x, y, r * 2.2, 0xffb070, leap ? 1 : 0.8, 0.45);
+        this.light(x, y, r * 1.4, 0xff7a30, 0.45, 1.3);
         break;
       }
       case 'fissure': {

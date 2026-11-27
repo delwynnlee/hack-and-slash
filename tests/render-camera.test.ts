@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Camera, DEFAULT_SAFE_RECT, fitZoom, motionVelocity, smoothDamp } from '../src/render/camera';
+import { Camera, DEFAULT_SAFE_RECT, fitZoom, motionVelocity, RELAXED_RECT, smoothDamp } from '../src/render/camera';
 import { CHAR_SCALE, ISO_Z, TILES_ACROSS } from '../src/render/constants';
 import { depthKey, isoToWorld, isoX, isoY, projectDir, worldAngleToScreen } from '../src/render/iso';
 
@@ -297,19 +297,35 @@ describe('Camera framing on a phone (creative notes 1 and 2)', () => {
     expect(ps2.y).toBeCloseTo(ps.y, 1);
   });
 
-  it('never lets the followed point leave the safe rectangle, even mid-sprint', () => {
+  it('never lets the followed point leave the comfort rectangle mid-sprint in open ground', () => {
     const cam = phoneCamera();
-    cam.setBounds({ x0: 0, y0: 0, x1: 26, y1: 26, margin: 2.2 });
-    cam.snapFraming(13, 13);
-    let x = 13;
+    cam.setBounds({ x0: 0, y0: 0, x1: 80, y1: 80, margin: 0.6 });
+    cam.snapFraming(30, 40);
+    let x = 30;
     for (let i = 0; i < 180; i++) {
-      x = Math.min(24, x + 9 / 60);
-      cam.follow(x, 13, 9, 0, 1 / 60);
-      const s = cam.worldToScreen({ x, y: 13 });
+      x = Math.min(44, x + 9 / 60);
+      cam.follow(x, 40, 9, 0, 1 / 60);
+      const s = cam.worldToScreen({ x, y: 40 });
       expect(s.x).toBeGreaterThanOrEqual(852 * DEFAULT_SAFE_RECT.x0 - 1e-6);
       expect(s.x).toBeLessThanOrEqual(852 * DEFAULT_SAFE_RECT.x1 + 1e-6);
       expect(s.y).toBeGreaterThanOrEqual(393 * DEFAULT_SAFE_RECT.y0 - 1e-6);
       expect(s.y).toBeLessThanOrEqual(393 * DEFAULT_SAFE_RECT.y1 + 1e-6);
+    }
+  });
+
+  it('keeps the feet inside the relaxed rectangle mid-sprint toward a wall (the clamp wins there)', () => {
+    const cam = phoneCamera();
+    cam.setBounds({ x0: 0, y0: 0, x1: 26, y1: 26, margin: 0.6 });
+    cam.snapFraming(13, 13);
+    let x = 13;
+    for (let i = 0; i < 180; i++) {
+      x = Math.min(24.5, x + 9 / 60);
+      cam.follow(x, 13, 9, 0, 1 / 60);
+      const s = cam.worldToScreen({ x, y: 13 });
+      expect(s.x).toBeGreaterThanOrEqual(852 * RELAXED_RECT.x0 - 1e-6);
+      expect(s.x).toBeLessThanOrEqual(852 * RELAXED_RECT.x1 + 1e-6);
+      expect(s.y).toBeGreaterThanOrEqual(393 * RELAXED_RECT.y0 - 1e-6);
+      expect(s.y).toBeLessThanOrEqual(393 * RELAXED_RECT.y1 + 1e-6);
     }
   });
 });

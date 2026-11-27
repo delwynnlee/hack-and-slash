@@ -7,32 +7,33 @@ import { TTK_CASES } from './runner';
 import type { RunResult, TtkCase } from './runner';
 
 /**
- * GAME_BALANCE.md §5 reference (balance pass 1): [cold s, hot s, cold hits]. These are the
+ * GAME_BALANCE.md §5 reference (balance pass 1; Risen column recomputed with model.ts in polish round 2
+ * for the new Risen weapon 20–32 / +20 % attack speed): [cold s, hot s, cold hits]. These are the
  * expected values of the independent model in model.ts (spec formulas, weapon-roll and crit
  * distributions); the report also recomputes the model live so doc and model cannot drift silently.
  */
 export const TTK_REFERENCE: Readonly<Record<TtkCase, Readonly<Record<PowerTierId, readonly [number, number, number]>>>> = {
-  husk: { hollow: [1.33, 1.06, 3.0], risen: [0.30, 0.16, 1.4], ascendant: [0.14, 0.12, 1.0] },
-  ash_cultist: { hollow: [2.07, 1.38, 4.4], risen: [0.50, 0.43, 1.9], ascendant: [0.14, 0.12, 1.0] },
-  bone_caller: { hollow: [2.73, 1.80, 5.6], risen: [0.68, 0.44, 2.2], ascendant: [0.14, 0.12, 1.0] },
-  gorehound: { hollow: [3.15, 2.28, 6.3], risen: [0.92, 0.55, 2.7], ascendant: [0.15, 0.12, 1.0] },
-  knight_flanked: { hollow: [5.01, 3.47, 9.7], risen: [1.12, 0.87, 3.1], ascendant: [0.35, 0.22, 1.7] },
-  knight_frontal: { hollow: [11.49, 7.27, 21.4], risen: [3.76, 3.21, 9.1], ascendant: [1.30, 0.95, 4.3] },
-  knight_split: { hollow: [6.68, 3.21, 12.7], risen: [1.33, 0.79, 3.4], ascendant: [0.30, 0.30, 1.0] },
-  elite_husk: { hollow: [3.07, 2.24, 6.1], risen: [0.94, 0.59, 2.8], ascendant: [0.17, 0.12, 1.1] },
-  elite_knight_flanked: { hollow: [14.49, 9.61, 26.8], risen: [2.98, 2.10, 7.4], ascendant: [0.69, 0.57, 2.6] },
+  husk: { hollow: [1.33, 1.06, 3.0], risen: [0.52, 0.36, 1.9], ascendant: [0.14, 0.12, 1.0] },
+  ash_cultist: { hollow: [2.07, 1.38, 4.4], risen: [0.87, 0.51, 2.6], ascendant: [0.14, 0.12, 1.0] },
+  bone_caller: { hollow: [2.73, 1.80, 5.6], risen: [1.03, 0.80, 2.9], ascendant: [0.14, 0.12, 1.0] },
+  gorehound: { hollow: [3.15, 2.28, 6.3], risen: [1.10, 0.88, 3.0], ascendant: [0.15, 0.12, 1.0] },
+  knight_flanked: { hollow: [5.01, 3.47, 9.7], risen: [1.66, 1.17, 4.3], ascendant: [0.35, 0.22, 1.7] },
+  knight_frontal: { hollow: [11.49, 7.27, 21.4], risen: [4.46, 3.55, 10.3], ascendant: [1.30, 0.95, 4.3] },
+  knight_split: { hollow: [6.68, 3.21, 12.7], risen: [1.63, 1.36, 4.0], ascendant: [0.30, 0.30, 1.0] },
+  elite_husk: { hollow: [3.07, 2.24, 6.1], risen: [1.11, 0.88, 3.0], ascendant: [0.17, 0.12, 1.1] },
+  elite_knight_flanked: { hollow: [14.49, 9.61, 26.8], risen: [4.46, 3.13, 10.3], ascendant: [0.69, 0.57, 2.6] },
 };
 
 /** GAME_BALANCE.md §5 raw sustained DPS: [cold, hot]. */
 export const DPS_REFERENCE: Readonly<Record<PowerTierId, readonly [number, number]>> = {
   hollow: [28.5, 41.1],
-  risen: [114.4, 159.2],
+  risen: [79.3, 111.0],
   ascendant: [497.4, 674.0],
 };
 
 export const TOLERANCE = 0.1;
-/** GAME_BALANCE.md §6: Hollow, three husks, no dodges or flasks — seconds to die (balance pass 1). */
-export const SURVIVAL_REFERENCE = 10.8;
+/** GAME_BALANCE.md §6: Hollow, three husks, no dodges or flasks — seconds to die (polish round 2: claw wind-up 0.55 s → 2.65 s cycle). */
+export const SURVIVAL_REFERENCE = 11.3;
 
 export interface TtkRow {
   tier: PowerTierId; c: TtkCase; cold: number; hot: number; coldHits: number; hotHits: number; kills: number; trials: number;
@@ -68,14 +69,18 @@ export interface GroupSummary {
   victories: number;
   defeatWaves: number[];
   timeouts: number;
-  /** Per wave 1..10: reached, cleared, clear times, damage fractions, potions, deaths. */
-  waves: { wave: number; reached: number; cleared: number; clear: number[]; dmg: number[]; potions: number[]; deaths: number; minLife: number[] }[];
+  /** Per wave 1..10: reached, cleared, clear times, engagement times, damage fractions, potions, deaths. */
+  waves: {
+    wave: number; reached: number; cleared: number; clear: number[]; engage: number[]; dmg: number[]; potions: number[]; deaths: number;
+    minLife: number[];
+  }[];
 }
 
 export function summarise(results: readonly RunResult[], tier: PowerTierId, bot: BotName, totalWaves = 10): GroupSummary {
   const rs = results.filter((r) => r.tier === tier && r.bot === bot);
   const waves = Array.from({ length: totalWaves }, (_, k) => ({
-    wave: k + 1, reached: 0, cleared: 0, clear: [] as number[], dmg: [] as number[], potions: [] as number[], deaths: 0, minLife: [] as number[],
+    wave: k + 1, reached: 0, cleared: 0, clear: [] as number[], engage: [] as number[], dmg: [] as number[], potions: [] as number[],
+    deaths: 0, minLife: [] as number[],
   }));
   for (const r of rs) {
     for (const ws of r.waves) {
@@ -86,6 +91,7 @@ export function summarise(results: readonly RunResult[], tier: PowerTierId, bot:
       row.potions.push(ws.potions);
       row.minLife.push(ws.minLife);
       if (ws.clearTime !== null) { row.cleared++; row.clear.push(ws.clearTime); }
+      if (ws.engagement !== null) row.engage.push(ws.engagement);
       if (ws.died) row.deaths++;
     }
   }
@@ -116,43 +122,87 @@ export interface ReportInput {
 
 function waveTable(g: GroupSummary): string[] {
   const out = [
-    '| Wave | Reached | Cleared | Clear time median (min–max) s | Damage taken, % life: mean (min–max) | Lowest life mean | Potions mean | Deaths |',
-    '|---|---|---|---|---|---|---|---|',
+    '| Wave | Reached | Cleared | Clear time median (min–max) s | Engagement median (max) s | Damage taken, % life: mean (min–max) | Lowest life mean | Potions mean | Deaths |',
+    '|---|---|---|---|---|---|---|---|---|',
   ];
   for (const w of g.waves) {
-    if (w.reached === 0) { out.push(`| ${w.wave} | 0 | — | — | — | — | — | — |`); continue; }
+    if (w.reached === 0) { out.push(`| ${w.wave} | 0 | — | — | — | — | — | — | — |`); continue; }
     const ct = w.clear.length ? `${median(w.clear).toFixed(1)} (${Math.min(...w.clear).toFixed(1)}–${Math.max(...w.clear).toFixed(1)})` : '—';
-    out.push(`| ${w.wave} | ${w.reached} | ${w.cleared} | ${ct} | ${pct(mean(w.dmg))} (${pct(Math.min(...w.dmg))}–${pct(Math.max(...w.dmg))}) | ${pct(mean(w.minLife))} | ${mean(w.potions).toFixed(2)} | ${w.deaths} |`);
+    const et = w.engage.length ? `${median(w.engage).toFixed(1)} (${Math.max(...w.engage).toFixed(1)})` : '—';
+    out.push(`| ${w.wave} | ${w.reached} | ${w.cleared} | ${ct} | ${et} | ${pct(mean(w.dmg))} (${pct(Math.min(...w.dmg))}–${pct(Math.max(...w.dmg))}) | ${pct(mean(w.minLife))} | ${mean(w.potions).toFixed(2)} | ${w.deaths} |`);
   }
   return out;
 }
 
+/** Mean of the per-wave mean damage fractions over waves a..b (waves nobody reached are skipped). */
+export function meanWaveDamage(g: GroupSummary, a: number, b: number): number {
+  const xs: number[] = [];
+  for (let k = a; k <= b; k++) { const row = g.waves[k - 1]; if (row && row.dmg.length) xs.push(mean(row.dmg)); }
+  return mean(xs);
+}
+
+/** Tier × bot matrices: mean damage per wave and median engagement per wave. */
+function matrices(groups: readonly GroupSummary[]): string[] {
+  const head = `| Tier | Bot | Wins | Defeat waves | ${Array.from({ length: 10 }, (_, k) => `W${k + 1}`).join(' | ')} |`;
+  const sep = `|---|---|---|---|${'---|'.repeat(10)}`;
+  const out = ['### Damage taken per wave (mean % of life)', '', head, sep];
+  const dw = (g: GroupSummary): string => {
+    const counts = new Map<number, number>();
+    for (const d of g.defeatWaves) counts.set(d, (counts.get(d) ?? 0) + 1);
+    return counts.size ? [...counts.entries()].sort((a, b) => a[0] - b[0]).map(([w, n]) => `W${w} ×${n}`).join(', ') : '—';
+  };
+  for (const g of groups) {
+    out.push(`| ${g.tier} | ${g.bot} | ${g.victories}/${g.runs} | ${dw(g)} | ${g.waves.map((w) => (w.dmg.length ? pct(mean(w.dmg)) : '—')).join(' | ')} |`);
+  }
+  out.push('', '### Wave engagement time (median s, first enemy active → last kill)', '', head, sep);
+  for (const g of groups) {
+    out.push(`| ${g.tier} | ${g.bot} | ${g.victories}/${g.runs} | ${dw(g)} | ${g.waves.map((w) => (w.engage.length ? median(w.engage).toFixed(1) : '—')).join(' | ')} |`);
+  }
+  return out;
+}
+
+const mark = (ok: boolean): string => (ok ? '✓' : '✗');
+
+/** Feel targets of M1 polish round 2 (creative-director brief), one line each. */
 export function verdictLines(groups: readonly GroupSummary[]): string[] {
   const get = (t: PowerTierId, b: BotName): GroupSummary | undefined => groups.find((g) => g.tier === t && g.bot === b);
   const lines: string[] = [];
-  const hn = get('hollow', 'naive'), hs = get('hollow', 'skilled');
+  const hn = get('hollow', 'naive'), hs = get('hollow', 'skilled'), hr = get('hollow', 'reactive');
   if (hn) {
     const in48 = hn.defeatWaves.filter((w) => w >= 4 && w <= 8).length;
     const w12 = hn.waves[0].cleared === hn.runs && hn.waves[1].cleared === hn.runs;
-    lines.push(`Hollow naive defeated in waves 4–8: ${in48}/${hn.runs} (target: most) ${in48 * 2 > hn.runs ? '✓' : '✗'}; waves 1–2 always cleared: ${w12 ? '✓' : '✗'} (W1 ${hn.waves[0].cleared}/${hn.runs}, W2 ${hn.waves[1].cleared}/${hn.runs}).`);
+    lines.push(`Hollow naive defeated in waves 4–8: ${in48}/${hn.runs} (target ≥ 75 %) ${mark(in48 >= 0.75 * hn.runs)}; waves 1–2 always cleared: ${mark(w12)} (W1 ${hn.waves[0].cleared}/${hn.runs}, W2 ${hn.waves[1].cleared}/${hn.runs}).`);
+  }
+  if (hr) {
+    const share = hr.victories / Math.max(1, hr.runs);
+    let tail = '';
+    if (hn) {
+      const r14 = meanWaveDamage(hr, 1, 4), n14 = meanWaveDamage(hn, 1, 4);
+      tail = `; waves 1–4 mean damage ${pct(r14)} vs naive ${pct(n14)} = ${pct(r14 / n14)} of naive (target ≤ 75 %) ${mark(r14 <= 0.75 * n14)}`;
+    }
+    lines.push(`Hollow reactive clears wave 10: ${hr.victories}/${hr.runs} (target 25–75 %) ${mark(share >= 0.25 && share <= 0.75)}${tail}.`);
   }
   if (hs) {
-    const w4 = hs.waves[3];
-    const careful = mean(w4.dmg);
-    lines.push(`Hollow skilled clears wave 10: ${hs.victories}/${hs.runs} (target ≥ 50 %) ${hs.victories * 2 >= hs.runs ? '✓' : '✗'}; wave-4 damage taken mean ${pct(careful)} of life (target ≥ 25 %) ${careful >= 0.25 ? '✓' : '✗'}.`);
+    const w4 = mean(hs.waves[3].dmg);
+    lines.push(`Hollow skilled clears wave 10: ${hs.victories}/${hs.runs} (target ≥ 90 %) ${mark(hs.victories >= 0.9 * hs.runs)}; wave-4 damage mean ${pct(w4)} (target 15–40 %) ${mark(w4 >= 0.15 && w4 <= 0.4)}.`);
   }
-  const rn = get('risen', 'naive'), rs = get('risen', 'skilled');
-  if (rs) lines.push(`Risen skilled victories: ${rs.victories}/${rs.runs} (target: comfortable) ${rs.victories === rs.runs ? '✓' : '✗'}.`);
-  if (rn) {
-    const reached8 = rn.waves[7].reached;
-    lines.push(`Risen naive reaches wave 8+: ${reached8}/${rn.runs} (target: usually) ${reached8 * 2 > rn.runs ? '✓' : '✗'}; victories ${rn.victories}/${rn.runs}.`);
+  const rn = get('risen', 'naive'), rs = get('risen', 'skilled'), rr = get('risen', 'reactive');
+  if (rr) {
+    const m48 = meanWaveDamage(rr, 4, 8);
+    const per = [4, 5, 6, 7, 8].map((k) => pct(mean(rr.waves[k - 1].dmg))).join(' / ');
+    lines.push(`Risen reactive life lost per wave, waves 4–8: mean ${pct(m48)} (W4–W8: ${per}; target 10–25 %) ${mark(m48 >= 0.1 && m48 <= 0.25)}.`);
   }
-  for (const b of ['naive', 'skilled'] as const) {
+  if (rn) lines.push(`Risen naive defeated: ${rn.defeatWaves.length}/${rn.runs} (target ≤ 25 %) ${mark(rn.defeatWaves.length <= 0.25 * rn.runs)}.`);
+  if (rs) lines.push(`Risen skilled victories: ${rs.victories}/${rs.runs} (target ${rs.runs}/${rs.runs}) ${mark(rs.victories === rs.runs)}.`);
+  for (const b of ['naive', 'skilled', 'reactive', 'duelist'] as const) {
     const a = get('ascendant', b);
     if (!a) continue;
+    const e17 = Math.max(...a.waves.slice(0, 7).map((w) => (w.engage.length ? median(w.engage) : Infinity)));
+    const e10 = a.waves[9].engage.length ? median(a.waves[9].engage) : Infinity;
+    const dmax = Math.max(...a.waves.map((w) => (w.dmg.length ? mean(w.dmg) : 0)));
     const w7 = a.waves[6];
-    const worst = w7.clear.length ? Math.max(...w7.clear) : NaN;
-    lines.push(`Ascendant ${b}: deaths ${a.defeatWaves.length}/${a.runs} (target 0) ${a.defeatWaves.length === 0 ? '✓' : '✗'}; wave 7 cleared in ${worst.toFixed(1)} s worst case (target < 20 s) ${worst < 20 ? '✓' : '✗'}.`);
+    const worst7 = w7.clear.length ? Math.max(...w7.clear) : NaN;
+    lines.push(`Ascendant ${b}: deaths ${a.defeatWaves.length}/${a.runs} (target 0) ${mark(a.defeatWaves.length === 0)}; engagement median worst of W1–7 ${e17.toFixed(1)} s (target ≤ 6) ${mark(e17 <= 6)}, W10 ${e10.toFixed(1)} s (target ≤ 12) ${mark(e10 <= 12)}; worst per-wave mean damage ${pct(dmax)} (target ≤ 5 %) ${mark(dmax <= 0.05)}; wave 7 cleared in ${worst7.toFixed(1)} s worst case from the banner (ROADMAP < 20 s) ${mark(worst7 < 20)}.`);
   }
   return lines;
 }
@@ -173,13 +223,17 @@ export function buildReport(r: ReportInput): string {
   lines.push('');
   lines.push(`- Seeds: ${seedList(r.seeds)} (${r.seeds.length} per tier × bot); TTK scenario seeds: ${seedList(r.ttkSeeds)}; DPS seeds 1–4.`);
   lines.push(`- Runs: ${r.results.length} full labs (10 waves, real \`startLab\` + \`stepWorld\` at 60 Hz, bots drive \`InputIntent\`). Wall time ${r.wallSeconds.toFixed(1)} s.`);
-  lines.push('- Times are **simulation** seconds (hit-stop pauses the real-time loop, not the sim). A wave\'s clear time starts at its banner and includes the ~2.3 s staggered arrival (+0.9 s rise for husks).');
-  lines.push('- Bots: **naive** walks to the nearest enemy, holds attack, never dodges or uses abilities, drinks < 35 % life. **skilled** dodges/walks out of heavy telegraphs (and stacked light ones when hurt), side-steps bolts, flanks guarded knights, Earthsplitter on guards / lines, Leap onto casters / clusters, Gale into ≥ 3 enemies, drinks < 45 %.');
+  lines.push('- Times are **simulation** seconds (hit-stop pauses the real-time loop, not the sim). A wave\'s clear time starts at its banner and includes the tier\'s arrival (Hollow ~2.3 s trickle + 0.9 s husk rise; Risen ≤ 1.2 s; Ascendant one 0.6 s surge + 0.45 s rise). **Engagement time** runs from the first enemy of the wave becoming active (spawn grace / rise over) to the last kill.');
+  lines.push('- Bots: **naive** walks to the nearest enemy, holds attack, never dodges or uses abilities, drinks < 35 % life. **skilled** dodges/walks out of heavy telegraphs (and stacked light ones when hurt), side-steps bolts, flanks guarded knights, Earthsplitter on guards / lines, Leap onto casters / clusters, Gale into ≥ 3 enemies, drinks < 45 %; perfect information, no reaction time. **reactive** = the skilled policies seen 0.25 s late, missing 15 % of threat reactions (seeded), blind to foes > 11 u away (walks the arena / follows the HUD edge arrows when ≤ 3 foes remain), and swinging at a foe in reach while a Riposte is armed.');
   for (const n of r.notes) lines.push(`- ${n}`);
   lines.push('');
   lines.push('## Feel targets');
   lines.push('');
   for (const v of verdictLines(groups)) lines.push(`- ${v}`);
+  lines.push('');
+  lines.push('## Tier × bot overview');
+  lines.push('');
+  lines.push(...matrices(groups));
   lines.push('');
   lines.push('## Outcome per tier and bot');
   lines.push('');
@@ -246,11 +300,14 @@ export function consoleSummary(r: ReportInput): string {
   const groups: GroupSummary[] = [];
   for (const t of r.tiers) for (const b of r.bots) groups.push(summarise(r.results, t, b));
   const out: string[] = [];
-  out.push('tier       bot      win  defeat-waves              W4 dmg  W7 clear(max)');
+  out.push('tier       bot       win    defeat-waves (count by wave)   dmg% W1..W10                              engage-median s W1..W10');
   for (const g of groups) {
-    const dw = g.defeatWaves.length ? [...g.defeatWaves].sort((a, b) => a - b).join(',') : '-';
-    const w4 = g.waves[3], w7 = g.waves[6];
-    out.push(`${g.tier.padEnd(10)} ${g.bot.padEnd(8)} ${String(g.victories).padStart(2)}/${g.runs}  ${dw.padEnd(24)}  ${pct(mean(w4.dmg)).padStart(5)}  ${w7.clear.length ? Math.max(...w7.clear).toFixed(1) : '-'}`);
+    const counts = new Map<number, number>();
+    for (const d of g.defeatWaves) counts.set(d, (counts.get(d) ?? 0) + 1);
+    const dw = counts.size ? [...counts.entries()].sort((a, b) => a[0] - b[0]).map(([w, n]) => `${w}×${n}`).join(' ') : '-';
+    const dmg = g.waves.map((w) => (w.dmg.length ? String(Math.round(mean(w.dmg) * 100)) : '-').padStart(3)).join(' ');
+    const eng = g.waves.map((w) => (w.engage.length ? median(w.engage).toFixed(1) : '-').padStart(4)).join(' ');
+    out.push(`${g.tier.padEnd(10)} ${g.bot.padEnd(9)} ${String(g.victories).padStart(2)}/${g.runs}  ${dw.padEnd(30)} ${dmg}   ${eng}`);
   }
   out.push(...verdictLines(groups));
   let ok = 0, n = 0;

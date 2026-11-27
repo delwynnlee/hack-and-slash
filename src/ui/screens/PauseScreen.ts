@@ -1,7 +1,8 @@
 /**
- * Pause menu: Resume, Restart run, Settings, How to Play, Quit to title, plus the Sandbox panel that
- * summons any enemy defined in src/content/enemies.ts (read at runtime, so new definitions appear
- * without UI changes) with an Elite toggle. Restart and Quit need a second press to confirm.
+ * Pause menu: Resume, Restart run, Settings | How to Play, Copy playtest report, Quit to title, plus
+ * the Sandbox panel that summons any enemy defined in src/content/enemies.ts (read at runtime, so
+ * new definitions appear without UI changes) with an Elite toggle. Restart and Quit need a second
+ * press to confirm. Copy puts the running run's report (so far) on the clipboard.
  */
 import { ENEMIES } from '../../content/enemies';
 import type { EnemyBehaviour } from '../../sim/types';
@@ -18,6 +19,8 @@ export interface PauseActions {
   howTo(): void;
   quit(): void;
   spawn(defId: string, elite: boolean): void;
+  /** Copy the current run's playtest report (called inside the tap; `btn` shows the feedback). */
+  copyReport(btn: HTMLButtonElement): void;
 }
 
 const ROLE_NAMES: Readonly<Record<EnemyBehaviour, string>> = {
@@ -35,6 +38,7 @@ function prettyId(id: string): string {
 
 export class PauseScreen extends Screen {
   private readonly resumeBtn: HTMLButtonElement;
+  private readonly copyBtn: HTMLButtonElement;
   private readonly armed: ArmedButton[] = [];
   private readonly grid: HTMLElement;
   private readonly log: HTMLElement;
@@ -47,6 +51,7 @@ export class PauseScreen extends Screen {
     this.el.classList.add('hc-scrim');
 
     this.resumeBtn = button('hc-btn hc-btn--primary', 'Resume', () => this.actions.resume());
+    this.copyBtn = button('hc-btn hc-pause__copy', 'Copy playtest report', () => this.actions.copyReport(this.copyBtn));
     const restart = h('button', { type: 'button', class: 'hc-btn' });
     const quit = h('button', { type: 'button', class: 'hc-btn' });
     this.armed.push(makeArmed(restart, 'Restart run', 'Confirm restart', () => this.actions.restart()));
@@ -58,8 +63,11 @@ export class PauseScreen extends Screen {
       h('div', { class: 'hc-stack' }, [
         this.resumeBtn,
         restart,
-        button('hc-btn', 'Settings', () => this.actions.settings()),
-        button('hc-btn', 'How to Play', () => this.actions.howTo()),
+        h('div', { class: 'hc-pause__row' }, [
+          button('hc-btn', 'Settings', () => this.actions.settings()),
+          button('hc-btn', 'How to Play', () => this.actions.howTo()),
+        ]),
+        this.copyBtn,
         quit,
       ]),
     ]);
@@ -78,7 +86,7 @@ export class PauseScreen extends Screen {
       h('div', { class: 'hc-sandbox__elite' }, [
         h('div', { class: 'hc-sandbox__elite-text' }, [
           h('span', { class: 'hc-sandbox__elite-label', id: eliteLabel, text: 'Elite' }),
-          h('span', { class: 'hc-note', text: '+150% life, +30% damage, one modifier' }),
+          h('span', { class: 'hc-note', text: '+150% life, +60% damage, one modifier' }),
         ]),
         this.elite.el,
       ]),

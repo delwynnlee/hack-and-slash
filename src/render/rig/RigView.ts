@@ -115,6 +115,15 @@ export class RigView {
     this.buildRim();
   }
 
+  /** Change the rim's colour, opacity and width in place (no sprite rebuild; no-op without a rim). */
+  setRimLook(color: number, alpha: number, width: number): void {
+    const st = this.rimStyle;
+    if (!st) return;
+    st.color = color;
+    st.alpha = alpha;
+    st.width = width;
+  }
+
   private buildRim(): void {
     if (!this.rim) {
       this.rim = new Container();

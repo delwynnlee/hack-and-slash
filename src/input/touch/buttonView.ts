@@ -1,7 +1,7 @@
 /**
  * One round on-screen control: dark iron disk with gold trim, glyph, and the state overlays its kind
- * needs (cooldown sweep + seconds, crimson "unusable" tint, Rage rim + glow, dodge pips + recharge
- * arc, potion charges + fill arc, ready pulse, pressed scale-down).
+ * needs (cooldown sweep + seconds, crimson "unusable" tint, Rage rim + glow, gold Riposte glow + ring,
+ * dodge pips + recharge arc, potion charges + fill arc, ready pulse, pressed scale-down).
  *
  * Every setter compares against the last value written and touches the DOM only on change, so the
  * presenter can call them every frame. Arc lengths are quantised before comparison.
@@ -11,9 +11,9 @@ import { glyphMarkup } from './glyphs';
 export type ButtonVariant = 'attack' | 'ability' | 'dodge' | 'potion' | 'pause';
 
 /** Boolean visual states, each mapped to one `is-*` class. */
-export const ButtonFlag = { Pressed: 1, Unusable: 2, Dim: 4, Empty: 8, Full: 16 } as const;
+export const ButtonFlag = { Pressed: 1, Unusable: 2, Dim: 4, Empty: 8, Full: 16, Riposte: 32 } as const;
 export type ButtonFlag = (typeof ButtonFlag)[keyof typeof ButtonFlag];
-const FLAG_CLASS: Record<ButtonFlag, string> = { 1: 'is-pressed', 2: 'is-unusable', 4: 'is-dim', 8: 'is-empty', 16: 'is-full' };
+const FLAG_CLASS: Record<ButtonFlag, string> = { 1: 'is-pressed', 2: 'is-unusable', 4: 'is-dim', 8: 'is-empty', 16: 'is-full', 32: 'is-riposte' };
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const CD_R = 23;
@@ -38,7 +38,7 @@ function skeleton(p: string, v: ButtonVariant): string {
   const cd = v === 'ability'
     ? `<circle class="hc-cd" r="${CD_R}" fill="none" stroke="rgba(6,5,8,0.72)" stroke-width="${CD_R * 2}" transform="rotate(-90)" stroke-dasharray="0 ${CD_C.toFixed(2)}"/>`
     : '';
-  return `${v === 'attack' ? '<div class="hc-ctl__glow"></div>' : ''}
+  return `${v === 'attack' ? '<div class="hc-ctl__glow"></div><div class="hc-ctl__riposte"></div>' : ''}
 <div class="hc-ctl__body">
   <svg viewBox="-50 -50 100 100" aria-hidden="true" focusable="false">
     <circle r="47.5" fill="url(#${p}iron)"/>

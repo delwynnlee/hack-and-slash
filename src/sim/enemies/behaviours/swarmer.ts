@@ -6,18 +6,18 @@
  *              slots (r 2.7). Slots are sticky, re-evaluated every ~0.7 s, never shared and never
  *              inside walls or props, so a crowd encircles the player instead of stacking.
  *   claw     — from an inner slot, with a free melee attack token: 0.55 s wind-up with a cone
- *              telegraph (r 1.4), then a short lunge; 7 damage; 1.6 s cooldown.
+ *              telegraph (r 1.4), then a short lunge; 12 damage; 1.6 s cooldown.
  * Husks without a token hold their slot and wait (attack tokens cap simultaneous melee at 3).
  */
 import type { Vec2 } from '../../../core/math';
 import type { SwarmerTuning } from '../../../content/enemies';
-import { dealDamage, queryCone } from '../../combat';
+import { bodyInCone, dealDamage, queryCone } from '../../combat';
 import { circleBlocked } from '../../physics';
 import type { Entity, EnemyDef, WorldLike } from '../../types';
 import { startEnemyAttack } from '../attack';
 import {
   cachedSpec, defOf, distance, facePoint, facingError, isFlinching, meleeSpec, moveToward, phaseTime, ready,
-  setCooldown, setState, stop, tuningOf, windupTime,
+  setCooldown, setState, stop, strikeDodgeGhost, tuningOf, windupTime,
 } from '../kit';
 import { tryAcquireToken } from '../tokens';
 
@@ -108,7 +108,9 @@ function startClaw(w: WorldLike, e: Entity, def: EnemyDef, t: SwarmerTuning, tar
       self.push.y += fy * t.clawLunge;
       // Claw rakes from the husk's right to its left (rig attack1: hand azimuth decreasing) → sweepDir -1.
       w.emitFx({ type: 'swing', ownerId: self.id, pos: { x: self.pos.x, y: self.pos.y }, facing: self.facing, halfAngle: t.clawHalfAngle, radius: t.clawRange, style: 'sweep', sweepDir: -1 });
-      for (const h of queryCone(w, self.pos, self.facing, t.clawRange, t.clawHalfAngle, self.team)) dealDamage(w, self, h, spec);
+      const hits = queryCone(w, self.pos, self.facing, t.clawRange, t.clawHalfAngle, self.team);
+      for (const h of hits) dealDamage(w, self, h, spec);
+      strikeDodgeGhost(w, self, hits, spec, (p, r) => bodyInCone(self.pos, self.facing, t.clawRange, t.clawHalfAngle, p, r));
     },
   });
   if (!inst) return false;

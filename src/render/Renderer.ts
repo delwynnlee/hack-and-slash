@@ -6,15 +6,18 @@
  * and FxConsumer (simulation presentation events).
  *
  * Stage (back to front):
- *   scene (camera)   floor chunks · ground mist · decals · telegraphs + aim · target ring · shadows ·
+ *   scene (camera)   floor chunks · ground mist · decals · hot cracks · telegraphs + aim · target ring · shadows ·
  *                    depth-sorted walls/props/bodies · alpha particles · ash
  *   light map        multiply, screen space, reduced resolution
- *   emissive (camera) glows · afterimages · swing ribbons · additive particles · embers
+ *   emissive (camera) glows · telegraph edges · afterimages · swing ribbons · additive particles ·
+ *                    slash accents · embers
  *   screen           vignette · low-life pulse · health bars · damage numbers · target chevron
  *
  * Camera: follows the interpolated player (drawn a little above centre), leans toward the shown
- * target, and stays within the map bounds (a small overhang of void) without letting the player
- * drift under the thumb controls. The player carries a warm flickering light and a back-light rim.
+ * target; near walls the map-bounds clamp wins (MAP_OVERHANG) while the Revenant's body is kept clear
+ * of the touch controls (`setControlLayout`, else zones from the settings and reference insets) and
+ * the top HUD band. Beyond the walls the baked outer zone fades into OUTER_FAR_COLOR, the clear
+ * colour. The player carries a warm flickering light and a back-light rim.
  *
  * WebGL context loss (iOS drops contexts under memory pressure and after long backgrounding): Pixi
  * restores the context itself, but RenderTexture contents (the baked floor) are lost, so the floor
@@ -35,8 +38,9 @@ import type { World } from '../sim/world';
 import { isExplicitTarget, shownTarget } from '../ui/hud/targetRule';
 import { paintFogTexture, paintTrailTexture, paintVignetteTexture } from './art/fx';
 import { bakeTextures } from './art/index';
-import { Camera, motionVelocity } from './camera';
-import { EFFECTS_BUDGETS, ISO_Z, SIM_STEP } from './constants';
+import { Camera, defaultFramingZones, framingZonesFromLayout, motionVelocity } from './camera';
+import { EFFECTS_BUDGETS, ISO_Z, MAP_OVERHANG, SIM_STEP } from './constants';
+import type { ControlLayout } from '../input/math/layout';
 import { EntityLayer } from './entities/EntityLayer';
 import type { AimPreview } from './fx/aim';
 import { Atmosphere } from './fx/Atmosphere';
@@ -46,6 +50,7 @@ import { Emitters } from './fx/Emitters';
 import { installFonts, uninstallFonts } from './fx/fonts';
 import { FxDirector } from './fx/FxDirector';
 import { Ghosts } from './fx/Ghosts';
+import { ImpactMarks } from './fx/ImpactMarks';
 import { ParticleLayer } from './fx/Particles';
 import { SwingTrails } from './fx/SwingTrails';
 import { TargetMarker } from './fx/TargetMarker';
@@ -53,6 +58,7 @@ import { Telegraphs } from './fx/Telegraphs';
 import { governorDisabledByEnvironment, ResolutionGovernor } from './governor';
 import { Lighting, LightBuffer } from './lighting/Lighting';
 import { MapView, type ViewRect } from './map/MapView';
+import { OUTER_FAR_COLOR } from './map/outerPlan';
 import type { TextureBank } from './paint/bank';
 
 export type { AimPreview } from './fx/aim';
@@ -60,8 +66,6 @@ export type { AimPreview } from './fx/aim';
 const DECAL_CAP = { low: 16, medium: 30, high: 48 } as const;
 /** Viewport fraction where the player's feet are framed (a little above centre). */
 const PLAYER_ANCHOR_Y = 0.47;
-/** How far (world units) the view may overhang the map's floor bounds. */
-const MAP_OVERHANG = 2.6;
 /** A world counts as live (gameplay) for this long after its clock last moved (covers hit-stop). */
 const LIVE_GRACE = 0.3;
 
@@ -81,6 +85,7 @@ interface Systems {
   decals: Decals;
   emitters: Emitters;
   ghosts: Ghosts;
+  marks: ImpactMarks;
   trails: SwingTrails;
   numbers: DamageNumbers;
   telegraphs: Telegraphs;
@@ -126,6 +131,7 @@ export class Renderer implements CameraView, FxConsumer {
   private readonly onWindowResize = (): void => this.resize();
   private readonly targetInfo: TargetInfo = { id: 0, x: 0, y: 0, z: 0, radius: 0.4, height: 1.8 };
   private readonly leadVel: Vec2 = { x: 0, y: 0 };
+  private controlLayout: ControlLayout | null = null;
   private contextLost = false;
   private floorLost = false;
   private contextRestores = 0;
@@ -157,7 +163,8 @@ export class Renderer implements CameraView, FxConsumer {
       autoDensity: true,
       antialias: false,
       powerPreference: 'high-performance',
-      background: 0x050405,
+      // The outer zone's darkness falloff ends in this colour, so the world fades out instead of ending.
+      background: OUTER_FAR_COLOR,
       autoStart: false,
       sharedTicker: false,
       preference: 'webgl',
@@ -201,20 +208,21 @@ export class Renderer implements CameraView, FxConsumer {
       bank, sorted: this.sorted, shadows: this.shadowLayer, emissive: this.emissiveGlow, overlay: this.overlay,
       emit: emitters, ghosts, lights: this.lights,
     });
-    const fx = new FxDirector(emitters, trails, numbers, entities, this.camera);
+    const marks = new ImpactMarks();
+    const fx = new FxDirector(emitters, trails, numbers, entities, this.camera, marks);
     fx.maxLights = budget.lights;
 
     this.sorted.sortableChildren = true;
     this.floorLayer.addChild(mapView.floor);
-    this.groundLayer.addChild(atmosphere.fogLayer, decals.container, telegraphs.gfx, target.ground);
+    this.groundLayer.addChild(atmosphere.fogLayer, decals.container, marks.container, telegraphs.gfx, target.ground);
     this.scene.addChild(this.floorLayer, this.groundLayer, this.shadowLayer, this.sorted, particlesNormal.container, atmosphere.ash);
-    this.emissive.addChild(this.emissiveGlow, ghosts.container, trails.container, particlesAdd.container, atmosphere.embers);
+    this.emissive.addChild(this.emissiveGlow, telegraphs.edges, ghosts.container, trails.container, particlesAdd.container, marks.air, atmosphere.embers);
     this.readouts.addChild(this.overlay, numbers.container, target.chevron);
     this.screen.addChild(atmosphere.vignette, atmosphere.lowLife, this.readouts);
     app.stage.addChild(this.scene, lighting.sprite, this.emissive, this.screen);
 
     this.sys = {
-      app, bank, lighting, particlesNormal, particlesAdd, decals, emitters, ghosts, trails, numbers, telegraphs, target,
+      app, bank, lighting, particlesNormal, particlesAdd, decals, emitters, ghosts, marks, trails, numbers, telegraphs, target,
       atmosphere, mapView, entities, fx, ownedTextures: [trailTex, fogTex, vignetteTex],
     };
 
@@ -253,6 +261,7 @@ export class Renderer implements CameraView, FxConsumer {
     s.particlesAdd.clear();
     s.decals.clear();
     s.ghosts.clear();
+    s.marks.clear();
     s.trails.clear();
     s.numbers.clear();
     s.fx.clear();
@@ -331,7 +340,7 @@ export class Renderer implements CameraView, FxConsumer {
         this.lights.push(pv.ix, pv.iy - (pv.z + F.height) * ISO_Z, F.radius, F.color, F.intensity * fl);
       } else this.lights.push(pv.ix, pv.iy, 3, 0xd8b090, 0.4);
     }
-    s.entities.updateOverlays(world, cam, this.simTime, dt);
+    s.entities.updateOverlays(world, cam, this.simTime, dt, shown ? shown.id : -1);
 
     // Level.
     s.mapView.update(dt, this.clock, this.viewRect, pv ? { x: pv.wx, y: pv.wy } : null, this.lights, s.emitters);
@@ -357,6 +366,7 @@ export class Renderer implements CameraView, FxConsumer {
     s.particlesAdd.update(dt);
     s.decals.update(dt);
     s.ghosts.update(dt);
+    s.marks.update(dt);
     s.trails.update(dt);
     s.numbers.update(dt, cam);
     const life = player?.health ? player.health.hp / Math.max(1, player.health.max) : 1;
@@ -389,6 +399,7 @@ export class Renderer implements CameraView, FxConsumer {
     const w = Math.max(1, Math.round(rect.width)), h = Math.max(1, Math.round(rect.height));
     s.app.renderer.resize(w, h, this.renderResolution());
     this.camera.setViewport(w, h);
+    this.applyControlZones();
     s.lighting.resize(w, h);
     s.atmosphere.resize(w, h);
   }
@@ -408,6 +419,7 @@ export class Renderer implements CameraView, FxConsumer {
     s.atmosphere.setBudget(budget.fog, budget.ash);
     s.fx.maxLights = budget.lights;
     s.numbers.enabled = next.damageNumbers;
+    this.applyControlZones();
     if (this.pixelRatio() !== prevRes || next.frameRateCap !== prevCap) this.governor.reset();
     if (this.pixelRatio() !== prevRes || s.app.renderer.resolution !== this.renderResolution()) {
       this.resize();
@@ -416,6 +428,22 @@ export class Renderer implements CameraView, FxConsumer {
   }
 
   setAimPreview(p: AimPreview | null): void { this.aim = p; }
+
+  /**
+   * The touch-control layout currently on screen (from the input layer), so the camera never frames
+   * the Revenant under a control. Null = derive zones from the settings and the reference insets.
+   */
+  setControlLayout(layout: ControlLayout | null): void {
+    this.controlLayout = layout;
+    this.applyControlZones();
+  }
+
+  private applyControlZones(): void {
+    const cam = this.camera, l = this.controlLayout;
+    const fits = l && Math.abs(l.width - cam.viewW) < 1 && Math.abs(l.height - cam.viewH) < 1;
+    cam.setControlZones(fits && l ? framingZonesFromLayout(l)
+      : defaultFramingZones(cam.viewW, cam.viewH, this.settings.controlScale, this.settings.leftHanded));
+  }
 
   /** Show or hide screen-space combat readouts (hidden behind menus so they do not show through). */
   setReadoutsVisible(visible: boolean): void { this.readouts.visible = visible; }
@@ -436,6 +464,7 @@ export class Renderer implements CameraView, FxConsumer {
 
   // ── CameraView ──
   worldToScreen(p: Vec2, z?: number): ScreenPoint { return this.camera.worldToScreen(p, z); }
+  project(x: number, y: number, z: number, out: ScreenPoint): ScreenPoint { return this.camera.project(x, y, z, out); }
   screenToWorld(p: ScreenPoint): Vec2 { return this.camera.screenToWorld(p); }
   screenDirToWorld(d: ScreenPoint): Vec2 { return this.camera.screenDirToWorld(d); }
   unitsPerPoint(): number { return this.camera.unitsPerPoint(); }
@@ -458,6 +487,7 @@ export class Renderer implements CameraView, FxConsumer {
     s.particlesAdd.destroy();
     s.decals.destroy();
     s.ghosts.destroy();
+    s.marks.destroy();
     s.trails.destroy();
     s.numbers.destroy();
     s.telegraphs.destroy();

@@ -25,6 +25,17 @@ export interface UiCallbacks {
   onFirstGesture(): void;
   /** Optional: the portrait "turn your iPhone" overlay appeared (true) or went away (false). */
   onRotateOverlay?(visible: boolean): void;
+  /**
+   * Optional: the playtest report of the current or just-finished run (Markdown) and a short title,
+   * or null when there is none. Called synchronously inside a tap (the clipboard needs the gesture).
+   */
+  getReport?(): { title: string; text: string } | null;
+  /** Optional: start a performance soak of `minutes` of play (Settings → Device tests; inside the tap). */
+  onStartSoak?(minutes: number): void;
+  /** Optional: the soak overlay's Stop was confirmed. */
+  onStopSoak?(): void;
+  /** Optional: the soak overlay's Resume was tapped (inside the tap: wake lock, audio). */
+  onResumeSoak?(): void;
 }
 
 /** End-of-run statistics shown on the results screen. */

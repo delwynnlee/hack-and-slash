@@ -4,8 +4,11 @@
  * cooldowns, recoveries, radii, masses, turn rates) is tuned here and nowhere else.
  *
  * Balance pass 1 (harness-tuned, see GAME_BALANCE.md §10 and the spec's revision log): husk poise
- * 15 → 35, claw 7 → 12 damage, claw wind-up 0.55 → 0.45 s; knight Shield Bash 10 → 14 damage and
- * a 0.8 s shield riposte.
+ * 15 → 35, claw 7 → 12 damage; knight Shield Bash 10 → 14 damage and a 0.8 s shield riposte.
+ * Polish round 2 (harness-tuned with the reactive bot, see the revision log): husk claw wind-up back
+ * to 0.55 s (readability); the knight's heavy, ground-telegraphed Overhead Cleave became the skill
+ * test (26 → 56; elites +60 % damage: elites.ts); caster / summoner last stand and the caster's stuck
+ * fallback.
  *
  * Each behaviour reads its numbers from `def.tuning` through the typed tuning aliases below
  * (`tuningOf` in src/sim/enemies/kit.ts). Angles are radians, times seconds at speed 1.0, distances
@@ -108,6 +111,18 @@ export type CasterTuning = {
   ringKnockback: number;
   /** Max distance to the player at which either spell is cast. */
   castRange: number;
+  /**
+   * Last stand (≤ 2 enemies left, all casters / summoners): no backing off; keeps lastStandMin–
+   * lastStandMax from the player and casts only within lastStandMax, so the player can catch it.
+   */
+  lastStandMin: number;
+  lastStandMax: number;
+  /**
+   * Stuck fallback: after this long without a line of fire and without casting, cast an Ash Ring if
+   * ready (it needs no line of fire), else walk to a reachable firing spot (wider search, closer
+   * rings) or skirt the obstacle.
+   */
+  stuckAfter: number;
 };
 
 /** Charger (Gorehound): circles, line-telegraphed charge, wall stun, melee bite. */
@@ -155,6 +170,8 @@ export type SummonerTuning = {
   /** Distance from the caller at which the husks rise. */
   summonDistance: number;
   summonSpotRadius: number;
+  /** Last stand (≤ 2 enemies left, all casters / summoners): no fleeing; holds this distance. */
+  lastStandDistance: number;
 };
 
 /** Dummy: immortal target that heals and feeds the DPS meter. */
@@ -181,7 +198,7 @@ export const HUSK: Def<SwarmerTuning> = {
   tuning: {
     turnRate: 7,
     speedVariance: 0.15,
-    clawWindup: 0.45,
+    clawWindup: 0.55,
     clawStrike: 0.2,
     clawRecovery: 0.3,
     clawCooldown: 1.6,
@@ -231,7 +248,7 @@ export const GRAVE_KNIGHT: Def<GuardianTuning> = {
     cleaveCooldown: 5.5,
     cleaveLength: 3,
     cleaveWidth: 1.2,
-    cleaveDamage: 26,
+    cleaveDamage: 56,
     cleaveStagger: 40,
     cleaveKnockback: 5,
     cleaveHitstopMs: 50,
@@ -281,6 +298,9 @@ export const ASH_CULTIST: Def<CasterTuning> = {
     ringStagger: 15,
     ringKnockback: 2,
     castRange: 11,
+    lastStandMin: 3.5,
+    lastStandMax: 5,
+    stuckAfter: 2,
   },
   lore: 'Pyre-keepers who breathe cinders. Their prayers end in fire, and so do their congregations.',
 };
@@ -353,6 +373,7 @@ export const BONE_CALLER: Def<SummonerTuning> = {
     maxSummons: 6,
     summonDistance: 2.2,
     summonSpotRadius: 0.7,
+    lastStandDistance: 4.5,
   },
   lore: 'A priest who learned the names of the dead, and now will not let them rest.',
 };

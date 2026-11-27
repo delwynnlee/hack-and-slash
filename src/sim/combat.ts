@@ -67,6 +67,35 @@ const DEATH_SFX: Readonly<Partial<Record<RigId, SfxId>>> = {
   husk: 'death_husk', grave_knight: 'death_heavy', ash_cultist: 'death_cultist', gorehound: 'death_beast', bone_caller: 'death_bone',
 };
 
+/**
+ * Called when a non-DoT hit on `target` is negated by i-frames (after the hit was computed, before the
+ * 'Evaded' text). Return true when the hook showed its own feedback (the 'Evaded' text is then
+ * skipped). Registered per world by the Revenant module (Riposte, player/riposte.ts) so combat-core
+ * does not import player code.
+ */
+export type EvadeHook = (w: WorldLike, target: Entity, source: Entity | null, spec: DamageSpec, dir: Vec2 | null, ghost?: boolean) => boolean;
+const evadeHooks = new WeakMap<WorldLike, EvadeHook>();
+
+/** Install (or clear with null) the world's evade hook. */
+export function setEvadeHook(w: WorldLike, hook: EvadeHook | null): void {
+  if (hook) evadeHooks.set(w, hook);
+  else evadeHooks.delete(w);
+}
+
+/**
+ * A non-DoT strike negated by i-frames WITHOUT reaching the target's real body (the Riposte ghost
+ * rule: the strike's shape held the spot where the target's dodge began). Runs only the world's evade
+ * hook, with `ghost` = true: nothing is applied, no 'Evaded' text is shown (the hit landed where the
+ * target no longer is), and the caller must NOT treat the target as hit — the real body stays
+ * hittable once the i-frames end. Returns true when the hook acted.
+ */
+export function notifyGhostEvade(w: WorldLike, source: Entity | null, target: Entity, spec: DamageSpec, dir?: Vec2 | null): boolean {
+  if (!target.health || !target.alive || target.remove || !(w.time < target.invulnerableUntil)) return false;
+  if (spec.tags.includes('dot')) return false;
+  const hook = evadeHooks.get(w);
+  return hook ? hook(w, target, source, spec, dir ?? null, true) : false;
+}
+
 /** Reused detail scratch; values are copied to locals before any callback can re-enter. */
 const detail: HitDetail = { guarded: false, blockedAmount: 0, preMitigation: 0 };
 
@@ -182,7 +211,11 @@ export function dealDamage(w: WorldLike, source: Entity | null, target: Entity, 
   const pos = { x: target.pos.x, y: target.pos.y };
 
   if (result.evaded) {
-    if (!isDot) w.emitFx({ type: 'text', pos, text: 'Evaded', kind: 'info', entityId: target.id });
+    if (!isDot) {
+      const hook = evadeHooks.get(w);
+      const shown = hook ? hook(w, target, source, spec, dir ?? null) : false;
+      if (!shown) w.emitFx({ type: 'text', pos, text: 'Evaded', kind: 'info', entityId: target.id });
+    }
     return result;
   }
 
@@ -418,6 +451,36 @@ export function queryCone(w: WorldLike, origin: Vec2, facing: number, radius: nu
   }
   list.length = n;
   return list;
+}
+
+/** Would a body of radius `r` at `p` be caught by queryCone(origin, facing, radius, halfAngle)? */
+export function bodyInCone(origin: Vec2, facing: number, radius: number, halfAngle: number, p: Vec2, r: number): boolean {
+  const dx = p.x - origin.x, dy = p.y - origin.y;
+  const d = Math.hypot(dx, dy);
+  if (d > radius + r) return false;
+  if (d <= r) return true;
+  const tol = Math.asin(Math.min(1, r / d));
+  return Math.abs(angleDiff(facing, Math.atan2(dy, dx))) <= halfAngle + tol;
+}
+
+/** Would a body of radius `r` at `p` be caught by queryCircle(center, radius)? */
+export function bodyInCircle(center: Vec2, radius: number, p: Vec2, r: number): boolean {
+  const rr = radius + r;
+  const dx = p.x - center.x, dy = p.y - center.y;
+  return dx * dx + dy * dy <= rr * rr;
+}
+
+/** Would a body of radius `r` at `p` be caught by queryLine(from, dir, length, halfWidth)? */
+export function bodyInLine(from: Vec2, dir: Vec2, length: number, halfWidth: number, p: Vec2, r: number): boolean {
+  const l = Math.hypot(dir.x, dir.y);
+  const ux = l > 1e-9 ? dir.x / l : 1, uy = l > 1e-9 ? dir.y / l : 0;
+  const len = Math.max(0, length);
+  const px = p.x - from.x, py = p.y - from.y;
+  let t = px * ux + py * uy;
+  t = t < 0 ? 0 : t > len ? len : t;
+  const dx = px - ux * t, dy = py - uy * t;
+  const reach = halfWidth + r;
+  return dx * dx + dy * dy <= reach * reach;
 }
 
 export function queryCircle(w: WorldLike, center: Vec2, radius: number, team: Team): Entity[] {

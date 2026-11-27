@@ -54,11 +54,21 @@ Delivered:
 | 5 | Dodge i-frames honoured exactly; no hit lands inside them | Integration test |
 | 6 | Hit-stop, flash, shake, flinch, death fling and overkill burst per spec; damage numbers can be disabled | Manual feel checklist (TEST_PLAN.md §3.1) |
 | 7 | TTKs within ±10 % of GAME_BALANCE.md §5 at all three tiers | Simulation harness |
-| 8 | Hollow: wave 4 is a careful fight. Ascendant: wave 7 cleared in < 20 s | Playtest log, at least 3 sessions |
-| 9 | 60 fps sustained on the reference iPhone at "high" effects in wave 10; 30 min without thermal throttling at "medium" | Device playtest |
-| 10 | Installs via Add to Home Screen; landscape; offline launch; pauses on background; settings persist | Device playtest |
+| 8 | Hollow: wave 4 is a careful fight. Ascendant: wave 7 cleared in < 20 s | Playtest log, at least 3 sessions per tier (in-game "Copy playtest report"; TEST_PLAN.md §3.2 B) |
+| 9 | 60 fps sustained on the reference iPhone at "high" effects in wave 10; 30 min without thermal throttling at "medium" | Device playtest: in-game performance soak, 5 min High + 30 min Medium (TEST_PLAN.md §3.2 C) |
+| 10 | Installs via Add to Home Screen; landscape; offline launch; pauses on background; settings persist | Device playtest (TEST_PLAN.md §3.2 A, D) |
 | 11 | Deterministic: the same seed and input script give the same results | Integration test |
 | 12 | Results screen shows time, kills, damage dealt/taken, highest hit, potions and dodges | Manual |
+
+**Status after polish round 2 (2026-11-27)** (details in STATUS.md)
+- **Met by automated evidence:** 1 (unit tests; TTK 54/54), 3, 4, 5, 7, 11 (tests and sim), 12 (smoke).
+- **Logic tested, feel not yet judged on a device:** 2 (input buffer and chaining) and 6 (hit-stop,
+  flash, shake, flinch, fling, burst).
+- **Simulated only:** 8 (Hollow skilled wave 4: 22 % life lost; Ascendant wave 7: 8.7 s worst case).
+  It needs 3 logged human sessions per tier.
+- **Not started:** 9 and 10 need the reference iPhone. The soak and report tooling is ready.
+- **Quality gate 3 (logged iPhone playtest) is open, so M1 is not Done.** Known open design issues:
+  Risen is a cliff at waves 6, 8 and 10, and Ascendant has chase tails.
 
 ## M2 — First Treasure Hunt (Planned; most important)
 

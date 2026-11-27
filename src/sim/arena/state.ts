@@ -9,6 +9,17 @@
 import type { WorldLike } from '../types';
 
 const running = new WeakSet<WorldLike>();
+const riseSeconds = new WeakMap<WorldLike, number>();
+
+/** Tier delivery: seconds a husk takes to rise in this world's current wave (set by the director). */
+export function setDeliveryRiseSeconds(w: WorldLike, seconds: number): void {
+  riseSeconds.set(w, seconds);
+}
+
+/** Rise duration the director chose for this world (undefined outside the lab: factory default). */
+export function deliveryRiseSeconds(w: WorldLike): number | undefined {
+  return riseSeconds.get(w);
+}
 
 /** Mark `w` as running the lab (called by startLab). */
 export function markLabRunning(w: WorldLike): void {

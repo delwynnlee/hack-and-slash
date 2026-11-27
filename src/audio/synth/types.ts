@@ -11,8 +11,11 @@
 import type { SfxId } from '../../sim/types';
 import type { Noise } from '../dsp/random';
 
-/** Internal layers added on top of combat hits (not emitted by the simulation). */
-export type LayerId = 'layer_heavy' | 'layer_crit';
+/**
+ * Internal sounds the simulation never names: layers added on top of combat hits, and cues keyed off
+ * other FxEvents (the Riposte ring).
+ */
+export type LayerId = 'layer_heavy' | 'layer_crit' | 'cue_riposte';
 export type BankId = SfxId | LayerId;
 
 /** Bake sample rates: low/dark sounds use fewer samples (memory and bake time on iPhone). */

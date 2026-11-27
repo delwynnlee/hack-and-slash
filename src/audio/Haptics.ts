@@ -12,8 +12,9 @@
  *     taps run from a timer, i.e. outside the gesture, and would be lost on iOS.
  *     Do not defer this path (no rAF, promise or timer between the touch and press()).
  *
- *  2. handleFx() — `{ type: 'haptic' }` FxEvents from the simulation (one pattern per drained frame:
- *     the strongest), played from the frame loop, i.e. OUTSIDE any gesture: BEST-EFFORT. Android
+ *  2. handleFx() — `{ type: 'haptic' }` FxEvents from the simulation, plus a medium pulse when a
+ *     Riposte arms (`{ type: 'riposte', phase: 'ready' }`) — one pattern per drained frame: the
+ *     strongest — played from the frame loop, i.e. OUTSIDE any gesture: BEST-EFFORT. Android
  *     (Vibration API, after the first activation) plays them; iOS may drop any or all of them. Never
  *     carry gameplay information only in haptics.
  *
@@ -35,6 +36,9 @@ export type { HapticPattern } from './haptics/patterns';
 
 /** On-screen control kinds (mirrors input/types ButtonKind; audio does not depend on input). */
 export type PressKind = 'attack' | 'ability' | 'dodge' | 'potion' | 'pause';
+
+/** Haptic of a perfect dodge arming a Riposte (D2). */
+export const RIPOSTE_HAPTIC: HapticPattern = 'medium';
 
 /** Press haptics per second (two thumbs mashing stay well below this). */
 export const PRESS_MAX_PER_SECOND = 16;
@@ -78,6 +82,7 @@ export class Haptics implements FxConsumer {
     for (let i = 0; i < events.length; i++) {
       const e = events[i];
       if (e.type === 'haptic') best = strongerPattern(best, e.pattern);
+      else if (e.type === 'riposte' && e.phase === 'ready') best = strongerPattern(best, RIPOSTE_HAPTIC);
     }
     if (best) this.trigger(best);
   }

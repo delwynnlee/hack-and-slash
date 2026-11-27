@@ -3,7 +3,7 @@
  *
  *   advance  — turns toward the player at only 2.2 rad/s (so flanking works) and walks mostly along
  *              its facing, holding ~1.5 u; frontal guard up (70°, −80 %).
- *   bash     — 0.5 s wind-up, cone r 1.8 telegraph, 10 damage + knockback; short recovery.
+ *   bash     — 0.5 s wind-up, cone r 1.8 telegraph, 14 damage + knockback; short recovery.
  *   cleave   — heavy 1.0 s wind-up, line 3 × 1.2 telegraph, 26 damage, then 0.9 s recovery.
  *   guard    — down while winding up, striking or recovering, while staggered, and for 2 s after a
  *              stagger begins (`onGuardianStaggered`, called from the world 'staggered' hook).
@@ -15,14 +15,14 @@
  */
 import { fromAngle } from '../../../core/math';
 import type { GuardianTuning } from '../../../content/enemies';
-import { queryCone, queryLine, dealDamage } from '../../combat';
+import { bodyInCone, bodyInLine, queryCone, queryLine, dealDamage } from '../../combat';
 import type { Entity, EnemyDef, WorldLike } from '../../types';
 import { startEnemyAttack, WINDUP_END_KEY } from '../attack';
 import {
   cachedSpec, distance, facePoint, facingError, isDisabled, meleeSpec, moveToward, phaseTime, ready, setCooldown,
-  setState, stop, tuningOf, windupTime,
+  setState, stop, strikeDodgeGhost, tuningOf, windupTime,
 } from '../kit';
-import { tryAcquireToken } from '../tokens';
+import { heavyAvailable, tryAcquireHeavy, tryAcquireToken } from '../tokens';
 
 export const BASH_ID = 'grave_knight.bash';
 export const CLEAVE_ID = 'grave_knight.cleave';
@@ -69,7 +69,9 @@ function startBash(w: WorldLike, e: Entity, def: EnemyDef, t: GuardianTuning, ta
     }],
     onStrike: (w, self) => {
       w.emitFx({ type: 'swing', ownerId: self.id, pos: { x: self.pos.x, y: self.pos.y }, facing: self.facing, halfAngle: t.bashHalfAngle, radius: t.bashRange, style: 'thrust' });
-      for (const h of queryCone(w, self.pos, self.facing, t.bashRange, t.bashHalfAngle, self.team)) dealDamage(w, self, h, spec);
+      const hits = queryCone(w, self.pos, self.facing, t.bashRange, t.bashHalfAngle, self.team);
+      for (const h of hits) dealDamage(w, self, h, spec);
+      strikeDodgeGhost(w, self, hits, spec, (p, r) => bodyInCone(self.pos, self.facing, t.bashRange, t.bashHalfAngle, p, r));
     },
   });
   if (!inst) return false;
@@ -79,7 +81,8 @@ function startBash(w: WorldLike, e: Entity, def: EnemyDef, t: GuardianTuning, ta
 }
 
 function startCleave(w: WorldLike, e: Entity, def: EnemyDef, t: GuardianTuning, target: Entity): boolean {
-  if (!tryAcquireToken(w, e, 'melee')) return false;
+  // Heavy: also needs the single heavy slot (tokens.ts), so two cleaves never land in one exchange.
+  if (!heavyAvailable(w, e) || !tryAcquireToken(w, e, 'melee') || !tryAcquireHeavy(w, e)) return false;
   const windup = windupTime(e, t.cleaveWindup, true);
   const strike = phaseTime(e, t.cleaveStrike), recovery = phaseTime(e, t.cleaveRecovery);
   const spec = cachedSpec(`${def.id}.cleave`, () => meleeSpec(t.cleaveDamage, t.cleaveStagger, t.cleaveKnockback, CLEAVE_ID, {
@@ -95,7 +98,9 @@ function startCleave(w: WorldLike, e: Entity, def: EnemyDef, t: GuardianTuning, 
     onStrike: (w, self) => {
       const dir = fromAngle(self.facing);
       w.emitFx({ type: 'swing', ownerId: self.id, pos: { x: self.pos.x, y: self.pos.y }, facing: self.facing, halfAngle: 0.3, radius: t.cleaveLength, style: 'overhead' });
-      for (const h of queryLine(w, self.pos, dir, t.cleaveLength, t.cleaveWidth / 2, self.team)) dealDamage(w, self, h, spec);
+      const hits = queryLine(w, self.pos, dir, t.cleaveLength, t.cleaveWidth / 2, self.team);
+      for (const h of hits) dealDamage(w, self, h, spec);
+      strikeDodgeGhost(w, self, hits, spec, (p, r) => bodyInLine(self.pos, dir, t.cleaveLength, t.cleaveWidth / 2, p, r), dir);
       const land = t.cleaveLength * 0.75;
       w.emitFx({ type: 'impact', pos: { x: self.pos.x + dir.x * land, y: self.pos.y + dir.y * land }, radius: 0.9, style: 'dust', dir: self.facing });
     },

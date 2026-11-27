@@ -7,7 +7,7 @@
  * versioned saves existed: a bare JSON object under the key 'hc.settings', possibly partial.
  */
 import type { Settings } from '../app/contracts';
-import { SaveStore } from './save';
+import { SaveStore, type LoadReport } from './save';
 import { sanitizeSettings } from './settingsSchema';
 import type { KeyValueStorage } from './storage';
 
@@ -45,4 +45,19 @@ export function loadSettings(storage?: KeyValueStorage): Settings {
 /** Validate and persist. Returns false if storage refused the write (kept in memory for the session). */
 export function saveSettings(s: Settings, storage?: KeyValueStorage): boolean {
   return storeFor(storage).save(sanitizeSettings(s));
+}
+
+/**
+ * Where the shared store's last load came from (playtest reports, criterion 10: "settings persist"):
+ * e.g. "slot a, save #12", "defaults (nothing stored)", "slot b (fallback: 1 unusable slot)".
+ */
+export function describeSettingsLoad(r: LoadReport | null = shared ? shared.lastLoad : null): string {
+  if (!r) return 'not loaded';
+  if (r.source === 'defaults') return r.rejectedSlots > 0 ? `defaults (${r.rejectedSlots} unusable slot${r.rejectedSlots === 1 ? '' : 's'})` : 'defaults (nothing stored)';
+  if (r.source === 'legacy') return 'legacy key (migrated from v0)';
+  const base = `slot ${r.slot ?? '?'}, save #${r.seq}`;
+  const notes: string[] = [];
+  if (r.source === 'fallback') notes.push(`fallback: ${r.rejectedSlots} unusable slot${r.rejectedSlots === 1 ? '' : 's'}`);
+  if (r.migratedFrom !== null) notes.push(`migrated from v${r.migratedFrom}`);
+  return notes.length ? `${base} (${notes.join(', ')})` : base;
 }

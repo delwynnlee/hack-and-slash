@@ -301,3 +301,23 @@ full body in frame, plain #FF00FF background, no text
 | 12 | **Budget** | Fits the atlas page plan; icon ≤ 40 KB PNG; sprite sheets ≤ 2048² |
 | 13 | **Provenance** | Manifest entry with source, model, prompt, seed and licence. No resemblance to existing IP. No text or watermark |
 | 14 | **On device** | Viewed on an iPhone at default zoom in both dark and bright rooms (TEST_PLAN.md §3) |
+
+## 14. Beyond the walls (outer zone)
+
+The courtyard never ends in a black void: everything the camera can see past the walls is painted
+world, baked into the floor chunks (`src/render/map/outerPlan.ts` layout, `outerArt.ts` painters,
+`outerZone.ts` build; bake key `o<OUTER_ZONE_VERSION>`).
+
+- **Reads second.** Cooler, darker and less saturated than the playfield (cool tint, shade 0.82 → 0.55
+  with distance; lit only by ambient, a dim cool haze ring and two smouldering heaps), so the fight
+  always reads first.
+- **Behind the back walls** (top of the screen): a collapsed outer enclosure ~3.5 u out, a broken
+  colonnade 1.8 u out, an old graveyard, rubble heaps — silhouetted depth over sunken paving.
+- **Beyond the camera-side walls**: low only (rubble, heaps, a broken kerb of the lowest wall blocks
+  4 u out, roots, chains, bones), each kind at least `0.6 + 2 × height` units from the wall so nothing
+  baked into the floor overlaps a short wall stub or a body standing at the wall.
+- **Gates continue** as paved passages that fade out; no tall object within 1.5 u of a passage.
+- **Darkness falloff**: a wall-foot shadow, then a smooth fade to `OUTER_FAR_COLOR` (#37323e) at 9 u,
+  which is also the renderer's clear colour — the world fades into murk, it never stops at an edge.
+  Keep that colour above dead black after the ambient multiply (luma × 0.235 > 9).
+- Same painting rules as §10: key light upper left, 0.7-pt dark outlines, coursed stone, moss specks.

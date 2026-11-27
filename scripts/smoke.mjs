@@ -6,6 +6,7 @@
  *   npm run smoke -- --build          rebuild dist/ first
  *   npm run smoke -- --url <base>     test an already running server instead (e.g. the dev server)
  *   npm run smoke -- --headed         show the browser
+ *   npm run smoke -- --only staged,soak   run only these passes (mobile, staged, soak, desktop; development aid)
  *
  * Every page is opened with `?noGovernor` (the renderer's adaptive-resolution governor would otherwise
  * step the resolution down under software WebGL and make screenshots blurry and runs incomparable).
@@ -19,6 +20,17 @@
  *      offline relaunch through the service worker (and a run started offline). Asserts damage,
  *      kills, wave progress, every control used, movement health, HUD / controls separation,
  *      banners in the top band, service worker, and no console errors.
+ *      The title shows the build id; the results screen's "Copy playtest report" is read back from
+ *      the clipboard (Markdown, build id).
+ *   1b. Staged readability moments (one Hollow run, simulation held by the game's own hit-stop while
+ *      filming): the Revenant in the north corner (outer zone, dead-black ≤ 20 % of the WebGL frame),
+ *      off-screen enemy arrows with ≤ 3 husks left (on the screen-edge track), a husk claw early in its
+ *      wind-up, a real perfect dodge through the touch dodge button → Riposte ready (if no attempt
+ *      connects, one is injected through the FX contract only so the remaining stills get filmed, and
+ *      the riposte checks FAIL), the riposte cleave (must be 'spent' with every hit a crit; an expired
+ *      window is retried with another real dodge), a player damage number and a Sundering Slam crack.
+ *   1c. `?soak=1&soakMinutes=0.5`: a 30 s performance soak starts at boot, ends by itself and opens
+ *      its report (thermal verdict, 60 fps check); soak loops are not lab records.
  *   2. Desktop keyboard + mouse (1280 x 720): WASD + mouse aim + held click, Q/E/R, Space, F, Esc
  *      pause / resume, a (stubbed) gamepad: a dodge tapped inside a hit-stop is kept and an A held
  *      through the pause menu does not attack; then sandbox-summoned elites overwhelm an idle
@@ -33,8 +45,8 @@ import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fight, KeyboardMouseDevice, TouchDevice } from './smoke/bot.mjs';
-import { decodePng, meanLuminance } from './smoke/png.mjs';
-import { installRecorders, layoutRects, rafRecording, releaseFreeze, snapshot, wantMoments } from './smoke/probe.mjs';
+import { darkFraction, decodePng, meanLuminance } from './smoke/png.mjs';
+import { fxSettled, installRecorders, layoutRects, rafRecording, releaseFreeze, snapshot, wantMoments } from './smoke/probe.mjs';
 import { ensureBuild, loadPlaywright, startPreview } from './smoke/server.mjs';
 import { TouchScreen } from './smoke/touch.mjs';
 
@@ -78,6 +90,11 @@ async function shot(page, name) {
   console.log(`      screenshot ${path.relative(ROOT, file)}`);
   return buf;
 }
+
+/** iPhone 17 Pro landscape (CSS points, touch, 3x). */
+const MOBILE = { viewport: { width: 852, height: 393 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 };
+/** Title-screen build label: "Build <short git hash>[+] · YYYY-MM-DD HH:MM UTC" ("dev" without git). */
+const BUILD_LABEL = /^Build ([0-9a-f]{7,}\+?|dev) · \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/;
 
 /** `base` with extra query parameters (e.g. 'noGovernor&startWave=4'). */
 const withQuery = (base, query) => `${base}${base.includes('?') ? '&' : '?'}${query}`;
@@ -136,11 +153,15 @@ async function finishFissure(page, device, r, onTick, taken) {
 async function mobilePass(browser, baseUrl, errors) {
   console.log('\n== iPhone landscape (852 x 393, touch, 3x) ==');
   const url = withQuery(baseUrl, 'noGovernor');
-  const ctx = await browser.newContext({ viewport: { width: 852, height: 393 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
+  const ctx = await browser.newContext(MOBILE);
+  // "Copy playtest report" is read back from the clipboard on the results screen.
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseUrl).origin });
   const page = await ctx.newPage();
   collectErrors(page, 'mobile', errors);
   await openTitle(page, url);
   await shot(page, 'mobile-01-title');
+  const buildLabel = ((await page.textContent('.hc-build')) ?? '').trim();
+  check('title: build id shown in the corner (git hash [+] · build time UTC)', BUILD_LABEL.test(buildLabel), buildLabel);
   const title = await page.evaluate(() => {
     const r = (s) => document.querySelector(s).getBoundingClientRect();
     const enter = r('.hc-title__enter'), logo = r('.hc-logo'), tiers = r('.hc-title__tiers');
@@ -184,7 +205,7 @@ async function mobilePass(browser, baseUrl, errors) {
   const filmTick = async (s) => {
     noteBanner(s);
     if (s.frozen) {
-      if (!taken.has(s.frozen) && MOMENT_SHOTS[s.frozen]) { taken.add(s.frozen); await shot(page, MOMENT_SHOTS[s.frozen]); }
+      if (!taken.has(s.frozen) && MOMENT_SHOTS[s.frozen]) { taken.add(s.frozen); await page.evaluate(fxSettled); await shot(page, MOMENT_SHOTS[s.frozen]); }
       await page.evaluate(releaseFreeze);
     }
     // A banner in its hold phase (entered, not yet leaving) while foes are on the field.
@@ -351,6 +372,19 @@ async function mobilePass(browser, baseUrl, errors) {
   const rows = ['Time', 'Foes slain', 'Damage dealt', 'Damage taken', 'Highest hit', 'Flasks drunk', 'Dodges'];
   check('mobile: defeat leads to a results screen with time, kills, damage dealt / taken, highest hit, flasks, dodges',
     !!results && rows.every((l) => results.includes(l)), results ? rows.filter((l) => !results.includes(l)) : 'no results screen');
+  // Device-playtest tooling (D9): the results screen copies the run's report with the build id.
+  let clip = '';
+  try {
+    await page.getByRole('button', { name: 'Copy playtest report' }).tap({ timeout: 5000 });
+    await sleep(400);
+    clip = await page.evaluate(() => navigator.clipboard.readText());
+  } catch (err) {
+    clip = `(copy failed: ${err})`;
+  }
+  const buildId = buildLabel.replace(/^Build /, '');
+  check('results: "Copy playtest report" puts the report on the clipboard (Markdown headings, build id)',
+    clip.includes('## ') && buildId.length > 0 && clip.includes(buildId) && /\*\*Run\*\* The Hollow/.test(clip),
+    { firstLine: clip.split('\n')[0].slice(0, 140), chars: clip.length });
   check('banners stayed in the top band through all mobile runs', banners.worst <= 0.3, Math.round(banners.worst * 1000) / 10 + ' %');
   const wanted = [...Object.keys(MOMENT_SHOTS), 'banner', 'aim', 'late'];
   check('every requested gameplay moment was filmed', wanted.every((k) => taken.has(k)), { missing: wanted.filter((k) => !taken.has(k)) });
@@ -388,6 +422,326 @@ async function mobilePass(browser, baseUrl, errors) {
   check('offline: a run starts and the simulation advances', offlineRun);
   await ctx.close();
   return { raf: stats(raf), perf, hollowSpeed, ascSpeed };
+}
+
+// ───────────────────────── pass 1b: staged readability moments ─────────────────────────
+
+/** The arena's north corner (top of the screen): the most off-map framing on this map. */
+const CORNER_N = { x: 1.6, y: 1.6 };
+const CORNERS = [CORNER_N, { x: 24.4, y: 1.6 }, { x: 24.4, y: 23.6 }, { x: 1.6, y: 23.6 }];
+
+/**
+ * In page: hold the simulation with the game's own hit-stop, move the Revenant to (x, y) and snap the
+ * camera there as a teleport does (Camera.snapFraming), then let a few frames render.
+ */
+async function teleportTo({ x, y }) {
+  const g = window.__hc.game, w = window.__hc.world, p = w.player();
+  const raf = () => new Promise((r) => requestAnimationFrame(() => r()));
+  w.hitstop = Math.max(w.hitstop, 60);
+  p.pos.x = x; p.pos.y = y; p.prevPos.x = x; p.prevPos.y = y;
+  g.renderer.camera.snapFraming(x, y);
+  for (let i = 0; i < 4; i++) await raf();
+  return { x: p.pos.x, y: p.pos.y };
+}
+
+/** In page: share of a 48 × 24 screen grid whose ground point lies off the map, and the feet on screen. */
+function framingProbe() {
+  const g = window.__hc.game, w = window.__hc.world, p = w.player();
+  const W = innerWidth, H = innerHeight;
+  let off = 0, n = 0;
+  for (let j = 0; j < 24; j++) {
+    for (let i = 0; i < 48; i++) {
+      const q = g.renderer.screenToWorld({ x: ((i + 0.5) * W) / 48, y: ((j + 0.5) * H) / 24 });
+      if (q.x < 0 || q.y < 0 || q.x > w.map.width || q.y > w.map.height) off++;
+      n++;
+    }
+  }
+  const f = g.renderer.worldToScreen(p.pos);
+  return { offMap: off / n, feet: { x: Math.round((f.x / W) * 100) / 100, y: Math.round((f.y / H) * 100) / 100 } };
+}
+
+const nextFrames = (page, n = 2) => page.evaluate((k) => new Promise((r) => {
+  const step = (i) => (i <= 0 ? r(true) : requestAnimationFrame(() => step(i - 1)));
+  step(k);
+}), n);
+
+/** Hide / show the DOM overlays (HUD and touch controls) so a pixel measure sees only the WebGL frame. */
+async function setOverlays(page, visible) {
+  await page.evaluate((v) => { for (const id of ['hud', 'controls']) document.getElementById(id).style.visibility = v ? '' : 'hidden'; }, visible);
+  await nextFrames(page, 2);
+}
+
+const unitVec = (x, y) => { const l = Math.hypot(x, y); return l > 1e-6 ? { x: x / l, y: y / l } : null; };
+
+/**
+ * One Hollow run with staged moments the bot fight cannot be relied on to produce on camera:
+ *   - the Revenant teleported into the north corner during the intro: the outer zone must fill the
+ *     off-map part of the frame (dead-black share of the WebGL frame ≤ 20 %);
+ *   - wave 1 (3 husks), the Revenant teleported to the corner farthest from them: one edge arrow per
+ *     off-screen enemy, clear of the touch controls;
+ *   - walking at the husks without attacking: a husk claw early in its wind-up; a claw about to land
+ *     on the Revenant is rolled through with the real dodge button (a real perfect dodge → Riposte;
+ *     injected through the FX contract only if no attempt connects); a blow on the Revenant (player
+ *     damage number); then the riposte cleave (gold slash) and a Sundering Slam (crack decal).
+ * The simulation is held with the game's own hit-stop while a moment is filmed (probe.mjs). Life is
+ * topped up between attempts so the staging never ends in a defeat.
+ */
+async function stagedPass(browser, baseUrl, errors) {
+  console.log('\n== Staged readability moments (852 x 393, touch, 3x) ==');
+  const ctx = await browser.newContext(MOBILE);
+  const page = await ctx.newPage();
+  collectErrors(page, 'staged', errors);
+  await openTitle(page, withQuery(baseUrl, 'noGovernor'));
+  await page.tap('.hc-tier[data-tier="hollow"]');
+  await page.tap('.hc-title__enter');
+  await waitMode(page, 'playing');
+  await page.evaluate(installRecorders);
+  const touch = await TouchScreen.attach(page);
+  const rects = await page.evaluate(layoutRects);
+  const ctrls = [rects.attack, ...rects.abilities, rects.dodge, rects.potion, rects.pause];
+
+  // 1. Arena corner (D1): the outer zone instead of a black void.
+  const at = await page.evaluate(teleportTo, CORNER_N);
+  const geo = await page.evaluate(framingProbe);
+  await setOverlays(page, false);
+  const dead = darkFraction(decodePng(await page.screenshot()), 6, 3);
+  await setOverlays(page, true);
+  await shot(page, 'mobile-16-arena-corner');
+  check('corner: the frame sees beyond the walls and the outer zone paints it (dead-black ≤ 20 % of the WebGL frame)',
+    Math.hypot(at.x - CORNER_N.x, at.y - CORNER_N.y) < 0.3 && geo.offMap > 0.1 && dead <= 0.2,
+    { player: at, offMap: `${Math.round(geo.offMap * 1000) / 10} %`, deadBlack: `${Math.round(dead * 1000) / 10} %`, feet: geo.feet });
+  // The camera frames with the touch layer's real layout (InputManager.onLayout → Renderer), and the
+  // Revenant's body box stays clear of every control zone and of the top HUD band even here.
+  const zones = await page.evaluate(() => {
+    const g = window.__hc.game, cam = g.renderer.camera, z = cam.controlZones, p = window.__hc.world.player();
+    if (!z) return null;
+    const f = g.renderer.worldToScreen(p.pos), b = cam.bodyBox();
+    const box = { x0: f.x - b.halfWidth, x1: f.x + b.halfWidth, y0: f.y - b.up, y1: f.y + b.down };
+    const hit = z.circles.filter((c) => {
+      const dx = Math.max(box.x0 - c.x, 0, c.x - box.x1), dy = Math.max(box.y0 - c.y, 0, c.y - box.y1);
+      return Math.hypot(dx, dy) < c.r;
+    }).length;
+    return { size: [z.width, z.height], first: z.circles[0], hit, top: Math.round(box.y0), hudBottom: z.hudBottom };
+  });
+  const attackOk = !!zones && Math.hypot(zones.first.x - rects.attack.cx, zones.first.y - rects.attack.cy) < 1.5;
+  check('camera: framing zones come from the touch layer\'s real layout; the Revenant\'s body is clear of every control and the HUD band in the corner',
+    !!zones && attackOk && zones.size[0] === 852 && zones.hit === 0 && zones.top >= zones.hudBottom - 0.5,
+    zones ? { attackZone: [Math.round(zones.first.x), Math.round(zones.first.y)], attackButton: [Math.round(rects.attack.cx), Math.round(rects.attack.cy)], overlaps: zones.hit, bodyTop: zones.top, hudBottom: zones.hudBottom } : 'no zones');
+  await page.evaluate(releaseFreeze);
+
+  // 2. Wave 1 arrives (3 husks, all risen), then the Revenant is moved far away from them (D6).
+  let s = await page.evaluate(snapshot);
+  const arriveBy = Date.now() + 90000;
+  while (Date.now() < arriveBy) {
+    s = await page.evaluate(snapshot);
+    if (s.mode !== 'playing') break;
+    if (s.player && s.player.hp < s.player.hpMax * 0.6) await page.evaluate(() => { const q = window.__hc.world.player(); q.health.hp = q.health.max; });
+    if (s.phase === 'fighting' && s.wave === 1 && s.enemies.length === 3 && s.enemies.every((e) => e.anim !== 'rise')) break;
+    await sleep(150);
+  }
+  let arrows = null;
+  if (s.phase === 'fighting' && s.enemies.length >= 1 && s.enemies.length <= 3) {
+    const far = CORNERS.map((c) => ({ c, d: Math.min(...s.enemies.map((e) => Math.hypot(e.x - c.x, e.y - c.y))) })).sort((a, b) => b.d - a.d)[0].c;
+    await page.evaluate(teleportTo, far);
+    await sleep(700);
+    arrows = await page.evaluate(() => {
+      const g = window.__hc.game, w = window.__hc.world;
+      let offscreen = 0;
+      for (const e of w.entities) {
+        if (e.kind !== 'enemy' || !e.alive) continue;
+        const q = g.renderer.worldToScreen(e.pos, 0.9);
+        if (q.x < 6 || q.y < 6 || q.x > innerWidth - 6 || q.y > innerHeight - 6) offscreen++; // HUD rule: OFFSCREEN_MARGIN 6 pt
+      }
+      const on = [...document.querySelectorAll('.hc-edge__arrow.is-on')].map((el) => {
+        const b = el.getBoundingClientRect();
+        return { x: b.left, y: b.top, w: b.width, h: b.height };
+      });
+      return { offscreen, remaining: w.director.enemiesRemainingInWave, on };
+    });
+    await shot(page, 'mobile-20-offscreen-arrows');
+    // An arrow (28 pt, rotated) must not sit on a control: its centre stays outside every control's
+    // visual circle plus 6 pt (the HUD keeps 14 pt from the larger hit circles), and on screen.
+    const clash = arrows.on.filter((a) => ctrls.some((c) => Math.hypot(a.x + a.w / 2 - c.cx, a.y + a.h / 2 - c.cy) < Math.min(c.w, c.h) / 2 + 6));
+    const inView = arrows.on.every((a) => a.x + a.w / 2 >= 0 && a.y + a.h / 2 >= 0 && a.x + a.w / 2 <= 852 && a.y + a.h / 2 <= 393);
+    check('off-screen indicators: ≤ 3 enemies left and off screen → one edge arrow each, on screen, clear of the touch controls',
+      arrows.offscreen >= 1 && arrows.on.length === Math.min(3, arrows.offscreen) && clash.length === 0 && inView,
+      { offscreen: arrows.offscreen, remaining: arrows.remaining, arrows: arrows.on.length, clash: clash.length, inView });
+    await page.evaluate(releaseFreeze);
+  } else check('off-screen indicators: wave 1 arrived with ≤ 3 husks', false, { phase: s.phase, wave: s.wave, enemies: s.enemies.length });
+
+  // 3. Husk claw, riposte, player damage, slam.
+  const FILM = {
+    huskEarly: 'mobile-17-husk-claw-early', riposte: 'mobile-18-riposte-ready', riposteSpent: 'mobile-19-riposte-spent',
+    playerHit: 'mobile-21-player-damage', slamCrack: 'mobile-22-slam-crack',
+  };
+  const filmed = new Set();
+  const device = new TouchDevice(touch, rects);
+  let stage = 'riposte'; // riposte → spend → slam
+  let attempts = 0;
+  let clawRetryAt = 0;
+  let readyInfo = null;
+  let injected = false;
+  let spentOrExpired = null;
+  /** 'ready' events seen before the current attempt (an expired window sends the pass back for another try). */
+  let readyBase = 0;
+  let expiredRetries = 0;
+  await page.evaluate(wantMoments, ['huskEarly', 'clawLate', 'playerHit']);
+  const deadline = Date.now() + 200000;
+  while (Date.now() < deadline) {
+    s = await page.evaluate(snapshot);
+    if (s.mode !== 'playing' || !s.player) break;
+    const p = s.player;
+    if (p.hp < p.hpMax * 0.5) await page.evaluate(() => { const q = window.__hc.world.player(); q.health.hp = q.health.max; });
+    if (s.frozen) {
+      const name = s.frozen;
+      if (process.env.SMOKE_DEBUG) console.log(`      [debug] frozen ${name} at t=${s.time.toFixed(2)} stage ${stage} want ${JSON.stringify(await page.evaluate(() => [...window.__smoke.want]))} rips ${JSON.stringify(await page.evaluate(() => window.__smoke.ripostes.map((r) => [r.phase, r.t.toFixed(2)])))}`);
+      if (name === 'clawLate') {
+        // A husk claw is about to land on the Revenant: roll through it with the real dodge button.
+        attempts++;
+        await device.setMove(null);
+        await device.setAttack(false);
+        await device.dodge();
+        await touch.flush();
+        await sleep(80);
+        await page.evaluate(wantMoments, ['riposte']);
+        clawRetryAt = s.time + 1.2;
+        await page.evaluate(releaseFreeze);
+        continue;
+      }
+      if (name === 'riposte') {
+        readyInfo = await page.evaluate(() => {
+          const w = window.__hc.world, p = w.player(), r = window.__smoke.ripostes.filter((x) => x.world === w && x.phase === 'ready').pop();
+          return {
+            glow: document.querySelector('.hc-ctl--attack').classList.contains('is-riposte'),
+            texts: window.__smoke.riposteTexts,
+            window: r && r.until !== undefined ? Math.round((r.until - r.t) * 100) / 100 : null,
+            armed: p.data['riposte.until'] > w.time,
+          };
+        });
+        await page.evaluate(fxSettled);
+        await shot(page, FILM.riposte);
+        filmed.add('riposte');
+        stage = 'spend';
+        // Press attack while the moment is held, as a player would right after the roll: the swing
+        // starts on the first step after the release.
+        if (s.target && s.target.d < 3.3 && !touch.isDown(2)) { touch.down(2, rects.attack.cx, rects.attack.cy); await touch.flush(); }
+        await page.evaluate(() => { window.__smoke.want.delete('clawLate'); });
+        await page.evaluate(wantMoments, ['riposteSpent']);
+        await page.evaluate(releaseFreeze);
+        continue;
+      }
+      if (FILM[name] && !filmed.has(name)) { filmed.add(name); await page.evaluate(fxSettled); await shot(page, FILM[name]); }
+      await page.evaluate(releaseFreeze);
+      continue;
+    }
+    const rips = await page.evaluate(() => window.__smoke.ripostes.filter((x) => x.world === window.__hc.world).map((x) => x.phase));
+    if (stage === 'riposte' && rips.filter((x) => x === 'ready').length <= readyBase) {
+      // Re-arm the next attempt (in page, and only while nothing is frozen: a freeze may have happened
+      // since the snapshot, and its moment must not be re-added before it is handled).
+      if (s.time > clawRetryAt) await page.evaluate(() => { const k = window.__smoke; if (!k.frozen) k.want.add('clawLate'); });
+      // No connecting attempt: arm one through the FX contract so the remaining stills are still
+      // filmed. This FAILS the riposte checks below (the real perfect-dodge path did not run).
+      if (!injected && (attempts >= 10 || Date.now() > deadline - 120000)) {
+        injected = true;
+        await page.evaluate(() => {
+          const w = window.__hc.world, p = w.player(), pos = { x: p.pos.x, y: p.pos.y };
+          p.data['riposte.until'] = w.time + 1.2;
+          w.emitFx({ type: 'riposte', entityId: p.id, phase: 'ready', pos, until: w.time + 1.2 });
+          w.emitFx({ type: 'text', pos, text: 'Riposte', kind: 'info', color: 0xffc94a, entityId: p.id });
+        });
+        await page.evaluate(wantMoments, ['riposte']);
+      }
+    }
+    if (stage === 'spend') {
+      const end = rips.slice(rips.lastIndexOf('ready') + 1).find((x) => x === 'spent' || x === 'expired');
+      if (end === 'expired' && !injected && expiredRetries < 3 && Date.now() < deadline - 60000) {
+        // The swing did not land inside the 1.2 s window: try another real perfect dodge.
+        expiredRetries++;
+        readyBase = rips.filter((x) => x === 'ready').length;
+        stage = 'riposte';
+        clawRetryAt = s.time;
+        if (touch.isDown(2)) touch.up(2);
+        await page.evaluate(() => { window.__smoke.want.delete('riposteSpent'); });
+      } else if (end) {
+        spentOrExpired = end;
+        stage = 'slam';
+        await page.evaluate(() => { window.__smoke.want.delete('clawLate'); });
+        await page.evaluate(wantMoments, ['slamCrack']);
+      }
+    }
+    // Walk at the nearest foe; attack only once the riposte is armed (held at once: the swing turns to
+    // the target and lunges up to 1.5 u, so the roll's 4.2 u can still be closed inside 1.2 s) and for
+    // the slam.
+    const tg = s.target;
+    const dir = tg && tg.d > (stage === 'spend' ? 2.2 : 1.0) ? unitVec(tg.s.x - p.s.x, tg.s.y - p.s.y) : null;
+    await device.setMove(dir);
+    if (stage === 'spend') {
+      // Straight to the touch layer (the device skips presses while touch events are queued).
+      const hold = !!tg && tg.d < 3.3;
+      if (hold && !touch.isDown(2)) touch.down(2, rects.attack.cx, rects.attack.cy);
+      else if (!hold && touch.isDown(2)) touch.up(2);
+    } else await device.setAttack(stage === 'slam' && !!tg && tg.d < 3);
+    if (process.env.SMOKE_DEBUG && stage === 'spend') console.log(`      [debug] spend t=${s.time.toFixed(2)} d=${tg ? tg.d.toFixed(2) : '-'} action=${p.action ? p.action.id : '-'}`);
+    const need = ['huskEarly', 'riposte', 'playerHit', 'slamCrack'];
+    if (need.every((k) => filmed.has(k)) && (filmed.has('riposteSpent') || spentOrExpired)) break;
+    await sleep(50);
+  }
+  await device.releaseAll();
+  await page.evaluate(() => { window.__smoke.want.clear(); });
+  if (s.frozen) await page.evaluate(releaseFreeze);
+  const rips = await page.evaluate(() => window.__smoke.ripostes.filter((x) => x.world === window.__hc.world).map((x) => x.phase));
+  console.log(`      staged: wave ${s.wave} (${s.phase}), riposte attempts ${attempts}, expired windows retried ${expiredRetries}${injected ? ' (none connected: INJECTED, riposte checks fail)' : ''}, riposte events ${JSON.stringify(rips)}`);
+  check('husk claw filmed early in its wind-up (decal + on-body pre-tell from the first frames)', filmed.has('huskEarly'));
+  check('riposte ready from a real perfect dodge through the touch dodge button (never injected): gold "Riposte" text, attack button glows gold, 1.2 s window',
+    !injected && filmed.has('riposte') && !!readyInfo && readyInfo.glow && readyInfo.texts >= 1 && readyInfo.armed && readyInfo.window === 1.2,
+    { attempts, injected, ...readyInfo });
+  // Spent: the cleave hits of that step must all be crits (guaranteed crit). Expired: the window closed unused.
+  const spend = await page.evaluate(() => {
+    const k = window.__smoke, w = window.__hc.world;
+    const spent = k.ripostes.filter((x) => x.world === w && x.phase === 'spent').pop();
+    if (!spent) return null;
+    const hits = k.cleaveHits.filter((h) => h.world === w && Math.abs(h.t - spent.t) < 1e-9);
+    return { hits: hits.length, crits: hits.filter((h) => h.crit).length };
+  });
+  check('riposte spent by the next landed cleave step, every hit of that step a guaranteed crit (a real riposte, not injected)',
+    !injected && spentOrExpired === 'spent' && !!spend && spend.hits >= 1 && spend.crits === spend.hits,
+    { end: spentOrExpired, expiredRetries, spentFilmed: filmed.has('riposteSpent'), ...spend });
+  check('player damage number frame filmed (a blow just landed on the Revenant)', filmed.has('playerHit'));
+  check('Sundering Slam crack decal filmed', filmed.has('slamCrack'));
+  await touch.releaseAll();
+  await ctx.close();
+}
+
+// ───────────────────────── pass 1c: performance soak (device playtest tooling) ─────────────────────────
+
+/** `?soak=1&soakMinutes=0.5`: a 30 s autoplay soak starts at boot, ends by itself and shows its report. */
+async function soakPass(browser, baseUrl, errors) {
+  console.log('\n== Performance soak (?soak=1&soakMinutes=0.5) ==');
+  const ctx = await browser.newContext(MOBILE);
+  const page = await ctx.newPage();
+  collectErrors(page, 'soak', errors);
+  const t0 = Date.now();
+  await page.goto(withQuery(baseUrl, 'noGovernor&soak=1&soakMinutes=0.5'));
+  const started = await page.waitForFunction(() => window.__hc && window.__hc.game.soakActive, null, { timeout: 30000 }).then(() => true, () => false);
+  check('soak: ?soak=1 starts a performance soak at boot', started);
+  const done = await page.waitForFunction(() => window.__hc.game.mode === 'results' && !window.__hc.game.soakActive
+    && document.querySelector('.hc-screen--report') && document.querySelector('.hc-screen--report').classList.contains('is-open'),
+  null, { timeout: 300000, polling: 500 }).then(() => true, () => false);
+  await sleep(900);
+  await shot(page, 'mobile-23-soak-report');
+  const text = done ? await page.evaluate(() => document.querySelector('.hc-report__text').value) : '';
+  const records = await page.evaluate(() => localStorage.getItem('hc.records.a') ?? localStorage.getItem('hc.records.b'));
+  check('soak: completes by itself and opens its report (thermal verdict, 60 fps check, loops)',
+    done && /\*\*Thermal\*\* (STABLE|DRIFT|THROTTLED|TOO SHORT)/.test(text) && text.includes('**60 fps**') && /\d+ loops?/.test(text),
+    { seconds: Math.round((Date.now() - t0) / 1000), lines: text.split('\n').filter((l) => /Thermal|60 fps|loops?/.test(l)).slice(0, 3).map((l) => l.slice(0, 120)) });
+  check('soak: loops are not written to the lab records', records === null || !/"runs":[1-9]/.test(records), records ? records.slice(0, 80) : null);
+  // Loop world swaps are timed (timeline + summary) once there is more than one loop; the launch line is present.
+  const loops = Number((/(\d+) loops?/.exec(text) ?? [])[1] ?? 0);
+  const swapLine = (/loop swap max [\d.]+ ms, mean [\d.]+ ms/.exec(text) ?? [null])[0];
+  check('soak: each loop swap is timed in the report (loop swap max / mean, timeline "swap N ms"); report shows the launch mode',
+    done && (loops < 2 || (!!swapLine && /loop \d+ · swap \d+ ms/.test(text))) && /launch: /.test(text),
+    { loops, swapLine, launch: (/launch: [^·\n]+/.exec(text) ?? [null])[0] });
+  await ctx.close();
 }
 
 // ───────────────────────── pass 2: desktop keyboard + mouse ─────────────────────────
@@ -535,8 +889,11 @@ async function main() {
   const errors = [];
   let summary = null;
   try {
-    summary = await mobilePass(browser, url, errors);
-    await desktopPass(browser, url, errors);
+    const only = (option('--only') ?? 'mobile,staged,soak,desktop').split(',');
+    if (only.includes('mobile')) summary = await mobilePass(browser, url, errors);
+    if (only.includes('staged')) await stagedPass(browser, url, errors);
+    if (only.includes('soak')) await soakPass(browser, url, errors);
+    if (only.includes('desktop')) await desktopPass(browser, url, errors);
   } catch (err) {
     check('smoke run completed without exceptions', false, String(err && err.stack ? err.stack : err));
   } finally {

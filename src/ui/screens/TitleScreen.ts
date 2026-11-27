@@ -1,12 +1,14 @@
 /**
  * Title screen: the typographic HOLLOW COVENANT logotype under the Covenant sigil, the primary
  * "Enter the Laboratory" action, Settings / How to Play, the power-tier selector (with personal
- * records per tier) and the build stamp. The install hint is mounted here by the UiManager.
+ * records per tier) and the build id (git hash + build time, also in Settings and every playtest
+ * report). The install hint is mounted here by the UiManager.
  */
 import type { LabRecords } from '../../persist/records';
 import type { PowerTierId } from '../../sim/types';
 import { button, h } from '../dom';
-import { formatBuildStamp, formatDuration } from '../format';
+import { buildLabel } from '../../app/buildInfo';
+import { formatDuration } from '../format';
 import { TIERS } from '../tiers';
 import { sigilSvg } from '../widgets/sigil';
 import { Screen } from './Screen';
@@ -20,10 +22,6 @@ export interface TitleActions {
 }
 
 interface TierCard { id: PowerTierId; el: HTMLButtonElement; record: HTMLElement }
-
-function buildStamp(): string {
-  return formatBuildStamp(typeof __BUILD_TIME__ === 'string' ? __BUILD_TIME__ : null);
-}
 
 export class TitleScreen extends Screen {
   readonly footer: HTMLElement;
@@ -78,7 +76,7 @@ export class TitleScreen extends Screen {
       tierList,
     ]);
 
-    this.footer = h('div', { class: 'hc-title__footer' }, [h('span', { class: 'hc-build', text: buildStamp() })]);
+    this.footer = h('div', { class: 'hc-title__footer' }, [h('span', { class: 'hc-build', text: buildLabel() })]);
 
     this.el.classList.add('hc-grain');
     this.el.append(

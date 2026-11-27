@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { displayText, formatAmount, parseAmount, stackLifts, type StackItem } from '../src/render/fx/numberLayout';
+import { PLAYER_NUMBER_SHIFT, displayText, formatAmount, numberSide, parseAmount, stackLifts, type StackItem } from '../src/render/fx/numberLayout';
 
 describe('floating number text', () => {
   it('shows integers only; anything above 0 and below 1 shows "1"', () => {
@@ -53,5 +53,21 @@ describe('number stacking', () => {
     const items = [item(100, 200), item(100, 178), item(100, 205)];
     const lifts = stackLifts(items, []);
     for (let i = 0; i < 3; i++) for (let j = 0; j < i; j++) expect(overlap(items[i], lifts[i], items[j], lifts[j])).toBe(false);
+  });
+});
+
+describe('number sides (critic round 2: outgoing and incoming numbers touched)', () => {
+  it('the Revenant\'s damage starts left of its anchor and drifts left; other numbers lean right', () => {
+    const o = { ox: 0, drift: 0 };
+    for (const j of [0, 0.25, 0.5, 0.75, 0.999]) {
+      numberSide(true, j, o);
+      expect(o.ox).toBeLessThanOrEqual(-PLAYER_NUMBER_SHIFT + 3);
+      expect(o.drift).toBeLessThan(0);
+      const p = { ...o };
+      numberSide(false, j, o);
+      expect(o.ox).toBeGreaterThanOrEqual(-4);
+      // An enemy number and a player number spawned with the same jitter start ≥ 10 pt apart.
+      expect(o.ox - p.ox).toBeGreaterThanOrEqual(10);
+    }
   });
 });

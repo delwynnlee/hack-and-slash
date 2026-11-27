@@ -49,6 +49,14 @@ const CSS = `
 .hc-ctl__pulse{position:absolute;inset:0;border-radius:50%;border:3px solid rgba(240,207,120,.95);opacity:0;
   box-shadow:0 0 14px rgba(255,190,90,.6)}
 @keyframes hc-glow{from{opacity:.55}to{opacity:1}}
+.hc-ctl__riposte{position:absolute;inset:-22%;border-radius:50%;opacity:0;transition:opacity .1s;
+  background:radial-gradient(circle,rgba(255,226,130,.85) 0%,rgba(255,200,80,.6) 52%,rgba(255,184,48,.22) 64%,rgba(255,180,40,0) 72%);
+  box-shadow:0 0 0 4px rgba(255,220,120,1),0 0 22px 8px rgba(255,190,60,.8)}
+.hc-ctl.is-riposte .hc-ctl__riposte{opacity:1;animation:hc-riposte 1.2s linear both}
+.hc-ctl.is-riposte .hc-ctl__glow{opacity:0;animation:none}
+.hc-ctl.is-riposte .hc-ctl__body{box-shadow:0 0 0 3px #ffe08a,0 0 14px 3px rgba(255,200,80,.9)}
+.hc-ctl.is-riposte .hc-glyph{filter:drop-shadow(0 0 3px rgba(255,214,110,.95))}
+@keyframes hc-riposte{0%{transform:scale(1.14)}10%{transform:scale(1)}100%{transform:scale(.84);opacity:.55}}
 
 .hc-joy{position:absolute;left:0;top:0;pointer-events:none}
 .hc-joy svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
@@ -60,9 +68,9 @@ const CSS = `
 .hc-joy--live{opacity:0;transition:opacity .14s}
 .hc-joy--live.is-on{opacity:1;transition:none}
 
-.hc-input--reduced .hc-ctl.is-full .hc-ctl__glow{animation:none}
+.hc-input--reduced .hc-ctl.is-full .hc-ctl__glow,.hc-input--reduced .hc-ctl.is-riposte .hc-ctl__riposte{animation:none}
 @media (prefers-reduced-motion:reduce){
-  .hc-ctl.is-full .hc-ctl__glow{animation:none}
+  .hc-ctl.is-full .hc-ctl__glow,.hc-ctl.is-riposte .hc-ctl__riposte{animation:none}
   .hc-ctl__body,.hc-joy--live,.hc-input__controls{transition:none}
 }
 `;

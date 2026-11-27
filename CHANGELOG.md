@@ -4,9 +4,90 @@ All notable changes to Hollow Covenant. Dates are build dates; "headless" means 
 Chromium with software WebGL, not on an iPhone. Nothing listed here has been tested on a physical
 iPhone yet unless it says so.
 
-## [Unreleased] — Milestone 1 polish round 2
+## [0.1.0-m1.2] — 2026-11-27 — Milestone 1 polish round 2
 
-_In progress. Entries are added when the round is integrated and verified._
+Integrated and checked headless (typecheck, Vitest, both builds, `npm run sim`, `npm run smoke`).
+Nothing here has been tested on a physical iPhone.
+
+### Added
+- **Riposte (perfect dodge):** rolling through an enemy blow with Grave Step i-frames gives +12 Rage,
+  a gold "Riposte", and 1.2 s in which the next Grave Cleave step that lands is a guaranteed crit
+  with +50 % stagger and +30 ms hit-stop. Gold rim / ring / slash, a metallic ring sound, a medium
+  haptic (best-effort) and a gold attack-button glow. The smoke test performs a real one through
+  the touch dodge button and checks the spending hit is a crit.
+- **Beyond the walls:** a baked outer zone (ruined enclosure, rubble, column stumps, roots, chains,
+  haze lights, embers, fog, falloff) instead of a black void.
+- **Off-screen arrows** at the screen edge when ≤ 3 enemies remain, clear of the touch controls.
+- **Device playtest tooling:** "Copy playtest report" (pause menu, results screen), the last 10
+  reports under Settings → Device tests, a 5 / 15 / 30 min performance soak with a thermal verdict,
+  run telemetry (frame-time percentiles per minute, timeline, per-wave clears, hits taken by attack,
+  each death with its cause), the build id on the title screen. `?soak=1`, `?soakMinutes=N`.
+- **Last stand:** when ≤ 2 casters / summoners are left they press in instead of fleeing; a cultist
+  without a line of fire rings or walks to a firing spot instead of idling.
+- **Kill hit-stop** 18 ms on a Grave Cleave sweep's killing blow (at most once per 0.25 s); the
+  Revenant slides around round props instead of stopping dead.
+- **Tier delivery:** Risen waves arrive within 1.2 s; Ascendant waves arrive as one 0.6 s surge
+  with a 0.45 s husk rise and twice the husks (enemy stats are never scaled).
+- Balance harness: a reactive bot (0.25 s late, 15 % missed reactions, 11 u sight) and wave
+  engagement time.
+
+### Changed
+- **Camera:** near walls the map bounds win (overhang 2.6 → 0.6 u); the feet may move to
+  x 0.22–0.78 W, y 0.30–0.70 H there, but the Revenant's body never goes under a control or the
+  HUD band. The real touch layout is passed to the camera and the HUD. Headless survey: dead-black
+  share of the screen 25.0 % → 3.8 % (mean).
+- **Husk claw** wind-up 0.45 → 0.55 s with an on-body pre-tell (raised claw, eye flare); normal
+  telegraphs read from the first frame (40 % fill, midpoint pulse, rim drawn above bodies).
+- **Balance:** Grave Knight Overhead Cleave 26 → 56; elites +30 % → +60 % damage; Risen tier
+  weapon 20–32, life 160, armour 30, attack speed +20 %, life on hit 5. Evidence in
+  `docs/M1_COMBAT_SPEC.md` (revision log) and `docs/SIM_REPORT.md`.
+- **Impact:** stronger ribbon on connecting swings, crack web + dust / shock ring on Slam and Leap
+  landing, impact flashes near the Revenant capped (a Leap's shock front landing on him is dimmed
+  too), a brighter rim light.
+- **Readability:** every damage number has a dark outline; player damage is brighter red-orange;
+  elite nameplates only for the targeted elite or briefly after spawning; the banner countdown
+  ticks live; a banner fades when the Revenant stands under it; the wave counter keeps the count
+  at victory / defeat instead of repeating the banner.
+- Pause sandbox says elites deal +60 % damage; How to Play mentions the Riposte.
+
+### Fixed (fix round after QA and the critic's second playtest)
+- **Riposte ghost no longer grants immunity:** a bolt or a Gorehound charge that crossed the spot
+  where the roll began was marked as having hit the player, so rolling straight along a bolt's path
+  or down a charge lane was full immunity plus a free Riposte. The real body now stays hittable once
+  the i-frames end; a ghost evasion shows no "Evaded" text over the Revenant.
+- **Heavy lane:** at most one heavy attack (Overhead Cleave, Gorehound charge, Ash Ring) winds up
+  against the Revenant at a time, so two heavies never land 0.6 s apart (the critic's Hollow wave-6
+  deaths). 64-seed sim: Hollow reactive clears wave 10 in 42/64 (was 33/64 without it).
+- **Enemies route around long walls** (tile path when a wall blocks the straight line) instead of
+  sliding against them forever (a sim lab timed out with a husk stuck behind the SE wall).
+- **Ascendant surges** never spawn two bodies on the same spot (91 co-located pairs in a 2 496-spawn
+  survey → 0).
+- A riposte window still armed when the Revenant dies closes as "expired" (report counts add up).
+- Off-screen arrows sit on the screen edge (just below the top HUD band) instead of a track 0.33 H
+  down the screen, and keep clear of the Revenant; the Revenant's own damage numbers start left of
+  his head so they no longer touch the numbers he deals; pillars fade over a wider band when he is
+  behind them; the results screen says "courtyard" like the defeat banner.
+- Device tooling: the soak's loop world swap is timed and counted in the frame stats; the wake lock
+  can no longer leak a second lock (and a URL-started soak retries it on the first tap); the report
+  is stored once when backgrounding; reports show the launch mode (offline from the service-worker
+  cache or online), where the settings were loaded from, riposte near misses and each wave's chase
+  tail (seconds from ≤ 3 foes left to the clear); STABLE at the
+  frame cap is flagged as not ruling out throttling.
+- Smoke: an injected riposte now fails the riposte checks; the spend check requires a crit.
+- Per-frame allocations removed from the camera bounds clamp, the HUD arrows / banner duck and the
+  banner countdown.
+- `npm run sim` defaults to 64 seeds (at 32, one seed moved a win rate by 3 pp).
+
+### Verification
+- `tsc` clean. 946/946 tests (75 files) on 3 consecutive runs. Both builds OK (single file 1,228 kB).
+- `npm run sim` at 64 seeds: every target met; TTK 54/54 within ±10 %. A second run gave identical
+  results apart from the timing lines.
+- Smoke 62/62 (re-run independently by the lead). The run includes a real perfect dodge through the
+  touch dodge button on the first attempt, spent with 3/3 crits.
+- Not verified: anything on an iPhone or by a human player. See STATUS.md.
+- Two independent automated reviews ran before the fix round: an adversarial QA pass (9 findings,
+  all fixed with regression tests) and a headless critic (see PLAYTEST_LOG.md, automated section).
+  Open items are listed in STATUS.md.
 
 ## [0.1.0-m1.1] — 2026-11-27 — Milestone 1 polish round 1 (`c88a90c`)
 

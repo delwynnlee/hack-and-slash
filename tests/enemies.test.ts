@@ -62,16 +62,18 @@ describe('enemy definitions', () => {
     expect(ENEMIES.training_dummy.moveSpeed).toBe(0);
   });
 
-  it('carry the balance-pass-1 attack numbers (docs/M1_COMBAT_SPEC.md revision log)', () => {
+  it('carry the balance-pass-1 / polish-2 attack numbers (docs/M1_COMBAT_SPEC.md revision log)', () => {
     const husk = ENEMIES.husk.tuning, knight = ENEMIES.grave_knight.tuning;
     expect(husk.clawDamage).toBe(12);
-    expect(husk.clawWindup).toBe(0.45);
+    expect(husk.clawWindup).toBe(0.55);
     expect(husk.clawCooldown).toBe(1.6);
     expect(knight.bashDamage).toBe(14);
     expect(knight.bashWindup).toBe(0.5);
     expect(knight.bashCooldown).toBe(2.8);
     expect(knight.riposteWindow).toBe(0.8);
-    expect(knight.cleaveDamage).toBe(26);
+    expect(knight.cleaveDamage).toBe(56);
+    expect(ENEMIES.gorehound.tuning.chargeDamage).toBe(18);
+    expect(ENEMIES.ash_cultist.tuning.ringDamage).toBe(18);
     expect(knight.cleaveWindup).toBe(1.0);
     // A light sweep (stagger 15) must not break a fresh husk's poise; two sweeps + the slam must.
     expect(ENEMIES.husk.maxPoise).toBeGreaterThan(15);
@@ -129,13 +131,13 @@ describe('createEnemy', () => {
     expect(() => createEnemy(w, 'nope', { x: 1, y: 1 })).toThrow(/unknown enemy/);
   });
 
-  it('elites: +150 % life, +30 % damage via an elite damage modifier, +20 % speed, tint, prefix, xp', () => {
+  it('elites: +150 % life, +60 % damage via an elite damage modifier, +20 % speed, tint, prefix, xp', () => {
     const w = makeWorld(20, 20, 3);
     const k = createEnemy(w, 'grave_knight', { x: 10, y: 10 }, { elite: true, modifier: 'ironclad' });
     expect(k.health!.max).toBeCloseTo(300);
     expect(k.health!.hp).toBeCloseTo(300);
-    expect(moreMultiplier(k.stats!, 'damage')).toBeCloseTo(1.3);
-    expect(k.stats!.breakdown('damage').more).toEqual([0.3]);
+    expect(moreMultiplier(k.stats!, 'damage')).toBeCloseTo(1.6);
+    expect(k.stats!.breakdown('damage').more).toEqual([0.6]);
     expect(k.stats!.get('moveSpeed')).toBeCloseTo(1.9 * 1.2);
     // Ironclad: +100 % armour and poise.
     expect(k.stats!.get('armor')).toBeCloseTo(60);
@@ -160,14 +162,14 @@ describe('createEnemy', () => {
     expect(h.health!.max).toBeCloseTo(55 * 2.5);
   });
 
-  it('elite damage reaches the player: a 7-damage claw from an elite husk deals 9.1', () => {
+  it('elite damage reaches the player: a 7-damage claw from an elite husk deals 11.2', () => {
     const w = makeWorld(20, 20, 3);
     const p = spawnPlayer(w, { pos: { x: 10, y: 11 } });
     const normal = createEnemy(w, 'husk', { x: 10, y: 10 });
     const elite = createEnemy(w, 'husk', { x: 11, y: 10 }, { elite: true });
     const claw = spec({ base: { physical: 7 }, tags: ['attack', 'melee'] });
     expect(computeHit(w, normal, p, claw, null).total).toBeCloseTo(7);
-    expect(computeHit(w, elite, p, claw, null).total).toBeCloseTo(9.1);
+    expect(computeHit(w, elite, p, claw, null).total).toBeCloseTo(11.2);
   });
 
   it('rolls the elite modifier with world.rng (deterministic per seed, both occur)', () => {

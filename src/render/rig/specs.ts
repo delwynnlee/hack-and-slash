@@ -95,7 +95,13 @@ function revenantSpec(eq: EquipmentVisuals): RigSpec {
 function huskSpec(): RigSpec {
   const b = HUMANOID_BODIES.husk;
   return {
-    skel: 'humanoid', height: 1.55, shadow: 0.36, glows: [],
+    skel: 'humanoid', height: 1.55, shadow: 0.36,
+    // Claw pre-tell eye flare (driven by skeleton.glow, which EntityLayer sets from huskTell while the
+    // husk's claw telegraph is up): a hot core over an ember halo that also lights the husk's body.
+    glows: [
+      { joint: J.head, color: 0xff3a14, size: 0.46, alpha: 0.85, fromGlow: true, light: 0.9 },
+      { joint: J.head, color: 0xffe2a0, size: 0.15, alpha: 1, fromGlow: true, light: 0 },
+    ],
     parts: [
       ...legs(b.thigh, b.shin, 'husk.thigh', 'husk.shin'),
       bone('hips', J.waist, J.skirtEnd, 0.34, 'husk.hips', -0.02, true, 0.3),

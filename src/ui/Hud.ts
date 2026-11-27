@@ -6,6 +6,8 @@
  *   top-centre  wave counter, then the announcement banner beneath it
  *   top-right   target frame, DPS meter (training dummy)
  *   full screen low-life vignette and hurt flash
+ *   screen edge arrows toward off-screen enemies when ≤ 3 remain in the wave (needs setCamera),
+ *               clear of the thumb controls and the top band (offscreen.ts, EdgeArrows)
  * The touch layer's pause button sits in the top corner on the button side, so that corner keeps a
  * 60 pt clearance (mirrored for left-handed layouts).
  *
@@ -13,9 +15,13 @@
  * `handleFx(events)` receives the frame's drained FxEvents (announcements, hits on the player and
  * the dummy). Neither allocates in steady state.
  */
-import type { FxConsumer, Settings } from '../app/contracts';
+import type { CameraView, FxConsumer, Settings } from '../app/contracts';
+import { computeLayout, type ControlLayout } from '../input/math/layout';
 import type { FxEvent, WorldLike } from '../sim/types';
 import { Banner } from './hud/Banner';
+import { bannerCoversBody, type BannerRect } from './hud/bannerDuck';
+import { EdgeArrows } from './hud/EdgeArrows';
+import { arrowsWanted, edgeFrame, isOffscreen, OFFSCREEN_MAX_REMAINING, placeArrows, type EdgeArrow, type EdgeFrame } from './hud/offscreen';
 import { DpsMeter, FpsCounter } from './hud/Readouts';
 import { ClassSlot } from './hud/slots';
 import { statusSpriteMarkup } from './hud/statusIcons';
@@ -35,6 +41,8 @@ const HEAVY_HIT_FRAC = 0.2;
  */
 export const HUD_MAX_STEP = 0.5;
 
+const byDistance = (a: { d: number }, b: { d: number }): number => a.d - b.d;
+
 export class Hud implements FxConsumer {
   readonly el: HTMLElement;
   private readonly vitals: VitalsPanel;
@@ -45,6 +53,29 @@ export class Hud implements FxConsumer {
   private readonly fps: FpsCounter;
   private readonly vignette: Vignette;
   private readonly hasPlayer: ClassSlot;
+  private readonly edge: EdgeArrows;
+  private readonly safeProbe: HTMLElement;
+  private camera: Pick<CameraView, 'worldToScreen' | 'project'> | null = null;
+  private frame: EdgeFrame | null = null;
+  /** Same frame with the track below the banner band (used while a banner shows). */
+  private frameBanner: EdgeFrame | null = null;
+  private frameDirty = true;
+  /** The touch layer's own layout (Game forwards InputManager.onLayout); null = compute one here. */
+  private controlLayout: ControlLayout | null = null;
+  private controlScale = 1;
+  private leftHanded = false;
+  private readonly arrows: EdgeArrow[] = [];
+  /** Rectangle of the banner being shown (read once per banner) and which banner it belongs to. */
+  private readonly bannerRect: BannerRect = { left: 0, top: 0, right: 0, bottom: 0 };
+  private bannerRectOf = -1;
+  /** Off-screen targets this frame (pooled records; `offCount` of them are live, sorted nearest first). */
+  private readonly offTargets: { id: number; x: number; y: number; d: number }[] = [];
+  private readonly offPool: { id: number; x: number; y: number; d: number }[] = [];
+  private readonly scratchA = { x: 0, y: 0 };
+  private readonly scratchB = { x: 0, y: 0 };
+  private edgeWorld: WorldLike | null = null;
+  private readonly isElite = (id: number): boolean => !!this.edgeWorld?.get(id)?.vis.elite;
+  private readonly onResize = (): void => { this.frameDirty = true; };
   private world: WorldLike | null = null;
   private clock = 0;
   private visible = true;
@@ -66,7 +97,13 @@ export class Hud implements FxConsumer {
     this.target = new TargetFrame(doc);
     this.dps = new DpsMeter(doc);
     this.fps = new FpsCounter(doc);
-    el.append(this.vignette.el, this.vitals.el, this.wave.el, this.banner.el, this.target.el, this.dps.el, this.fps.el);
+    this.edge = new EdgeArrows(doc);
+    this.safeProbe = doc.createElement('div');
+    this.safeProbe.className = 'hc-hud__safe';
+    el.append(this.vignette.el, this.edge.el, this.vitals.el, this.wave.el, this.banner.el, this.target.el, this.dps.el, this.fps.el, this.safeProbe);
+    const win = doc.defaultView;
+    win?.addEventListener('resize', this.onResize);
+    win?.addEventListener('orientationchange', this.onResize);
     this.hasPlayer = new ClassSlot(el, 'has-player');
     root.appendChild(el);
     this.setSettings(settings);
@@ -77,9 +114,11 @@ export class Hud implements FxConsumer {
     this.world = world;
     const step = Number.isFinite(dt) && dt > 0 ? Math.min(dt, HUD_MAX_STEP) : 0;
     this.clock += step;
-    this.banner.update(step);
+    this.banner.update(step, world.director);
     this.fps.update(step);
     if (!this.visible) return;
+    this.updateEdgeArrows(world);
+    this.updateBannerDuck(world);
 
     const player = world.player();
     this.hasPlayer.set(!!player);
@@ -121,6 +160,102 @@ export class Hud implements FxConsumer {
     }
   }
 
+  /**
+   * Projection used by the off-screen enemy arrows (the renderer's CameraView). Without one the arrows
+   * stay hidden.
+   */
+  setCamera(view: Pick<CameraView, 'worldToScreen' | 'project'> | null): void {
+    this.camera = view;
+    if (!view) this.edge.hide();
+  }
+
+  /**
+   * The layout the touch controls actually use (same pure computeLayout, but with the controls
+   * layer's measured safe-area insets), so the arrows avoid exactly what is on screen. Ignored when
+   * its size does not match the HUD (then the HUD computes its own).
+   */
+  setControlLayout(layout: ControlLayout | null): void {
+    this.controlLayout = layout;
+    this.frameDirty = true;
+  }
+
+  /** Arrows toward off-screen enemies while the wave is down to its last few (D6). */
+  private updateEdgeArrows(world: WorldLike): void {
+    const cam = this.camera;
+    const player = world.player();
+    if (!cam || !player || !player.alive || !arrowsWanted(world.director)) { this.edge.hide(); return; }
+    const frame = this.edgeFrame(this.banner.on);
+    if (!frame) { this.edge.hide(); return; }
+    const offs = this.offTargets, pool = this.offPool;
+    offs.length = 0;
+    const ents = world.entities;
+    for (let i = 0; i < ents.length; i++) {
+      const e = ents[i];
+      if (e.kind !== 'enemy' || !e.alive || e.remove || e.team === player.team) continue;
+      const p = this.toScreen(cam, e.pos.x, e.pos.y, 0.9, this.scratchA);
+      if (!isOffscreen(p, frame.width, frame.height)) continue;
+      let r = pool[offs.length];
+      if (!r) { r = { id: 0, x: 0, y: 0, d: 0 }; pool[offs.length] = r; }
+      r.id = e.id; r.x = p.x; r.y = p.y; r.d = Math.hypot(e.pos.x - player.pos.x, e.pos.y - player.pos.y);
+      offs.push(r);
+    }
+    if (offs.length === 0) { this.edge.hide(); return; }
+    offs.sort(byDistance);
+    if (offs.length > OFFSCREEN_MAX_REMAINING) offs.length = OFFSCREEN_MAX_REMAINING;
+    const from = this.toScreen(cam, player.pos.x, player.pos.y, 0.9, this.scratchB);
+    placeArrows(frame, from, offs, this.arrows);
+    this.edgeWorld = world;
+    this.edge.update(this.arrows, this.isElite);
+  }
+
+  /** Allocation-free projection when the camera offers it (the renderer does). */
+  private toScreen(cam: Pick<CameraView, 'worldToScreen' | 'project'>, x: number, y: number, z: number, out: { x: number; y: number }): { x: number; y: number } {
+    if (cam.project) return cam.project(x, y, z, out);
+    const p = cam.worldToScreen({ x, y }, z);
+    out.x = p.x; out.y = p.y;
+    return out;
+  }
+
+  /** Fade the banner back while the Revenant's body stands under it (bannerDuck.ts). */
+  private updateBannerDuck(world: WorldLike): void {
+    const cam = this.camera, player = world.player();
+    if (!this.banner.on || !cam || !player) { this.banner.setDucked(false); return; }
+    if (this.bannerRectOf !== this.banner.shown) {
+      // Once per banner (its size depends on the text); the enter slide is 6 pt, ignored.
+      const b = this.banner.el.getBoundingClientRect();
+      this.bannerRect.left = b.left; this.bannerRect.top = b.top; this.bannerRect.right = b.right; this.bannerRect.bottom = b.bottom;
+      this.bannerRectOf = this.banner.shown;
+    }
+    // Feet and head top (the camera's body box is 2.2 u tall).
+    const head = this.toScreen(cam, player.pos.x, player.pos.y, 2.2, this.scratchA);
+    const feet = this.toScreen(cam, player.pos.x, player.pos.y, 0, this.scratchB);
+    this.banner.setDucked(bannerCoversBody(this.bannerRect, head, feet));
+  }
+
+  /** Track and control zones for the current viewport (recomputed after a resize or settings change). */
+  private edgeFrame(banner = false): EdgeFrame | null {
+    if (!this.frameDirty && this.frame && this.frameBanner) return banner ? this.frameBanner : this.frame;
+    const w = this.el.clientWidth, h = this.el.clientHeight;
+    if (!(w > 1 && h > 1)) return null;
+    const view = this.el.ownerDocument.defaultView;
+    const cs = view ? view.getComputedStyle(this.safeProbe) : null;
+    const safe = {
+      top: cs ? parseFloat(cs.paddingTop) || 0 : 0,
+      right: cs ? parseFloat(cs.paddingRight) || 0 : 0,
+      bottom: cs ? parseFloat(cs.paddingBottom) || 0 : 0,
+      left: cs ? parseFloat(cs.paddingLeft) || 0 : 0,
+    };
+    // The touch layer's own layout when it matches this viewport, else the same pure computation
+    // (read-only), so arrows avoid the real controls.
+    const l = this.controlLayout;
+    const layout = l && Math.abs(l.width - w) < 1 && Math.abs(l.height - h) < 1 ? l
+      : computeLayout({ width: w, height: h, safe, controlScale: this.controlScale, leftHanded: this.leftHanded });
+    this.frame = edgeFrame(w, h, safe, layout);
+    this.frameBanner = edgeFrame(w, h, safe, layout, true);
+    this.frameDirty = false;
+    return banner ? this.frameBanner : this.frame;
+  }
+
   /** Latest measured frame rate (shown when settings.showFps). Cheap to call every frame. */
   setFps(fps: number): void {
     this.fps.setFps(fps);
@@ -141,6 +276,11 @@ export class Hud implements FxConsumer {
     this.vignette.setReducedFlashes(s.reducedFlashes);
     this.el.classList.toggle('hc-hud--lh', s.leftHanded);
     this.el.classList.toggle('hc-hud--calm', s.reducedFlashes);
+    if (s.leftHanded !== this.leftHanded || s.controlScale !== this.controlScale) {
+      this.leftHanded = s.leftHanded;
+      this.controlScale = s.controlScale;
+      this.frameDirty = true;
+    }
   }
 
   /** Hidden HUDs skip all reads and writes (title, results). */
@@ -155,6 +295,8 @@ export class Hud implements FxConsumer {
   /** Clear transient state between runs (trails, banners, target, DPS). */
   reset(): void {
     this.banner.clear();
+    this.edge.hide();
+    this.frameDirty = true;
     this.target.reset();
     this.dps.reset();
     this.vignette.reset();
@@ -164,6 +306,9 @@ export class Hud implements FxConsumer {
   }
 
   destroy(): void {
+    const win = this.el.ownerDocument.defaultView;
+    win?.removeEventListener('resize', this.onResize);
+    win?.removeEventListener('orientationchange', this.onResize);
     this.el.remove();
     this.world = null;
   }

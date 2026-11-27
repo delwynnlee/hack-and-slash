@@ -332,8 +332,13 @@
   color: var(--hc-gold-hi);
 }
 
-.hc-wave[data-tone='defeat'] .hc-wave__headline {
+.hc-wave[data-tone='defeat'] .hc-wave__headline,
+.hc-wave[data-tone='defeat'] .hc-wave__sub {
   color: #df6b5c;
+}
+
+.hc-wave[data-tone='victory'] .hc-wave__sub {
+  color: var(--hc-gold-hi);
 }
 
 .hc-wave__rule {
@@ -377,6 +382,12 @@
   opacity: 1;
   transform: translate(-50%, 0);
   transition: opacity 0.28s var(--hc-ease-out), transform 0.4s var(--hc-ease-out);
+}
+
+/* The Revenant stands under the banner (feet framed high near the north walls): fade it back so the
+   head stays readable. */
+.hc-banner.is-on.is-ducked {
+  opacity: 0.4;
 }
 
 .hc-banner__text {
@@ -643,4 +654,67 @@
   .hc-banner {
     top: calc(var(--hc-edge-top) + 48px);
   }
+}
+
+/* ───────── off-screen enemy arrows (D6) ───────── */
+
+.hc-hud__safe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+
+.hc-edge {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.hc-edge__arrow {
+  position: absolute;
+  left: -14px;
+  top: -14px;
+  width: 28px;
+  height: 28px;
+  opacity: 0;
+  transition: opacity 0.18s ease-out;
+  will-change: transform, opacity;
+}
+
+.hc-edge__arrow.is-on {
+  opacity: 1;
+  animation: hc-edge-pulse 0.8s ease-in-out infinite alternate;
+}
+
+.hc-edge__arrow svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.95)) drop-shadow(0 0 5px rgba(255, 90, 40, 0.45));
+}
+
+.hc-edge__arrow path {
+  fill: #ff6a3a;
+  stroke: #120505;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+}
+
+.hc-edge__arrow.is-elite path {
+  fill: #ffc83a;
+}
+
+.hc-hud--calm .hc-edge__arrow.is-on {
+  animation: none;
+}
+
+@keyframes hc-edge-pulse {
+  from { opacity: 0.72; }
+  to { opacity: 1; }
 }

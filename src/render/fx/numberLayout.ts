@@ -70,3 +70,22 @@ export function stackLifts(items: readonly StackItem[], out: number[]): number[]
   }
   return out;
 }
+
+/** Points the Revenant's own damage numbers start left of their anchor (enemy numbers lean right). */
+export const PLAYER_NUMBER_SHIFT = 14;
+
+/**
+ * Sideways start offset and drift (points) of a new number: damage taken by the Revenant starts left
+ * of his head and drifts left, every other number scatters around its anchor leaning slightly right,
+ * so an exchange's outgoing and incoming numbers do not touch (critic round 2). `jitter` ∈ [0, 1).
+ */
+export function numberSide(playerDamage: boolean, jitter: number, out: { ox: number; drift: number }): { ox: number; drift: number } {
+  if (playerDamage) {
+    out.ox = -PLAYER_NUMBER_SHIFT + (jitter - 0.5) * 6;
+    out.drift = -8 + (jitter - 0.5) * 6;
+  } else {
+    out.ox = 3 + (jitter - 0.5) * 14;
+    out.drift = 2 + (jitter - 0.5) * 16;
+  }
+  return out;
+}

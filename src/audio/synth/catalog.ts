@@ -1,5 +1,6 @@
 /**
- * The complete sound catalogue: every `SfxId` of the simulation contract plus the internal hit layers.
+ * The complete sound catalogue: every `SfxId` of the simulation contract plus the internal hit layers
+ * and FX-keyed cues (LayerId).
  * The explicit `Record<BankId, SoundDef>` type makes a missing sound a compile error.
  *
  * `BAKE_ORDER` lists sounds from most to least urgent after unlock: UI first (the unlocking tap itself
@@ -12,6 +13,7 @@ import { DEATH_SOUNDS } from './recipes/deaths';
 import { ENEMY_SOUNDS } from './recipes/enemies';
 import { IMPACT_SOUNDS } from './recipes/impacts';
 import { MELEE_SOUNDS } from './recipes/melee';
+import { RIPOSTE_SOUNDS } from './recipes/riposte';
 
 export const SOUNDS: Readonly<Record<BankId, SoundDef>> = {
   ...MELEE_SOUNDS,
@@ -20,6 +22,7 @@ export const SOUNDS: Readonly<Record<BankId, SoundDef>> = {
   ...ENEMY_SOUNDS,
   ...DEATH_SOUNDS,
   ...CUE_SOUNDS,
+  ...RIPOSTE_SOUNDS,
 };
 
 export const BANK_IDS = Object.keys(SOUNDS) as BankId[];
@@ -27,7 +30,7 @@ export const BANK_IDS = Object.keys(SOUNDS) as BankId[];
 const URGENT: readonly BankId[] = [
   'ui_click', 'ui_back', 'ui_open',
   'swing_light', 'swing_heavy', 'hit_flesh', 'wave_start', 'enemy_windup', 'death_husk', 'dodge', 'player_hurt',
-  'layer_heavy', 'layer_crit', 'crit', 'slam', 'enemy_attack',
+  'layer_heavy', 'layer_crit', 'crit', 'slam', 'enemy_attack', 'cue_riposte',
 ];
 
 export const BAKE_ORDER: readonly BankId[] = [...URGENT, ...BANK_IDS.filter((id) => !URGENT.includes(id))];

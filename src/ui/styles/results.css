@@ -141,6 +141,16 @@
   font-size: 15px;
 }
 
+.hc-btn.hc-results__copy {
+  min-height: 36px;
+  margin-top: -2px;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  text-decoration: underline;
+  text-decoration-color: rgba(184, 145, 58, 0.5);
+  text-underline-offset: 4px;
+}
+
 /* stats */
 .hc-results__stats {
   padding: 12px 18px 12px;

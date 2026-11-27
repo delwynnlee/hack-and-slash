@@ -129,10 +129,27 @@ function attackerMultiplier(stats: StatSheet, type: DamageType, melee: boolean, 
 export function computeHitDetailed(
   world: WorldLike, source: Entity | null, target: Entity, spec: DamageSpec, dir: Vec2 | null, detail: HitDetail,
 ): DamageResult {
+  return computeHitImpl(world, source, target, spec, dir, detail, false);
+}
+
+/**
+ * Damage the hit would deal if the target were not invulnerable, WITHOUT any random roll: no crit,
+ * no block roll (a frontal guard still applies). Never touches world.rng, so calling it cannot change
+ * a seeded run. Used by the Riposte rule ("an enemy hit that would deal ≥ 1 damage was negated").
+ */
+export function previewHitTotal(world: WorldLike, source: Entity | null, target: Entity, spec: DamageSpec, dir: Vec2 | null): number {
+  return computeHitImpl(world, source, target, spec, dir, previewDetail, true).total;
+}
+
+const previewDetail: HitDetail = { guarded: false, blockedAmount: 0, preMitigation: 0 };
+
+function computeHitImpl(
+  world: WorldLike, source: Entity | null, target: Entity, spec: DamageSpec, dir: Vec2 | null, detail: HitDetail, preview: boolean,
+): DamageResult {
   detail.guarded = false;
   detail.blockedAmount = 0;
   detail.preMitigation = 0;
-  if (world.time < target.invulnerableUntil) return evadedResult();
+  if (!preview && world.time < target.invulnerableUntil) return evadedResult();
 
   const tags = spec.tags;
   const dot = tags.includes('dot');
@@ -156,7 +173,7 @@ export function computeHitDetailed(
 
   // ── crit ──
   let crit = false;
-  if (spec.canCrit && !dot && pre > 0) {
+  if (spec.canCrit && !dot && pre > 0 && !preview) {
     const chance = (atk ? atk.get('critChance') : 0) + (spec.critBonus ?? 0);
     if (chance >= 1) crit = true;
     else if (chance > 0) crit = world.rng.next() < chance;
@@ -175,7 +192,7 @@ export function computeHitDetailed(
     if (isGuarded(source, target, spec, dir)) {
       detail.guarded = true;
       blockMult = 1 - Math.min(1, Math.max(0, target.guard!.reduction));
-    } else if (!dot && def) {
+    } else if (!dot && def && !preview) {
       const chance = def.get('blockChance');
       if (chance > 0 && world.rng.next() < chance) blockMult = 1 - def.get('blockReduction');
     }

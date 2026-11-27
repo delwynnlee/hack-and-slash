@@ -39,6 +39,13 @@ Single test file: `npx vitest run tests/<file>.test.ts`.
 | Render (pure parts) | `render-*.test.ts` | Camera projection round-trip, colour utils, rig maths |
 | Audio | `audio-*.test.ts` | DSP, voices, rate limits, routing, spatial, haptic patterns |
 | Persistence | `save.test.ts`, `settings.test.ts` | Checksum, A/B slots, corruption recovery, migrations |
+| Riposte (D2) | `combat-riposte.test.ts`, `app-riposte.test.ts`, `render-fx-riposte.test.ts` | Grave Step i-frames only (never Leap), melee / projectile / area, no DoT / friendly / < 1 damage, once per dodge, +12 Rage, ghost rule (roll start point), guaranteed crit + 50 % stagger + 30 ms hit-stop on every target of the step, 120 ms cap, ready / spent / expired, no RNG draw; attack-button glow, audio routing, haptic; gold text, slash angle |
+| Fix round: ghost, heavy lane, routing, surge spots, telemetry | `combat-riposte.test.ts` (ghost never grants immunity, no "Evaded" for a ghost, expired on death), `sim-acceptance.test.ts` (heavy lane; criterion 5 counts real-body evasions only), `director-delivery.test.ts` (no co-located surge spawns), `ai-route.test.ts` (the seed-20 husk deadlock behind the SE inner wall), `telemetry.test.ts` / `telemetry-report.test.ts` (loop swap, near misses, launch line), `app-soak.test.ts` (one wake lock), `ui-offscreen.test.ts` (edge track, body clear, no allocation), `settings.test.ts` (provenance), `render-numbers.test.ts` (number sides) | A bolt / charge that passed the roll's start point still hits the real body after the i-frames; ≤ 1 heavy wind-up at a time and heavy impacts ≥ 0.8 s apart; 0 overlapping surge spawns; arrows on the screen-edge track |
+| Tier delivery, last stand, prop slide, kill hit-stop (D4 / D5 / D7) | `director-delivery.test.ts`, `ai-laststand.test.ts`, `physics-slide.test.ts`, `revenant-killstop.test.ts` | Arrival windows per tier, Ascendant surge from the 2 nearest points and husks × 2, rise 0.45 s; casters / summoners press in when ≤ 2 remain; stuck cultist rings or walks to a reachable firing spot; ≥ 80 % speed kept around round props; 18 ms on a sweep's killing blow at most once per 0.25 s |
+| Camera framing and outer zone (D1) | `render-camera-framing.test.ts`, `render-camera.test.ts`, `render-map-outer.test.ts` | Body never under a control or the HUD band (random walks, both hands, two inset sets), clamp wins at walls, continuity into corners, fixed-point settling, stale zones ignored; outer-zone determinism, coverage, camera-side height rule, gate paths, falloff, bake key |
+| Combat FX (D3 / D7 / D8) | `render-rig-tell.test.ts`, `render-telegraph.test.ts`, `render-fx-flashcap.test.ts`, `render-fx-struck.test.ts`, `render-numbers-style.test.ts`, `render-entities-nameplate.test.ts` | Husk raised-claw pose and eye-flare curve, telegraph fill from 40 % with a midpoint pulse and an above-bodies outline, flash cap near the player, crack cooling, connecting-swing ribbon, number outline and player-damage contrast, elite nameplate rule |
+| HUD (D6 / D8) | `ui-offscreen.test.ts`, `ui-banner-countdown.test.ts`, `ui-banner-duck.test.ts`, `ui-hud.test.ts` | Edge-arrow placement (72 directions, both hands, spacing, clear of controls), live banner countdown, banner fades when the Revenant stands under it, wave counter keeps the count at victory / defeat |
+| Playtest tooling (D9) | `telemetry.test.ts`, `telemetry-report.test.ts`, `persist-reports.test.ts`, `app-soak.test.ts` | Histogram percentiles and buckets, timeline, death attribution (telegraphed or not), per-wave logs, report formatting and soak verdicts, recent-report storage (cap 10, corrupt slot, refused writes), soak URL parsing, wake-lock states, the autoplay bot clearing a real wave 10 |
 | **Planned M2** | `loot-roll`, `affix-eligibility`, `item-powers`, `forge`, `xp-curve`, `dungeon-gen` | Cascade rarity odds (χ² on 100k rolls), TF formula, pity counter, exclusive groups, tier gates by ilvl, each named power, Mark limits, xpToNext table |
 
 ### 2.2 Integration tests (`tests/helpers/combatHarness.ts`)
@@ -57,7 +64,7 @@ Single test file: `npx vitest run tests/<file>.test.ts`.
 |---|---|---|
 | TTK | Bot holds Grave Cleave vs each enemy (cold / hot Rage), 160 trials per cell per tier | Mean within ±10 % of GAME_BALANCE.md §5 |
 | Survival | Hollow bot with no dodges or flasks vs 3 husks | Median time to die 10.8 s ±20 % (GAME_BALANCE.md §6, after balance pass 1) |
-| Full labs | 3 tiers × naive / skilled bots × 32 seeds, 10 waves | Tier feel targets in GAME_BALANCE.md §10 |
+| Full labs | 3 tiers × naive / skilled / reactive bots × 64 seeds, 10 waves (reactive = skilled seen 0.25 s late, 15 % missed reactions, blind beyond 11 u); per-wave damage and engagement time (first enemy active → last kill) | Tier feel targets in GAME_BALANCE.md §10 |
 | Loot | 1 000 simulated players over the §8.5 activity profiles | P10/P50/P90 within ±15 % of §8.6; pity triggers on < 12 % of Legendaries |
 | XP | Pacing model against the §7 table | Cumulative hours at Lv 15/40/60 within ±10 % |
 | Sim cost | 60 enemies plus projectiles, 10 000 steps | Mean step ≤ 1.0 ms on the CI runner (headroom for an iPhone at 60 Hz) |
@@ -68,15 +75,25 @@ The harness writes `docs/SIM_REPORT.md` (date, seeds, per-wave tables, verdicts;
 
 Serves `dist/` with `vite preview` on port 5180 (`--build` rebuilds first); every page is opened with `?noGovernor`.
 
-1. **iPhone landscape (852 × 393 pt, touch, 3×).** Title → The Hollow: a real fight driven by CDP multi-touch (joystick, held attack, ability taps, Earthsplitter drag-aim, dodge, flask) until wave 1 is cleared and every ability was used. Asserts damage, kills, wave progress, movement health, HUD / controls separation, the flask's unusable state at full life, banners in the top 30 % of the screen, the floor-bake cache, frame pacing, no console errors.
+1. **iPhone landscape (852 × 393 pt, touch, 3×).** Title (build id `Build <hash>[+] · <date> UTC` in the corner) → The Hollow: a real fight driven by CDP multi-touch (joystick, held attack, ability taps, Earthsplitter drag-aim, dodge, flask) until wave 1 is cleared and every ability was used. Asserts damage, kills, wave progress, movement health, HUD / controls separation, the flask's unusable state at full life, banners in the top 30 % of the screen, the floor-bake cache, frame pacing, no console errors.
 2. Pause → quit → The Ascendant: enemies die much faster. Forced WebGL context loss → the run pauses; restore → the floor is re-baked (luminance check).
-3. `?startWave=4` Hollow run: the Revenant walks up without attacking until the Grave Knight's heavy telegraph is filmed, then stands idle and falls → results screen with all M1 fields.
+3. `?startWave=4` Hollow run: the Revenant walks up without attacking until the Grave Knight's heavy telegraph is filmed, then stands idle and falls → results screen with all M1 fields → **Copy playtest report** (clipboard permission granted) is read back: Markdown headings, `**Run** The Hollow`, the build id.
 4. Offline relaunch (context offline) → title served entirely by the service worker → a run starts.
-5. **Desktop (1280 × 720).** WASD + mouse + held click, Q/E/R, Space, F, Esc pause / resume; stubbed gamepad: a dodge tapped inside a hit-stop is kept, an A held through the pause menu does not attack; sandbox elites → defeat → results → records persisted.
+5. **Staged readability moments** (one Hollow run; the simulation is held by the game's own hit-stop while a moment is filmed, and the renderer gets a small effect-time budget so effects show as they were):
+   - the Revenant teleported into the north corner during the intro: the frame sees beyond the walls (off-map share > 10 %, ~46 %) and the WebGL frame's dead-black share (Rec. 709 luma < 6/255, HUD hidden) is ≤ 20 % (~2 %);
+   - wave 1 (3 husks), the Revenant moved to the corner farthest from them: one edge arrow per off-screen enemy, centres on screen and off every control;
+   - a husk claw 3–16 % into its wind-up (decal + raised claw + eye flare);
+   - a husk claw about to land on the Revenant (74–95 % of its wind-up, Revenant inside the shape) is rolled through with the **touch dodge button**: a real perfect dodge → Riposte ready (gold text emitted, attack button `is-riposte`, 1.2 s window); attack is then pressed and the riposte must be spent by a cleave step whose hits are all crits (an expired window is retried with another real dodge, up to 3 times). If 10 attempts never connect, ready is injected through the FX contract only so the remaining stills get filmed, and both riposte checks FAIL;
+   - a blow on the Revenant (player damage number) and a Sundering Slam hit (crack decal + dust ring).
+   Life is topped up during the staging so it never ends in a defeat.
+6. **Performance soak** `?soak=1&soakMinutes=0.5`: starts at boot, ends by itself after 30 s of played time and opens its report (thermal verdict, 60 fps check, loops); soak loops are not lab records.
+7. **Desktop (1280 × 720).** WASD + mouse + held click, Q/E/R, Space, F, Esc pause / resume; stubbed gamepad: a dodge tapped inside a hit-stop is kept, an A held through the pause menu does not attack; sandbox elites → defeat → results → records persisted.
+
+`npm run smoke -- --only staged,soak` runs a subset of the passes (mobile, staged, soak, desktop) while developing; `SMOKE_DEBUG=1` logs the staged moments.
 
 Short moments (a wind-up, a sweep, a spin, a fissure) are filmed through an in-page "moment freezer" (scripts/smoke/probe.mjs): after every simulation step it checks the wanted moments and, when one happens, holds the simulation with the game's own hit-stop until the screenshot is taken. Software WebGL renders ~4 fps, so without it a screenshot lands too late.
 
-Screenshots (`test-results/smoke/`): mobile-01-title, 02-hollow-fight-closeup (wave 1, else 2), 03-mid-swing, 04-enemy-telegraph, 05-earthsplitter-aim, 06-fissure, 07-leap, 08-reaping-gale, 09-pause, 10-ascendant-swing, 11-ascendant-fight, 12-banner-combat, 13-knight-heavy-telegraph, 14-results, 15-context-restored; desktop-01-title, 02-combat, 03-pause, 04-defeat, 05-results.
+Screenshots (`test-results/smoke/`): mobile-01-title, 02-hollow-fight-closeup (wave 1, else 2), 03-mid-swing, 04-enemy-telegraph, 05-earthsplitter-aim, 06-fissure, 07-leap, 08-reaping-gale, 09-pause, 10-ascendant-swing, 11-ascendant-fight, 12-banner-combat, 13-knight-heavy-telegraph, 14-results, 15-context-restored, 16-arena-corner, 17-husk-claw-early, 18-riposte-ready, 19-riposte-spent, 20-offscreen-arrows, 21-player-damage, 22-slam-crack, 23-soak-report; desktop-01-title, 02-combat, 03-pause, 04-defeat, 05-results.
 
 ## 3. Manual
 
@@ -84,40 +101,97 @@ Screenshots (`test-results/smoke/`): mobile-01-title, 02-hollow-fight-closeup (w
 
 | Check | Expected |
 |---|---|
-| Light swings | 0 ms hit-stop |
+| Light swings | 0 ms hit-stop; a killing blow from Grave Cleave steps 1–2 gets 18 ms (at most one per 0.25 s) |
 | Crit | +25 ms hit-stop, gold number |
-| Sundering Slam | 70 ms hit-stop, shake 0.35 |
-| Leap | 80 ms hit-stop, shake 0.5 |
+| Sundering Slam | 70 ms hit-stop, shake 0.35, crack decal and dust ring |
+| Leap | 80 ms hit-stop, shake 0.5, crack decal and dust ring |
+| Riposte (perfect dodge) | Rolling through a blow that would hit: gold "Riposte" text, a bright metallic ring, a medium haptic (best-effort), the attack button glows gold for 1.2 s; the next cleave hit is a crit with +30 ms hit-stop |
 | Hit flash | 0.08 s on every hit |
 | Husk flinch | Flinches but keeps its wind-up unless poise breaks |
 | Corpses | Fling along the hit, fade after 6 s; overkill bursts |
-| Damage numbers | White normal, gold crit, red player; can be turned off |
+| Damage numbers | White normal, gold crit, red-orange player (dark outline); can be turned off |
 | Grave Knight | Guard visibly blocks from the front; flanking or Earthsplitter opens it |
 | Telegraphs | No hit lands without a visible telegraph (≥ 10 damage) |
 
-### 3.2 Physical iPhone playtest procedure
+### 3.2 Physical iPhone playtest (criteria 8, 9 and 10)
 
-**Setup**
-1. Build with `npm run build`. Host `dist/` on HTTPS: a static host, or a LAN HTTPS tunnel. The service worker needs a secure context.
-2. On the iPhone, open the URL in **Safari** → Share → **Add to Home Screen** → launch from the icon (full screen, no Safari chrome).
-3. Hold in **landscape**. Rotation lock off; portrait must show the rotate prompt.
-4. Note the device model, iOS version, battery %, Low Power Mode state and room temperature in the log.
+Only a person with the reference iPhone (iPhone 17 Pro) can close M1 criteria 8–10. The build carries
+the tools that make a session cheap and evidence-rich:
 
-| Area | Checklist |
+- **Copy playtest report** (pause menu and results screen): the run as Markdown, measured fields
+  filled in (frame-time percentiles per minute, long frames, governor steps, audio / background /
+  context-loss events, per-wave clears, hits taken by attack, every death with its cause and whether
+  it was telegraphed). It pastes straight into PLAYTEST_LOG.md.
+- **Settings → Device tests**: the **performance soak** (5 / 15 / 30 min of autoplay on Ascendant
+  wave 10 at the current effects setting, with a thermal verdict at the end), the **last ten
+  reports** (kept across app kills, each with Copy / View) and the **build id**.
+- **Build id** in the title screen's bottom-left corner: `<git hash>[+] · <build time UTC>`; `+`
+  means the build had uncommitted changes. Every report repeats it.
+
+If Copy is ever blocked, the report opens as selected text: use the iOS Copy menu. To get a report
+off the phone: paste into Notes / Mail / Messages and send it to the computer.
+
+**A. Install (once per build) — criterion 10**
+1. On the computer: `npm run build`, then serve `dist/` over HTTPS (a static host, or an HTTPS
+   tunnel to `npm run preview`). The service worker needs HTTPS.
+2. On the iPhone in **Safari**: open the URL → Share → **Add to Home Screen** → launch from the icon.
+   Expect full screen with no Safari bars. A report says `Home Screen app: yes` when launched this way.
+3. Hold it in portrait: the "turn your iPhone" overlay appears. Landscape: the game.
+4. Note the build id from the title screen.
+5. Write down what the browser cannot report: model and iOS version (Settings → General → About;
+   Safari's user agent freezes the version), battery %, Low Power Mode (off for every test), room
+   temperature, charging or not.
+
+**B. Play sessions — criterion 8 (3 sessions × 3 tiers)**
+1. Title → choose the tier → **Enter the Laboratory**. Play as a player would, to victory or death.
+2. On the results screen tap **Copy playtest report**, paste it into PLAYTEST_LOG.md and fill in the
+   `<…>` fields (feel scores, whether wave 4 felt careful on Hollow, whether deaths felt fair).
+3. Ascendant: the report's Waves table gives wave 7's clear time (target < 20 s).
+4. Repeat until each of Hollow, Risen and Ascendant has 3 logged sessions.
+5. A session cut short (call, app killed): Settings → Device tests → Recent playtest reports → Copy.
+
+**C. Performance — criterion 9**
+1. Settings → Display: Visual effects **High**, Resolution and Frame rate at their defaults.
+   Settings → Device tests → **5 min** → **Start soak**. Put the phone down, unplugged; do not touch it.
+2. When the soak report opens: **Copy**, paste into the log. Pass: `60 fps PASS`.
+3. Let the phone cool for at least 10 minutes.
+4. Settings → Display: Visual effects **Medium**. Device tests → **30 min** → **Start soak**.
+   Note when the phone feels warm.
+5. Copy the report. Pass: `Thermal STABLE` (fps p50 of the last 5 minutes within 3 % of the first 5,
+   no p95 rise over 25 %, no resolution-governor step down in the second half). `DRIFT` or
+   `THROTTLED`: file a P1 with the report.
+6. The soak keeps the screen awake through the Screen Wake Lock. If the report's timeline shows
+   `wakeLock (failed …)` or `(unsupported)`, set Settings → Display & Brightness → Auto-Lock → Never
+   for the test and repeat. Backgrounding or a call pauses the soak (played time only counts while
+   it runs): tap **Resume** on the pill.
+
+**D. Platform — criterion 10**
+1. Offline: after one online run, turn on Airplane Mode, swipe the app away, launch it from the
+   icon → the title appears and a run starts.
+2. Background: mid-wave, swipe home; return after 10 s and again after 5 min → the run is paused on
+   the pause menu, nothing lost. Repeat with the lock button and with Control Centre. Copy the report
+   from the pause menu: its timeline lists `hidden`, `pause (background)` and `shown`.
+3. Settings persistence: set Control size 120 %, Left-handed on, Visual effects Medium → swipe the
+   app away → relaunch → all three kept. Reboot the phone → still kept. Restore defaults afterwards.
+4. Audio and haptics: the first tap unlocks sound; the silent switch mutes it; the volume sliders
+   work. A perfect dodge (roll through a husk claw as it lands) gives the Riposte ring and a tick.
+5. Update: deploy a new build, launch the app twice → the new build id shows; settings, records and
+   recent reports are kept.
+
+**E. Also note during sessions**
+
+| Area | Look for |
 |---|---|
-| Touch | Joystick appears where the thumb lands; attack-hold chains the combo; ability drag-aim shows range; tap-to-target selects; dodge and flask respond on first tap |
-| Multi-touch | Move + hold attack + drag an ability at once; three-finger presses do not drop inputs; releasing one thumb never cancels the other's action |
-| Readability | Telegraphs, damage numbers and HUD legible at arm's length, in a dim room and outdoors; nothing under the Dynamic Island or home indicator (safe areas) |
-| Performance | FPS overlay on (`showFps`). 60 fps steady in waves 1–10 at "high"; note the lowest value in wave 10. Repeat at "low" |
-| Thermal | 30 min continuous play at default settings. Note when the device feels warm and any frame-rate drop. Repeat with `maxPixelRatio` 1 |
-| Battery | % drop over 30 min (target ≤ 12 %) |
-| Audio and haptics | Sound unlocks on the first tap; the silent switch is respected; volume sliders work. Haptics: note support (iOS web vibration is limited) |
-| Save persistence | Change settings → force-quit → relaunch → settings kept. Reboot the phone → kept. Install an update → kept |
-| Backgrounding | Home gesture mid-wave → the game pauses. Return after 10 s and after 5 min → resumes paused, nothing lost. Lock screen, incoming call and Control Centre swipe behave the same |
-| Offline | Airplane mode → launch from the icon → plays |
-| Comfort | Hand strain, accidental touches near the edges, left-handed layout, control scale and opacity |
+| Touch | Joystick appears where the thumb lands; held attack chains the combo; ability drag-aim shows range; dodge and flask respond on the first tap |
+| Multi-touch | Move + hold attack + drag an ability at once; releasing one thumb never cancels the other's action |
+| Readability | Telegraphs, damage numbers and HUD legible at arm's length, in a dim room and outdoors; nothing under the Dynamic Island or home indicator |
+| Comfort | Hand strain, accidental touches near the edges, control size and opacity |
 
-Record every session in PLAYTEST_LOG.md using its template. File a P0/P1 for any crash, lost progress, a hit without a telegraph, or a sustained drop below 50 fps.
+Log every session and soak in PLAYTEST_LOG.md (one entry each: the pasted report plus the tester
+fields). File a P0/P1 (§5) for any crash, lost progress, a hit without a telegraph (a report's
+death line says `telegraphed: NO`), or a sustained drop below 50 fps. Criterion 8 closes with three
+logged sessions per tier, criterion 9 with both soak reports passing, criterion 10 with every step
+of D ok.
 
 ### 3.3 Accessibility pass
 

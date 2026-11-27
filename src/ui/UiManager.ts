@@ -7,8 +7,10 @@
  *   each frame in a run: ui.hud.update(world, dt); ui.hud.handleFx(fx); ui.hud.setFps(fps);
  *   pause button / Esc: ui.showPause();   run over: ui.showResults(summary);   input.setEnabled(!ui.isMenuOpen()).
  *
- * Screens: Title, Pause (with the enemy sandbox), Settings, How to Play and Results, one open at a
- * time; plus the portrait "turn your iPhone" overlay and the iOS install hint. The manager switches
+ * Screens: Title, Pause (with the enemy sandbox), Settings (with the Device tests tab: performance
+ * soak, recent playtest reports, build), How to Play, Results and Report (a playtest report as
+ * selectable text — also the clipboard fallback), one open at a time; plus the portrait "turn your
+ * iPhone" overlay, the iOS install hint and the performance-soak pill. The manager switches
  * its own screens before invoking a callback (Resume hides the menus, then calls onResume), so the
  * shell only drives the game. Settings changes are validated, persisted (debounced) and reported via
  * onSettingsChanged; slider drags are coalesced to one report per animation frame.
@@ -17,28 +19,37 @@
  * spatially, Escape / B go back (MenuNavigator). The first user-activating input anywhere calls
  * onFirstGesture once (FirstGesture; on touch that is the finger lift, see gesture.ts).
  */
+import { buildLabel } from '../app/buildInfo';
 import type { Settings } from '../app/contracts';
 import { DEFAULT_SETTINGS } from '../app/contracts';
+import { soakFromQuery } from '../app/soak';
 import { requestPersistentStorage } from '../persist/persistentStorage';
 import type { LabRecords } from '../persist/records';
+import { loadReports, type ReportEntry } from '../persist/reports';
+import { isStorageDurable } from '../persist/storage';
 import { saveSettings } from '../persist/settings';
 import { sanitizeSettings, settingsEqual } from '../persist/settingsSchema';
 import type { PowerTierId } from '../sim/types';
+import { copyText, flashLabel } from './clipboard';
 import { h } from './dom';
 import { FirstGesture } from './gesture';
 import { Hud } from './Hud';
 import { MenuNavigator } from './nav/MenuNavigator';
 import { InstallHint } from './overlays/InstallHint';
 import { RotateOverlay } from './overlays/RotateOverlay';
+import { SoakOverlay } from './overlays/SoakOverlay';
 import { HowToScreen } from './screens/HowToScreen';
 import { PauseScreen } from './screens/PauseScreen';
+import { ReportScreen, type ReportView } from './screens/ReportScreen';
 import { ResultsScreen } from './screens/ResultsScreen';
 import type { Screen, ScreenId } from './screens/Screen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { TitleScreen } from './screens/TitleScreen';
+import { DeviceTestsPanel } from './settings/DeviceTestsPanel';
 import type { RunSummary, UiCallbacks } from './types';
 
 export type { RunSummary, UiCallbacks } from './types';
+export type { ReportView } from './screens/ReportScreen';
 export type { LabRecords } from '../persist/records';
 
 /** Debounce for persisting slider drags (toggles and releases save at once). */
@@ -55,6 +66,10 @@ export class UiManager {
   private readonly settingsScreen: SettingsScreen;
   private readonly howTo: HowToScreen;
   private readonly results: ResultsScreen;
+  private readonly report: ReportScreen;
+  private readonly devTests: DeviceTestsPanel;
+  /** Performance-soak pill (driven by the shell). */
+  readonly soak: SoakOverlay;
   private readonly screens: Record<ScreenId, Screen>;
   private readonly rotate: RotateOverlay;
   private readonly installHint: InstallHint;
@@ -63,6 +78,8 @@ export class UiManager {
   private current: Screen | null = null;
   private returnFromSettings: ScreenId = 'title';
   private returnFromHowTo: ScreenId = 'title';
+  /** What Back on the report screen does. */
+  private reportBack: () => void = () => this.showTitle();
   private value: Settings;
   private records: LabRecords | null = null;
   private keyboardMode = false;
@@ -99,12 +116,22 @@ export class UiManager {
       howTo: () => this.openHowTo('pause'),
       quit: () => this.quit(),
       spawn: (id, elite) => this.callbacks.onSpawn(id, elite),
+      copyReport: (btn) => this.copyReport(btn, 'pause'),
     });
+    this.devTests = new DeviceTestsPanel({
+      startSoak: (minutes) => this.callbacks.onStartSoak?.(minutes),
+      viewReport: (entry, failed) => this.viewStoredReport(entry, failed),
+    }, this.win);
     this.settingsScreen = new SettingsScreen({
       change: (patch, commit) => this.change(patch, commit),
       restoreDefaults: () => this.restoreDefaults(),
       back: () => this.open(this.screens[this.returnFromSettings]),
-    }, this.value);
+    }, this.value, [{
+      label: 'Device tests',
+      el: this.devTests.el,
+      onShow: () => this.refreshDeviceTests(),
+      onHide: () => this.devTests.disarm(),
+    }]);
     this.howTo = new HowToScreen({ back: () => this.open(this.screens[this.returnFromHowTo]) }, this.win);
     this.results = new ResultsScreen({
       retry: (tier) => this.start(tier),
@@ -113,15 +140,23 @@ export class UiManager {
         this.title.focusTiers();
       },
       title: () => this.leaveRun(),
+      copyReport: (btn) => this.copyReport(btn, 'results'),
     });
-    this.screens = { title: this.title, pause: this.pause, settings: this.settingsScreen, howto: this.howTo, results: this.results };
+    this.report = new ReportScreen({ back: () => this.reportBack() }, this.win);
+    this.soak = new SoakOverlay({
+      stop: () => this.callbacks.onStopSoak?.(),
+      resume: () => this.callbacks.onResumeSoak?.(),
+    });
+    this.screens = {
+      title: this.title, pause: this.pause, settings: this.settingsScreen, howto: this.howTo, results: this.results, report: this.report,
+    };
 
     this.installHint = new InstallHint(this.win);
     this.title.footer.appendChild(this.installHint.el);
     this.rotate = new RotateOverlay(this.win, (visible) => this.callbacks.onRotateOverlay?.(visible));
 
     this.el = h('div', { class: 'hc-ui' }, [
-      this.title.el, this.pause.el, this.settingsScreen.el, this.howTo.el, this.results.el, this.rotate.el,
+      this.soak.el, this.title.el, this.pause.el, this.settingsScreen.el, this.howTo.el, this.results.el, this.report.el, this.rotate.el,
     ]);
     root.appendChild(this.el);
 
@@ -141,6 +176,7 @@ export class UiManager {
 
   showTitle(): void {
     this.hud.setVisible(false);
+    this.soak.hide();
     this.open(this.title);
   }
 
@@ -162,6 +198,31 @@ export class UiManager {
 
   isMenuOpen(): boolean {
     return this.current !== null;
+  }
+
+  /**
+   * Show a report (soak result, stored report). `back` runs when the player leaves it (default:
+   * return to the screen that was open, or the title).
+   */
+  showReport(view: ReportView, back?: () => void): void {
+    const from = this.current;
+    this.reportBack = back ?? (() => (from && from !== this.report ? this.open(from) : this.showTitle()));
+    this.report.show(view);
+    this.hud.setVisible(false);
+    this.open(this.report);
+  }
+
+  /** A performance soak starts: menus away, HUD and the soak pill on. */
+  beginSoak(): void {
+    this.hud.reset();
+    this.hideMenus();
+    this.soak.show();
+  }
+
+  /** The soak ended: pill away, its report shown; Back returns to the title through onQuit. */
+  endSoak(view: ReportView): void {
+    this.soak.hide();
+    this.showReport({ ...view, backLabel: 'Title' }, () => this.leaveRun());
   }
 
   setRecords(records: LabRecords): void {
@@ -243,6 +304,46 @@ export class UiManager {
     this.returnFromSettings = from;
     this.settingsScreen.sync(this.value);
     this.open(this.settingsScreen);
+  }
+
+  /** Open Settings directly on its Device tests tab (automated tests, deep links). */
+  openDeviceTests(): void {
+    this.openSettings(this.current === this.pause ? 'pause' : 'title');
+    this.settingsScreen.showTab(this.settingsScreen.tabCount - 1);
+  }
+
+  private refreshDeviceTests(): void {
+    let entries: ReportEntry[] = [];
+    try { entries = loadReports().entries; } catch { entries = []; }
+    this.devTests.refresh({
+      build: buildLabel(),
+      storageDurable: isStorageDurable(),
+      effects: this.value.effects,
+      minutesOverride: soakFromQuery(this.win.location?.search ?? '').minutes,
+    }, entries, this.returnFromSettings === 'pause');
+  }
+
+  /** Copy the current run's report from `from` (inside the tap); falls back to the selectable report screen. */
+  private copyReport(btn: HTMLButtonElement, from: ScreenId): void {
+    const r = this.callbacks.getReport?.() ?? null;
+    if (!r) {
+      flashLabel(btn, 'No report yet');
+      return;
+    }
+    void copyText(r.text, this.win).then((ok) => {
+      if (ok) {
+        flashLabel(btn, 'Copied');
+        return;
+      }
+      this.showReport({ eyebrow: 'Playtest report', title: r.title, text: r.text, copyFailed: true }, () => this.open(this.screens[from]));
+    });
+  }
+
+  private viewStoredReport(entry: ReportEntry, copyFailed: boolean): void {
+    this.showReport(
+      { eyebrow: entry.kind === 'soak' ? 'Performance soak' : 'Playtest report', title: entry.title || 'Report', text: entry.text, copyFailed },
+      () => this.open(this.settingsScreen),
+    );
   }
 
   private openHowTo(from: ScreenId): void {

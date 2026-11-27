@@ -1,5 +1,5 @@
 /**
- * Elite enemies (spec "Elites", wave 6+): +150 % life, +30 % damage (a `more` modifier on the
+ * Elite enemies (spec "Elites", wave 6+): +150 % life, +60 % damage (a `more` modifier on the
  * `damage` pool, source 'elite'), +20 % move speed, a tint, a name prefix and exactly one modifier:
  *
  *  - Ironclad: +100 % armour, +100 % poise.
@@ -24,9 +24,11 @@ export interface EliteModifierDef {
 }
 
 export const ELITE_SOURCE = 'elite';
-export const ELITE_LIFE_INCREASE = 1.5;
-export const ELITE_DAMAGE_MORE = 0.3;
-export const ELITE_SPEED_MORE = 0.2;
+/** The elite package numbers read by applyElite (the balance harness may patch them: SIM_PATCH 'elite.*'). */
+export const ELITE_TUNING = { lifeIncrease: 1.5, damageMore: 0.6, speedMore: 0.2 };
+export const ELITE_LIFE_INCREASE = ELITE_TUNING.lifeIncrease;
+export const ELITE_DAMAGE_MORE = ELITE_TUNING.damageMore;
+export const ELITE_SPEED_MORE = ELITE_TUNING.speedMore;
 export const ELITE_XP_MULT = 3;
 export const ELITE_SCALE = 1.15;
 
@@ -55,9 +57,9 @@ export function rollEliteModifier(rng: Rng): EliteModifierId {
 /** Apply the elite package and the chosen modifier to an enemy stat sheet. */
 export function applyElite(stats: StatSheet, modifier: EliteModifierId): void {
   const source = ELITE_SOURCE;
-  stats.addModifier({ stat: 'maxLife', kind: 'increased', value: ELITE_LIFE_INCREASE, source });
-  stats.addModifier({ stat: 'damage', kind: 'more', value: ELITE_DAMAGE_MORE, source });
-  stats.addModifier({ stat: 'moveSpeed', kind: 'more', value: ELITE_SPEED_MORE, source });
+  stats.addModifier({ stat: 'maxLife', kind: 'increased', value: ELITE_TUNING.lifeIncrease, source });
+  stats.addModifier({ stat: 'damage', kind: 'more', value: ELITE_TUNING.damageMore, source });
+  stats.addModifier({ stat: 'moveSpeed', kind: 'more', value: ELITE_TUNING.speedMore, source });
   if (modifier === 'ironclad') {
     stats.addModifier({ stat: 'armor', kind: 'more', value: 1, source });
     stats.addModifier({ stat: 'maxPoise', kind: 'more', value: 1, source });

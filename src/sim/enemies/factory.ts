@@ -4,10 +4,11 @@
  *
  *  - Stats: life, armour, resistances, move speed (husks get ±15 % individual variance), poise;
  *    enemies never crit (critChance 0).
- *  - Elites: +150 % life, +30 % damage ('elite' damage-pool modifier), +20 % speed, tint, larger
+ *  - Elites: +150 % life, +60 % damage ('elite' damage-pool modifier), +20 % speed, tint, larger
  *    scale, name prefix, ×3 xp and one modifier (Ironclad / Frenzied) rolled with world.rng.
  *  - Spawn presentation: 'rise' plays the 0.9 s rise animation (rooted, no attacks, super armour,
- *    0.6 s of invulnerability) and emits a 'spawn' fx; 'portal'/'summon' emit only the fx.
+ *    0.6 s of invulnerability; both shortened by the lab's tier delivery, e.g. 0.45 s / 0.3 s at
+ *    Ascendant) and emits a 'spawn' fx; 'portal'/'summon' emit only the fx.
  *    Every new enemy also waits a short spawn grace before its first decision.
  */
 import type { Vec2 } from '../../core/math';
@@ -17,6 +18,7 @@ import { startAction } from '../actions';
 import { Stats } from '../stats';
 import type { ActionSpec, Entity, EntityId, StatId, WorldLike } from '../types';
 import { makeEntity } from '../world';
+import { deliveryRiseSeconds } from '../arena/state';
 import { ELITE_MODIFIERS, ELITE_SCALE, ELITE_XP_MULT, applyElite, applyScale, rollEliteModifier } from './elites';
 import type { EliteModifierId } from './elites';
 import { ensureEnemyHooks } from './hooks';
@@ -36,6 +38,11 @@ export interface EnemySpawnOptions {
   visScale?: number;
   /** Spawn presentation (default 'none'). */
   spawnStyle?: SpawnStyle;
+  /**
+   * Seconds of the 'rise' (default: the lab's tier delivery, else RISE_SECONDS). The rise's
+   * invulnerability scales with it (RISE_INVULNERABLE_SECONDS per RISE_SECONDS).
+   */
+  riseSeconds?: number;
   /** Bone Caller that raised this enemy (counts toward its summon cap). */
   summonerId?: EntityId;
   /** Initial facing in radians (default: toward the player, else a random heading). */
@@ -94,7 +101,8 @@ export function createEnemy(w: WorldLike, defId: string, pos: Vec2, opts?: Enemy
   const facing = o.facing
     ?? (player && player.alive ? Math.atan2(player.pos.y - pos.y, player.pos.x - pos.x) : w.rng.range(-Math.PI, Math.PI));
   const rise = o.spawnStyle === 'rise' && !isDummy;
-  const grace = (o.grace ?? DEFAULT_SPAWN_GRACE) + (rise ? RISE_SECONDS : 0);
+  const riseFor = Math.max(0.05, o.riseSeconds ?? deliveryRiseSeconds(w) ?? RISE_SECONDS);
+  const grace = (o.grace ?? DEFAULT_SPAWN_GRACE) + (rise ? riseFor : 0);
 
   const e = makeEntity(w, {
     kind: isDummy ? 'dummy' : 'enemy',
@@ -129,8 +137,8 @@ export function createEnemy(w: WorldLike, defId: string, pos: Vec2, opts?: Enemy
 
   const at = { x: e.pos.x, y: e.pos.y };
   if (rise) {
-    startAction(w, e, RISE_SPEC, { force: true, speed: 1 });
-    e.invulnerableUntil = Math.max(e.invulnerableUntil, w.time + RISE_INVULNERABLE_SECONDS);
+    startAction(w, e, RISE_SPEC, { force: true, speed: RISE_SECONDS / riseFor });
+    e.invulnerableUntil = Math.max(e.invulnerableUntil, w.time + RISE_INVULNERABLE_SECONDS * (riseFor / RISE_SECONDS));
     w.emitFx({ type: 'spawn', entityId: e.id, pos: at, style: 'rise' });
   } else if (o.spawnStyle === 'portal' || o.spawnStyle === 'summon') {
     w.emitFx({ type: 'spawn', entityId: e.id, pos: at, style: o.spawnStyle });

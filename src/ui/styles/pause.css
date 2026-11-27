@@ -30,6 +30,21 @@
   min-height: 50px;
 }
 
+.hc-pause__row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.hc-pause__row .hc-btn {
+  padding: 0 8px;
+  font-size: 15px;
+}
+
+.hc-btn.hc-pause__copy {
+  font-size: 15px;
+}
+
 .hc-pause__sandbox {
   display: flex;
   flex-direction: column;

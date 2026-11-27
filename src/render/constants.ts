@@ -21,6 +21,13 @@ export const PAINT_SCALE = 2;
  */
 export const TILES_ACROSS = 16;
 export const ZOOM_MIN = 0.45;
+
+/**
+ * How far (world units) a screen-edge midpoint may see beyond the map's floor bounds before the
+ * camera clamp stops following (creative decision D1: ≤ 1.0 u; the clamp wins near walls and corners,
+ * only the hard framing rule — Revenant clear of the controls and the HUD band — may push further).
+ */
+export const MAP_OVERHANG = 0.6;
 export const ZOOM_MAX = 2.4;
 
 /** Visual scale applied to every character rig on top of `vis.scale` (heroic readability on small screens). */

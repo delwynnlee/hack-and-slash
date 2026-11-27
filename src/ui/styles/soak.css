@@ -1,0 +1,60 @@
+/* Performance-soak pill: bottom centre, between the joystick and the button cluster. */
+.hc-soak {
+  position: absolute;
+  left: 50%;
+  bottom: var(--hc-edge-bottom);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 48%;
+  padding: 3px 4px 3px 12px;
+  border: 1px solid rgba(184, 145, 58, 0.55);
+  border-radius: 20px;
+  background: rgba(10, 9, 8, 0.82);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.8), 0 4px 14px rgba(0, 0, 0, 0.6);
+  color: var(--hc-bone);
+  font: 400 13px/1 var(--hc-serif);
+  font-variant-numeric: tabular-nums lining-nums;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.hc-soak[hidden] {
+  display: none;
+}
+
+.hc-soak__label {
+  color: var(--hc-gold);
+  font: 600 11px/1 var(--hc-serif);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.hc-soak__fps {
+  color: var(--hc-gold-hi);
+}
+
+.hc-soak__loop {
+  color: var(--hc-bone-dim);
+}
+
+.hc-soak__state {
+  color: var(--hc-gold-hi);
+  font-style: italic;
+}
+
+.hc-soak [hidden] {
+  display: none;
+}
+
+.hc-btn.hc-soak__btn {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 20px;
+  font-size: 13px;
+}
+
+.hc-soak.is-paused {
+  border-color: rgba(227, 196, 124, 0.9);
+}

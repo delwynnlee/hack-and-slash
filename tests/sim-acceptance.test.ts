@@ -21,12 +21,14 @@ import { BOLT_ID, RING_ID } from '../src/sim/enemies/behaviours/caster';
 import { BITE_ID, CHARGE_ID } from '../src/sim/enemies/behaviours/charger';
 import { BASH_ID, CLEAVE_ID } from '../src/sim/enemies/behaviours/guardian';
 import { CLAW_ID } from '../src/sim/enemies/behaviours/swarmer';
+import { setEvadeHook } from '../src/sim/combat';
 import { ELITE_DAMAGE_MORE } from '../src/sim/enemies/elites';
 import { createEnemy } from '../src/sim/enemies/factory';
 import { MIN_HEAVY_WINDUP, MIN_WINDUP, windupTime } from '../src/sim/enemies/kit';
 import { TOKEN_LIMITS } from '../src/sim/enemies/tokens';
 import { DODGE_DURATION, DODGE_IFRAMES, createPlayer } from '../src/sim/player';
 import { LEAP_SPEC } from '../src/sim/abilities/revenant';
+import { onPlayerEvaded } from '../src/sim/player/riposte';
 import { SIM_DT, stepWorld } from '../src/sim/step';
 import { emptyIntent } from '../src/sim/types';
 import type { Entity, InputIntent, PowerTierId, Telegraph } from '../src/sim/types';
@@ -194,6 +196,48 @@ describe('criterion 4 — attack tokens hold through wave 9', () => {
   }
 });
 
+describe('heavy lane — one heavy attack against the player at a time (critic round 2)', () => {
+  /** Heavy telegraphs (Overhead Cleave, Gorehound charge, Ash Ring) never overlap; impacts ≥ 0.8 s apart. */
+  function heavies(tier: PowerTierId, wave: number, intent: (w: World) => InputIntent, seconds: number, seed: number) {
+    const w = new World(createArenaMap(), seed);
+    startLab(w, { tier, seed, startWave: wave });
+    sturdy(w.player()!);
+    const seen = new Map<number, { start: number; end: number }>();
+    let maxActive = 0;
+    for (let n = 0; n < Math.round(seconds / SIM_DT); n++) {
+      step(w, intent(w));
+      let active = 0;
+      for (const t of w.telegraphs) {
+        if (t.team === 'player' || t.danger !== 'heavy') continue;
+        // Expired decals linger 0.2 s for the fade-out; only a running wind-up counts.
+        if (w.time < t.start + t.duration - 1e-9) active++;
+        if (!seen.has(t.id)) seen.set(t.id, { start: t.start, end: t.start + t.duration });
+      }
+      maxActive = Math.max(maxActive, active);
+    }
+    const list = [...seen.values()].sort((a, b) => a.start - b.start);
+    let minGap = Infinity;
+    for (let i = 1; i < list.length; i++) minGap = Math.min(minGap, list[i].end - list[i - 1].end);
+    return { maxActive, count: list.length, minGap };
+  }
+
+  for (const [tier, wave, seed] of [['hollow', 6, 4], ['hollow', 10, 5], ['risen', 8, 6], ['ascendant', 10, 7]] as const) {
+    it(`${tier} wave ${wave}: at most one heavy telegraph at once, heavy impacts ≥ ${MIN_HEAVY_WINDUP} s apart`, () => {
+      const r = heavies(tier, wave, () => emptyIntent(), 40, seed);
+      expect(r.count).toBeGreaterThanOrEqual(4);
+      expect(r.maxActive).toBe(1);
+      expect(r.minGap).toBeGreaterThanOrEqual(MIN_HEAVY_WINDUP - 1e-6);
+    });
+  }
+
+  it('a fighting (bot-driven) Hollow wave 6 respects it too', () => {
+    const bot = makeBot('skilled');
+    const r = heavies('hollow', 6, (w) => bot.intent(w), 40, 8);
+    expect(r.maxActive).toBeLessThanOrEqual(1);
+    if (r.count > 1) expect(r.minGap).toBeGreaterThanOrEqual(MIN_HEAVY_WINDUP - 1e-6);
+  });
+});
+
 // ───────────────────────────── criterion 5 ─────────────────────────────
 
 describe('criterion 5 — no damage inside dodge or leap i-frames (long randomised run)', () => {
@@ -219,8 +263,12 @@ describe('criterion 5 — no damage inside dodge or leap i-frames (long randomis
         if (w.time >= b - 1e-9 && w.time < b + 0.25) afterWindow++;
       }
     });
-    const emit = w.emitFx.bind(w);
-    w.emitFx = (fx) => { if (fx.type === 'text' && fx.text === 'Evaded' && fx.entityId === p.id) evaded++; emit(fx); };
+    // Count only hits negated on the REAL body: the evade hook also sees Riposte "ghost" strikes (the
+    // shape held the roll's start point, never the body), which must not make this counter pass.
+    setEvadeHook(w, (hw, target, source, spec, dir, ghost) => {
+      if (target === p && !ghost) evaded++;
+      return onPlayerEvaded(hw, target, source, spec, dir);
+    });
 
     for (let n = 0; n < Math.round(180 / SIM_DT) && w.director.phase !== 'victory'; n++) {
       const i = base.intent(w);
@@ -239,10 +287,11 @@ describe('criterion 5 — no damage inside dodge or leap i-frames (long randomis
       if (rng.chance(1 / 300)) i.abilityPressed[rng.int(1, 2)] = true;
       step(w, i);
     }
-    // Measured on this seed: ~104 i-frame windows, ~59 hits landed, ~16 evaded, ~8 hits right after a window.
+    // Measured on this seed: 100 i-frame windows, 62 hits landed, 8 real-body evasions (ghost evasions
+    // excluded), 8 hits right after a window.
     expect(windows.length).toBeGreaterThan(60);
     expect(landed).toBeGreaterThan(30);
-    expect(evaded).toBeGreaterThan(8);
+    expect(evaded).toBeGreaterThanOrEqual(5);
     expect(afterWindow).toBeGreaterThan(0);
   });
 });

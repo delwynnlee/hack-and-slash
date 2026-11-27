@@ -48,6 +48,11 @@ export class InputManager {
   onPause: (() => void) | null = null;
   /** An on-screen control was pressed (click haptics / UI sound). */
   onButton: ((kind: ButtonKind) => void) | null = null;
+  /**
+   * The touch-control layout changed (resize, orientation, control size, handedness). The renderer's
+   * camera keeps the Revenant clear of these zones and the HUD's edge arrows avoid them.
+   */
+  onLayout: ((layout: ControlLayout) => void) | null = null;
 
   private readonly win: Window;
   private readonly doc: Document;
@@ -112,6 +117,9 @@ export class InputManager {
   // ───────────────────────── public API ─────────────────────────
 
   setCamera(cam: CameraView): void { this.camera = cam; }
+
+  /** The touch-control layout currently applied (viewport points of the controls layer), or null before the first layout. */
+  get controlLayout(): ControlLayout | null { return this.layout; }
 
   /** Player position on screen (viewport points) — mouse aim is measured from here. */
   setPlayerScreenPos(p: ScreenPoint): void {
@@ -233,6 +241,7 @@ export class InputManager {
     this.unwatch();
     this.layer.destroy();
     this.onAimPreview = this.onPause = this.onButton = null;
+    this.onLayout = null;
   }
 
   // ───────────────────────── internals ─────────────────────────
@@ -268,6 +277,7 @@ export class InputManager {
     });
     this.touch.setLayout(this.layout, rect.left, rect.top);
     this.layer.applyLayout(this.layout);
+    this.onLayout?.(this.layout);
     this.requestFrame();
   }
 

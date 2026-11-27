@@ -1,0 +1,79 @@
+/**
+ * Player locomotion slides around round props (M1 polish round 2, critic: "the player stops dead
+ * pushing head-on into a round prop"): the into-the-prop part of the move is turned along the
+ * prop's surface keeping ≥ 80 % of the speed, so pushing into a pillar off-centre — or even dead
+ * centre — rounds it. Enemies keep the plain collision response (their steering handles pillars).
+ */
+import { describe, expect, it } from 'vitest';
+import { updatePhysics, PROP_SLIDE_MIN_SPEED } from '../src/sim/physics';
+import type { Entity, PropDef } from '../src/sim/types';
+import type { World } from '../src/sim/world';
+import { DT, makeWorld, spawnFighter, spawnPlayer } from './helpers/combatHarness';
+
+const pillar = (x: number, y: number, radius = 0.8): PropDef => ({ id: 1, kind: 'pillar', pos: { x, y }, radius, solid: true, variant: 0, rot: 0 });
+
+/** Push `e` along unit (dx, dy) at 5 u/s for `seconds`; returns the distance covered along +x per second at the end. */
+function push(w: World, e: Entity, dx: number, dy: number, seconds: number): void {
+  for (let i = 0; i < Math.round(seconds / DT); i++) {
+    e.prevPos.x = e.pos.x; e.prevPos.y = e.pos.y;
+    e.vel.x = dx * 5; e.vel.y = dy * 5;
+    updatePhysics(w, DT);
+    w.time += DT;
+  }
+}
+
+describe('player slides around round props', () => {
+  it('pushing into a pillar slightly off-centre rounds it at ≥ 80 % speed instead of stopping', () => {
+    const w = makeWorld(30, 30);
+    w.map.props.push(pillar(15, 10));
+    const p = spawnPlayer(w, { pos: { x: 12, y: 10.15 } });
+    push(w, p, 1, 0, 2);
+    // Past the pillar (it started 3 u in front of its centre).
+    expect(p.pos.x).toBeGreaterThan(16);
+    // While in contact the speed stayed ≥ 80 % (sampled through the contact).
+    const w2 = makeWorld(30, 30);
+    w2.map.props.push(pillar(15, 10));
+    const q = spawnPlayer(w2, { pos: { x: 13.6, y: 10.15 } });
+    let minSpeed = Infinity;
+    for (let i = 0; i < 30; i++) {
+      const x0 = q.pos.x, y0 = q.pos.y;
+      push(w2, q, 1, 0, DT);
+      minSpeed = Math.min(minSpeed, Math.hypot(q.pos.x - x0, q.pos.y - y0) / DT);
+    }
+    expect(minSpeed).toBeGreaterThanOrEqual(5 * PROP_SLIDE_MIN_SPEED - 1e-6);
+  });
+
+  it('even dead-centre the player rounds the pillar (deterministic side)', () => {
+    const w = makeWorld(30, 30);
+    w.map.props.push(pillar(15, 10));
+    const p = spawnPlayer(w, { pos: { x: 12, y: 10 } });
+    push(w, p, 1, 0, 2.5);
+    expect(p.pos.x).toBeGreaterThan(16);
+  });
+
+  it('never enters the prop and never changes an enemy', () => {
+    const w = makeWorld(30, 30);
+    w.map.props.push(pillar(15, 10));
+    const p = spawnPlayer(w, { pos: { x: 12, y: 10.2 } });
+    for (let i = 0; i < 90; i++) {
+      push(w, p, 1, 0, DT);
+      expect(Math.hypot(p.pos.x - 15, p.pos.y - 10)).toBeGreaterThanOrEqual(0.8 + p.radius - 1e-6);
+    }
+    // An enemy pushed dead-centre into the same pillar is simply stopped (plain collision).
+    const w2 = makeWorld(30, 30);
+    w2.map.props.push(pillar(15, 10));
+    const e = spawnFighter(w2, { pos: { x: 12, y: 10 } });
+    push(w2, e, 1, 0, 2);
+    expect(e.pos.x).toBeLessThan(15);
+    expect(Math.abs(e.pos.y - 10)).toBeLessThan(1e-6);
+  });
+
+  it('a glancing push along the pillar is unaffected (no deflection away from the goal)', () => {
+    const w = makeWorld(30, 30);
+    w.map.props.push(pillar(15, 10));
+    const p = spawnPlayer(w, { pos: { x: 12, y: 8.5 } });
+    push(w, p, 1, 0, 1.5);
+    expect(p.pos.y).toBeCloseTo(8.5, 6);
+    expect(p.pos.x).toBeCloseTo(12 + 5 * 1.5, 1);
+  });
+});

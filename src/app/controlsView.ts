@@ -20,6 +20,8 @@ export class ControlsViewBuilder {
     dodge: { charges: 0, max: 0, rechargeFrac: 0 },
     potion: { charges: 0, max: 0, fill: 0, usable: false },
     resourceFrac: 0,
+    // Set by the shell from the Riposte FxEvents (riposteGlow.ts), not from the player state.
+    riposte: 0,
   };
 
   /** Refresh the view from `player` (an entity with PlayerState) and return it. */

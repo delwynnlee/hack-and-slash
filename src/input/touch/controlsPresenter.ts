@@ -9,7 +9,8 @@
  *    so unchanged properties never touch the DOM.
  *  - While the controls are hidden nothing is written; the next visible update re-applies everything.
  *  - Transitions: a cooldown of ≥ PULSE_MIN_COOLDOWN s finishing, or a dodge/potion charge returning,
- *    triggers a brief ready pulse.
+ *    triggers a brief ready pulse; a Riposte arming (ControlsView.riposte rising above 0) pulses the
+ *    attack button, which glows gold while it stays armed.
  */
 import type { ControlSlotView, ControlsView } from '../../app/contracts';
 import { CONTROLS_THROTTLE_MS } from '../constants';
@@ -51,6 +52,7 @@ export function createControlsSnapshot(): ControlsView {
     dodge: { charges: 0, max: 0, rechargeFrac: 0 },
     potion: { charges: 0, max: 0, fill: 0, usable: true },
     resourceFrac: 0,
+    riposte: 0,
   };
 }
 
@@ -91,6 +93,7 @@ export class ControlsPresenter {
     snap.potion.fill = view.potion.fill;
     snap.potion.usable = view.potion.usable ?? view.potion.charges >= 1;
     snap.resourceFrac = view.resourceFrac;
+    snap.riposte = view.riposte !== undefined && view.riposte > 0 ? view.riposte : 0;
     this.hasView = true;
     if (!visible) { this.stale = true; return; }
     this.flush(nowMs, this.stale);
@@ -103,7 +106,7 @@ export class ControlsPresenter {
     this.flush(nowMs, true);
   }
 
-  /** Bitmask of pulses: bits 0-2 ability slots, bit 3 dodge, bit 4 potion. */
+  /** Bitmask of pulses: bits 0-2 ability slots, bit 3 dodge, bit 4 potion, bit 5 attack (Riposte armed). */
   private detectTransitions(view: ControlsView): number {
     if (!this.hasView) {
       for (let i = 0; i < 3; i++) this.cdPeak[i] = isOnCooldown(view.slots[i]) ? view.slots[i].cooldownLeft : 0;
@@ -122,6 +125,7 @@ export class ControlsPresenter {
     }
     if (view.dodge.charges > this.snapshot.dodge.charges && view.dodge.max === this.snapshot.dodge.max) mask |= 8;
     if (view.potion.charges > this.snapshot.potion.charges && view.potion.max === this.snapshot.potion.max) mask |= 16;
+    if ((view.riposte ?? 0) > 0 && !((this.snapshot.riposte ?? 0) > 0)) mask |= 32;
     return mask;
   }
 
@@ -129,6 +133,7 @@ export class ControlsPresenter {
     for (let i = 0; i < 3; i++) if (mask & (1 << i)) this.sinks.abilities[i].pulse();
     if (mask & 8) this.sinks.dodge.pulse();
     if (mask & 16) this.sinks.potion.pulse();
+    if (mask & 32) this.sinks.attack.pulse();
   }
 
   private flush(nowMs: number, force: boolean): void {
@@ -155,6 +160,7 @@ export class ControlsPresenter {
     const rage = snap.resourceFrac;
     const full = rage >= RAGE_FULL;
     this.sinks.attack.setFlag(ButtonFlag.Full, full);
+    this.sinks.attack.setFlag(ButtonFlag.Riposte, (snap.riposte ?? 0) > 0);
     if (due || full) this.sinks.attack.setRim(rage);
 
     const d = snap.dodge;

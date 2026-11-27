@@ -3,9 +3,11 @@
  *
  * Every run builds a fresh MapData object with identical content, so the floor bake (~80 ms) is
  * cached by what it actually draws: size, theme, the floor and solid arrays, the props that leave
- * flat marks or static shadows in the floor, and the bake resolution.
+ * flat marks or static shadows in the floor, the bake resolution and the outer-zone version (the
+ * painted world beyond the walls is baked into the same chunks).
  */
 import type { MapData } from '../../sim/types';
+import { OUTER_ZONE_VERSION } from './outerPlan';
 
 function fnv(h: number, v: number): number {
   h ^= v & 0xff; h = Math.imul(h, 16777619);
@@ -29,5 +31,5 @@ export function floorBakeKey(m: MapData, resolution: number): string {
     h = fnv(h, p.variant);
     h = fnv(h, Math.round(p.rot * 4096));
   }
-  return `${m.theme}:${m.width}x${m.height}:${m.props.length}:${resolution}:${(h >>> 0).toString(36)}`;
+  return `${m.theme}:${m.width}x${m.height}:${m.props.length}:o${OUTER_ZONE_VERSION}:${resolution}:${(h >>> 0).toString(36)}`;
 }

@@ -1,7 +1,7 @@
 /**
  * Revenant controller: turns one InputIntent into actions every fixed step.
  *
- * Order per step: Wrath sync → cooldowns / dodge recharge / flask heal-over-time / fissures →
+ * Order per step: Wrath sync → cooldowns / dodge recharge / flask heal-over-time / riposte expiry / fissures →
  * channel hold states → targeting → presses (dodge > abilities > potion > attack) → input buffer →
  * hold-to-attack → locomotion and facing → combo timer.
  *
@@ -31,6 +31,7 @@ import { FREE_TURN_RATE, INPUT_BUFFER_SECONDS, MOVE_DEADZONE, TARGET_RANGE } fro
 import { tickDodge, tryDodge } from './dodge';
 import { drinkPotion, tickPotion } from './potion';
 import { syncWrath } from './rage';
+import { tickRiposte } from './riposte';
 import { runtimeOf, setAbilityHeld } from './runtime';
 import type { PressOutcome } from './runtime';
 import { castSlot, tickCooldowns } from './slots';
@@ -207,6 +208,7 @@ export function updatePlayer(w: WorldLike, intent: InputIntent, dt: number): voi
   tickCooldowns(w, e, dt);
   tickDodge(e, dt);
   tickPotion(w, e, dt);
+  tickRiposte(w, e);
   updateRevenantEffects(w, e);
   if (!e.alive) return;
 

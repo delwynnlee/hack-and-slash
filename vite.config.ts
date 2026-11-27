@@ -1,9 +1,35 @@
 import { defineConfig, type Plugin } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { serviceWorkerSource } from './src/app/serviceWorkerSource.ts';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+
+/** Output of a git command in the project root, or null when git (or the repository) is unavailable. */
+function git(args: string[]): string | null {
+  try {
+    return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).trim();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Build id shown on the title screen, in Settings and in every playtest report:
+ * "<short git hash>[+] · YYYY-MM-DD HH:MM UTC". "+" = the project folder had uncommitted changes to
+ * tracked files; without git the hash part is "dev".
+ */
+function buildId(now: Date): string {
+  const hash = git(['rev-parse', '--short', 'HEAD']);
+  const dirty = hash !== null && (git(['status', '--porcelain', '--untracked-files=no', '--', '.']) ?? '') !== '';
+  const p = (n: number): string => String(n).padStart(2, '0');
+  const stamp = `${now.getUTCFullYear()}-${p(now.getUTCMonth() + 1)}-${p(now.getUTCDate())} ${p(now.getUTCHours())}:${p(now.getUTCMinutes())} UTC`;
+  return `${hash ?? 'dev'}${dirty ? '+' : ''} · ${stamp}`;
+}
 
 /** Every file under `dir` (recursively) as a posix path relative to it; dotfiles are skipped. */
 function listFiles(dir: string, rel = ''): string[] {
@@ -56,9 +82,14 @@ function serviceWorkerPlugin(): Plugin {
 
 export default defineConfig(({ mode }) => {
   const single = mode === 'single';
+  const now = new Date();
   return {
     base: './',
-    define: { __SINGLE_FILE__: JSON.stringify(single), __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
+    define: {
+      __SINGLE_FILE__: JSON.stringify(single),
+      __BUILD_TIME__: JSON.stringify(now.toISOString()),
+      __BUILD_ID__: JSON.stringify(buildId(now)),
+    },
     build: {
       outDir: single ? 'dist-single' : 'dist',
       target: 'es2022',

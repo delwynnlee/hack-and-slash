@@ -2,22 +2,32 @@
  * Balance bots: scripted "players" that drive the real simulation through InputIntent, exactly as
  * the input layer does (world-space move / aim, edge-triggered presses, held buttons).
  *
- *  - naive:   walks at the nearest enemy, holds attack in reach, never dodges, never uses abilities,
- *             drinks a flask below 35 % life.
- *  - skilled: reads ground telegraphs and dodges (or walks) out of heavy ones — knight cleaves,
- *             gorehound charge lanes, ash rings — and out of stacked light attacks when hurt;
- *             side-steps ember bolts when not in melee; picks targets (callers and cultists first,
- *             knights last), flanks guarded knights or breaks their guard with Earthsplitter,
- *             leaps onto casters / clusters, spins Reaping Gale into ≥ 3 enemies while Rage allows
- *             (keeping 35 Rage for Earthsplitter when a knight is up), drinks below 45 % life.
+ *  - naive:    walks at the nearest enemy, holds attack in reach, never dodges, never uses abilities,
+ *              drinks a flask below 35 % life.
+ *  - skilled:  reads ground telegraphs and dodges (or walks) out of heavy ones — knight cleaves,
+ *              gorehound charge lanes, ash rings — and out of stacked light attacks when hurt;
+ *              side-steps ember bolts when not in melee; picks targets (callers and cultists first,
+ *              knights last), flanks guarded knights or breaks their guard with Earthsplitter,
+ *              leaps onto casters / clusters, spins Reaping Gale into ≥ 3 enemies while Rage allows
+ *              (keeping 35 Rage for Earthsplitter when a knight is up), drinks below 45 % life.
+ *              Perfect information, zero reaction time: an upper bound on a human.
+ *  - reactive: the skilled policies seen through a human-like filter (view.ts): it perceives
+ *              enemies, shots and decals 0.25 s late, misses 15 % of reactions to threats (seeded
+ *              per threat), and knows nothing about foes more than 11 u away (it walks the arena,
+ *              or follows the HUD's edge arrows when ≤ 3 foes remain). Like skilled, it uses Riposte
+ *              opportunistically: while one is armed it swings if a foe is in reach.
+ *  - duelist:  (skill-ceiling probe, not in the default matrix) skilled plus a perfect-dodge policy:
+ *              it rolls THROUGH every light attack as its decal fills (Riposte) when a charge is spare.
  *
  * Bots read only what the screen shows (positions, telegraph decals, projectiles, the HUD's
- * cooldowns / charges / Rage / life). They hold per-run state, so create one per run.
+ * cooldowns / charges / Rage / life / riposte glow). They hold per-run state, so create one per run.
  */
 import type { Vec2 } from '../../src/core/math';
 import { angleDiff } from '../../src/core/math';
+import { Rng } from '../../src/core/rng';
 import { isStaggered } from '../../src/sim/damage';
 import { steerToward } from '../../src/sim/physics';
+import { riposteArmed } from '../../src/sim/player/riposte';
 import { isStunned } from '../../src/sim/status';
 import { emptyIntent } from '../../src/sim/types';
 import type { Entity, InputIntent, Telegraph } from '../../src/sim/types';
@@ -26,9 +36,31 @@ import {
   countInCircle, countInLine, dist, escapeDirection, exitDistance, inGuardArc, incomingShots, insideTelegraph, livingEnemies,
   timeToLand,
 } from './perception';
+import type { IncomingShot } from './perception';
+import { Perception } from './view';
+import type { BotView } from './view';
 
-export type BotName = 'naive' | 'skilled';
+export type BotName = 'naive' | 'skilled' | 'reactive' | 'duelist';
 export interface Bot { readonly name: BotName; intent(w: World): InputIntent }
+
+/** Human-like limits of the reactive bot. */
+export const REACTIVE = {
+  latency: 0.25,
+  missChance: 0.15,
+  sightRange: 11,
+  /** Swing at a foe this close while a riposte is armed. */
+  riposteReach: 2.7,
+} as const;
+
+/**
+ * Perfect dodge (both tactical bots): roll THROUGH the attacker when a light attack's decal on the
+ * player will fill within PERFECT_ETA s (inside Grave Step's 0.27 s of i-frames → Riposte), and stop
+ * starting swings once one is due within PERFECT_HOLD s so the roll is free when it is time. A charge
+ * is kept for heavy attacks while a knight, hound or cultist is up.
+ */
+const PERFECT_ETA = 0.2;
+const PERFECT_HOLD = 0.5;
+const HEAVY_FOES: ReadonlySet<string> = new Set(['grave_knight', 'gorehound', 'ash_cultist']);
 
 /** Loadout slots (REVENANT_DEFAULT_LOADOUT): 0 Ruinous Leap, 1 Reaping Gale, 2 Earthsplitter. */
 const SLOT_LEAP = 0, SLOT_GALE = 1, SLOT_SPLIT = 2;
@@ -99,29 +131,42 @@ export function naiveBot(): Bot {
 
 interface Threat { t: Telegraph; eta: number }
 
+/** Reactions the bot fails to make (seeded per threat); `null` = never misses. */
+type MissFilter = ((key: string) => boolean) | null;
+
 /** Heavy enemy telegraphs that contain the player and have not landed yet. */
-function heavyThreats(w: World, p: Entity, margin: number): Threat[] {
+function heavyThreats(v: BotView, p: Entity, margin: number, missed: MissFilter): Threat[] {
   const out: Threat[] = [];
-  for (const t of w.telegraphs) {
+  for (const t of v.telegraphs) {
     if (t.team === p.team || t.danger !== 'heavy') continue;
-    const eta = timeToLand(w, t);
+    const eta = timeToLand(v, t);
     if (eta < -0.05 || eta > 1.5) continue;
-    if (insideTelegraph(t, p.pos, margin)) out.push({ t, eta });
+    if (!insideTelegraph(t, p.pos, margin)) continue;
+    if (missed && missed(`t${t.id}`)) continue;
+    out.push({ t, eta });
   }
   out.sort((a, b) => a.eta - b.eta);
   return out;
 }
 
 /** Normal (light) telegraphs about to land on the player. */
-function lightThreats(w: World, p: Entity, margin: number, within: number): Threat[] {
+function lightThreats(v: BotView, p: Entity, margin: number, within: number, missed: MissFilter): Threat[] {
   const out: Threat[] = [];
-  for (const t of w.telegraphs) {
+  for (const t of v.telegraphs) {
     if (t.team === p.team || t.danger !== 'normal') continue;
-    const eta = timeToLand(w, t);
+    const eta = timeToLand(v, t);
     if (eta < 0 || eta > within) continue;
-    if (insideTelegraph(t, p.pos, margin)) out.push({ t, eta });
+    if (!insideTelegraph(t, p.pos, margin)) continue;
+    if (missed && missed(`t${t.id}`)) continue;
+    out.push({ t, eta });
   }
   return out;
+}
+
+/** Incoming bolts the bot reacts to. */
+function seenShots(v: BotView, p: Entity, radius: number, missed: MissFilter): IncomingShot[] {
+  const shots = incomingShots(v, p, radius);
+  return missed ? shots.filter((s) => !missed(`s${s.projectile.id}`)) : shots;
 }
 
 /** Target value: lower is better. */
@@ -141,15 +186,54 @@ function focusScore(w: World, p: Entity, e: Entity, current: number | null): num
   return s;
 }
 
-export function skilledBot(): Bot {
+/** Waypoints the reactive bot walks while it knows of no foe (arena centre, then the quarters). */
+const SEARCH_POINTS: readonly Vec2[] = [{ x: 13, y: 12 }, { x: 7, y: 7 }, { x: 19, y: 7 }, { x: 19, y: 18 }, { x: 7, y: 18 }];
+
+interface TacticalConfig {
+  name: BotName;
+  latency: number;
+  missChance: number;
+  sightRange: number;
+  /** Swing at a foe in reach while a riposte is armed. */
+  ripostes: boolean;
+  /** Roll through light attacks for a Riposte (see PERFECT_ETA). */
+  perfectDodge: boolean;
+  seed: number;
+}
+
+/** The skilled policies, optionally behind a human-like perception filter (reactive bot). */
+function tacticalBot(cfg: TacticalConfig): Bot {
   let focusId: number | null = null;
   let focusAt = -Infinity;
   let galeHeld = false;
   let lastPotion = -Infinity;
   let flankSide = 1;
+  let search = 0;
+  const eyes = new Perception({ latency: cfg.latency, sightRange: cfg.sightRange });
+  const rng = new Rng((cfg.seed * 2654435761) ^ 0x5eed);
+  const misses = new Map<string, boolean>();
+  const missed: MissFilter = cfg.missChance > 0
+    ? (key) => {
+      let m = misses.get(key);
+      if (m === undefined) { m = rng.chance(cfg.missChance); misses.set(key, m); }
+      return m;
+    }
+    : null;
+
+  /** No foe in sight: follow the HUD's edge arrows when ≤ 3 remain, else walk the search route. */
+  function searchMove(w: World, p: Entity): Vec2 {
+    const real = livingEnemies(w);
+    if (real.length > 0 && w.director.enemiesRemainingInWave <= 3) {
+      const t = nearest(p, real)!;
+      return steer(w, p, t.pos);
+    }
+    let goal = SEARCH_POINTS[search % SEARCH_POINTS.length];
+    if (dist(p.pos, goal) < 1.5) { search++; goal = SEARCH_POINTS[search % SEARCH_POINTS.length]; }
+    return steer(w, p, goal);
+  }
 
   return {
-    name: 'skilled',
+    name: cfg.name,
     intent(w: World): InputIntent {
       const i = emptyIntent();
       const p = w.player();
@@ -158,17 +242,23 @@ export function skilledBot(): Bot {
       const rage = p.resource.current;
       const life = lifeFrac(p);
       const margin = p.radius + 0.12;
-      const foes = livingEnemies(w);
+      const v = eyes.see(w, p);
+      const foes = livingEnemies(v);
 
       // ── flask ──
       if (life < 0.45 && st.potionCharges >= 1 && w.time - lastPotion > POTION_REPRESS && !busyDrinking(p)) {
         i.potionPressed = true;
         lastPotion = w.time;
       }
-      if (foes.length === 0) { galeHeld = false; focusId = null; return i; }
+      if (foes.length === 0) {
+        galeHeld = false;
+        focusId = null;
+        if (!eyes.perfect) i.move = searchMove(w, p);
+        return i;
+      }
 
       // ── danger: heavy telegraphs (knight cleave, charge lanes, ash rings) ──
-      const heavy = heavyThreats(w, p, margin);
+      const heavy = heavyThreats(v, p, margin, missed);
       if (heavy.length > 0) {
         const { t, eta } = heavy[0];
         const esc = escapeDirection(t, p.pos, p.facing + Math.PI / 2);
@@ -184,9 +274,38 @@ export function skilledBot(): Bot {
         }
         return i;
       }
+      // ── Riposte armed (gold glow on the attack button): swing at a foe in reach ──
+      if (cfg.ripostes && riposteArmed(w, p)) {
+        const near = nearest(p, foes);
+        if (near && dist(p.pos, near.pos) <= REACTIVE.riposteReach + near.radius) {
+          i.aim = unitTo(p.pos, near.pos);
+          i.attackHeld = true;
+          i.attackPressed = true;
+          galeHeld = false;
+          return i;
+        }
+      }
+      // ── perfect dodge: roll through a light attack as its decal fills (Riposte) ──
+      let holdFire = false;
+      if (cfg.perfectDodge) {
+        const light = lightThreats(v, p, margin, PERFECT_HOLD, missed);
+        if (light.length > 0) {
+          let soon = light[0];
+          for (const t of light) if (t.eta < soon.eta) soon = t;
+          const spare = st.dodgeCharges >= (foes.some((e) => HEAVY_FOES.has(defId(e))) ? 2 : 1);
+          if (spare && soon.eta <= PERFECT_ETA) {
+            const owner = foes.find((e) => e.id === soon.t.ownerId);
+            i.move = unitTo(p.pos, owner ? owner.pos : soon.t.pos);
+            i.dodgePressed = true;
+            galeHeld = false;
+            return i;
+          }
+          if (spare) holdFire = true;
+        }
+      }
       // Stacked light attacks while hurt: roll out with a spare charge.
       if (life < 0.6 && st.dodgeCharges >= 2) {
-        const light = lightThreats(w, p, margin, 0.3);
+        const light = lightThreats(v, p, margin, 0.3, missed);
         if (light.length >= 2) {
           const esc = escapeDirection(light[0].t, p.pos, p.facing + Math.PI / 2);
           i.move = esc;
@@ -286,7 +405,7 @@ export function skilledBot(): Bot {
 
       // ── side-step ember bolts when not trading blows ──
       if (close.length === 0) {
-        const shots = incomingShots(w, p, p.radius + 0.15);
+        const shots = seenShots(v, p, p.radius + 0.15, missed);
         const shot = shots.find((s) => s.eta < 0.7);
         if (shot) {
           i.move = shot.side;
@@ -311,12 +430,33 @@ export function skilledBot(): Bot {
 
       // ── close in and swing ──
       if (fd > 1.9) i.move = steer(w, p, focus.pos);
-      i.attackHeld = fd <= 2.7 || close.length > 0;
+      i.attackHeld = !holdFire && (fd <= 2.7 || close.length > 0);
       return i;
     },
   };
 }
 
-export function makeBot(name: BotName): Bot {
-  return name === 'naive' ? naiveBot() : skilledBot();
+export function skilledBot(seed = 1): Bot {
+  return tacticalBot({ name: 'skilled', latency: 0, missChance: 0, sightRange: Infinity, ripostes: true, perfectDodge: false, seed });
+}
+
+export function reactiveBot(seed = 1): Bot {
+  return tacticalBot({
+    name: 'reactive', latency: REACTIVE.latency, missChance: REACTIVE.missChance, sightRange: REACTIVE.sightRange,
+    ripostes: true, perfectDodge: false, seed,
+  });
+}
+
+/** Skill-ceiling probe (not in the default matrix): the skilled bot that also rolls through every light attack it can. */
+export function duelistBot(seed = 1): Bot {
+  return tacticalBot({ name: 'duelist', latency: 0, missChance: 0, sightRange: Infinity, ripostes: true, perfectDodge: true, seed });
+}
+
+export function makeBot(name: BotName, seed = 1): Bot {
+  switch (name) {
+    case 'naive': return naiveBot();
+    case 'skilled': return skilledBot(seed);
+    case 'reactive': return reactiveBot(seed);
+    case 'duelist': return duelistBot(seed);
+  }
 }

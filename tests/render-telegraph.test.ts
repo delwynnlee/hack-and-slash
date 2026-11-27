@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { telegraphLook } from '../src/render/fx/telegraphLook';
+import { fillFront, MID_PULSE_AT, midPulse, NORMAL_FILL_START, telegraphLook } from '../src/render/fx/telegraphLook';
 
 describe('telegraph look (creative note 8)', () => {
   it('fills toward impact: the growing fill and the light-map glow strengthen with progress', () => {
@@ -46,6 +46,55 @@ describe('telegraph look (creative note 8)', () => {
       for (const v of [l.baseA, l.fillA, l.rimA, l.halo, l.glowA]) {
         expect(v).toBeGreaterThanOrEqual(0);
         expect(v).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+});
+
+describe('telegraph readability from the first frame (polish round 2, D3)', () => {
+  it('a normal telegraph is at least 40 % filled on its first frame and fills to the rim at impact', () => {
+    const first = telegraphLook(false, 'enemy', 0, 0);
+    expect(first.front).toBeGreaterThanOrEqual(0.4);
+    expect(fillFront(false, 0)).toBeCloseTo(NORMAL_FILL_START, 9);
+    expect(NORMAL_FILL_START).toBeGreaterThanOrEqual(0.4);
+    expect(fillFront(false, 1)).toBe(1);
+    // Monotonic growth.
+    let prev = -1;
+    for (let p = 0; p <= 1.0001; p += 0.05) {
+      const f = fillFront(false, p);
+      expect(f).toBeGreaterThanOrEqual(prev);
+      prev = f;
+    }
+  });
+
+  it('heavy telegraphs keep their look (fill from zero, thicker double rim, halo)', () => {
+    expect(fillFront(true, 0)).toBe(0);
+    expect(fillFront(true, 0.5)).toBeCloseTo(0.5, 9);
+    for (let p = 0; p <= 1; p += 0.1) {
+      const n = telegraphLook(false, 'enemy', p, 0.3), h = telegraphLook(true, 'enemy', p, 0.3);
+      expect(h.rimW).toBeGreaterThan(n.rimW);
+      expect(h.pulse).toBe(0);
+      expect(h.double && !n.double).toBe(true);
+    }
+  });
+
+  it('pulses once at the half-way mark', () => {
+    expect(midPulse(false, MID_PULSE_AT)).toBeCloseTo(1, 9);
+    expect(midPulse(false, 0.3)).toBeLessThan(0.01);
+    expect(midPulse(false, 0.7)).toBeLessThan(0.01);
+    expect(midPulse(false, 0)).toBe(0);
+    const mid = telegraphLook(false, 'enemy', 0.5, 0), before = telegraphLook(false, 'enemy', 0.35, 0);
+    expect(mid.rimW).toBeGreaterThan(before.rimW);
+    expect(mid.fillA).toBeGreaterThan(before.fillA);
+    expect(mid.edgeA).toBeGreaterThan(before.edgeA);
+  });
+
+  it('draws an edge pass above bodies that is visible from the first frame', () => {
+    for (const heavy of [false, true]) {
+      for (let p = 0; p <= 1; p += 0.1) {
+        const l = telegraphLook(heavy, 'enemy', p, 1.7);
+        expect(l.edgeA).toBeGreaterThanOrEqual(0.35);
+        expect(l.edgeA).toBeLessThanOrEqual(1);
       }
     }
   });

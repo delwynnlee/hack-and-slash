@@ -18,7 +18,7 @@ import { makeBot } from './bots';
 import type { BotName } from './bots';
 
 export const TIERS: readonly PowerTierId[] = ['hollow', 'risen', 'ascendant'];
-export const BOTS: readonly BotName[] = ['naive', 'skilled'];
+export const BOTS: readonly BotName[] = ['naive', 'skilled', 'reactive'];
 
 // ───────────────────────────── full lab runs ─────────────────────────────
 
@@ -26,6 +26,11 @@ export interface WaveStats {
   wave: number;
   /** Sim seconds from the wave starting to its last enemy dying (null if not cleared). */
   clearTime: number | null;
+  /**
+   * "Wave engagement time": sim seconds from the first enemy of the wave becoming active (its spawn
+   * grace / rise over, first decision) to the last kill. Null if not cleared or nothing ever woke.
+   */
+  engagement: number | null;
   damageTaken: number;
   /** Damage taken as a fraction of max life. */
   damageFrac: number;
@@ -63,19 +68,20 @@ export interface LabRunOptions {
 export function runLab(tier: PowerTierId, botName: BotName, seed: number, opts: LabRunOptions = {}): RunResult {
   const w = new World(createArenaMap(), seed);
   startLab(w, { tier, seed, startWave: opts.startWave });
-  const bot = makeBot(botName);
+  const bot = makeBot(botName, seed);
   opts.onStart?.(w);
   const p = w.player()!;
   const st = p.player!;
   const maxLife = p.health!.max;
   const waves: WaveStats[] = [];
   let cur: WaveStats | null = null;
-  let waveStart = 0, takenAt = 0, potionsAt = 0, dodgesAt = 0;
+  let waveStart = 0, takenAt = 0, potionsAt = 0, dodgesAt = 0, activeAt = -1;
   const maxSteps = Math.round((opts.maxSeconds ?? 900) / SIM_DT);
 
   const closeWave = (cleared: boolean, died: boolean): void => {
     if (!cur) return;
     cur.clearTime = cleared ? w.time - waveStart : null;
+    cur.engagement = cleared && activeAt >= 0 ? w.time - activeAt : null;
     cur.damageTaken = st.stats.damageTaken - takenAt;
     cur.damageFrac = cur.damageTaken / maxLife;
     cur.potions = st.stats.potionsUsed - potionsAt;
@@ -94,8 +100,16 @@ export function runLab(tier: PowerTierId, botName: BotName, seed: number, opts: 
     opts.onStep?.(w);
     const d = w.director;
     if (d.phase === 'fighting' && (before !== 'fighting' || !cur)) {
-      cur = { wave: d.wave, clearTime: null, damageTaken: 0, damageFrac: 0, potions: 0, dodges: 0, minLife: 1, died: false };
+      cur = { wave: d.wave, clearTime: null, engagement: null, damageTaken: 0, damageFrac: 0, potions: 0, dodges: 0, minLife: 1, died: false };
       waveStart = w.time; takenAt = st.stats.damageTaken; potionsAt = st.stats.potionsUsed; dodgesAt = st.stats.dodges;
+      activeAt = -1;
+    }
+    if (cur && activeAt < 0) {
+      // The step on which the first enemy of the wave makes its first decision.
+      for (const e of w.entities) {
+        if (e.kind !== 'enemy' || !e.ai || !e.alive) continue;
+        if (w.time - SIM_DT >= (e.ai.mem[GRACE_KEY] ?? Infinity) - 1e-9) { activeAt = w.time - SIM_DT; break; }
+      }
     }
     if (cur) cur.minLife = Math.min(cur.minLife, Math.max(0, p.health!.hp / maxLife));
     if (before === 'fighting' && (d.phase === 'intermission' || d.phase === 'victory')) closeWave(true, false);

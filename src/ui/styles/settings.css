@@ -341,3 +341,71 @@
     grid-auto-columns: minmax(52px, auto);
   }
 }
+
+/* Settings → Device tests (performance soak, recent playtest reports, build) */
+.hc-dev__section {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 2px 4px;
+}
+
+.hc-dev__section--reports,
+.hc-dev__section--build {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(184, 145, 58, 0.3);
+}
+
+.hc-dev__actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 2px 4px;
+}
+
+.hc-dev__start {
+  min-width: 220px;
+}
+
+.hc-dev__reports {
+  display: flex;
+  flex-direction: column;
+}
+
+.hc-dev__report {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 50px;
+  padding: 4px 2px;
+  border-bottom: 1px solid rgba(184, 145, 58, 0.11);
+}
+
+.hc-dev__report .hc-row__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hc-dev__buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.hc-btn.hc-dev__mini {
+  min-width: 64px;
+  min-height: 40px;
+  padding: 0 12px;
+  font-size: 14px;
+}
+
+.hc-dev__empty {
+  padding: 6px 2px;
+  font-style: italic;
+}
+
+.hc-dev__build {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}

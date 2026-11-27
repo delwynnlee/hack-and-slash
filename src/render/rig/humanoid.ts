@@ -117,6 +117,24 @@ function genericTracks(b: PK, wind: PK, block: PK): Tracks {
   return { hit, stagger, death, dodge, windup, block: blockT, shout, summon, cast, drink, rise, recover, attack1: attack, leap };
 }
 
+// ───────────────────────── husk claw pre-tell ─────────────────────────
+/** Wind-up progress at which the husk's claw arm is fully raised. */
+export const HUSK_CLAW_RAISED_AT = 0.2;
+
+/**
+ * Strength (0..1) of the husk's eye flare at claw wind-up progress p: it is already bright on the first
+ * frame and flares to full within the first 12 % (the moment the attack is chosen), settles to a
+ * steady burn, then swells back to full at the strike. Pure; tests/render-rig-tell.test.ts.
+ */
+export function huskTell(p: number): number {
+  if (!(p >= 0)) return 0;
+  if (p >= 1) return 1;
+  if (p < 0.12) return 0.8 + 0.2 * (p / 0.12);
+  const settle = Math.max(0, 1 - (p - 0.12) / 0.2);
+  const swell = Math.max(0, (p - 0.5) / 0.5);
+  return Math.min(1, 0.72 + 0.28 * settle + 0.28 * swell * swell);
+}
+
 // ───────────────────────── style tables ─────────────────────────
 function revenantTable(): StyleTable {
   const base: PK = { twist: 14, lean: 5, lunge: 0, crouch: 0.04, wAz: -38, wEl: -20, hAz: 30, hR: 0.28, hZ: -0.46, lAz: -25, lR: 0.22, lZ: -0.6, two: 1, roll: 0 };
@@ -179,8 +197,15 @@ function huskTable(): StyleTable {
   const block = m(base, { lean: 20, hAz: 10, hR: 0.3, hZ: -0.1, lAz: -10, lR: 0.3, lZ: -0.1 });
   const g = genericTracks(base, wind, block);
   const lunge = m(base, { lean: 56, lunge: 0.46, crouch: 0.14, hAz: 8, hR: 0.55, hZ: -0.44, lAz: -10, lR: 0.5, lZ: -0.5, roll: 0 });
+  // Claw PRE-TELL (creative direction D3). The wind-up track is sampled on wind-up progress (EntityLayer
+  // maps the husk's telegraph progress onto u), so the claw arm is up within the first fifth of the
+  // wind-up whatever its length: the right claw rears high above the head, the off hand reaches
+  // forward, the torso twists away — then it coils a little further until the strike.
+  const clawUp = m(base, { lean: 4, crouch: 0.12, twist: 24, roll: -6, hAz: 70, hR: 0.2, hZ: 0.42, lAz: -28, lR: 0.36, lZ: -0.3 });
+  const coil = m(clawUp, { twist: 32, crouch: 0.17, lean: 0, hAz: 84, hR: 0.16, hZ: 0.46, lR: 0.4 });
+  const windup = [key(0, EASE_SMOOTH, base), key(HUSK_CLAW_RAISED_AT, EASE_OUT, clawUp), key(1, EASE_LINEAR, coil)];
   const attack1 = [
-    key(0, EASE_SMOOTH, wind),
+    key(0, EASE_SMOOTH, coil),
     key(0.28, EASE_IN, lunge),
     key(0.5, EASE_OUT, m(lunge, { hAz: -30, hR: 0.45, hZ: -0.6, lAz: -50, lR: 0.42, lZ: -0.62, lunge: 0.5 })),
     key(1, EASE_SMOOTH, base),
@@ -191,7 +216,7 @@ function huskTable(): StyleTable {
     key(0.42, EASE_IN, m(base, { hAz: -22, hR: 0.56, hZ: -0.4, twist: -22, lean: 46, lunge: 0.3 })),
     key(1, EASE_SMOOTH, base),
   ];
-  return { base, run, charge: m(run, { lean: 50 }), spin: m(base, { hAz: 90, hR: 0.5, hZ: -0.3, lAz: -90, lR: 0.5, lZ: -0.3 }), wind, block, tracks: { ...g, attack1, attack2, attack3: attack1, slam: attack1 } };
+  return { base, run, charge: m(run, { lean: 50 }), spin: m(base, { hAz: 90, hR: 0.5, hZ: -0.3, lAz: -90, lR: 0.5, lZ: -0.3 }), wind, block, tracks: { ...g, attack1, attack2, attack3: attack1, slam: attack1, windup } };
 }
 
 function knightTable(): StyleTable {

@@ -7,6 +7,11 @@
  *   strafe     — 6–9 u with a clear line: circle sideways (direction flips every few seconds or on
  *                wall contact), easing back toward ~7.5 u, always facing the player.
  *   back off   — closer than 4 u: retreat. After 1.5 s of failing to escape it may cast anyway.
+ *   last stand — ≤ 2 enemies left in the wave and all casters / summoners (kit.inLastStand): no
+ *                backing off; the cultist keeps 3.5–5 u and casts only within 5 u, so it closes in.
+ *   stuck      — no line of fire and no cast for 2 s: an Ash Ring if ready (needs no line of fire),
+ *                else a wider firing-spot search (closer rings, reachable spots first), else skirt
+ *                the obstacle sideways. Never parks out of sight.
  *   bolt       — cast token + clear shot (walls and pillars): 0.7 s cast with a short line telegraph
  *                and 'fire_cast' sfx, tracking the player; then an Ember Bolt (9 u/s, 12 fire,
  *                burn 2 s) is fired at the player's position at release.
@@ -15,16 +20,16 @@
  */
 import type { Vec2 } from '../../../core/math';
 import type { CasterTuning } from '../../../content/enemies';
-import { dealDamage, queryCircle } from '../../combat';
+import { bodyInCircle, dealDamage, queryCircle } from '../../combat';
 import { WALL_CONTACT_KEY, circleBlocked } from '../../physics';
 import { spawnProjectile } from '../../projectiles';
 import type { DamageSpec, Entity, EnemyDef, WorldLike } from '../../types';
 import { startEnemyAttack } from '../attack';
 import {
-  MIN_HEAVY_WINDUP, cachedSpec, clearShot, distance, facePoint, facingError, moveToward, phaseTime, ready, setCooldown,
-  setState, stop, tuningOf, windupTime,
+  MIN_HEAVY_WINDUP, cachedSpec, clearShot, distance, facePoint, facingError, inLastStand, moveToward, phaseTime, ready,
+  setCooldown, setState, stop, strikeDodgeGhost, tuningOf, windupTime,
 } from '../kit';
-import { tryAcquireToken } from '../tokens';
+import { heavyAvailable, tryAcquireHeavy, tryAcquireToken } from '../tokens';
 
 export const BOLT_ID = 'ash_cultist.ember_bolt';
 export const RING_ID = 'ash_cultist.ash_ring';
@@ -47,6 +52,15 @@ const SPOT_AT_KEY = 'spotAt';
 /** Seconds between searches for a firing spot while the line of fire is blocked. */
 const SPOT_INTERVAL = 0.5;
 const SPOT_SAMPLES = 16;
+const SPOT_WIDE_KEY = 'spotWide';
+/** world.time of the last cast start (bolt or ring). */
+const LAST_CAST_KEY = 'lastCastAt';
+/** world.time the line of fire was lost (cleared while there is one). */
+const NO_SHOT_KEY = 'noShotSince';
+/** Extra (closer) sampling rings of the wide firing-spot search. */
+const WIDE_RADII = [4.5, 3.2];
+/** Cost added to a firing spot that cannot be walked to in a straight line. */
+const UNREACHABLE_PENALTY = 100;
 const spot: Vec2 = { x: 0, y: 0 };
 
 function boltSpec(def: EnemyDef, t: CasterTuning): DamageSpec {
@@ -95,12 +109,14 @@ function startBolt(w: WorldLike, e: Entity, def: EnemyDef, t: CasterTuning, targ
   });
   if (!inst) return false;
   setCooldown(w, e, 'bolt', windup + strike + recovery + t.boltCooldown * w.rng.range(0.85, 1.15));
+  e.ai!.mem[LAST_CAST_KEY] = w.time;
   setState(e, 'bolt');
   return true;
 }
 
 function startRing(w: WorldLike, e: Entity, def: EnemyDef, t: CasterTuning, target: Entity): boolean {
-  if (!tryAcquireToken(w, e, 'cast')) return false;
+  // Heavy: also needs the single heavy slot (tokens.ts).
+  if (!heavyAvailable(w, e) || !tryAcquireToken(w, e, 'cast') || !tryAcquireHeavy(w, e)) return false;
   // The eruption delay is part of the dodge contract: it is never shortened by cast speed.
   const windup = Math.max(MIN_HEAVY_WINDUP, t.ringDelay);
   const strike = 0.2, recovery = phaseTime(e, t.ringRecovery, 'castSpeed');
@@ -113,17 +129,20 @@ function startRing(w: WorldLike, e: Entity, def: EnemyDef, t: CasterTuning, targ
       ownerId: e.id, shape: 'circle', pos: center, dir: 0, radius: t.ringRadius, duration: windup, team: e.team, danger: 'heavy',
     }],
     onStrike: (w, self) => {
-      for (const h of queryCircle(w, center, t.ringRadius, self.team)) {
+      const hits = queryCircle(w, center, t.ringRadius, self.team);
+      for (const h of hits) {
         const dx = h.pos.x - center.x, dy = h.pos.y - center.y;
         const l = Math.hypot(dx, dy);
         dealDamage(w, self, h, spec, l > 1e-6 ? { x: dx / l, y: dy / l } : null);
       }
+      strikeDodgeGhost(w, self, hits, spec, (p, r) => bodyInCircle(center, t.ringRadius, p, r));
       w.emitFx({ type: 'impact', pos: { x: center.x, y: center.y }, radius: t.ringRadius, style: 'fire' });
     },
   });
   if (!inst) return false;
   const jitter = w.rng.range(-t.ringIntervalJitter, t.ringIntervalJitter);
   setCooldown(w, e, 'ring', t.ringInterval + jitter);
+  e.ai!.mem[LAST_CAST_KEY] = w.time;
   setState(e, 'ring');
   return true;
 }
@@ -133,34 +152,38 @@ export function initCaster(w: WorldLike, e: Entity): void {
   const m = e.ai!.mem;
   m[STRAFE_KEY] = w.rng.chance(0.5) ? 1 : -1;
   m[STRAFE_FLIP_KEY] = w.time + w.rng.range(1.8, 3.5);
+  m[LAST_CAST_KEY] = w.time;
   setCooldown(w, e, 'ring', w.rng.range(3, 5));
   setCooldown(w, e, 'bolt', w.rng.range(0.6, 1.4));
 }
 
 /**
- * Nearest point at a comfortable range around the player with a clear line of fire (sampled on two
- * rings, re-evaluated every SPOT_INTERVAL). Writes it to ai.mem; false when there is none.
+ * Nearest point around the player with a clear line of fire (re-evaluated every SPOT_INTERVAL),
+ * sampled on rings at `radii`. `wide` (stuck or last stand) adds closer rings and prefers spots the
+ * cultist can walk to in a straight line. Writes it to ai.mem; false when there is none.
  */
-function findFiringSpot(w: WorldLike, e: Entity, t: CasterTuning, target: Entity): boolean {
+function findFiringSpot(w: WorldLike, e: Entity, target: Entity, radii: readonly number[], wide: boolean): boolean {
   const m = e.ai!.mem;
-  if (w.time < (m[SPOT_AT_KEY] ?? 0)) return m[SPOT_OK_KEY] === 1;
+  if (w.time < (m[SPOT_AT_KEY] ?? 0) && (m[SPOT_WIDE_KEY] === 1) === wide) return m[SPOT_OK_KEY] === 1;
   m[SPOT_AT_KEY] = w.time + SPOT_INTERVAL;
-  let bestD = Infinity, bx = 0, by = 0;
-  const radii = [(t.preferredMin + t.preferredMax) / 2, t.preferredMin];
+  m[SPOT_WIDE_KEY] = wide ? 1 : 0;
+  let best = Infinity, bx = 0, by = 0;
   for (const r of radii) {
     for (let k = 0; k < SPOT_SAMPLES; k++) {
       const a = (k / SPOT_SAMPLES) * Math.PI * 2;
       spot.x = target.pos.x + Math.cos(a) * r;
       spot.y = target.pos.y + Math.sin(a) * r;
-      const d = Math.hypot(spot.x - e.pos.x, spot.y - e.pos.y);
-      if (d >= bestD || circleBlocked(w, spot.x, spot.y, e.radius + 0.1) || !clearShot(w, spot, target.pos, 0.3)) continue;
-      bestD = d; bx = spot.x; by = spot.y;
+      let cost = Math.hypot(spot.x - e.pos.x, spot.y - e.pos.y);
+      if (cost >= best || circleBlocked(w, spot.x, spot.y, e.radius + 0.1) || !clearShot(w, spot, target.pos, 0.3)) continue;
+      if (wide && !clearShot(w, e.pos, spot, e.radius)) cost += UNREACHABLE_PENALTY;
+      if (cost >= best) continue;
+      best = cost; bx = spot.x; by = spot.y;
     }
   }
-  m[SPOT_OK_KEY] = bestD < Infinity ? 1 : 0;
+  m[SPOT_OK_KEY] = best < Infinity ? 1 : 0;
   m[SPOT_X_KEY] = bx;
   m[SPOT_Y_KEY] = by;
-  return bestD < Infinity;
+  return best < Infinity;
 }
 
 /** Cached line-of-fire test (walls and solid props) refreshed every LOS_INTERVAL. */
@@ -173,48 +196,72 @@ function hasShot(w: WorldLike, e: Entity, target: Entity): boolean {
   return m[LOS_KEY] === 1;
 }
 
+/** Flip the strafe side on a timer or right after touching a wall / pillar. */
+function updateStrafeSide(w: WorldLike, e: Entity, dt: number): number {
+  const m = e.ai!.mem;
+  const lastWall = (e.data[WALL_CONTACT_KEY] as number | undefined) ?? -Infinity;
+  if (w.time >= (m[STRAFE_FLIP_KEY] ?? 0) || w.time - lastWall < dt * 1.5) {
+    m[STRAFE_KEY] = -(m[STRAFE_KEY] || 1);
+    m[STRAFE_FLIP_KEY] = w.time + w.rng.range(1.8, 3.5);
+  }
+  return m[STRAFE_KEY] || 1;
+}
+
 /** One AI step for a caster that is free to act. */
 export function tickCaster(w: WorldLike, e: Entity, def: EnemyDef, target: Entity | null, dt: number): void {
   const t = tuningOf<CasterTuning>(def);
   const m = e.ai!.mem;
   if (!target) { stop(e); setState(e, 'idle'); return; }
 
+  const stand = inLastStand(w);
+  const prefMin = stand ? t.lastStandMin : t.preferredMin;
+  const prefMax = stand ? t.lastStandMax : t.preferredMax;
+  const castRange = stand ? t.lastStandMax : t.castRange;
+  const backOff = stand ? 0 : t.backOffRange;
+
   const d = distance(e.pos, target.pos);
   const shot = hasShot(w, e, target);
-  const tooClose = d < t.backOffRange;
+  if (shot) m[NO_SHOT_KEY] = -1;
+  else if (!((m[NO_SHOT_KEY] ?? -1) >= 0)) m[NO_SHOT_KEY] = w.time;
+  const stuck = !shot && w.time - m[NO_SHOT_KEY] >= t.stuckAfter && w.time - (m[LAST_CAST_KEY] ?? -Infinity) >= t.stuckAfter;
+  const tooClose = d < backOff;
   m[BACKOFF_KEY] = tooClose ? (m[BACKOFF_KEY] ?? 0) + dt : 0;
   const cornered = m[BACKOFF_KEY] >= CORNERED_AFTER;
 
   // ── cast ──
-  if (shot && d <= t.castRange && (!tooClose || cornered) && facingError(e, target.pos) <= CAST_ARC) {
+  if (shot && d <= castRange && (!tooClose || cornered) && facingError(e, target.pos) <= CAST_ARC) {
     let cast = false;
     if (ready(w, e, 'ring') && !tooClose) cast = startRing(w, e, def, t, target);
     if (!cast && ready(w, e, 'bolt')) cast = startBolt(w, e, def, t, target);
     if (cast) { stop(e); return; }
   }
+  // ── stuck: an Ash Ring erupts under the player and needs no line of fire ──
+  if (stuck && d <= t.castRange && ready(w, e, 'ring') && startRing(w, e, def, t, target)) { stop(e); return; }
 
   // ── move ──
   const ux = (target.pos.x - e.pos.x) / Math.max(1e-6, d), uy = (target.pos.y - e.pos.y) / Math.max(1e-6, d);
-  if (tooClose) {
+  if (tooClose && !stuck) {
     setState(e, 'backoff');
     moveToward(w, e, e.pos.x - ux * 3, e.pos.y - uy * 3, 1, 0, dt, 0.1);
   } else if (!shot) {
     // No line of fire: go to the nearest spot around the player that has one.
-    setState(e, 'reposition');
-    if (findFiringSpot(w, e, t, target)) moveToward(w, e, m[SPOT_X_KEY], m[SPOT_Y_KEY], 1, 0, dt, 0.2);
-    else moveToward(w, e, target.pos.x, target.pos.y, 1, 0, dt, t.backOffRange + 0.5);
-  } else if (d > t.preferredMax) {
+    setState(e, stuck ? 'stuck' : 'reposition');
+    const wide = stuck || stand;
+    const mid = (prefMin + prefMax) / 2;
+    const radii = wide ? [mid, prefMin, ...WIDE_RADII] : [mid, prefMin];
+    if (findFiringSpot(w, e, target, radii, wide)) moveToward(w, e, m[SPOT_X_KEY], m[SPOT_Y_KEY], 1, 0, dt, 0.2);
+    else if (stuck) {
+      // Nowhere to fire from: skirt the obstacle sideways (flipping at walls) while edging closer.
+      const side = updateStrafeSide(w, e, dt);
+      moveToward(w, e, e.pos.x - uy * side * 2 + ux * 0.6, e.pos.y + ux * side * 2 + uy * 0.6, 1, 0, dt, 0.1);
+    } else moveToward(w, e, target.pos.x, target.pos.y, 1, 0, dt, Math.max(backOff, prefMin * 0.75) + 0.5);
+  } else if (d > prefMax) {
     setState(e, 'approach');
-    moveToward(w, e, target.pos.x, target.pos.y, 1, 0, dt, t.preferredMin);
+    moveToward(w, e, target.pos.x, target.pos.y, 1, 0, dt, prefMin);
   } else {
-    setState(e, 'strafe');
-    const lastWall = (e.data[WALL_CONTACT_KEY] as number | undefined) ?? -Infinity;
-    if (w.time >= (m[STRAFE_FLIP_KEY] ?? 0) || w.time - lastWall < dt * 1.5) {
-      m[STRAFE_KEY] = -(m[STRAFE_KEY] || 1);
-      m[STRAFE_FLIP_KEY] = w.time + w.rng.range(1.8, 3.5);
-    }
-    const side = m[STRAFE_KEY] || 1;
-    const ideal = (t.preferredMin + t.preferredMax) / 2;
+    setState(e, stand ? 'press' : 'strafe');
+    const side = updateStrafeSide(w, e, dt);
+    const ideal = (prefMin + prefMax) / 2;
     const radial = (d - ideal) * 0.5;
     const gx = e.pos.x - uy * side * 2 + ux * radial;
     const gy = e.pos.y + ux * side * 2 + uy * radial;

@@ -8,6 +8,9 @@
  *            channel with circle telegraphs on two spots, then two husks are raised there through
  *            createEnemy (spawn style 'rise', 0.9 s 'rise' animation). A stagger cancels the
  *            channel (no husks) and the caller retries 3.5 s later.
+ *   press  — last stand (≤ 2 enemies left in the wave, all casters / summoners): no fleeing; the
+ *            caller walks in to 4.5 u of the player and keeps raising the dead, so the wave cannot
+ *            end in a chase.
  */
 import type { Vec2 } from '../../../core/math';
 import type { SummonerTuning } from '../../../content/enemies';
@@ -16,7 +19,8 @@ import type { Entity, EnemyDef, WorldLike } from '../../types';
 import { startEnemyAttack } from '../attack';
 import { createEnemy } from '../factory';
 import {
-  SUMMONER_KEY, countSummons, defOf, distance, facePoint, moveToward, ready, setCooldown, setState, stop, tuningOf,
+  SUMMONER_KEY, countSummons, defOf, distance, facePoint, inLastStand, moveToward, ready, setCooldown, setState, stop,
+  tuningOf,
 } from '../kit';
 
 export const CHANNEL_ID = 'bone_caller.raise';
@@ -102,7 +106,8 @@ export function tickSummoner(w: WorldLike, e: Entity, def: EnemyDef, target: Ent
   if (!target) { stop(e); setState(e, 'idle'); return; }
 
   const d = distance(e.pos, target.pos);
-  if (d < t.fleeRange) {
+  const stand = inLastStand(w);
+  if (!stand && d < t.fleeRange) {
     setState(e, 'flee');
     const ux = (e.pos.x - target.pos.x) / Math.max(1e-6, d), uy = (e.pos.y - target.pos.y) / Math.max(1e-6, d);
     moveToward(w, e, e.pos.x + ux * 4, e.pos.y + uy * 4, 1, t.turnRate, dt, 0.1);
@@ -117,8 +122,18 @@ export function tickSummoner(w: WorldLike, e: Entity, def: EnemyDef, target: Ent
     setCooldown(w, e, 'summon', 1);
   }
 
-  // Stay on the far side of the allies, at keepDistance from the player (clamped to open ground).
   const m = e.ai!.mem;
+  if (stand) {
+    // Last stand: close in to lastStandDistance and hold there, facing the player.
+    setState(e, 'press');
+    if (d > t.lastStandDistance) moveToward(w, e, target.pos.x, target.pos.y, 1, 0, dt, t.lastStandDistance);
+    else stop(e);
+    m[LURK_AT_KEY] = 0;
+    facePoint(e, target.pos, t.turnRate, dt);
+    return;
+  }
+
+  // Stay on the far side of the allies, at keepDistance from the player (clamped to open ground).
   if (w.time >= (m[LURK_AT_KEY] ?? 0)) {
     const c = alliesCentroid(w, e, centroid);
     let ax: number, ay: number;

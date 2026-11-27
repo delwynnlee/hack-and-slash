@@ -31,6 +31,10 @@ export class EntityView {
   riseStart = -1;
   deathStart = -1;
   seen = 0;
+  /** EntityLayer clock when the view was created (elite name plates show briefly after spawning). */
+  born = 0;
+  /** Current elite name-plate opacity (eased). */
+  plateA = 0;
   wx = 0; wy = 0; z = 0;
   ix = 0; iy = 0;
   vx = 0; vy = 0;

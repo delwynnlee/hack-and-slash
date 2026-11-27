@@ -88,7 +88,7 @@ export class HowToScreen extends Screen {
     }
     body.appendChild(h('ul', { class: 'hc-howto__tips' }, [
       h('li', {}, [h('b', { text: 'Read the ground. ' }), 'Red markings show where a blow will land; strike or roll before they fill.']),
-      h('li', {}, [h('b', { text: 'Roll through it. ' }), 'A dodge makes you untouchable for most of the roll.']),
+      h('li', {}, [h('b', { text: 'Roll through it. ' }), 'A dodge makes you untouchable for most of the roll. Roll through a blow as it lands for a Riposte: your next cleave hit crits.']),
       h('li', {}, [h('b', { text: 'Feed the Rage. ' }), 'Hits build it; spend it on Gale and Earthsplitter. Knights block from the front.']),
     ]));
 

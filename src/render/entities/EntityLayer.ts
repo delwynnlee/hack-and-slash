@@ -6,10 +6,15 @@
  * hands, staff orbs, elite and ascendant auras), afterimage trails and screen-space health bars.
  * Projectiles get oriented sprites, glows, trails and lights. Views are destroyed when their entity is
  * removed from the World.
+ *
+ * Polish round 2: husks show a claw PRE-TELL on the body while their claw telegraph is up (the wind-up
+ * pose is sampled on the telegraph's progress, and the eyes flare — huskTell); the Revenant's rim
+ * turns gold with a gold aura while a riposte is armed (FxEvent 'riposte'); elite name plates show
+ * only for the targeted elite or briefly after spawning (nameplate.ts).
  */
 import { Container, Sprite, type Texture } from 'pixi.js';
 import type { Settings } from '../../app/contracts';
-import type { AnimName, Entity } from '../../sim/types';
+import type { AnimName, Entity, Telegraph } from '../../sim/types';
 import type { World } from '../../sim/world';
 import { COL } from '../art/palette';
 import type { Camera } from '../camera';
@@ -19,12 +24,13 @@ import type { Ghosts } from '../fx/Ghosts';
 import { depthKey } from '../iso';
 import type { LightBuffer } from '../lighting/Lighting';
 import type { TextureBank } from '../paint/bank';
-import { computeHumanoid, HUMANOID_BODIES, type HumanoidBody } from '../rig/humanoid';
+import { computeHumanoid, HUMANOID_BODIES, huskTell, type HumanoidBody } from '../rig/humanoid';
 import { computeDummy, computeHound } from '../rig/quadruped';
 import { RigView } from '../rig/RigView';
 import { JOINT_COUNT } from '../rig/skeleton';
 import { equipmentKey, rigSpec, type RigSpec } from '../rig/specs';
 import { HealthBar } from './HealthBar';
+import { easePlate, nameplateAlpha } from './nameplate';
 import { createProjectileView, updateProjectileView } from './projectiles';
 import { EntityView, STATUS_INDEX } from './EntityView';
 import { mixColor, statusEmitInterval, statusTint } from './status';
@@ -38,8 +44,14 @@ const BODY_FOR_RIG: Partial<Record<string, HumanoidBody>> = {
 };
 
 
-/** Back-light rim of the player's figure (see RigView.setRim). */
-export const PLAYER_RIM = { color: 0xf6cf98, alpha: 0.55, width: 1 } as const;
+/**
+ * Back-light rim of the player's figure (see RigView.setRim). Round 2: wider and brighter (≈ 2 pt at the
+ * phone zoom) so it is actually perceptible on dark ground (creative direction D7).
+ */
+export const PLAYER_RIM = { color: 0xf8cf96, alpha: 0.68, width: 1.35 } as const;
+/** Rim and aura while a riposte is armed (gold is the riposte colour, D2). */
+export const RIPOSTE_RIM = { color: 0xffc83a, alpha: 1, width: 2.1 } as const;
+export const RIPOSTE_GOLD = 0xffc83a;
 
 export interface EntityLayerDeps {
   bank: TextureBank;
@@ -61,6 +73,10 @@ export class EntityLayer {
   private clock = 0;
   /** Pending rise requests from spawn FX that arrived before the view existed. */
   private pendingRise = new Map<number, number>();
+  /** Wind-up progress (0..1) of the newest telegraph each entity owns, rebuilt every frame. */
+  private readonly teleProgress = new Map<number, number>();
+  /** Riposte windows: entity id → clock time the gold rim ends (cut short on 'spent' / 'expired'). */
+  private readonly riposte = new Map<number, { until: number; start: number }>();
   private readonly glowTex: Texture;
   private readonly shadowTex: Texture;
   partsDrawn = 0;
@@ -83,6 +99,16 @@ export class EntityLayer {
     if (v && (dirX !== 0 || dirY !== 0)) v.fallDir = dirX - dirY >= 0 ? 1 : -1;
   }
 
+  /**
+   * Riposte armed ('ready': seconds the window lasts) or over (null: the gold fades out in 0.15 s).
+   * Purely visual: the gold rim and aura also time out on their own if no closing event arrives.
+   */
+  setRiposte(id: number, seconds: number | null): void {
+    if (seconds !== null) { this.riposte.set(id, { until: this.clock + Math.max(0.1, seconds), start: this.clock }); return; }
+    const r = this.riposte.get(id);
+    if (r) r.until = Math.min(r.until, this.clock + 0.15);
+  }
+
   gib(id: number): void {
     const v = this.views.get(id);
     if (v) v.gibbed = true;
@@ -99,6 +125,7 @@ export class EntityLayer {
     this.frame++;
     this.clock += dt;
     this.partsDrawn = 0;
+    this.indexTelegraphs(world.telegraphs, simTime);
     const ents = world.entities;
     for (let i = 0; i < ents.length; i++) {
       const e = ents[i];
@@ -112,8 +139,21 @@ export class EntityLayer {
     if (this.pendingRise.size > 0) for (const [id, t] of this.pendingRise) if (simTime - t > 2) this.pendingRise.delete(id);
   }
 
+  /** Wind-up progress of the newest live telegraph per owner (the husk claw pre-tell keys off it). */
+  private indexTelegraphs(list: readonly Telegraph[], simTime: number): void {
+    const m = this.teleProgress;
+    m.clear();
+    for (let i = 0; i < list.length; i++) {
+      const t = list[i];
+      const p = t.duration > 0 ? (simTime - t.start) / t.duration : 1;
+      const prev = m.get(t.ownerId);
+      if (prev === undefined || p < prev) m.set(t.ownerId, Math.max(0, Math.min(1, p)));
+    }
+  }
+
   private create(e: Entity): EntityView {
     const v = new EntityView(e.id, this.shadowTex);
+    v.born = this.clock;
     this.d.shadows.addChild(v.shadow);
     const pr = this.pendingRise.get(e.id);
     if (pr !== undefined) { v.riseStart = pr; this.pendingRise.delete(e.id); }
@@ -181,12 +221,17 @@ export class EntityLayer {
       else { anim = 'rise'; start = v.riseStart; dur = 0.95; }
     }
     const t = Math.max(0, simTime - start);
-    const u = dur > 0 ? Math.min(1, t / dur) : 1;
+    let u = dur > 0 ? Math.min(1, t / dur) : 1;
+    // Husk claw pre-tell: while its claw telegraph is up, the wind-up pose follows the telegraph's
+    // progress (claw raised within the first fifth whatever the wind-up length) and the eyes flare.
+    const tell = e.alive && e.vis.rig === 'husk' ? this.teleProgress.get(e.id) : undefined;
+    if (tell !== undefined && anim === 'windup') u = tell;
     const speed = Math.hypot(v.vx, v.vy);
     const sk = v.skel;
     if (spec.skel === 'humanoid') computeHumanoid(BODY_FOR_RIG[e.vis.rig] ?? HUMANOID_BODIES.husk, anim, u, anim === 'idle' || anim === 'run' || anim === 'charge' ? simTime - start + e.id * 0.37 : t, speed, sk);
     else if (spec.skel === 'hound') computeHound(anim, u, anim === 'idle' || anim === 'run' || anim === 'charge' ? t + e.id * 0.31 : t, speed, sk);
     else computeDummy(anim, u, t + e.id, sk);
+    if (tell !== undefined) sk.glow = Math.max(sk.glow, huskTell(tell));
 
     // Flash, tint, corpse fade.
     const hf = e.vis.hitFlash;
@@ -199,6 +244,13 @@ export class EntityLayer {
       if (Number.isFinite(e.removeAt)) fade = Math.max(0, Math.min(1, (e.removeAt - simTime) / 1.4));
     }
     const scale = CHAR_SCALE * e.vis.scale;
+    const gold = e.kind === 'player' && e.alive ? this.riposteLevel(e.id) : 0;
+    if (e.kind === 'player') {
+      if (gold > 0) {
+        const beat = 0.8 + 0.2 * Math.sin(this.clock * 14);
+        rig.setRimLook(RIPOSTE_RIM.color, RIPOSTE_RIM.alpha * Math.min(1, 0.55 + 0.45 * gold) * beat, RIPOSTE_RIM.width);
+      } else rig.setRimLook(PLAYER_RIM.color, PLAYER_RIM.alpha, PLAYER_RIM.width);
+    }
     rig.update(sk, { facing: v.facing, flash, tint, fallDir: v.fallDir, time: this.clock, scale, alpha: fade });
     const visible = !v.gibbed && fade > 0.01;
     rig.root.visible = visible;
@@ -242,8 +294,8 @@ export class EntityLayer {
       }
     }
 
-    // Elite / ascendant aura.
-    const auraColor = e.vis.elite ? (e.vis.tint ?? 0xff3a20) : e.vis.equipment.aura === 'ascendant' ? 0xff7a2a : -1;
+    // Elite / ascendant aura (gold while a riposte is armed).
+    const auraColor = gold > 0 ? RIPOSTE_GOLD : e.vis.elite ? (e.vis.tint ?? 0xff3a20) : e.vis.equipment.aura === 'ascendant' ? 0xff7a2a : -1;
     if (auraColor >= 0 && visible && e.alive) {
       if (!v.aura) {
         v.aura = new Sprite(this.glowTex);
@@ -257,9 +309,10 @@ export class EntityLayer {
       v.aura.position.set(v.ix, v.iy - (v.z + spec.height * 0.45 * e.vis.scale) * ISO_Z);
       const s = (spec.height * e.vis.scale * CHAR_SCALE * ISO_Z * 1.25) / 64;
       v.aura.scale.set(s * 0.85, s * 1.15);
-      v.aura.alpha = (e.vis.elite ? 0.26 : 0.3) * pulse * fade;
-      if (this.d.emit.rng.next() < dt * (e.vis.elite ? 4 : 9)) this.d.emit.embers(px, py, 0.3, 1, 0.45, auraColor, 1.4);
-      if (e.vis.equipment.aura === 'ascendant') this.d.lights.push(v.ix, v.iy, 2.2, 0xff8a40, 0.35 * pulse);
+      v.aura.alpha = (gold > 0 ? 0.22 + 0.3 * gold : e.vis.elite ? 0.26 : 0.3) * pulse * fade;
+      if (this.d.emit.rng.next() < dt * (gold > 0 ? 14 : e.vis.elite ? 4 : 9)) this.d.emit.embers(px, py, 0.3, 1, 0.45, auraColor, 1.4);
+      if (gold > 0) this.d.lights.push(v.ix, v.iy - 0.9 * ISO_Z, 2.4, 0xffc860, 0.55 * gold);
+      else if (e.vis.equipment.aura === 'ascendant') this.d.lights.push(v.ix, v.iy, 2.2, 0xff8a40, 0.35 * pulse);
     } else if (v.aura) v.aura.visible = false;
 
     // Status particles.
@@ -321,17 +374,22 @@ export class EntityLayer {
     }
   }
 
-  /** Position screen-space overlays (health bars) after the camera has moved. */
-  updateOverlays(world: World, cam: Camera, simTime: number, dt: number): void {
+  /**
+   * Position screen-space overlays (health bars, elite name plates) after the camera has moved.
+   * @param targetId the target the HUD shows (−1 for none): only it, or an elite that just appeared,
+   *   carries a name plate (nameplate.ts).
+   */
+  updateOverlays(world: World, cam: Camera, simTime: number, dt: number, targetId = -1): void {
     for (const v of this.views.values()) {
       if (!v.bar) continue;
       const e = world.get(v.id);
-      if (!e || !e.health || !e.alive || v.gibbed) { v.bar.update(1, 0, 0, 0, dt); continue; }
+      if (!e || !e.health || !e.alive || v.gibbed) { v.plateA = 0; v.bar.update(1, 0, 0, 0, dt); continue; }
       const h = e.health;
       const since = simTime - h.lastDamagedAt;
       const damaged = h.hp < h.max && since >= 0 && since < 3;
       const showBar = damaged ? Math.min(1, (3 - since) / 0.5) : 0;
-      const showLabel = e.vis.elite ? 1 : 0;
+      v.plateA = easePlate(v.plateA, nameplateAlpha(e.vis.elite, e.id === targetId, this.clock - v.born), dt);
+      const showLabel = v.plateA;
       cam.project(v.wx, v.wy, v.z + (v.height * e.vis.scale * CHAR_SCALE) + 0.28, scr);
       v.bar.root.position.set(Math.round(scr.x), Math.round(scr.y));
       v.bar.update(h.hp / Math.max(1, h.max), h.barrier / Math.max(1, h.max), showBar, showLabel, dt);
@@ -351,9 +409,18 @@ export class EntityLayer {
     this.views.delete(id);
   }
 
+  /** 0..1 strength of the riposte look (fades in fast, out over the last 0.15 s). */
+  private riposteLevel(id: number): number {
+    const r = this.riposte.get(id);
+    if (!r) return 0;
+    if (this.clock >= r.until) { this.riposte.delete(id); return 0; }
+    return Math.min(1, (this.clock - r.start) / 0.06, (r.until - this.clock) / 0.15);
+  }
+
   clear(): void {
     for (const [id, v] of this.views) this.destroyView(id, v);
     this.pendingRise.clear();
+    this.riposte.clear();
   }
 }
 

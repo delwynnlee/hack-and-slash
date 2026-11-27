@@ -82,7 +82,7 @@ DoTs tick every **0.5 s**, unscaled, cannot crit, deal no stagger, and credit ki
 | Input buffer | 0.2 s |
 | Telegraphs | Required for any enemy attack ≥ 10 damage. Wind-up ≥ 0.45 s; heavy attacks ≥ 0.8 s |
 | Attack tokens | Melee ≤ 3, ranged casts ≤ 2 |
-| Hit-stop | light 0 ms (crit +25 ms), heavy 45–80 ms, cap 120 ms |
+| Hit-stop | light 0 ms (crit +25 ms; a Grave Cleave sweep's killing blow 18 ms, at most once per 0.25 s), heavy 45–80 ms, Riposte +30 ms, cap 120 ms |
 | Shake | slam 0.35, leap 0.5 |
 | Hit flash | 0.08 s |
 | Flinch | 0.2 s |
@@ -133,26 +133,29 @@ DoTs tick every **0.5 s**, unscaled, cannot crit, deal no stagger, and credit ki
 | Reaping Gale | Channel, CD 0.5 s, min 15 Rage. Every 0.25 s ÷ attack speed: circle r 2.4, ×0.55, 35 % Bleed (3 s, 20 % of hit per second). Drains 18 Rage/s, moveMult 0.75, superArmor. Tap: one 0.45 s spin at ×1.2 |
 | Earthsplitter | Direction aim, range 8, CD 9 s, 35 Rage. 0.60 s slam. At 0.5 a fissure runs 8 u (half-width 0.9) in 4 segments over 0.3 s: ×2.6, stagger 80, ignoreGuard, side knock 5, hit-stop 60 ms, shake 0.55, Vulnerable (+20 %, 4 s) |
 | Grave Step | 0.36 s roll, 4.2 u, i-frames 0–75 %, 2 charges |
+| Riposte (perfect dodge) | An enemy hit (melee / projectile / area, not DoT) that would deal ≥ 1 damage negated by Grave Step i-frames — including a strike whose shape holds the roll's start point while the i-frames run — once per dodge: +12 Rage and a 1.2 s window; the next Grave Cleave step that lands is a guaranteed crit with +50 % stagger and +30 ms hit-stop. Leap i-frames never count |
 | Ichor Flask | 3 charges. Heals 40 % max life: 50 % instantly, the rest over 1.2 s. 0.35 s drink at moveMult 0.6. Kills refill a charge: husk 0.12, others 0.25, elite 1.0 |
 
 | Tier | Lv | Weapon | Life | Armor | AtkSpd | Crit | CritMulti | Other |
 |---|---|---|---|---|---|---|---|---|
 | Hollow | 1 | 9–15 | 120 | 20 | +0 % | 5 % | 1.5 | — |
-| Risen | 15 | 28–44 | 420 | 220 | +25 % | 12 % | 1.8 | CDR 15 %, area +15 %, rageOnHit 8 |
+| Risen | 15 | 20–32 | 160 | 30 | +20 % | 12 % | 1.8 | CDR 15 %, area +15 %, rageOnHit 8, lifeOnHit 5 |
 | Ascendant | 40 | 80–125 | 1300 | 700 | +55 % | 25 % | 2.4 | CDR 35 %, area +40 %, lifeOnHit 6, move +12 % |
+
+Risen row changed in polish round 2 (was 28–44 / 420 / 220 / +25 % / no lifeOnHit): see §10.
 
 ## 4. Enemies, elites, waves [A]
 
 | Enemy | Role | Life | Armor | Speed | Poise | Attacks |
 |---|---|---|---|---|---|---|
-| Husk | swarmer | 34 | 5 | 2.4 ±15 % | 35 | Claw lunge: wind-up 0.45 s (cone 1.4), 12 dmg, CD 1.6 s. A Grave Cleave sweep (stagger 15) makes it flinch but does not cancel its wind-up; sweep + sweep + slam (75) does |
-| Grave Knight | guardian | 120 | 30 | 1.9 | 90 | Guard 70°/−80 %. Turns 2.2 rad/s. Bash: 0.5 s wind-up, 14 dmg + knock. Overhead Cleave: 1.0 s wind-up, line 3×1.2, 26 dmg, 0.9 s recovery with guard down. Stagger drops guard 2 s. **Shield riposte:** for 0.8 s after a blow lands on the raised guard, a ready Bash starts at once against an attacker anywhere in the bash cone (50°) — still with its 0.5 s telegraph and a melee token |
-| Ash Cultist | caster | 55 | 10, fire res 50 % | 2.8 | 25 | Keeps 6–9 u away, backs off < 4 u. Ember Bolt: 0.7 s cast, 9 u/s, 12 fire, burn 2 s. Ash Ring about every 8 s: r 1.8, 1.2 s, 18 fire |
-| Gorehound | charger | 80 | 20 | 3.6 | 40 | Circles at 5–7 u. Charge: 0.8 s wind-up, 14 u/s up to 9 u, 18 dmg + knock 9. Wall hit → stunned 1.5 s. Bite 6 |
-| Bone Caller | summoner | 70 | 8 | 2.2 | 20 | Every 7 s channels 1.2 s to raise 2 husks (max 6 alive). Stagger cancels the channel |
+| Husk | swarmer | 34 | 5 | 2.4 ±15 % | 35 | Claw lunge: wind-up 0.55 s (cone 1.4), 12 dmg, CD 1.6 s. A Grave Cleave sweep (stagger 15) makes it flinch but does not cancel its wind-up; sweep + sweep + slam (75) does |
+| Grave Knight | guardian | 120 | 30 | 1.9 | 90 | Guard 70°/−80 %. Turns 2.2 rad/s. Bash: 0.5 s wind-up, 14 dmg + knock. Overhead Cleave: 1.0 s wind-up (heavy), line 3×1.2, **56 dmg**, 0.9 s recovery with guard down. Stagger drops guard 2 s. **Shield riposte:** for 0.8 s after a blow lands on the raised guard, a ready Bash starts at once against an attacker anywhere in the bash cone (50°) — still with its 0.5 s telegraph and a melee token |
+| Ash Cultist | caster | 55 | 10, fire res 50 % | 2.8 | 25 | Keeps 6–9 u away, backs off < 4 u. Ember Bolt: 0.7 s cast, 9 u/s, 12 fire, burn 2 s. Ash Ring about every 8 s: r 1.8, 1.2 s (heavy), 18 fire. Last stand: 3.5–5 u, casts only within 5 u, no backing off. Stuck (no line of fire, no cast for 2 s): Ash Ring if ready, else a reachable firing spot (7.5 / 6 / 4.5 / 3.2 u rings) or skirt the obstacle |
+| Gorehound | charger | 80 | 20 | 3.6 | 40 | Circles at 5–7 u. Charge: 0.8 s wind-up (heavy), 14 u/s up to 9 u, 18 dmg + knock 9. Wall hit → stunned 1.5 s. Bite 6 |
+| Bone Caller | summoner | 70 | 8 | 2.2 | 20 | Every 7 s channels 1.2 s to raise 2 husks (max 6 alive). Stagger cancels the channel. Last stand: no fleeing, walks in to 4.5 u |
 | Training Dummy | dummy | ∞ | 0 | 0 | ∞ | 5 s rolling DPS meter |
 
-**Elites** (wave 6+): +150 % life, +30 % damage, +20 % speed, plus one modifier:
+**Elites** (wave 6+): +150 % life, +60 % damage, +20 % speed, plus one modifier:
 - *Ironclad*: +100 % armour and poise.
 - *Frenzied*: +35 % attack and move speed.
 
@@ -170,6 +173,16 @@ DoTs tick every **0.5 s**, unscaled, cannot crit, deal no stagger, and credit ki
 
 Intro 3 s, intermission 4 s.
 
+**Last stand:** ≤ 2 enemies left (arrivals still due count), all casters / summoners → no backing off or fleeing (above).
+
+**Tier delivery** (lab presentation; enemy stats never scale):
+
+| Tier | Arrival of a wave | Husk rise | Roster |
+|---|---|---|---|
+| Hollow | 0.3 s after the banner, then over 2.0 s (last at 2.3 s), rotating gates / rise points | 0.9 s | as listed |
+| Risen | 0.3 s, then over 0.9 s (all in ≤ 1.2 s) | 0.9 s | as listed |
+| Ascendant | one surge: 0.2 s, then over 0.4 s (≤ 0.6 s) from the 2 arrival points nearest the player (≥ 5 u) | 0.45 s | plain husks × 2 |
+
 ## 5. Player damage and time-to-kill [D]
 
 **Model.**
@@ -181,7 +194,7 @@ Intro 3 s, intermission 4 s.
 | Tier | W | Crit factor 1 + c(m − 1) | Raw sustained DPS cold | Raw DPS hot |
 |---|---|---|---|---|
 | Hollow | 12 | 1.025 | 12 × 2.319 × 1.00 × 1.025 = **28.5** | 12 × 2.319 × 1.20 × 1.025 × 1.2 = **41.1** |
-| Risen | 36 | 1.096 | 36 × 2.319 × 1.25 × 1.096 = **114.4** | **159.2** |
+| Risen | 26 | 1.096 | 26 × 2.319 × 1.20 × 1.096 = **79.3** | **111.0** |
 | Ascendant | 102.5 | 1.350 | 102.5 × 2.319 × 1.55 × 1.35 = **497.4** | **674.0** |
 
 Worked example, Hollow vs Husk (A = 5):
@@ -192,19 +205,19 @@ Worked example, Hollow vs Husk (A = 5):
 
 **TTK from first swing, single target** (expected hits / seconds, cold → hot) [D, S].
 
-Balance pass 1 recomputed this table with an explicit model of the roll distributions (tests/balance/model.ts: uniform weapon rolls, Bernoulli crits, armour on the post-crit hit, guard and poise cycling, Vulnerable after Earthsplitter, 0.1 rounding; continuous time). The previous table used the *average* roll only, which is wrong wherever the kill threshold sits inside the roll range — e.g. an Ascendant non-crit (80–125 × 0.97) cannot one-shot a 120-life Knight, so "Knight flanked = 1 hit / 0.14 s" was really 1.7 hits / 0.35 s. The harness measures the real simulation against this table (docs/SIM_REPORT.md): **54/54 cells within ±10 %** (worst −9 %, Risen husk hot), DPS within +4 %.
+Balance pass 1 recomputed this table with an explicit model of the roll distributions (tests/balance/model.ts: uniform weapon rolls, Bernoulli crits, armour on the post-crit hit, guard and poise cycling, Vulnerable after Earthsplitter, 0.1 rounding; continuous time). The previous table used the *average* roll only, which is wrong wherever the kill threshold sits inside the roll range — e.g. an Ascendant non-crit (80–125 × 0.97) cannot one-shot a 120-life Knight, so "Knight flanked = 1 hit / 0.14 s" was really 1.7 hits / 0.35 s. **Polish round 2 recomputed the Risen column with the same independent model** for the new Risen row (weapon 20–32, +20 % attack speed); Hollow and Ascendant are unchanged (enemy life / armour / poise did not change). The harness measures the real simulation against this table (docs/SIM_REPORT.md): **54/54 cells within ±10 %**, DPS within +5 %.
 
 | Enemy (life / armour) | Hollow | Risen | Ascendant |
 |---|---|---|---|
-| Husk (34/5) | 3.0 / 1.33 → 1.06 | 1.4 / 0.30 → 0.16 | 1.0 / 0.14 → 0.12 |
-| Ash Cultist (55/10) | 4.4 / 2.07 → 1.38 | 1.9 / 0.50 → 0.43 | 1.0 / 0.14 → 0.12 |
-| Bone Caller (70/8) | 5.6 / 2.73 → 1.80 | 2.2 / 0.68 → 0.44 | 1.0 / 0.14 → 0.12 |
-| Gorehound (80/20) | 6.3 / 3.15 → 2.28 | 2.7 / 0.92 → 0.55 | 1.0 / 0.15 → 0.12 |
-| Grave Knight, flanked (120/30) | 9.7 / 5.01 → 3.47 | 3.1 / 1.12 → 0.87 | 1.7 / 0.35 → 0.22 |
-| Grave Knight, frontal (guard cycles) | 21.4 / **11.49** → 7.27 | 9.1 / 3.76 → 3.21 | 4.3 / 1.30 → 0.95 |
-| Knight, Earthsplitter opener then frontal | 12.7 / **6.68** → 3.21 | 3.4 / 1.33 → 0.79 | 1.0 / 0.30 → 0.30 |
-| Elite Husk (85/5) | 6.1 / 3.07 → 2.24 | 2.8 / 0.94 → 0.59 | 1.1 / 0.17 → 0.12 |
-| Elite Ironclad Knight (300/60), flanked | 26.8 / 14.49 → 9.61 | 7.4 / 2.98 → 2.10 | 2.6 / 0.69 → 0.57 |
+| Husk (34/5) | 3.0 / 1.33 → 1.06 | 1.9 / 0.52 → 0.36 | 1.0 / 0.14 → 0.12 |
+| Ash Cultist (55/10) | 4.4 / 2.07 → 1.38 | 2.6 / 0.87 → 0.51 | 1.0 / 0.14 → 0.12 |
+| Bone Caller (70/8) | 5.6 / 2.73 → 1.80 | 2.9 / 1.03 → 0.80 | 1.0 / 0.14 → 0.12 |
+| Gorehound (80/20) | 6.3 / 3.15 → 2.28 | 3.0 / 1.10 → 0.88 | 1.0 / 0.15 → 0.12 |
+| Grave Knight, flanked (120/30) | 9.7 / 5.01 → 3.47 | 4.3 / 1.66 → 1.17 | 1.7 / 0.35 → 0.22 |
+| Grave Knight, frontal (guard cycles) | 21.4 / **11.49** → 7.27 | 10.3 / 4.46 → 3.55 | 4.3 / 1.30 → 0.95 |
+| Knight, Earthsplitter opener then frontal | 12.7 / **6.68** → 3.21 | 4.0 / 1.63 → 1.36 | 1.0 / 0.30 → 0.30 |
+| Elite Husk (85/5) | 6.1 / 3.07 → 2.24 | 3.0 / 1.11 → 0.88 | 1.1 / 0.17 → 0.12 |
+| Elite Ironclad Knight (300/60), flanked | 26.8 / 14.49 → 9.61 | 10.3 / 4.46 → 3.13 | 2.6 / 0.69 → 0.57 |
 
 How the frontal Knight rows work:
 - Guarded hits deal 20 % damage and half poise damage. Hollow needs 8 guarded hits (stagger 7.5/7.5/22.5) to break 90 poise.
@@ -217,16 +230,16 @@ How the frontal Knight rows work:
 
 | Ability | Hollow | Risen | Ascendant |
 |---|---|---|---|
-| Ruinous Leap (Knight / Husk) | 24.4 / 26.6 | 83.9 / 86.3 | 301.5 / 303.9 |
-| Earthsplitter (Knight) | 29.2 | 99.7 | 356.8 |
-| Gale tick / tap (Husk) | 6.3 / 14.3 | 21.2 / 46.9 | 75.6 / 165.6 |
+| Ruinous Leap (Knight / Husk) | 24.4 / 26.6 | 59.8 / 62.2 | 301.5 / 303.9 |
+| Earthsplitter (Knight) | 29.2 | 71.2 | 356.8 |
+| Gale tick / tap (Husk) | 6.3 / 14.3 | 15.2 / 33.7 | 75.6 / 165.6 |
 
 **Rotation** (30 s, single target, raw):
-- Weaving Leap and Earthsplitter on cooldown adds only **+5 %** DPS at Hollow and Risen (31.7 vs 28.5; 120.0 vs 114.4), and nothing at Ascendant.
+- Weaving Leap and Earthsplitter on cooldown adds only **+5 %** DPS at Hollow and Risen (31.7 vs 28.5; Risen pass-1 figure 120.0 vs 114.4, ≈ 83 vs 79.3 scaled to the round-2 Risen row, not re-modelled), and nothing at Ascendant.
 - Abilities are justified by AoE, guard-breaking, mobility and i-frames, not single-target DPS. This is intended.
 - Cooldowns are assumed to use recovery-rate semantics: effective CD = base / (1 + cooldownRecovery). See watch list #6.
 
-**Multi-target.** Grave Cleave's cone (r 2.3, 150° arc) typically catches 2–3 husks in a ring, so Hollow kills a 3-husk ring in about 1.3–2.7 s. Ascendant one-shots every husk, cultist, caller and gorehound with any step (a minimum roll of 80 beats 80 life / 20 armour); Knights take 1–2 hits (1.7 expected) and elite Knights 2–3. That delivers the "annihilate whole waves" target: the harness clears wave 7 in 7–10 s at Ascendant (§10).
+**Multi-target.** Grave Cleave's cone (r 2.3, 150° arc) typically catches 2–3 husks in a ring, so Hollow kills a 3-husk ring in about 1.3–2.7 s. Ascendant one-shots every husk, cultist, caller and gorehound with any step (a minimum roll of 80 beats 80 life / 20 armour); Knights take 1–2 hits (1.7 expected) and elite Knights 2–3. With the Ascendant tier delivery (one 0.6 s surge, twice the husks) that delivers "annihilate whole waves": median engagement 3–5 s in waves 1–7 (§10).
 
 ## 6. Damage taken and effective HP [D]
 
@@ -238,34 +251,40 @@ How the frontal Knight rows work:
 
 **Fight EHP with flasks:** `Life × (1 + 0.4 × charges)` plus refills from kills. That is 2.2 × Life with 3 charges.
 
-| Tier | EHP vs 12 | vs 14 | vs 18 | vs 26 | vs 50 | vs 100 | Fire (0 res) | With 3 flasks |
-|---|---|---|---|---|---|---|---|---|
-| Hollow (120 / A 20) | 140 | 137 | 133 | 129 | 125 | 122 | 120 | 264 |
-| Risen (420 / A 220) | 1190 | 1080 | 933 | 775 | 605 | 512 | 420 | 924 |
-| Ascendant (1300 / A 700) | 8667 | 7800 | 6356 | 4800 | 3120 | 2210 | 1300 | 2860 |
+| Tier | EHP vs 12 | vs 18 | vs 40 | vs 56 | vs 100 | Fire (0 res) | With 3 flasks |
+|---|---|---|---|---|---|---|---|
+| Hollow (120 / A 20) | 140 | 133 | 126 | 124 | 122 | 120 | 264 |
+| Risen (160 / A 30) | 200 | 187 | 172 | 169 | 165 | 160 | 352 |
+| Ascendant (1300 / A 700) | 8667 | 6356 | 3575 | 2925 | 2210 | 1300 | 2860 |
 
-**Hits to die** (per hit after armour, % of max life):
+Risen row changed in polish round 2 (was 420 / A 220: EHP 1190 vs 12, 775 vs 26). Risen now also heals 5 life per landed hit (lifeOnHit), which no EHP figure includes.
+
+**Hits to die** (per hit after armour, % of max life · hits to die; polish-round-2 numbers):
 
 | Attack (raw) | Hollow | Risen | Ascendant |
 |---|---|---|---|
-| Husk claw 12 | 10.3 (8.6 %) · 12 | 4.2 (1.0 %) · 100 | 1.8 (0.1 %, at the cap) · 723 |
-| Elite husk claw 15.6 | 13.8 (11.5 %) · 9 | 6.5 (1.5 %) · 65 | 2.8 · 465 |
-| Knight bash 14 | 12.2 (10.2 %) · 10 | 5.4 (1.3 %) · 78 | 2.3 · 566 |
-| Gorehound charge 18 | 16.2 (13.5 %) · 8 | 8.1 (1.9 %) · 52 | 3.7 · 354 |
-| Knight cleave 26 | 24.1 (20.1 %) · 5 | 14.1 (3.4 %) · 30 | 7.0 · 185 |
-| Elite Knight cleave 33.8 | 31.9 (26.6 %) · 4 | 20.5 (4.9 %) · 21 | 11.0 · 119 |
-| Ember Bolt 12 fire | 12 (10 %) · 10 | 12 (2.9 %) · 35 | 12 (0.9 %) · 109 |
-| Ash Ring 18 fire | 18 (15 %) · 7 | 18 (4.3 %) · 24 | 18 (1.4 %) · 73 |
+| Husk claw 12 | 10.3 (8.6 %) · 12 | 9.6 (6.0 %) · 17 | 1.8 (0.1 %, at the cap) · 723 |
+| Elite husk claw 19.2 | 17.4 (14.5 %) · 7 | 16.6 (10.4 %) · 10 | 4.1 (0.3 %) · 318 |
+| Knight bash 14 | 12.2 (10.2 %) · 10 | 11.5 (7.2 %) · 14 | 2.3 (0.2 %) · 566 |
+| Elite knight bash 22.4 | 20.6 (17.2 %) · 6 | 19.8 (12.4 %) · 9 | 5.4 (0.4 %) · 241 |
+| Gorehound bite 6 | 4.5 (3.8 %) · 27 | 4.0 (2.5 %) · 40 | 0.9 (0.1 %) · 1445 |
+| Gorehound charge 18 (heavy) | 16.2 (13.5 %) · 8 | 15.4 (9.6 %) · 11 | 3.7 (0.3 %) · 354 |
+| Knight cleave 56 (heavy) | 54.1 (45.1 %) · 3 | 53.2 (33.2 %) · 4 | 24.9 (1.9 %) · 53 |
+| Elite knight cleave 89.6 (heavy) | 87.6 (73.0 %) · 2 | 86.7 (54.2 %) · 2 | 50.3 (3.9 %) · 26 |
+| Ember Bolt 12 fire | 12 (10 %) · 10 | 12 (7.5 %) · 14 | 12 (0.9 %) · 109 |
+| Ash Ring 18 fire (heavy) | 18 (15 %) · 7 | 18 (11.3 %) · 9 | 18 (1.4 %) · 73 |
 
-**Incoming DPS, three husks holding all melee tokens.** Each claw cycles every 2.55 s (0.45 wind-up + 0.2 strike + 0.3 recovery + 1.6 CD), so raw DPS is 3 × 12 / 2.55 = 14.1. (The pre-pass table used 0.55 + 1.6 = 2.15 s and ignored strike and recovery.)
+Design reading: light attacks (claw, bash, bolt, bite) cost 4–17 % of a Hollow life bar and come often; the knight's heavy Overhead Cleave (1.0 s ground telegraph) costs 45 % — 73 % from the elite Vigil Captain. Reading that telegraph is the main skill test; a missed elite cleave is the main way a careful player dies late in the lab (§10).
+
+**Incoming DPS, three husks holding all melee tokens.** Each claw cycles every 2.65 s (0.55 wind-up + 0.2 strike + 0.3 recovery + 1.6 CD), so raw DPS is 3 × 12 / 2.65 = 13.6.
 
 | Tier | Net DPS after armour and 1/s regen | Time to die without dodging or flasks |
 |---|---|---|
-| Hollow | 11.1 | **11 s** (24 s with flasks) |
-| Risen | 3.9 | 1.8 min |
-| Ascendant | 1.1 (before lifeOnHit 6) | effectively immune |
+| Hollow | 10.6 | **11.3 s** (25 s with flasks) |
+| Risen | 9.9 | 16 s (36 s with flasks; lifeOnHit adds 5 per landed hit) |
+| Ascendant | 1.0 (before lifeOnHit 6) | effectively immune |
 
-**Finding.** Ascendant has no fail state against the fixed M1 roster. That is acceptable for the lab ("feel the curve"), but from M2 on, enemies scale with area level (§7) so threat returns. The danger budget at Ascendant comes from fire and other elemental damage, which armour ignores, and from elites and bosses.
+**Finding.** Ascendant has no fail state against the fixed M1 roster (≤ 4 % of life even from an elite cleave). That is intended for the lab ("annihilate whole waves"); from M2 on, enemies scale with area level (§7) so threat returns. Risen is now a real fight: two elite cleaves kill it.
 
 ## 7. Levelling 1–60 [H]
 
@@ -421,36 +440,82 @@ Exponential arrivals give P_q = −ln(1 − q)/λ, so P10 = 0.105/λ, P50 = 0.69
 | 1 | Reaping Gale: if every tick (4/s) grants +6 Rage, it gains 24 Rage/s against one target vs an 18/s drain, so it is self-sustaining | Spec is silent. Recommend that Gale ticks grant Rage only through the per-swing cap of +12 per full rotation (1 s). The abilities workstream should confirm |
 | 2 | Wrath attack speed stacking | Assumed additive with the tier's increased AS (§5). If it is multiplicative, hot DPS at Ascendant is +4 % |
 | 3 | `areaOfEffect` semantics | Proposal: radius × √(1 + areaOfEffect) (area semantics). Risen +15 % → r × 1.072 |
-| 4 | Ascendant lab invulnerability | Intended for the lab. M2 area scaling restores threat (§6 finding) |
-| 5 | Knight frontal TTK at Hollow (11.5 s) | Teaches flanking and Earthsplitter; the shield riposte (§4) now also punishes hitting the shield. Keep; watch playtest frustration notes |
+| 4 | Ascendant lab invulnerability | Intended for the lab ("annihilate whole waves"). M2 area scaling restores threat (§6 finding) |
+| 5 | Knight frontal TTK at Hollow (11.5 s) | Teaches flanking and Earthsplitter; the shield riposte (§4) also punishes hitting the shield. Keep; watch playtest frustration notes |
 | 6 | `cooldownRecovery` semantics | Assumed to be a rate (CD / (1 + r)), as the stat id implies. If it is implemented as a reduction (CD × (1 − r)), Ascendant cooldowns are 0.65 × base instead of 0.74 × base. The abilities workstream should confirm |
-| 7 | Husk claw wind-up at the 0.45 s fairness floor (balance pass 1) | Readable only if the cone decal is strong on a phone (creative note 8). If playtests call husk claws unfair, returning to 0.55 s costs the skilled wave-4 target ~5 points that damage alone does not buy back (claw 13 or 14 at 0.55 s: 22 %, 32 seeds); the next lever would then be wave 4's composition |
-| 8 | Hollow skilled wave-4 margin is thin (26 % mean vs the 25 % target, per-seed range 17–38 %) | The skilled bot reads telegraphs with zero reaction time and flanks perfectly, so it is an upper bound on player skill; humans will take more. Recheck with the playtest log before tuning further |
-| 9 | Hollow naive bot "wall" is wave 8 (2 Gorehounds + 2 Cultists + elite Knight): 28/32 seeds die there | Intended difficulty spike for button-mashing; waves 6–7 already cost a naive player ~1 life bar each. Watch for frustration in playtests |
-| 10 | Risen and Ascendant have almost no threat in the lab (≤ 13 % life per wave for the naive bot at Risen) | As designed for "feel the curve" (finding in §6). M2 area scaling restores threat |
+| 7 | Husk claw wind-up | **Resolved in polish round 2:** back to 0.55 s (D3) with an on-body pre-tell. Reverting to 0.45 s makes the reactive bot (0.25 s latency) die more often at Hollow (§10 ablation), i.e. 0.55 s is what makes claws reactable |
+| 8 | **Elite Overhead Cleave = 73 % of a Hollow life bar** (56 × 1.6 = 89.6 raw) | The Vigil Captain's cleave is the late-lab skill check (1.0 s heavy telegraph; the skilled bot never takes it, the reactive bot sometimes does). If playtests call it unfair, lower `elite.damageMore` first, not the normal knight's cleave: at +45 % the reactive bot wins 44/64 (in band) but the skilled bot drops to 57/64 (89 %, just under its floor); at +30 % the reactive bot wins 55/64 (86 %, above the band) |
+| 9 | Hollow skilled sits at its 90 % floor (29/32 on the report's seeds 1–32, 60/64 over 64 seeds); reactive is mid-band (15/32, 36/64) | The reactive bot's handicaps (latency, 15 % missed reactions, 11 u sight) matter mostly on heavies, so reactive and skilled move together: anything that makes the late waves harder for one costs the other too. Re-check both after any Hollow change |
+| 10 | Risen life 160 relies on lifeOnHit 5 | A Risen player who stops attacking loses the sustain (time to die vs 3 husks without flasks 16 s, §6). Naive bots survive because holding attack heals. Watch playtests for "Risen feels squishy"; the next lever is Risen armour (30 → 60 shifts the reactive bot's mean damage 12 % → ~10 %) |
+| 11 | Riposte "ghost" rule generosity | A strike counts as dodged by the i-frames when its shape holds the roll's start point while the 0.27 s of i-frames run. The `duelist` probe (skilled + roll through every light attack) takes ~2 % of its life in Hollow wave 4 vs 20 % for skilled: a very high skill ceiling. If it trivialises Hollow for experts, shorten the ghost window (e.g. only the first 0.15 s of the roll) before touching Riposte's payoff |
+| 12 | Hollow naive bot "wall" moved from wave 8 to wave 6 (2 Knights + caller + cultist) | Two knights with 56-damage cleaves end most button-mashing runs at wave 6; waves 1–3 are unchanged for it. Watch first-session frustration in playtests |
 
-## 10. Simulation harness and balance pass 1 [S]
+## 10. Simulation harness, balance pass 1 and polish round 2 [S]
 
-**Harness.** `npm run sim` (vitest config `vitest.sim.config.ts`, code in `tests/balance/`, kept out of `npm test`). It runs the real `startLab` + `stepWorld` at 60 Hz with scripted bots driving `InputIntent`, plus controlled TTK and DPS scenarios, and writes `docs/SIM_REPORT.md` (generated; seeds and date in its header). Defaults: 3 tiers × 2 bots × 32 seeds (192 full 10-wave labs) and 160 trials per TTK cell, ~20 s wall time. Environment: `SIM_SEEDS`, `SIM_TIERS`, `SIM_BOTS`, `SIM_TTK_TRIALS`, `SIM_OUT` (`-` = no file), `SIM_PATCH` (try enemy-definition changes without editing content, e.g. `SIM_PATCH='{"husk.maxPoise":15}'`; patched runs are labelled in the report).
+**Harness.** `npm run sim` (vitest config `vitest.sim.config.ts`, code in `tests/balance/`, kept out of `npm test`). It runs the real `startLab` + `stepWorld` at 60 Hz with scripted bots driving `InputIntent`, plus controlled TTK and DPS scenarios, and writes `docs/SIM_REPORT.md` (generated; seeds and date in its header). Defaults: 3 tiers × 3 bots × 64 seeds (576 full 10-wave labs; 32 until the fix round, where one seed moved a win rate by 3 pp) and 160 trials per TTK cell, ~60 s wall time. Environment: `SIM_SEEDS`, `SIM_TIERS`, `SIM_BOTS` (add `duelist` for the skill-ceiling probe), `SIM_TTK_TRIALS`, `SIM_OUT` (`-` = no file), `SIM_PATCH` (try numbers without editing code; patched runs are labelled in the report): enemy definitions (`{"husk.tuning.clawWindup":0.45}`), tier stat rows as final values (`{"tier.risen.maxLife":420}`), tier delivery (`{"delivery.ascendant.nearest":0}`) and the elite package (`{"elite.damageMore":0.3}`).
 
 - **naive bot:** walks to the nearest enemy, holds attack, never dodges or uses abilities, drinks below 35 % life.
-- **skilled bot:** dodges (or walks) out of heavy telegraphs and charge lanes, rolls out of stacked light attacks when hurt, side-steps bolts out of melee, prioritises callers and cultists, flanks guarded knights, Earthsplitter on frontal guards or lines of ≥ 3, Leap onto casters / clusters, Reaping Gale into ≥ 3 enemies (keeping 35 Rage for Earthsplitter while a knight lives), drinks below 45 %. It has perfect information and no reaction time: an upper bound on a human.
+- **skilled bot:** dodges (or walks) out of heavy telegraphs and charge lanes, rolls out of stacked light attacks when hurt, side-steps bolts out of melee, prioritises callers and cultists, flanks guarded knights, Earthsplitter on frontal guards or lines of ≥ 3, Leap onto casters / clusters, Reaping Gale into ≥ 3 enemies (keeping 35 Rage for Earthsplitter while a knight lives), drinks below 45 %, and swings at a foe in reach while a Riposte is armed. It has perfect information and no reaction time: an upper bound on a human.
+- **reactive bot (polish round 2):** the skilled policies seen through a human-like filter (`tests/balance/view.ts`): everything it perceives — enemy positions, bolts, decals and how full they are — is 0.25 s old; it misses 15 % of its reactions to threats (seeded per telegraph / bolt); it knows nothing about foes more than 11 u away (it walks the arena, or follows the HUD's edge arrows when ≤ 3 foes remain). It uses Riposte opportunistically (swings at a foe in reach while one is armed).
+- **duelist probe** (not in the default matrix): the skilled bot plus a perfect-dodge policy — it rolls *through* every light attack as its decal fills when a charge is spare.
+- **Wave engagement time** (new metric): from the first enemy of the wave becoming active (spawn grace / rise over) to the last kill.
 
-**Feel targets (32 seeds per tier × bot):**
+**Feel targets, polish round 2** (creative-director brief; docs/SIM_REPORT.md, seeds 1–32; the 64-seed column is seeds 1–64, used for the ablation below):
 
-| Target | Result |
-|---|---|
-| Hollow: naive defeated in most seeds in waves 4–8 | 28/32 (all at wave 8; 4 reach wave 10 and die there) ✓ |
-| Hollow: waves 1–2 winnable by naive | 32/32 cleared (25 % / 36 % of life taken, mean) ✓ |
-| Hollow: skilled clears wave 10 in ≥ 50 % | 32/32 ✓ |
-| Hollow: skilled takes ≥ 25 % of life in wave 4 ("careful fight") | 26 % mean (range 17–38 %) ✓, narrow — see watch list #8 |
-| Risen: skilled clears comfortably | 32/32, ≤ 4 % life per wave on average (worst single wave 13 %) ✓ |
-| Risen: naive usually reaches wave 8+ | 32/32 reach it; 32/32 win ✓ |
-| Ascendant: never dies | 0/64 deaths ✓ |
-| Ascendant: wave 7 cleared in < 20 s (ROADMAP M1 criterion 8) | worst case 9.4 s (from the wave banner, including the ~2.3 s staggered arrival) ✓ |
-| TTK within ±10 % of §5 (criterion 7) | 54/54 cells ✓; DPS +0…+4 % ✓ |
-| Survival: Hollow, 3 husks, no dodges or flasks, vs §6 (TEST_PLAN §2.3, ±20 %) | median 10.2 s vs 10.8 s (−5 %) ✓ |
-| Sim cost: 60 enemies, 10 000 steps (TEST_PLAN §2.3, ≤ 1.0 ms/step) | 0.43 ms/step on the dev container (peak 100 entities) — not an iPhone figure |
+| Target | Seeds 1–32 (report) | Seeds 1–64 |
+|---|---|---|
+| Hollow: naive defeated in waves 4–8 in ≥ 75 % and always clears waves 1–2 | 32/32 (W4 7, W6 16, W7 2, W8 7); W1–2 32/32 ✓ | 64/64 ✓ |
+| Hollow: reactive clears wave 10 in 25–75 % | 15/32 = 47 % ✓ | 36/64 = 56 % ✓ |
+| Hollow: reactive's mean damage in waves 1–4 ≤ 75 % of naive's | 21 % vs 42 % = 49 % ✓ | 52 % ✓ |
+| Hollow: skilled clears wave 10 in ≥ 90 %, wave-4 damage 15–40 % | 29/32 = 91 %, 23 % ✓ (at the floor, watch list #9) | 60/64 = 94 %, 22 % ✓ |
+| Risen: reactive loses 10–25 % life per wave (mean) in waves 4–8 | 12 % (W4–W8: 4 / 3 / 7 / 13 / 31 %) ✓ | 11 % ✓ |
+| Risen: naive defeated in ≤ 25 % of seeds | 0/32 ✓ | 0/64 ✓ |
+| Risen: skilled 32/32 | 32/32 ✓ | 64/64 ✓ |
+| Ascendant: 0 deaths, all bots | 0/96 ✓ | — |
+| Ascendant: engagement median ≤ 6 s in waves 1–7, ≤ 12 s in wave 10 (worst bot) | 4.4 s / 6.9 s ✓ | — |
+| Ascendant: ≤ 5 % damage per wave | worst wave mean 1 % ✓ | — |
+| TTK within ±10 % of §5 (criterion 7) | 54/54 ✓; DPS +0…+5 % ✓ | — |
+| Survival: Hollow, 3 husks, no dodges or flasks, vs §6 (±20 %) | median 10.6 s vs 11.3 s (−6 %) ✓ | — |
+| Ascendant wave 7 from the banner (ROADMAP criterion 8, < 20 s) | worst 8.2 s ✓ | — |
+| Sim cost: 60 enemies, 10 000 steps (≤ 1.0 ms/step) | 0.44 ms/step on the dev container — not an iPhone figure | — |
+
+Per-wave damage (mean % of life) and median engagement times for every tier × bot are in docs/SIM_REPORT.md ("Tier × bot overview"). Before this round (same harness, round-1 numbers): Hollow reactive cleared wave 10 in 32/32; Risen reactive lost 0–4 % per wave in waves 4–8; Ascendant reactive's wave-7 engagement median was 6.4 s.
+
+**Polish round 2 — changes (before → after) and evidence.** Levers allowed by the brief: enemy numbers, tier-delivery numbers and the Risen / Ascendant tier rows (never Hollow Revenant numbers, fairness floors, token limits or Hollow waves). Ablation: each row reverts ONE change from the final set, 64 seeds (reproduce with e.g. `SIM_PATCH='{"elite.damageMore":0.3}' SIM_SEEDS=64 SIM_TIERS=hollow SIM_OUT=- npm run sim`). Final set, 64 seeds: Hollow reactive 36/64, skilled 60/64, skilled W4 22 %; Risen reactive 11 %, naive 0/64.
+
+| Change | Before → after | Without this change (64 seeds) | Notes |
+|---|---|---|---|
+| Husk claw wind-up | 0.45 → 0.55 s | Hollow skilled W4 27 % (final 22 %); reactive W1–4 56 % of naive (final 52 %); wins unchanged (reactive 35/64, skilled 60/64) | D3 (readability), not a tuning lever. With the on-body pre-tell and a decal that reads from its first frame |
+| Knight Overhead Cleave damage | 26 → 56 | Hollow reactive 62/64 (97 %, above the band); Risen reactive 10 % (9.6, just below) | The heavy, 1.0 s ground-telegraphed attack is where latency and missed reactions cost the reactive bot; the skilled bot never takes it. 54 damage after Hollow armour (45 % of life) |
+| Elite damage | +30 % → +60 % | Hollow reactive 55/64 (86 %); +45 %: reactive 44/64 but skilled 57/64 (89 %) | Mostly the Vigil Captain (wave 10) and the elite knight (wave 8): elite cleave 87.6 after armour = 73 % of Hollow life (watch list #8) |
+| Risen life | 420 → 160 | Risen reactive 4 % | Risen was nearly immune (≤ 4 % per wave in round 1) |
+| Risen armour | 220 → 30 | Risen reactive 8 % | 12-damage claws: 9.6 instead of 4.2 |
+| Risen weapon / attack speed | 28–44 / +25 % → 20–32 / +20 % | Risen reactive 8 % | Fights last long enough to be dangerous; §5 Risen column recomputed with the independent model (husk 0.30 → 0.52 s cold, knight flanked 1.12 → 1.66 s, DPS 114.4 → 79.3) |
+| Risen lifeOnHit | 0 → 5 | Risen naive defeated 42/64 (66 %, target ≤ 25 %) | Lets aggression sustain a squishier Risen (holding attack heals); decouples "damage taken" from "deaths" |
+| Risen delivery | ~2.3 s → ≤ 1.2 s | reactive 12 % (no measurable effect) | D4 presentation requirement, not a tuning lever |
+| Ascendant delivery | 2.3 s trickle, 0.9 s rise, authored husks, all points → 0.6 s surge, 0.45 s rise, husks × 2, the 2 nearest points | All four reverted: engagement median worst of waves 1–7 skilled 6.9 s, reactive 7.4 s (target ≤ 6) | Alone: rotating through all points 6.4 s (reactive); 2.0 s spread 6.3 s; husks × 1 4.9 s; 0.9 s rise 4.8 s (the rise only moves the "active" start) |
+
+Behaviour changes in the same round (not reverted in the ablation; all unit-tested): Riposte (perfect dodge, D2), caster / summoner last stand and the caster's stuck fallback (D5), the 18 ms sweep kill hit-stop (D7), the player sliding around round props.
+
+**Skill ceiling (duelist probe, Hollow, 32 seeds):** 32/32 wins, 0–2 % of life lost in waves 1–4 (W4 2 %) vs 23 % for skilled and 65 % for naive — rolling through light attacks for Ripostes is a large skill reward (watch list #11).
+
+**Tried and rejected (polish round 2):**
+- Gorehound charge 18 → 24 / 30 / 34 / 40 and Ash Ring 18 → 24 / 28 / 30 / 34 (with the cleave change): no measurable effect on the reactive band (with bash 12 at the time: Hollow reactive 42/64 with charge 40 + ring 34 vs 45/64 with both at 18; Risen unchanged). Not shipped.
+- Knight Shield Bash 14 → 12 (to protect the skilled bot): with the final set, bash 14 gives skilled 60/64 and centres reactive at 36/64 (bash 12: 45/64). Not shipped.
+- Ember Bolt speed 9 → 13 / 14 / 16: no separation between reactive and skilled (reactive 26–29/32).
+- Knight cleave wind-up 1.0 → 0.85–0.9 s and Ash Ring delay 1.2 → 1.0 s: no better than damage alone; not needed.
+- Risen defensive-only changes (life 160–260, armour 25–60, offence unchanged): reactive ≤ 9 % per wave (Risen kills too fast for enemies to act). Risen life / armour cuts with lower offence but no lifeOnHit: reactive 10–12 % only with naive deaths 11–24/32.
+- A perfect-dodge policy for the skilled and reactive bots: both near-invulnerable (skilled W4 2 %), which changes what "skilled" meant when the targets were set; kept as the separate `duelist` probe.
+
+**Not changed:** every Hollow Revenant number, fairness floors, token limits, Hollow waves (rosters and Hollow delivery), the Ascendant tier row, every other enemy number (life, armour, speed, poise, cooldowns, bash, charge, ring, bolt, bite).
+
+**Fix round (after QA and the critic's second playtest) — evidence, 64 seeds (now the harness default).**
+- *Heavy lane* (at most one heavy attack against the player at a time; tokens.ts): Hollow reactive 42/64 with it vs 33/64 without (same code otherwise), skilled 59/64 vs 58/64, naive wave-6 deaths 26 vs 32; Risen reactive W4–W8 3 / 4 / 7 / 11 / 27 % (mean 10 %). Reproduce "without" by setting `HEAVY_LIMIT` to 99 in src/sim/enemies/tokens.ts.
+- *Routing* around long walls (enemies/route.ts) and the Riposte ghost fix: no measurable change to Hollow waves 1–5; removed the only sim timeout (a husk stuck behind the SE inner wall, Ascendant reactive seed 20 at 32 seeds).
+- *Tried and not shipped:* a Gorehound last stand (≤ 2 kiters left → hounds close in to bite instead of circling): Ascendant engagement unchanged (W5 3.6 → 3.8 s skilled), Hollow wave 8 harder (skilled damage 71 → 80 %, wins 59 → 57/64).
+- Final (docs/SIM_REPORT.md): Hollow naive defeated in waves 4–8 64/64, reactive 42/64 (66 %), skilled 59/64 (92 %), skilled W4 22 %; Risen reactive 10 %, naive 0/64 defeated; Ascendant 0 deaths, wave 7 ≤ 8.7 s; TTK 54/54.
+
+**Balance pass 1 (history).** Targets then: Hollow naive defeated in most seeds in waves 4–8 (28/32), waves 1–2 winnable (32/32), skilled clears wave 10 (32/32) with ≥ 25 % life lost in wave 4 (26 %); Risen comfortable for both bots; Ascendant never dies, wave 7 < 20 s (9.4 s); TTK 54/54.
 
 **Balance pass 1 — changes (before → after) and evidence.** Baseline (pre-pass numbers): Hollow skilled took 7 % of its life in wave 4 and **0 %** in waves 1–2 (every Grave Cleave sweep, stagger 15, broke a husk's 15 poise and cancelled its wind-up, so a husk under attack never struck back); the naive bot also took 0 % in waves 1–2. Levers were tried in the brief's order (poise/stagger → enemy damage → cadence → tokens → elites). Ablation, Hollow, 24 seeds, each row reverting ONE change from the final set (reproduce with e.g. `SIM_PATCH='{"husk.maxPoise":15}' SIM_SEEDS=24 SIM_TIERS=hollow SIM_OUT=- npm run sim`):
 

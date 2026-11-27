@@ -13,11 +13,31 @@
  * usually gone by then. After every simulation step the page checks the moments still wanted
  * (`window.__smoke.want`) and, when one happens, holds the simulation with the game's own hit-stop
  * (world.hitstop, as a heavy blow does) and records its name in `window.__smoke.frozen`; the test
- * takes the screenshot, then calls releaseFreeze(). Nothing else about the run changes.
+ * takes the screenshot (after fxSettled()), then calls releaseFreeze(). While held, the renderer gets a
+ * small budget of frame time (0.1 s by default) and then none, so effects hold too. Nothing else
+ * about the run changes.
  */
 export function installRecorders() {
   if (!window.__smoke) {
-    const s = { raf: [], rafOn: false, casts: [], kills: [], hooked: null, want: new Set(), frozen: null, earthAt: -1 };
+    const s = {
+      raf: [], rafOn: false, casts: [], kills: [], hooked: null, want: new Set(), frozen: null, earthAt: -1,
+      ripostes: [], riposteTexts: 0, playerHitAt: -1, slamHitAt: -1, frozenAt: -1, cleaveHits: [], fxBudget: 0,
+    };
+    // A point inside an enemy telegraph's shape (cone / circle / line; approximate for rings).
+    const inShape = (t, x, y) => {
+      const dx = x - t.pos.x, dy = y - t.pos.y, d = Math.hypot(dx, dy);
+      if (t.shape === 'circle' || t.shape === 'ring') return d <= t.radius;
+      const ux = Math.cos(t.dir), uy = Math.sin(t.dir);
+      if (t.shape === 'cone') {
+        if (d > t.radius) return false;
+        if (d < 1e-6) return true;
+        return (dx * ux + dy * uy) / d >= Math.cos(t.halfAngle ?? Math.PI / 4);
+      }
+      const along = dx * ux + dy * uy, side = Math.abs(-dx * uy + dy * ux);
+      return along >= 0 && along <= (t.length ?? t.radius) && side <= (t.width ?? 1) / 2;
+    };
+    const huskTele = (w, t) => t.team === 'enemy' && /Husk/.test((w.get(t.ownerId) || {}).name || '');
+    const prog = (w, t) => (t.duration > 0 ? (w.time - t.start) / t.duration : 1);
     window.__smoke = s;
     const moments = {
       // A Grave Knight's heavy (crimson) telegraph near the player, early-to-mid wind-up.
@@ -58,10 +78,34 @@ export function installRecorders() {
         return reach >= 1 && near >= 2;
       },
     };
+    // A husk claw in the first frames of its wind-up, near the player (D3: the decal and the on-body
+    // pre-tell must read from the first frame).
+    moments.huskEarly = (w, p) => w.director.phase === 'fighting' && w.telegraphs.some((t) => huskTele(w, t)
+      && prog(w, t) > 0.03 && prog(w, t) < 0.16 && Math.hypot(t.pos.x - p.pos.x, t.pos.y - p.pos.y) < 3.5);
+    // A husk claw about to land on the player who could roll through it (staged perfect dodge).
+    moments.clawLate = (w, p) => !p.action && p.player.dodgeCharges >= 1 && w.telegraphs.some((t) => huskTele(w, t)
+      && prog(w, t) > 0.74 && prog(w, t) < 0.95 && inShape(t, p.pos.x, p.pos.y));
+    // A riposte armed a few frames ago (its gold rim / ring / text have started).
+    moments.riposte = (w, p) => {
+      const r = s.ripostes[s.ripostes.length - 1];
+      return !!r && r.world === w && r.phase === 'ready' && w.time - r.t > 0.12 && w.time - r.t < 0.6 && p.data['riposte.until'] > w.time;
+    };
+    // The riposte cleave just landed (gold slash).
+    moments.riposteSpent = (w) => {
+      const r = s.ripostes[s.ripostes.length - 1];
+      return !!r && r.world === w && r.phase === 'spent' && w.time - r.t > 0.02 && w.time - r.t < 0.25;
+    };
+    // A blow on the player a moment ago: its red-orange number is rising.
+    moments.playerHit = (w) => s.playerHitWorld === w && s.playerHitAt >= 0 && w.time - s.playerHitAt > 0.1 && w.time - s.playerHitAt < 0.3;
+    // Sundering Slam landed on something a moment ago: the hot crack web and the dust / shock ring.
+    moments.slamCrack = (w) => s.slamHitWorld === w && s.slamHitAt >= 0 && w.time - s.slamHitAt > 0.1 && w.time - s.slamHitAt < 0.3;
     // At Ascendant the sweep usually kills what it hits by the time the ribbon shows: any foe nearby.
     moments.ascSwing = (w, p) => w.director.phase === 'fighting' && !!p.action
       && (p.action.spec.anim === 'attack1' || p.action.spec.anim === 'attack2')
       && p.action.t / p.action.duration > 0.47 && p.action.t / p.action.duration < 0.8;
+    // Effect time (s) a held moment still gets before the screenshot: past the first pop of a number /
+    // flash; for the slam, past the impact flash so the cooling crack web is what is seen.
+    const FX_HOLD = { riposte: 0.15, riposteSpent: 0.12, slamCrack: 0.4 };
     const checkMoments = () => {
       const hc = window.__hc;
       const w = hc && hc.world;
@@ -71,7 +115,12 @@ export function installRecorders() {
         if (!moments[name] || !moments[name](w, p)) continue;
         s.want.delete(name);
         s.frozen = name;
-        w.hitstop = Math.max(w.hitstop, 3); // the stepper runs no further step this frame
+        s.frozenAt = w.time;
+        s.fxBudget = FX_HOLD[name] ?? 0.1;
+        // The stepper runs no further step this frame; held (up to 20 s of real time) until the test
+        // calls releaseFreeze() after its screenshot (a slow software frame plus a DPR-3 screenshot can
+        // take several seconds, and a moment must not run on while it is being filmed).
+        w.hitstop = Math.max(w.hitstop, 20);
         break;
       }
     };
@@ -80,6 +129,19 @@ export function installRecorders() {
     const g = window.__hc.game;
     const step = g.stepOnce;
     g.stepOnce = () => { step(); checkMoments(); };
+    // While a moment is held, effects (numbers, ribbons, rings, particles) are held too: the renderer
+    // gets a zero frame time, so the screenshot shows the moment as it was, not effects that faded
+    // during the slow software frames and the DPR-3 screenshot.
+    const r = g.renderer;
+    const render = r.render;
+    // (A held moment first gets 0.1 s of effect time, so a just-spawned number or ring is past its
+    // initial pop when filmed.)
+    r.render = function (world, alpha, dt) {
+      if (!s.frozen) return render.call(this, world, alpha, dt);
+      const d = Math.max(0, Math.min(dt, 0.1, s.fxBudget)); // (the renderer clamps a frame to 0.1 s)
+      s.fxBudget -= d;
+      return render.call(this, world, alpha, d);
+    };
     const rec = (t) => {
       if (s.rafOn) s.raf.push(t);
       const bannerEl = document.querySelector('.hc-banner.is-on');
@@ -98,13 +160,28 @@ export function installRecorders() {
     s.earthAt = -1;
     s.earthHitAt = -1;
     s.frozen = null; // a freeze left pending in the previous run belongs to that run
+    s.playerHitAt = -1;
+    s.slamHitAt = -1;
+    // Record riposte FX and the "Riposte" text as the sim emits them (the shell drains them per frame).
+    const emit = w.emitFx;
+    w.emitFx = function (ev) {
+      if (ev && ev.type === 'riposte') s.ripostes.push({ phase: ev.phase, t: w.time, until: ev.until, world: w });
+      if (ev && ev.type === 'text' && /^riposte!?$/i.test(ev.text || '')) s.riposteTexts++;
+      return emit.call(this, ev);
+    };
     const firstHit = new Map();
     w.events.on('abilityCast', (e) => {
       s.casts.push({ id: e.abilityId, t: w.time });
       if (e.abilityId === 'earthsplitter') { s.earthAt = w.time; s.earthWorld = w; }
     });
     w.events.on('hitLanded', (e) => {
+      if (e.target.kind === 'player' && e.result && e.result.total > 0) { s.playerHitAt = w.time; s.playerHitWorld = w; }
       if (e.source.kind !== 'player') return;
+      if (e.source.action && e.source.action.spec.anim === 'attack3') { s.slamHitAt = w.time; s.slamHitWorld = w; }
+      if (e.source.action && /cleave/.test(e.source.action.spec.id)) {
+        s.cleaveHits.push({ t: w.time, crit: !!(e.result && e.result.crit), world: w });
+        if (s.cleaveHits.length > 64) s.cleaveHits.shift();
+      }
       if (!firstHit.has(e.target.id)) firstHit.set(e.target.id, w.time);
       if (s.earthWorld === w && w.time - s.earthAt > 0.3 && w.time - s.earthAt < 0.95) s.earthHitAt = w.time;
     });
@@ -121,6 +198,16 @@ export function installRecorders() {
 export function wantMoments(names) {
   for (const n of names) window.__smoke.want.add(n);
   return [...window.__smoke.want];
+}
+
+/** Resolves once a held moment has used its effect-time budget (see installRecorders), max ~4 s. */
+export async function fxSettled() {
+  const until = performance.now() + 4000;
+  while (window.__smoke && window.__smoke.fxBudget > 1e-6 && performance.now() < until) {
+    await new Promise((r) => requestAnimationFrame(() => r()));
+  }
+  await new Promise((r) => requestAnimationFrame(() => r()));
+  return true;
 }
 
 /** End a freeze after its screenshot (the simulation resumes on the next frame). */

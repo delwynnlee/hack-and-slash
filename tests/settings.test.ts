@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, type Settings } from '../src/app/contracts';
 import { encodeSlot } from '../src/persist/saveCodec';
-import { createSettingsStore, loadSettings, sanitizeSettings, saveSettings, SETTINGS_KEYS, SETTINGS_RULES, settingsEqual } from '../src/persist/settings';
+import { createSettingsStore, describeSettingsLoad, loadSettings, sanitizeSettings, saveSettings, SETTINGS_KEYS, SETTINGS_RULES, settingsEqual } from '../src/persist/settings';
 import { MemoryStorage, type KeyValueStorage } from '../src/persist/storage';
 
 class FakeLocalStorage implements KeyValueStorage {
@@ -124,5 +124,20 @@ describe('loadSettings / saveSettings', () => {
     expect(store.save({ ...DEFAULT_SETTINGS, showFps: true })).toBe(false);
     expect(store.load().showFps).toBe(true);
     expect(saveSettings(DEFAULT_SETTINGS, new MemoryStorage())).toBe(true);
+  });
+});
+
+describe('settings provenance (playtest reports, criterion 10)', () => {
+  it('describes where the last load came from', () => {
+    const storage = new MemoryStorage();
+    const store = createSettingsStore(storage);
+    store.load();
+    expect(describeSettingsLoad(store.lastLoad)).toBe('defaults (nothing stored)');
+    store.save({ ...DEFAULT_SETTINGS, effects: 'medium' });
+    store.save({ ...DEFAULT_SETTINGS, effects: 'low' });
+    const again = createSettingsStore(storage);
+    expect(again.load().effects).toBe('low');
+    expect(describeSettingsLoad(again.lastLoad)).toMatch(/^slot [ab], save #\d+$/);
+    expect(describeSettingsLoad(null)).toBe('not loaded');
   });
 });

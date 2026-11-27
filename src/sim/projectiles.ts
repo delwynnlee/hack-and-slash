@@ -6,13 +6,16 @@
  *  - Walls and solid props stop the projectile (exploding if explodeRadius > 0).
  *  - Each hostile is hit at most once (hitIds). `pierce` extra targets may be passed through.
  *    Targets inside i-frames are passed through without consuming pierce (dodging through a bolt).
+ *    A bolt passing the spot where the player's current Grave Step began is reported to the Riposte
+ *    rule once (perfect dodge) without marking the player as hit.
  *  - Explosive projectiles burst on first contact, on walls and on expiry: circle damage to every
  *    hostile in explodeRadius plus an 'impact' fx.
  *  - Damage is dealt by the owner (kill credit / scaling) along the travel direction.
  */
 import type { Vec2 } from '../core/math';
 import { turnToward } from '../core/math';
-import { dealDamage, queryCircle } from './combat';
+import { dealDamage, notifyGhostEvade, queryCircle } from './combat';
+import { dodgeGhost } from './player/riposte';
 import type { DamageSpec, Entity, EntityId, FxEvent, ProjectileVisual, WorldLike } from './types';
 import { makeEntity } from './world';
 
@@ -117,9 +120,34 @@ function impactObstacle(w: WorldLike, e: Entity, owner: Entity | null, ux: numbe
   despawn(e);
 }
 
+const ghost: Vec2 = { x: 0, y: 0 };
+/** entity.data flag on a projectile that already passed the player's dodge ghost (reported once). */
+const GHOST_DONE_KEY = 'projectile.ghostDone';
+
+/**
+ * A hostile shot passing over the spot where the player's Grave Step began, while its i-frames run,
+ * was dodged through them (Riposte, player/riposte.ts): report it to the evade hook once and keep
+ * flying. The ghost is tracked apart from `hitIds`: a bolt that passed the ghost can still hit the
+ * real body once the i-frames end (rolling straight along a bolt's path is not immunity).
+ */
+function passDodgeGhost(w: WorldLike, e: Entity, owner: Entity | null, ux: number, uy: number): void {
+  const p = e.projectile!;
+  if (e.data[GHOST_DONE_KEY] === 1) return;
+  const pl = w.player();
+  if (!pl || !pl.alive || pl.remove || pl.team === p.team || p.hitIds.includes(pl.id)) return;
+  const g = dodgeGhost(w, pl, ghost);
+  if (!g) return;
+  const rr = p.hitRadius + pl.radius;
+  const dx = e.pos.x - g.x, dy = e.pos.y - g.y;
+  if (dx * dx + dy * dy > rr * rr) return;
+  e.data[GHOST_DONE_KEY] = 1;
+  notifyGhostEvade(w, owner, pl, p.spec, { x: ux, y: uy });
+}
+
 /** Resolve contacts at the current position. Returns true when the projectile was consumed. */
 function hitTargets(w: WorldLike, e: Entity, owner: Entity | null, ux: number, uy: number): boolean {
   const p = e.projectile!;
+  passDodgeGhost(w, e, owner, ux, uy);
   const candidates = w.queryRadius(e.pos, p.hitRadius, p.team);
   for (let i = 0; i < candidates.length; i++) {
     const t = candidates[i];

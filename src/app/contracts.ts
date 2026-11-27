@@ -11,6 +11,8 @@ export interface ScreenPoint { x: number; y: number }
 /** Implemented by the renderer's camera; used by input to convert screen gestures into world space. */
 export interface CameraView {
   worldToScreen(p: Vec2, z?: number): ScreenPoint;
+  /** Optional allocation-free worldToScreen of (x, y, z) into `out` (per-frame callers prefer it). */
+  project?(x: number, y: number, z: number, out: ScreenPoint): ScreenPoint;
   screenToWorld(p: ScreenPoint): Vec2;
   /** Convert a screen-space direction (e.g. joystick, +y = down) into a normalised world-space direction. */
   screenDirToWorld(d: ScreenPoint): Vec2;
@@ -48,6 +50,11 @@ export interface ControlsView {
   };
   /** Rage 0..1 — the attack button rim glows as rage fills. */
   resourceFrac: number;
+  /**
+   * Armed Riposte (perfect dodge): remaining fraction of its window, 1 → 0; 0 = not armed. The
+   * attack button glows gold while > 0. Absent = never armed (views built before this field existed).
+   */
+  riposte?: number;
 }
 
 export interface Settings {

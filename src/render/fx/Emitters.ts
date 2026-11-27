@@ -3,12 +3,14 @@
  * `normal` (alpha-blended, under the light pass: blood, dust, debris, ash) and `add` (additive, above
  * the light pass: sparks, fire, glows). Counts scale with the user's effects density. Telegraph
  * readability rule: everything here is short-lived and either additive or semi-transparent.
+ * Additive flashes near the player are capped (flashCap.ts) so the Revenant stays visible.
  */
 import type { Texture } from 'pixi.js';
 import { Rng } from '../../core/rng';
 import { COL } from '../art/palette';
 import type { TextureBank } from '../paint/bank';
 import type { Decals } from './Decals';
+import { capFlash, createFlashGuard, nearPlayerScale, refillFlashGuard } from './flashCap';
 import { PF_BOUNCE, PF_FADE_IN, PF_FLAT, PF_GROUND, PF_LAND, PF_SPIN, PF_STRETCH, type P, type ParticleLayer } from './Particles';
 
 const TAU = Math.PI * 2;
@@ -16,6 +18,8 @@ const TAU = Math.PI * 2;
 export class Emitters {
   density = 1;
   readonly rng = new Rng('hc-render-fx');
+  /** Player position + rolling opacity budget for additive flashes near the player (see flashCap.ts). */
+  readonly guard = createFlashGuard();
   private t: Record<string, Texture> = {};
 
   constructor(bank: TextureBank, readonly normal: ParticleLayer, readonly add: ParticleLayer, private readonly decals: Decals) {
@@ -90,10 +94,18 @@ export class Emitters {
     const p = layer.spawn(this.t[thick ? 'shock' : 'ring'], x, y, 0.02, life);
     if (!p) return;
     const k = 2 * 45.25 / 128;
-    p.s0 = radius * k * 0.2; p.s1 = radius * k * 1.05; p.tint = color; p.a0 = additive ? 0.6 : 0.75; p.flags = PF_FLAT;
+    // A thick additive shock front centred near the Revenant (Leap landing) is dimmed by proximity so
+    // its bright early disc does not white him out (D7); thin rings (riposte, pale ring) are accents.
+    const near = additive && thick ? nearPlayerScale(this.guard, x, y) : 1;
+    p.s0 = radius * k * 0.2; p.s1 = radius * k * 1.05; p.tint = color; p.a0 = (additive ? 0.6 : 0.75) * near; p.flags = PF_FLAT;
   }
 
+  /** Advance per-frame state (the near-player flash budget refills). */
+  tick(dt: number): void { refillFlashGuard(this.guard, dt); }
+
   flash(x: number, y: number, z: number, size: number, color: number, life = 0.18, alpha = 1): void {
+    alpha = capFlash(this.guard, x, y, alpha);
+    if (alpha < 0.02) return;
     const p = this.add.spawn(this.t.glow, x, y, z, life);
     if (!p) return;
     p.s0 = size * 0.6; p.s1 = size; p.tint = color; p.a0 = alpha;
@@ -189,14 +201,36 @@ export class Emitters {
   }
 
   // ───────────── composite impacts ─────────────
+  /**
+   * Ground impact of a Sundering Slam / Ruinous Leap: a hot shock ring, a second pale ring, an expanding
+   * ring of dust, rock debris, sparks and a dark crack decal that fades within ~2 s (the glowing crack
+   * web on top lives in ImpactMarks).
+   */
   slamImpact(x: number, y: number, radius: number, heavy: boolean): void {
-    this.shockwave(x, y, radius * 1.05, 0xffb878, 0.4, true, true);
-    this.shockwave(x, y, radius * 0.7, 0x9a8670, 0.6, false, false);
-    this.dust(x, y, 10 + radius * 4, radius * 0.6);
+    this.shockwave(x, y, radius * 1.15, 0xffb070, heavy ? 0.5 : 0.42, true, true);
+    if (!heavy) this.shockwave(x, y, radius * 0.75, 0xffe0b0, 0.28, true, false);
+    this.shockwave(x, y, radius * 1.25, 0x9a8670, 0.7, false, false);
+    this.dustRing(x, y, radius, heavy ? 16 : 12);
+    this.dust(x, y, 6 + radius * 2, radius * 0.4);
     this.debris(x, y, 6 + radius * 2, 'rock', 3 + radius);
-    this.sparks(x, y, 0.1, 0, 0, heavy ? 10 : 6, COL.emberHot, 5);
+    this.sparks(x, y, 0.1, 0, 0, heavy ? 12 : 8, COL.emberHot, 5);
     const k = this.rng.int(0, 1);
-    this.decals.add(this.t[`crack${k}`], x, y, radius * 0.85, 5, 0.9, 0xffffff, 0.08, this.rng.next());
+    this.decals.add(this.t[`crack${k}`], x, y, radius * 1.0, 2.0, 1, 0xffffff, 0.05, this.rng.next());
+  }
+
+  /** Dust thrown outward in a ring (reads as a shock front on the floor). */
+  dustRing(x: number, y: number, radius: number, count: number): void {
+    const n = this.n(count);
+    for (let i = 0; i < n; i++) {
+      const a = (i / Math.max(1, n)) * TAU + this.r(-0.15, 0.15);
+      const r0 = radius * 0.35;
+      const p = this.normal.spawn(this.t[this.rng.chance(0.5) ? 'dust' : 'smoke1'], x + Math.cos(a) * r0, y + Math.sin(a) * r0, this.r(0, 0.15), this.r(0.55, 0.85));
+      if (!p) return;
+      const sp = radius * this.r(2.6, 3.4);
+      p.vx = Math.cos(a) * sp; p.vy = Math.sin(a) * sp; p.vz = this.r(0.1, 0.5);
+      p.drag = 4.5; p.s0 = this.r(0.55, 0.8); p.s1 = p.s0 * 2.2; p.a0 = 0.6; p.tint = 0x9a8a78; p.rot = this.r(0, TAU);
+      p.flags = PF_FADE_IN;
+    }
   }
 
   explosion(x: number, y: number, radius: number, color = COL.ember): void {

@@ -8,6 +8,15 @@ import { BitmapFont } from 'pixi.js';
 export const FONT_NUMBERS = 'hc-numbers';
 export const FONT_LABEL = 'hc-label';
 
+/**
+ * Number glyphs: size and outline. The outline is pure black (tint multiplies it, so it stays black
+ * under every kind's colour) and STROKE_WIDTH / 2 texture points thick outside the glyph — about 2 pt
+ * at the smallest number scale (creative direction D8: readable on the red-brown floor).
+ */
+export const NUMBER_FONT_SIZE = 30;
+export const NUMBER_STROKE_WIDTH = 8;
+export const NUMBER_STROKE_COLOR = 0x000000;
+
 const SERIF = 'Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif';
 let installed = false;
 
@@ -19,14 +28,14 @@ export function installFonts(resolution: number): void {
     name: FONT_NUMBERS,
     chars,
     resolution: Math.max(2, resolution),
-    padding: 4,
+    padding: 6,
     style: {
       fontFamily: SERIF,
-      fontSize: 30,
+      fontSize: NUMBER_FONT_SIZE,
       fontWeight: 'bold',
       fill: 0xffffff,
-      stroke: { color: 0x120606, width: 6, join: 'round' },
-      dropShadow: { color: 0x000000, alpha: 0.6, blur: 2, distance: 2, angle: Math.PI / 2 },
+      stroke: { color: NUMBER_STROKE_COLOR, width: NUMBER_STROKE_WIDTH, join: 'round' },
+      dropShadow: { color: 0x000000, alpha: 0.85, blur: 3, distance: 2.5, angle: Math.PI / 2 },
     },
   });
   BitmapFont.install({

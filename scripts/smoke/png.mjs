@@ -63,3 +63,20 @@ export function meanLuminance(png, region) {
   }
   return n ? sum / n : 0;
 }
+
+/**
+ * Fraction (0-1) of pixels whose Rec. 709 luma is below `threshold` (0-255), sampling every `step`-th
+ * pixel in both directions. Used for the "dead black" (unpainted void) share of a frame.
+ */
+export function darkFraction(png, threshold = 6, step = 3) {
+  const { width, height, channels, data } = png;
+  let dark = 0, n = 0;
+  for (let y = 0; y < height; y += step) {
+    for (let x = 0; x < width; x += step) {
+      const i = (y * width + x) * channels;
+      if (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2] < threshold) dark++;
+      n++;
+    }
+  }
+  return n ? dark / n : 0;
+}

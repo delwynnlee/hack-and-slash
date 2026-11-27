@@ -11,7 +11,7 @@
  *   bite   — when the player is in melee range: 0.45 s wind-up, small cone, 6 damage.
  */
 import type { ChargerTuning } from '../../../content/enemies';
-import { dealDamage, queryCone, queryLine } from '../../combat';
+import { bodyInCone, bodyInLine, dealDamage, queryCone, queryLine } from '../../combat';
 import { sweepTo, WALL_CONTACT_KEY } from '../../physics';
 import { applyStatus } from '../../status';
 import { setAnim } from '../../actions';
@@ -19,9 +19,9 @@ import type { ActionInstance, DamageSpec, Entity, EnemyDef, WorldLike } from '..
 import { endStrikePhase, startEnemyAttack } from '../attack';
 import {
   cachedSpec, clearShot, distance, facePoint, facingError, meleeSpec, moveToward, phaseTime, ready, setCooldown,
-  setState, stop, tuningOf, windupTime,
+  setState, stop, strikeDodgeGhost, tuningOf, windupTime,
 } from '../kit';
-import { tryAcquireToken } from '../tokens';
+import { heavyAvailable, tryAcquireHeavy, tryAcquireToken } from '../tokens';
 
 export const CHARGE_ID = 'gorehound.charge';
 export const BITE_ID = 'gorehound.bite';
@@ -50,7 +50,8 @@ function slam(w: WorldLike, e: Entity, t: ChargerTuning): void {
 }
 
 function startCharge(w: WorldLike, e: Entity, def: EnemyDef, t: ChargerTuning, target: Entity): boolean {
-  if (!tryAcquireToken(w, e, 'melee')) return false;
+  // Heavy: also needs the single heavy slot (tokens.ts).
+  if (!heavyAvailable(w, e) || !tryAcquireToken(w, e, 'melee') || !tryAcquireHeavy(w, e)) return false;
   const windup = windupTime(e, t.chargeWindup, true);
   const dash = t.chargeDistance / t.chargeSpeed;
   const recovery = phaseTime(e, t.chargeRecovery);
@@ -65,6 +66,8 @@ function startCharge(w: WorldLike, e: Entity, def: EnemyDef, t: ChargerTuning, t
   const from = { x: 0, y: 0 };
   /** Bodies already met by this charge (a dodging player is passed through once, not re-tested). */
   const met: number[] = [];
+  /** The lane already swept the roll's start point (Riposte reported; the real body stays hittable). */
+  let ghostMet = false;
   let trailOn = false;
 
   const finishDash = (w: WorldLike, self: Entity): void => {
@@ -105,11 +108,19 @@ function startCharge(w: WorldLike, e: Entity, def: EnemyDef, t: ChargerTuning, t
       // a target inside dodge i-frames is passed through.
       from.x = px; from.y = py;
       let connected = false;
-      for (const h of queryLine(w, from, dir, stepLen, self.radius + 0.15, self.team)) {
+      const swept = queryLine(w, from, dir, stepLen, self.radius + 0.15, self.team);
+      for (const h of swept) {
         if (met.includes(h.id)) continue;
         met.push(h.id);
         const r = dealDamage(w, self, h, spec, dir);
         if (r && !r.evaded) connected = true;
+      }
+      // Rolled out of the lane through the i-frames: the body passes the roll's start point (Riposte).
+      // Tracked apart from `met`, so a roll straight down the lane still meets the hound after the
+      // i-frames end.
+      const pl = w.player();
+      if (!connected && !ghostMet && pl && !met.includes(pl.id)) {
+        ghostMet = strikeDodgeGhost(w, self, swept, spec, (p, r) => bodyInLine(from, dir, stepLen, self.radius + 0.15, p, r), dir);
       }
       if (connected) {
         finishDash(w, self);
@@ -155,7 +166,9 @@ function startBite(w: WorldLike, e: Entity, def: EnemyDef, t: ChargerTuning, tar
       self.push.x += Math.cos(self.facing) * 2.5;
       self.push.y += Math.sin(self.facing) * 2.5;
       w.emitFx({ type: 'swing', ownerId: self.id, pos: { x: self.pos.x, y: self.pos.y }, facing: self.facing, halfAngle: t.biteHalfAngle, radius: t.biteRange, style: 'thrust' });
-      for (const h of queryCone(w, self.pos, self.facing, t.biteRange, t.biteHalfAngle, self.team)) dealDamage(w, self, h, spec);
+      const hits = queryCone(w, self.pos, self.facing, t.biteRange, t.biteHalfAngle, self.team);
+      for (const h of hits) dealDamage(w, self, h, spec);
+      strikeDodgeGhost(w, self, hits, spec, (p, r) => bodyInCone(self.pos, self.facing, t.biteRange, t.biteHalfAngle, p, r));
     },
   });
   if (!inst) return false;

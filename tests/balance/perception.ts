@@ -5,10 +5,14 @@
 import type { Vec2 } from '../../src/core/math';
 import { angleDiff } from '../../src/core/math';
 import type { Entity, Telegraph } from '../../src/sim/types';
-import type { World } from '../../src/sim/world';
+
+/** Anything with perceivable entities (the World, or a bot's delayed view of it). */
+export interface Seen { readonly entities: readonly Entity[] }
+/** Anything with a clock. */
+export interface Clock { readonly time: number }
 
 /** Living hostile enemies (training dummies excluded). */
-export function livingEnemies(w: World): Entity[] {
+export function livingEnemies(w: Seen): Entity[] {
   const out: Entity[] = [];
   for (const e of w.entities) if (e.kind === 'enemy' && e.team === 'enemy' && e.alive && !e.remove) out.push(e);
   return out;
@@ -46,7 +50,7 @@ export function insideTelegraph(t: Telegraph, p: Vec2, margin: number): boolean 
 }
 
 /** Seconds until the telegraph's attack lands (negative once it has). */
-export function timeToLand(w: World, t: Telegraph): number {
+export function timeToLand(w: Clock, t: Telegraph): number {
   return t.start + t.duration - w.time;
 }
 
@@ -82,7 +86,7 @@ export interface IncomingShot { projectile: Entity; eta: number; miss: number; s
  * Hostile projectiles that will pass within `radius` of `p`: time of closest approach (eta), miss
  * distance, and the perpendicular side-step that increases the miss.
  */
-export function incomingShots(w: World, p: Entity, radius: number): IncomingShot[] {
+export function incomingShots(w: Seen, p: Entity, radius: number): IncomingShot[] {
   const out: IncomingShot[] = [];
   for (const e of w.entities) {
     const pr = e.projectile;

@@ -3,6 +3,8 @@
  * in the listed order (fodder first, elites last) over ~2 s. Flavour lines are shown under the
  * "Wave N" banner.
  */
+import type { PowerTierId } from '../types';
+
 export interface WaveEntry {
   defId: string;
   count: number;
@@ -79,9 +81,39 @@ export const LAB_WAVES: readonly WaveDef[] = [
   },
 ];
 
-/** Total enemies a wave spawns (summons not included). */
-export function waveSize(wave: WaveDef): number {
+/**
+ * Tier delivery (M1 polish 2; lab presentation of the power curve — enemy STATS are never scaled):
+ * how a wave arrives at each power tier. The wave's arrivals start `firstDelay` after the banner and
+ * are spread evenly over `spread` seconds (last arrival at firstDelay + spread); husks rise in
+ * `riseSeconds`; plain (non-elite) husk entries are multiplied by `huskMult`.
+ *  - Hollow: careful fights — the authored trickle (last arrival 2.3 s, 0.9 s rise).
+ *  - Risen: the whole wave is in within 1.2 s.
+ *  - Ascendant: one surge within 0.6 s from the 2 arrival points nearest the player, husks rise in
+ *    0.45 s and come in double numbers — "annihilate whole waves".
+ */
+export interface TierDelivery {
+  firstDelay: number;
+  spread: number;
+  riseSeconds: number;
+  huskMult: number;
+  /** 0: arrivals rotate through every gate / rise point; k > 0: only the k points nearest the player (≥ 5 u). */
+  nearest: number;
+}
+
+export const TIER_DELIVERY: Readonly<Record<PowerTierId, TierDelivery>> = {
+  hollow: { firstDelay: 0.3, spread: 2.0, riseSeconds: 0.9, huskMult: 1, nearest: 0 },
+  risen: { firstDelay: 0.3, spread: 0.9, riseSeconds: 0.9, huskMult: 1, nearest: 0 },
+  ascendant: { firstDelay: 0.2, spread: 0.4, riseSeconds: 0.45, huskMult: 2, nearest: 2 },
+};
+
+/** Count of an entry at a tier (plain husks × huskMult). */
+export function entryCount(entry: WaveEntry, delivery: TierDelivery = TIER_DELIVERY.hollow): number {
+  return entry.defId === 'husk' && !entry.elite ? entry.count * delivery.huskMult : entry.count;
+}
+
+/** Total enemies a wave spawns at a tier (summons not included; Hollow by default). */
+export function waveSize(wave: WaveDef, delivery: TierDelivery = TIER_DELIVERY.hollow): number {
   let n = 0;
-  for (const e of wave.entries) n += e.count;
+  for (const e of wave.entries) n += entryCount(e, delivery);
   return n;
 }

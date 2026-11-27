@@ -1,7 +1,8 @@
 /**
  * Settings screen: every Settings field (see settings/fields.ts), grouped into four tabs (Audio,
- * Combat, Controls, Display) with large sliders, switches and segmented controls. Every change is
- * reported immediately through `change` (applied live by the shell; persisted by the UiManager).
+ * Combat, Controls, Display) with large sliders, switches and segmented controls, plus custom tabs
+ * supplied by the UiManager (Device tests). Every change is reported immediately through `change`
+ * (applied live by the shell; persisted by the UiManager).
  */
 import type { Settings } from '../../app/contracts';
 import { button, h, uid } from '../dom';
@@ -22,6 +23,16 @@ export interface SettingsActions {
 
 type Binding = (s: Settings) => void;
 
+/** A tab whose panel is built outside the settings schema (e.g. Device tests). */
+export interface ExtraTab {
+  label: string;
+  el: HTMLElement;
+  /** Called whenever the tab is shown. */
+  onShow?(): void;
+  /** Called when the tab is left or the screen closes. */
+  onHide?(): void;
+}
+
 export class SettingsScreen extends Screen {
   private readonly tabs: HTMLButtonElement[] = [];
   private readonly panels: HTMLElement[] = [];
@@ -29,8 +40,9 @@ export class SettingsScreen extends Screen {
   private readonly reset: ArmedButton;
   private readonly backBtn: HTMLButtonElement;
   private active = 0;
+  private readonly extras: (ExtraTab | null)[] = [];
 
-  constructor(private readonly actions: SettingsActions, initial: Settings) {
+  constructor(private readonly actions: SettingsActions, initial: Settings, extraTabs: readonly ExtraTab[] = []) {
     super('settings', 'Settings');
     this.el.classList.add('hc-scrim');
 
@@ -47,21 +59,25 @@ export class SettingsScreen extends Screen {
 
     const tablist = h('div', { class: 'hc-tabs', role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': 'Settings sections' });
     const panelsEl = h('div', { class: 'hc-settings__panels' });
-    SETTINGS_GROUPS.forEach((group, i) => {
+    const addTab = (label: string, fill: (panel: HTMLElement) => void, extra: ExtraTab | null): void => {
+      const i = this.tabs.length;
       const tabId = uid('hc-tab');
       const panelId = uid('hc-panel');
-      const tab = button('hc-tab', group.label, () => this.selectTab(i, false), {
+      const tab = button('hc-tab', label, () => this.selectTab(i, false), {
         role: 'tab', id: tabId, 'aria-controls': panelId, 'aria-selected': 'false',
       });
       // Automatic activation: focusing a tab (arrow keys, gamepad) shows its panel.
       tab.addEventListener('focus', () => { if (this.active !== i) this.selectTab(i, false); });
       const panel = h('div', { class: 'hc-settings__panel', role: 'tabpanel', id: panelId, 'aria-labelledby': tabId, hidden: true });
-      for (const field of group.fields) panel.appendChild(this.row(field));
+      fill(panel);
       tablist.appendChild(tab);
       panelsEl.appendChild(panel);
       this.tabs.push(tab);
       this.panels.push(panel);
-    });
+      this.extras.push(extra);
+    };
+    for (const group of SETTINGS_GROUPS) addTab(group.label, (panel) => { for (const field of group.fields) panel.appendChild(this.row(field)); }, null);
+    for (const extra of extraTabs) addTab(extra.label, (panel) => panel.appendChild(extra.el), extra);
 
     const panelEl = h('div', { class: 'hc-panel hc-grain hc-settings' }, [head, h('div', { class: 'hc-settings__body' }, [tablist, panelsEl])]);
     this.el.appendChild(panelEl);
@@ -78,12 +94,26 @@ export class SettingsScreen extends Screen {
 
   back(): void { this.actions.back(); }
 
-  protected override onClose(): void {
-    this.reset.disarm();
+  protected override onOpen(): void {
+    this.extras[this.active]?.onShow?.();
   }
 
+  protected override onClose(): void {
+    this.reset.disarm();
+    this.extras[this.active]?.onHide?.();
+  }
+
+  /** Show tab `i` (0-based, in display order). */
+  showTab(i: number): void {
+    if (i >= 0 && i < this.tabs.length) this.selectTab(i, false);
+  }
+
+  get tabCount(): number { return this.tabs.length; }
+
   private selectTab(i: number, focus: boolean): void {
+    const prev = this.active;
     this.active = i;
+    if (prev !== i) this.extras[prev]?.onHide?.();
     this.tabs.forEach((t, j) => {
       const on = i === j;
       t.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -92,6 +122,7 @@ export class SettingsScreen extends Screen {
       this.panels[j].hidden = !on;
     });
     this.panels[i].scrollTop = 0;
+    if (this.isOpen && prev !== i) this.extras[i]?.onShow?.();
     if (focus) this.tabs[i].focus({ preventScroll: true });
   }
 

@@ -17,7 +17,8 @@ import type { PowerTierId } from '../../src/sim/types';
 interface TierModel { wMin: number; wMax: number; asInc: number; crit: number; critMulti: number }
 const TIERS: Readonly<Record<PowerTierId, TierModel>> = {
   hollow: { wMin: 9, wMax: 15, asInc: 0, crit: 0.05, critMulti: 1.5 },
-  risen: { wMin: 28, wMax: 44, asInc: 0.25, crit: 0.12, critMulti: 1.8 },
+  // Polish round 2: Risen weapon 28–44 → 20–32, attack speed +25 % → +20 % (spec revision log).
+  risen: { wMin: 20, wMax: 32, asInc: 0.2, crit: 0.12, critMulti: 1.8 },
   ascendant: { wMin: 80, wMax: 125, asInc: 0.55, crit: 0.25, critMulti: 2.4 },
 };
 

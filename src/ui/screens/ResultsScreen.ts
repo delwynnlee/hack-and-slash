@@ -1,7 +1,7 @@
 /**
  * Results screen: verdict (Victory / Fallen) with the tier and wave reached, a gold "New record" seal
  * when a personal record was set, the run statistics table, the standing personal best for the tier,
- * and Retry / Change tier / Title.
+ * Retry / Change tier / Title, and "Copy playtest report" (the finished run's device report).
  */
 import type { LabRecords } from '../../persist/records';
 import type { PowerTierId } from '../../sim/types';
@@ -16,6 +16,8 @@ export interface ResultsActions {
   retry(tier: PowerTierId): void;
   changeTier(): void;
   title(): void;
+  /** Copy the finished run's playtest report (called inside the tap; `btn` shows the feedback). */
+  copyReport(btn: HTMLButtonElement): void;
 }
 
 const STAT_ROWS: readonly { label: string; value: (s: RunSummary) => string }[] = [
@@ -37,6 +39,7 @@ export class ResultsScreen extends Screen {
   private readonly values: HTMLElement[] = [];
   private readonly best: HTMLElement;
   private readonly retryBtn: HTMLButtonElement;
+  private readonly copyBtn: HTMLButtonElement;
   private tier: PowerTierId = 'hollow';
 
   constructor(private readonly actions: ResultsActions) {
@@ -51,6 +54,7 @@ export class ResultsScreen extends Screen {
       h('span', { class: 'hc-record__text', text: 'New record' }),
     ]);
     this.retryBtn = button('hc-btn hc-btn--primary', 'Retry', () => this.actions.retry(this.tier));
+    this.copyBtn = button('hc-btn hc-btn--ghost hc-results__copy', 'Copy playtest report', () => this.actions.copyReport(this.copyBtn));
 
     const verdict = h('div', { class: 'hc-results__verdict' }, [
       this.eyebrow,
@@ -64,6 +68,7 @@ export class ResultsScreen extends Screen {
           button('hc-btn', 'Change tier', () => this.actions.changeTier()),
           button('hc-btn', 'Title', () => this.actions.title()),
         ]),
+        this.copyBtn,
       ]),
     ]);
 
@@ -91,7 +96,7 @@ export class ResultsScreen extends Screen {
     this.heading.textContent = victory ? 'Victory' : 'Fallen';
     this.sub.textContent = victory
       ? `The Ashen Vigil is broken in ${formatDuration(s.timeSec)}.`
-      : s.wave > 0 ? `The crypt claims you on wave ${s.wave} of ${s.totalWaves}.` : 'The crypt claims you before the first wave.';
+      : s.wave > 0 ? `The courtyard claims you on wave ${s.wave} of ${s.totalWaves}.` : 'The courtyard claims you before the first wave.';
     this.seal.hidden = !s.newRecord;
     STAT_ROWS.forEach((r, i) => { this.values[i].textContent = r.value(s); });
 

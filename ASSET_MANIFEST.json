@@ -3,7 +3,8 @@
     "proposedUSD": 10,
     "approvedUSD": 0,
     "spentUSD": 0,
-    "accountBalanceNote": "OpenRouter account showed $10 total credits with $2.37 already used before this project (≈ $7.63 available) on 2026-11-27"
+    "accountBalanceNote": "OpenRouter account on 2026-11-27: $10.00 total credits. Usage was $2.37 when this project started and $2.627 at the end of the M1 polish sessions (re-checked with the free get-credits call). The $0.257 rise is account use outside this project: this project has made no billed call (only free metadata calls such as listing models and checking credits). Available ≈ $7.37, so the proposed $10 budget needs a top-up or a smaller approval.",
+    "status": "awaiting user approval; nothing generated, every asset below is procedural or a placeholder"
   },
   "generationLog": [],
   "assets": [

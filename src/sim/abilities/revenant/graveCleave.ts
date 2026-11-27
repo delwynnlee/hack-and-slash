@@ -10,6 +10,9 @@
  *  - Melee magnetism: a target 2.0–3.5 u away is reached by a lunge of up to 1.5 u that completes
  *    before the hit; the lunge is planned with sweepTo so it never enters walls.
  *  - Dodge may cancel from the hit marker + 0.05, abilities from the hit marker + 0.15.
+ *  - Riposte (player/riposte.ts): while armed, the next step that lands a hit is a guaranteed crit
+ *    with +50 % stagger and +30 ms hit-stop on every target it hits, then the riposte is spent.
+ *  - Kill hit-stop: a sweep (steps 1–2) killing blow adds 18 ms of hit-stop, at most once per 0.25 s.
  */
 import type { Vec2 } from '../../../core/math';
 import { easeOutCubic } from '../../../core/math';
@@ -17,8 +20,9 @@ import { actionProgress, startAction } from '../../actions';
 import { queryCircle, queryCone } from '../../combat';
 import { RAGE_PER_EXTRA_TARGET, RAGE_SWING_CAP_MULT, REVENANT_BASE_STATS } from '../../player/constants';
 import { advancePlannedMove, planMove } from '../../player/motion';
+import { applyRiposte, spendRiposte } from '../../player/riposte';
 import { nextSwingId } from '../../player/runtime';
-import type { AbilityContext, AbilityDef, ActionInstance, ActionSpec, Entity, Tag, WorldLike } from '../../types';
+import type { AbilityContext, AbilityDef, ActionInstance, ActionSpec, DamageResult, Entity, Tag, WorldLike } from '../../types';
 import { SWEEP_RETURN, SWEEP_RISING, areaScale, emitSfx, emitSwing, makeHitSpec, num, pct, strikeAll } from './shared';
 import { ABILITY_IDS, GRAVE_CLEAVE } from './tuning';
 
@@ -81,6 +85,23 @@ function planLunge(w: WorldLike, caster: Entity, inst: ActionInstance): void {
 
 const center: Vec2 = { x: 0, y: 0 };
 
+/** entity.data key: world.time of the last sweep kill hit-stop (rate limit). */
+const KILL_STOP_KEY = 'revenant.killStopAt';
+let sweepKills = 0;
+const countKill = (_w: WorldLike, _c: Entity, _t: Entity, r: DamageResult): void => { if (r.killed) sweepKills++; };
+
+/**
+ * Kill hit-stop: a sweep (steps 1–2) that lands a killing blow requests C.killHitstopMs, at most once
+ * per C.killHitstopInterval s (a sweep through a pack of husks stays snappy).
+ */
+function sweepKillStop(w: WorldLike, self: Entity): void {
+  if (sweepKills === 0) return;
+  const last = (self.data[KILL_STOP_KEY] as number | undefined) ?? -Infinity;
+  if (w.time - last < C.killHitstopInterval - 1e-9) return;
+  self.data[KILL_STOP_KEY] = w.time;
+  w.requestHitstop(C.killHitstopMs);
+}
+
 function resolveHit(w: WorldLike, self: Entity, inst: ActionInstance): void {
   const step = cleaveStepOf(inst);
   const s = C.steps[step];
@@ -89,20 +110,25 @@ function resolveHit(w: WorldLike, self: Entity, inst: ActionInstance): void {
     abilityId: ABILITY_IDS.graveCleave, tags: cleaveStepTags(step),
     stagger: s.stagger, knockback: s.knockback, hitstopMs: s.hitstopMs, shake: s.shake,
   });
+  const riposte = applyRiposte(w, self, spec);
+  let landed: number;
   if (s.shape === 'cone') {
     center.x = self.pos.x;
     center.y = self.pos.y;
     const targets = queryCone(w, center, facing, s.radius, s.halfAngle, self.team);
-    strikeAll(w, self, targets, spec, s.coefficient, inst.data.swing, center, facing);
-    return;
+    sweepKills = 0;
+    landed = strikeAll(w, self, targets, spec, s.coefficient, inst.data.swing, center, facing, countKill);
+    sweepKillStop(w, self);
+  } else {
+    const r = s.radius * areaScale(self);
+    center.x = self.pos.x + Math.cos(facing) * s.offset;
+    center.y = self.pos.y + Math.sin(facing) * s.offset;
+    w.emitFx({ type: 'impact', pos: { x: center.x, y: center.y }, radius: r, style: 'slam', dir: facing });
+    w.emitFx({ type: 'sfx', id: 'slam', pos: { x: center.x, y: center.y } });
+    const targets = queryCircle(w, center, r, self.team);
+    landed = strikeAll(w, self, targets, spec, s.coefficient, inst.data.swing, center, facing);
   }
-  const r = s.radius * areaScale(self);
-  center.x = self.pos.x + Math.cos(facing) * s.offset;
-  center.y = self.pos.y + Math.sin(facing) * s.offset;
-  w.emitFx({ type: 'impact', pos: { x: center.x, y: center.y }, radius: r, style: 'slam', dir: facing });
-  w.emitFx({ type: 'sfx', id: 'slam', pos: { x: center.x, y: center.y } });
-  const targets = queryCircle(w, center, r, self.team);
-  strikeAll(w, self, targets, spec, s.coefficient, inst.data.swing, center, facing);
+  if (riposte && landed > 0) spendRiposte(w, self);
 }
 
 function onMarker(w: WorldLike, self: Entity, id: string, inst: ActionInstance): void {

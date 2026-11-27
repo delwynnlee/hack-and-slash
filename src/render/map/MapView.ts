@@ -2,10 +2,13 @@
  * MapView — static level presentation.
  *
  * bake(): composes the floor (flagstones, decals, wall AO, void cliffs, ritual circles, flat bones and
- * baked prop shadows) once into 512-point chunk RenderTextures; creates depth-sorted wall blocks
- * (full height at the back, short stubs on camera-side edges) and prop sprites with animated fire.
+ * baked prop shadows) and the OUTER ZONE beyond the walls (outerPlan.ts / outerZone.ts: ruined
+ * ground, collapsed masonry, stumps, graves, roots, chains, fog and a darkness falloff) once into
+ * 512-point chunk RenderTextures — chunks near the courtyard at the floor resolution, far ones at half;
+ * creates depth-sorted wall blocks (full height at the back, short stubs on camera-side edges) and prop
+ * sprites with animated fire.
  * update(): per-frame culling, wall fading when a block hides the player, flame flicker, banner sway,
- * and pushing flickering map lights into the light buffer.
+ * smouldering embers beyond the walls, and pushing flickering map lights into the light buffer.
  */
 import { Container, Matrix, RenderTexture, Sprite, type Renderer, type Texture } from 'pixi.js';
 import { Rng } from '../../core/rng';
@@ -18,8 +21,22 @@ import type { Emitters } from '../fx/Emitters';
 import type { LightBuffer } from '../lighting/Lighting';
 import type { TextureBank } from '../paint/bank';
 import { floorBakeKey } from './bakeKey';
+import { OUTER_NEAR, planOuterZone, type OuterPlan, type OuterRect } from './outerPlan';
+import { buildOuterZone } from './outerZone';
 
 const CHUNK = 512;
+/**
+ * A pillar / statue fades (to 0.35) while the Revenant stands behind it within this many iso points
+ * of its centre line: the pillar's half-width (~20) plus the body's (±0.7 u ≈ 22). At 26 a Revenant
+ * landing half behind a pillar stayed half hidden (critic round 2, crop-ascA-leap.png).
+ */
+const PROP_FADE_HALF_WIDTH = 42;
+/** Chunks wholly in the far outer zone are baked at this share of the floor resolution. */
+const FAR_CHUNK_RES = 0.5;
+/** Render-only smouldering spot beyond the walls: a dim warm light. */
+const SMOULDER_LIGHT = { z: 0.4, radius: 3.4, color: 0xff7030, intensity: 0.55 } as const;
+/** Render-only cool haze around the outer ring (the outside stays a dim place, never a black hole). */
+const HAZE_LIGHT = { z: 0, radius: 7.5, color: 0x6a7698, intensity: 0.2 } as const;
 
 interface Chunk { sprite: Sprite; rt: RenderTexture; x0: number; y0: number }
 interface Wall { sprite: Sprite; ix: number; iy: number; depth: number; full: boolean; alpha: number }
@@ -46,6 +63,12 @@ export class MapView {
   /** Number of floor bakes performed (diagnostics / tests of the cache). */
   floorBakes = 0;
   ritualCenters: { x: number; y: number; r: number }[] = [];
+  /** Outer-zone layout of the baked map (cached with the floor key). */
+  private outerPlan: OuterPlan | null = null;
+  private outerKey = '';
+  private smoulders: { x: number; y: number; t: number }[] = [];
+  /** Floor chunks baked at full / reduced resolution (diagnostics). */
+  chunkStats = { full: 0, far: 0 };
 
   constructor(private readonly bank: TextureBank, private readonly sorted: Container, private readonly emissive: Container) {}
 
@@ -78,11 +101,22 @@ export class MapView {
   bake(map: MapData, renderer: Renderer, floorResolution: number): void {
     const key = floorBakeKey(map, floorResolution);
     this.clearLevel();
+    const contentKey = floorBakeKey(map, 0);
+    if (!this.outerPlan || this.outerKey !== contentKey) { this.outerPlan = planOuterZone(map); this.outerKey = contentKey; }
     if (key !== this.floorKey || this.chunks.length === 0) {
       this.clearFloor();
       this.bakeFloor(map, renderer, floorResolution);
       this.floorKey = key;
       this.floorBakes++;
+    }
+    for (const hz of this.outerPlan.hazes) {
+      const def: LightDef = { pos: { x: hz.x, y: hz.y }, z: HAZE_LIGHT.z, radius: HAZE_LIGHT.radius, color: HAZE_LIGHT.color, intensity: HAZE_LIGHT.intensity, flicker: false };
+      this.lights.push({ def, ix: (hz.x - hz.y) * ISO_X, iy: (hz.x + hz.y) * ISO_Y, phase: 0 });
+    }
+    for (const sm of this.outerPlan.smoulders) {
+      const def: LightDef = { pos: { x: sm.x, y: sm.y }, z: SMOULDER_LIGHT.z, radius: SMOULDER_LIGHT.radius, color: SMOULDER_LIGHT.color, intensity: SMOULDER_LIGHT.intensity, flicker: true };
+      this.lights.push({ def, ix: (sm.x - sm.y) * ISO_X, iy: (sm.x + sm.y) * ISO_Y, phase: (sm.x * 1.3 + sm.y) % 6.28 });
+      this.smoulders.push({ x: sm.x, y: sm.y, t: 0 });
     }
     this.buildWalls(map);
     this.buildProps(map);
@@ -128,9 +162,10 @@ export class MapView {
         // Wall ambient occlusion on edges facing a wall behind.
         if (this.isWall(m, x - 1, y)) put(top, t('floor.ao.ul'), ix, iy);
         if (this.isWall(m, x, y - 1)) put(top, t('floor.ao.ur'), ix, iy);
-        // Cliffs where the floor ends toward the camera.
-        if (this.isVoid(m, x + 1, y)) put(top, t('floor.cliff.r'), ix, iy);
-        if (this.isVoid(m, x, y + 1)) put(top, t('floor.cliff.l'), ix, iy);
+        // Cliffs where the floor ends toward the camera at a chasm (beyond the map the outer ground
+        // continues at floor level, so the map edge itself gets no cliff).
+        if (x + 1 < m.width && this.isVoid(m, x + 1, y)) put(top, t('floor.cliff.r'), ix, iy);
+        if (y + 1 < m.height && this.isVoid(m, x, y + 1)) put(top, t('floor.cliff.l'), ix, iy);
         if (v === 5) continue;
         const adj = (this.isWall(m, x - 1, y) ? 1 : 0) + (this.isWall(m, x, y - 1) ? 1 : 0) + (this.isWall(m, x + 1, y) ? 1 : 0) + (this.isWall(m, x, y + 1) ? 1 : 0);
         const jx = rng.range(-10, 10), jy = rng.range(-5, 5), flip = rng.chance(0.5) ? -1 : 1;
@@ -156,7 +191,11 @@ export class MapView {
       // Key light comes from the upper left, so static shadows fall toward the lower right.
       put(top, t('fx.shadow'), ix + 14, iy + 6, sh * 1.25, sh * 0.85, 0.7);
     }
-    // Render into chunks.
+    // The outer zone goes underneath everything above.
+    const plan = this.outerPlan ?? planOuterZone(m);
+    const outer = buildOuterZone(plan, this.bank);
+    root.addChildAt(outer.container, 0);
+    // Render into chunks covering the floor and the outer ring; skip chunks that show nothing.
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (let y = 0; y < m.height; y++) for (let x = 0; x < m.width; x++) {
       if (m.floor[y * m.width + x] === 0) continue;
@@ -164,18 +203,41 @@ export class MapView {
       minX = Math.min(minX, ix - 40); maxX = Math.max(maxX, ix + 40);
       minY = Math.min(minY, iy - 24); maxY = Math.max(maxY, iy + 70);
     }
-    if (!Number.isFinite(minX)) { root.destroy({ children: true }); return; }
+    if (!Number.isFinite(minX)) { outer.destroy(); root.destroy({ children: true }); return; }
+    minX = Math.min(minX, outer.bounds.x0); minY = Math.min(minY, outer.bounds.y0);
+    maxX = Math.max(maxX, outer.bounds.x1); maxY = Math.max(maxY, outer.bounds.y1);
+    // Per-chunk culling of the (thousands of) baked sprites keeps the one-off bake cheap.
+    const sprites: { s: Sprite; x0: number; y0: number; x1: number; y1: number }[] = [];
+    const collect = (c: Container): void => {
+      for (const ch of c.children) {
+        if (ch instanceof Sprite) {
+          const w = ch.texture.width * Math.abs(ch.scale.x), h = ch.texture.height * Math.abs(ch.scale.y);
+          const ax = ch.scale.x < 0 ? 1 - ch.anchor.x : ch.anchor.x;
+          sprites.push({ s: ch, x0: ch.position.x - ax * w, y0: ch.position.y - ch.anchor.y * h, x1: ch.position.x + (1 - ax) * w, y1: ch.position.y + (1 - ch.anchor.y) * h });
+        } else collect(ch as Container);
+      }
+    };
+    collect(root);
+    const near = expandRect(plan.rect, OUTER_NEAR);
+    const ring = expandRect(plan.rect, plan.ring + 0.75);
+    this.chunkStats = { full: 0, far: 0 };
     const x0 = Math.floor(minX / CHUNK) * CHUNK, y0 = Math.floor(minY / CHUNK) * CHUNK;
     for (let cy = y0; cy < maxY; cy += CHUNK) {
       for (let cx = x0; cx < maxX; cx += CHUNK) {
-        const rt = RenderTexture.create({ width: CHUNK, height: CHUNK, resolution: res });
+        if (!isoRectHitsWorldRect(cx, cy, cx + CHUNK, cy + CHUNK, ring)) continue;
+        const full = isoRectHitsWorldRect(cx, cy, cx + CHUNK, cy + CHUNK, near);
+        for (const e of sprites) e.s.visible = e.x0 < cx + CHUNK && e.x1 > cx && e.y0 < cy + CHUNK && e.y1 > cy;
+        const rt = RenderTexture.create({ width: CHUNK, height: CHUNK, resolution: full ? res : Math.max(0.5, res * FAR_CHUNK_RES) });
         renderer.render({ container: root, target: rt, clear: true, clearColor: [0, 0, 0, 0], transform: new Matrix(1, 0, 0, 1, -cx, -cy) });
         const sprite = new Sprite(rt);
         sprite.position.set(cx, cy);
         this.floor.addChild(sprite);
         this.chunks.push({ sprite, rt, x0: cx, y0: cy });
+        if (full) this.chunkStats.full++; else this.chunkStats.far++;
       }
     }
+    root.removeChild(outer.container);
+    outer.destroy();
     root.destroy({ children: true });
   }
 
@@ -317,7 +379,7 @@ export class MapView {
       if (p.sprite) p.sprite.visible = vis;
       if (p.def.kind === 'banner' && p.sprite) p.sprite.skew.x = Math.sin(time * 0.9 + p.phase) * 0.035;
       if (p.def.kind === 'pillar' || p.def.kind === 'statue') {
-        if (p.sprite && player && p.def.pos.x + p.def.pos.y > pd + 0.3 && Math.abs(p.ix - pix) < 26 && piy < p.iy + 6 && piy > p.iy - 90) p.sprite.alpha += (0.35 - p.sprite.alpha) * k;
+        if (p.sprite && player && p.def.pos.x + p.def.pos.y > pd + 0.3 && Math.abs(p.ix - pix) < PROP_FADE_HALF_WIDTH && piy < p.iy + 6 && piy > p.iy - 90) p.sprite.alpha += (0.35 - p.sprite.alpha) * k;
         else if (p.sprite) p.sprite.alpha += (1 - p.sprite.alpha) * k;
       }
       for (const f of p.flames) {
@@ -337,9 +399,18 @@ export class MapView {
         if (p.emberT <= 0) { p.emberT = 0.12 + emit.rng.next() * 0.2; emit.embers(p.def.pos.x, p.def.pos.y, 1.05, 1, 0.15, 0xff8a3a, 1.8); }
       }
     }
+    if (emit) {
+      for (const sm of this.smoulders) {
+        const ix = (sm.x - sm.y) * ISO_X, iy = (sm.x + sm.y) * ISO_Y;
+        if (ix + 80 < view.x0 || ix - 80 > view.x1 || iy + 40 < view.y0 || iy - 160 > view.y1) continue;
+        sm.t -= dt;
+        if (sm.t <= 0) { sm.t = 0.18 + emit.rng.next() * 0.3; emit.embers(sm.x + emit.rng.range(-0.5, 0.5), sm.y + emit.rng.range(-0.3, 0.3), 0.3, 1, 0.2, 0xff7a30, 1.6); }
+      }
+    }
     for (const l of this.lights) {
       const d = l.def;
-      if (l.ix + 300 < view.x0 || l.ix - 300 > view.x1 || l.iy + 200 < view.y0 || l.iy - 200 > view.y1) continue;
+      const mx = Math.max(300, d.radius * ISO_RX), my = Math.max(200, d.radius * ISO_RX * 0.62);
+      if (l.ix + mx < view.x0 || l.ix - mx > view.x1 || l.iy + my < view.y0 || l.iy - my > view.y1) continue;
       const fl = d.flicker ? 0.86 + 0.08 * Math.sin(time * 9.3 + l.phase) + 0.05 * Math.sin(time * 23.1 + l.phase * 1.7) + 0.03 * Math.sin(time * 41 + l.phase * 3) : 1;
       lights.push(l.ix, l.iy, d.radius * (d.flicker ? 0.97 + 0.03 * fl : 1), d.color, d.intensity * fl);
     }
@@ -362,6 +433,7 @@ export class MapView {
     this.walls = [];
     this.props = [];
     this.lights = [];
+    this.smoulders = [];
   }
 
   private clearFloor(): void {
@@ -375,4 +447,26 @@ export class MapView {
     this.clearLevel();
     this.clearFloor();
   }
+}
+
+function expandRect(r: OuterRect, k: number): OuterRect {
+  return { x0: r.x0 - k, y0: r.y0 - k, x1: r.x1 + k, y1: r.y1 + k };
+}
+
+/**
+ * Whether the iso-plane rectangle [u0, u1] × [v0, v1] overlaps the iso image (a rhombus) of the world
+ * rectangle r. Separating-axis test on the two shapes' edge normals.
+ */
+export function isoRectHitsWorldRect(u0: number, v0: number, u1: number, v1: number, r: OuterRect): boolean {
+  const P = [[r.x0, r.y0], [r.x1, r.y0], [r.x1, r.y1], [r.x0, r.y1]].map(([x, y]) => [(x - y) * ISO_X, (x + y) * ISO_Y]);
+  const Q = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+  // Axes: iso u, iso v, and the normals of the rhombus edges (world x and world y directions).
+  const axes = [[1, 0], [0, 1], [ISO_Y, ISO_X], [-ISO_Y, ISO_X]];
+  for (const [ax, ay] of axes) {
+    let pmin = Infinity, pmax = -Infinity, qmin = Infinity, qmax = -Infinity;
+    for (const [x, y] of P) { const d = x * ax + y * ay; pmin = Math.min(pmin, d); pmax = Math.max(pmax, d); }
+    for (const [x, y] of Q) { const d = x * ax + y * ay; qmin = Math.min(qmin, d); qmax = Math.max(qmax, d); }
+    if (pmax < qmin || qmax < pmin) return false;
+  }
+  return true;
 }

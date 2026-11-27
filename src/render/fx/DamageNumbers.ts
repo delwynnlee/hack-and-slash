@@ -1,8 +1,10 @@
 /**
  * Floating combat text: pooled BitmapText in screen space (constant size regardless of zoom), anchored
  * to a world point (the struck entity's head when known) and re-projected every frame. Normal hits are
- * bone-white, crits larger gold with a punchy pop, player damage red, DoT/status smaller; info text
- * always shows, numbers respect the user's damage-number setting.
+ * bone-white, crits larger gold with a punchy pop, player damage a bright red-orange, DoT/status
+ * smaller; info text always shows, numbers respect the user's damage-number setting. Every glyph has a
+ * black ~2 pt outline and a drop shadow (fonts.ts), so numbers read on the red-brown floor (D8).
+ * 'riposte' is a render-only kind: the sim's "Riposte" info text, styled large and gold (D2).
  *
  * Readability rules (see numberLayout.ts): integers only; damage-over-time ticks on one target within
  * COALESCE_SEC merge into one growing number; overlapping numbers stack into a column (newest at the
@@ -11,10 +13,10 @@
  */
 import { BitmapText, Container } from 'pixi.js';
 import type { Camera } from '../camera';
-import { FONT_NUMBERS } from './fonts';
-import { formatAmount, parseAmount, stackLifts, type StackItem } from './numberLayout';
+import { FONT_NUMBERS, NUMBER_FONT_SIZE } from './fonts';
+import { formatAmount, numberSide, parseAmount, stackLifts, type StackItem } from './numberLayout';
 
-export type TextKind = 'damage' | 'crit' | 'heal' | 'status' | 'info' | 'player_damage';
+export type TextKind = 'damage' | 'crit' | 'heal' | 'status' | 'info' | 'player_damage' | 'riposte';
 
 interface Num {
   t: BitmapText;
@@ -38,14 +40,20 @@ interface Num {
   seq: number;
 }
 
-const STYLE: Record<TextKind, { color: number; scale: number; life: number; pop: number; rise: number }> = {
+export interface NumberStyle { color: number; scale: number; life: number; pop: number; rise: number }
+
+/** Per-kind look (exported for tests/render-numbers-style.test.ts). */
+export const NUMBER_STYLE: Readonly<Record<TextKind, NumberStyle>> = {
   damage: { color: 0xf2ebdc, scale: 0.52, life: 0.85, pop: 0.55, rise: 24 },
   crit: { color: 0xffc94a, scale: 0.8, life: 1.05, pop: 1.0, rise: 30 },
-  player_damage: { color: 0xff4636, scale: 0.56, life: 0.9, pop: 0.6, rise: 22 },
+  // Round 2: brighter red-orange (was 0xff4636, lost on the red-brown floor) and a little larger.
+  player_damage: { color: 0xff6a3a, scale: 0.6, life: 0.95, pop: 0.6, rise: 22 },
   heal: { color: 0x9fd88a, scale: 0.5, life: 1, pop: 0.4, rise: 28 },
   status: { color: 0xd8a070, scale: 0.42, life: 0.8, pop: 0.3, rise: 16 },
   info: { color: 0xe8e2d0, scale: 0.42, life: 1.1, pop: 0.3, rise: 18 },
+  riposte: { color: 0xffc83a, scale: 0.66, life: 1.25, pop: 0.9, rise: 26 },
 };
+const STYLE = NUMBER_STYLE;
 
 const MAX = 56;
 /** DoT ticks on one target within this many seconds of the last one add into the same number. */
@@ -58,6 +66,7 @@ export const NUMBERS_TOP_BAND = 0.3;
 const BAND_FADE = 10;
 const EDGE = 6;
 const scr = { x: 0, y: 0 };
+const side = { ox: 0, drift: 0 };
 
 export class DamageNumbers {
   readonly container = new Container();
@@ -79,7 +88,7 @@ export class DamageNumbers {
     let n = this.pool.find((p) => !p.active);
     if (!n) {
       if (this.pool.length < MAX) {
-        const t = new BitmapText({ text: '', style: { fontFamily: FONT_NUMBERS, fontSize: 30 } });
+        const t = new BitmapText({ text: '', style: { fontFamily: FONT_NUMBERS, fontSize: NUMBER_FONT_SIZE } });
         t.anchor.set(0.5, 1);
         this.container.addChild(t);
         n = { t, active: false, age: 0, life: 1, wx: 0, wy: 0, wz: 0, ox: 0, drift: 0, scale: 1, pop: 0, kind, entity: -1, value: NaN, fresh: 0, lift: 0, seq: 0 };
@@ -97,9 +106,10 @@ export class DamageNumbers {
     n.wx = x; n.wy = y; n.wz = z;
     n.entity = entity;
     n.value = amount ?? NaN;
-    // Small sideways scatter; vertical separation comes from stacking.
-    n.ox = (jitter - 0.5) * 14;
-    n.drift = (jitter - 0.5) * 16;
+    // Small sideways scatter (the Revenant's own damage to the left); vertical separation comes from stacking.
+    numberSide(kind === 'player_damage', jitter, side);
+    n.ox = side.ox;
+    n.drift = side.drift;
     n.lift = 0;
     const shown = amount === null ? text : formatAmount(amount);
     n.scale = st.scale * (kind === 'crit' && shown.length > 4 ? 0.92 : 1);
@@ -151,7 +161,7 @@ export class DamageNumbers {
       const rise = st.rise * (1 - Math.pow(1 - Math.min(1, k * 1.4), 3));
       cam.project(n.wx, n.wy, n.wz, scr);
       let shake = 0;
-      if (n.kind === 'crit' && n.age < 0.18) shake = Math.sin(n.age * 90) * 2.2 * (1 - n.age / 0.18);
+      if ((n.kind === 'crit' || n.kind === 'riposte') && n.age < 0.18) shake = Math.sin(n.age * 90) * 2.2 * (1 - n.age / 0.18);
       n.t.scale.set(n.scale * pop);
       n.t.alpha = k > 0.62 ? (1 - k) / 0.38 : 1;
       const w = n.t.width, h = n.t.height;

@@ -13,7 +13,7 @@ export interface WaveView {
   total: number;
   /** Lead word(s) before the number, e.g. "Wave" / "Final wave"; empty when `headline` is used. */
   label: string;
-  /** Replaces "label n / total" when set (victory / defeat). */
+  /** Replaces "label n / total" when set (a defeat before the first wave). */
   headline: string;
   sub: string;
   tone: 'fight' | 'countdown' | 'victory' | 'defeat';
@@ -46,18 +46,19 @@ export function waveView(d: DirectorFields, out?: WaveView): WaveView {
       v.tone = 'fight';
       break;
     }
+    // The centre banner announces victory / defeat in words, so the counter keeps the count instead
+    // of repeating the banner ("Wave 10 / 10 · All waves cleared").
     case 'victory':
       v.wave = total;
-      v.label = '';
-      v.headline = 'Victory';
-      v.sub = 'The vigil is broken';
+      v.label = 'Wave';
+      v.sub = 'All waves cleared';
       v.tone = 'victory';
       break;
     case 'defeat':
       v.wave = Math.max(0, d.wave);
-      v.label = '';
-      v.headline = 'Fallen';
-      v.sub = d.wave > 0 ? `On wave ${d.wave}` : 'Before the first wave';
+      v.label = d.wave > 0 ? 'Wave' : '';
+      v.headline = d.wave > 0 ? '' : 'Fallen';
+      v.sub = d.wave > 0 ? 'Fallen' : 'Before the first wave';
       v.tone = 'defeat';
       break;
   }

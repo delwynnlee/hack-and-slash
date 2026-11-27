@@ -14,13 +14,15 @@
  * the damage pipeline itself (damage.ts `wrathBonus`, part of the increased pools) and is therefore
  * NOT duplicated as a modifier here.
  *
- * Gameplay-event handlers are subscribed once per world (idempotently) by createPlayer.
+ * Gameplay-event handlers are subscribed once per world (idempotently) by createPlayer, together
+ * with combat-core's evade hook (Riposte, see riposte.ts).
  */
-import { gainResource } from '../combat';
+import { gainResource, setEvadeHook } from '../combat';
 import { wrathBonus } from '../damage';
 import type { Entity, GameEvents, WorldLike } from '../types';
 import { RAGE_PER_EXTRA_TARGET, RAGE_PER_LIFE_FRACTION, RAGE_SWING_CAP_MULT, WRATH_SOURCE } from './constants';
 import { addPotionFill, potionRefillFor } from './potion';
+import { expireRiposte, onPlayerEvaded } from './riposte';
 import { currentSwingGroup, runtimeOf } from './runtime';
 
 /** True for a living-or-dead Revenant player entity with a Rage resource. */
@@ -77,7 +79,9 @@ function onDamageTaken(w: WorldLike, ev: GameEvents['damageTaken']): void {
   syncWrath(e);
 }
 
-function onKilled(_w: WorldLike, ev: GameEvents['killed']): void {
+function onKilled(w: WorldLike, ev: GameEvents['killed']): void {
+  // A riposte window still armed when the Revenant falls closes at once (its controller stops ticking).
+  if (ev.target.kind === 'player' && ev.target.player) expireRiposte(w, ev.target);
   const killer = ev.killer;
   if (!killer || killer.kind !== 'player' || !killer.player || ev.target.kind !== 'enemy') return;
   addPotionFill(killer.player, potionRefillFor(ev.target));
@@ -110,10 +114,12 @@ export function subscribeRevenantEvents(w: WorldLike): void {
   w.events.on('hitLanded', h.hitLanded);
   w.events.on('damageTaken', h.damageTaken);
   w.events.on('killed', h.killed);
+  setEvadeHook(w, onPlayerEvaded);
 }
 
 /** Remove the Revenant gameplay hooks from `w.events`. */
 export function unsubscribeRevenantEvents(w: WorldLike): void {
+  setEvadeHook(w, null);
   const h = handlers.get(w);
   if (!h) return;
   w.events.off('hitLanded', h.hitLanded);

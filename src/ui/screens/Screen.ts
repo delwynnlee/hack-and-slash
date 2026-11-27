@@ -7,7 +7,7 @@ import { h, uid } from '../dom';
 // Shared menu styles must precede every screen stylesheet (screens import this module first).
 import '../styles/menus.css';
 
-export type ScreenId = 'title' | 'pause' | 'settings' | 'results' | 'howto';
+export type ScreenId = 'title' | 'pause' | 'settings' | 'results' | 'howto' | 'report';
 
 export abstract class Screen {
   readonly el: HTMLElement;

@@ -7,7 +7,11 @@
  *   - the growing front carries a hot leading edge, and the area has a crisp rim;
  *   - normal attacks are ember orange with a single rim; heavy attacks are blood crimson with a thick
  *     double rim, a soft outer halo and a pulse that quickens toward impact;
- *   - the last 10 % flashes so the moment of impact is unmistakable.
+ *   - the last 10 % flashes so the moment of impact is unmistakable;
+ *   - a normal telegraph starts 40 % filled and gives one bright pulse half-way (creative direction D3),
+ *     so even the 0.55 s husk claw reads from its first frame;
+ *   - `edges` (added above the bodies, additive) repeats the rim and the leading edge thinly, so the
+ *     shape stays readable where enemies and the Revenant stand on it.
  * The same shapes are added to the light map (glowGfx) so a telegraph lights its own patch of floor,
  * and nothing in the particle layers can hide it. The aim preview uses cold bone-white (muted red when
  * invalid).
@@ -60,19 +64,24 @@ function rectPts(x: number, y: number, dx: number, dy: number, len: number, half
 
 export class Telegraphs {
   readonly gfx = new Graphics();
+  /** Thin additive rim / leading-edge pass drawn above the bodies (Renderer adds it to the emissive layer). */
+  readonly edges = new Graphics();
   private drewLast = false;
 
-  constructor(private readonly glow: Graphics) {}
+  constructor(private readonly glow: Graphics) {
+    this.edges.blendMode = 'add';
+  }
 
   update(list: readonly Telegraph[], simTime: number, clock: number, aim: AimPreview | null, zoom: number): void {
     const g = this.gfx;
     const gl = this.glow;
     if (list.length === 0 && !aim) {
-      if (this.drewLast) { g.clear(); gl.clear(); this.drewLast = false; }
+      if (this.drewLast) { g.clear(); gl.clear(); this.edges.clear(); this.drewLast = false; }
       return;
     }
     g.clear();
     gl.clear();
+    this.edges.clear();
     this.drewLast = true;
     const lw = 1 / zoom;
     for (const t of list) if (t.danger !== 'heavy') this.drawTelegraph(t, simTime, clock, lw);
@@ -83,13 +92,15 @@ export class Telegraphs {
 
   /** @param lw one screen point in iso-plane units */
   private drawTelegraph(t: Telegraph, simTime: number, clock: number, lw: number): void {
-    const g = this.gfx, gl = this.glow;
+    const g = this.gfx, gl = this.glow, ed = this.edges;
     const p = Math.max(0, Math.min(1, t.duration > 0 ? (simTime - t.start) / t.duration : 1));
     const heavy = t.danger === 'heavy';
     const L = telegraphLook(heavy, t.team, p, clock);
     const { color, edge } = L;
+    const f = L.front;
     const cx = t.pos.x, cy = t.pos.y;
     const rimW = L.rimW * lw;
+    const edgeW = (heavy ? 1.6 : 1.3) * lw;
     switch (t.shape) {
       case 'circle': {
         const ix = (cx - cy) * ISO_X, iy = (cx + cy) * ISO_Y;
@@ -97,13 +108,17 @@ export class Telegraphs {
         const rx = r * ISO_RX, ry = r * ISO_RY;
         if (L.halo > 0) g.ellipse(ix, iy, rx + 4 * lw, ry + 2 * lw).stroke({ width: 6 * lw, color, alpha: L.halo });
         g.ellipse(ix, iy, rx, ry).fill({ color, alpha: L.baseA });
-        if (p > 0) {
-          g.ellipse(ix, iy, rx * p, ry * p).fill({ color, alpha: L.fillA });
-          if (p < 1) g.ellipse(ix, iy, rx * p, ry * p).stroke({ width: 2.6 * lw, color: edge, alpha: 0.9 });
+        if (f > 0) {
+          g.ellipse(ix, iy, rx * f, ry * f).fill({ color, alpha: L.fillA });
+          if (p < 1) {
+            g.ellipse(ix, iy, rx * f, ry * f).stroke({ width: 2.6 * lw, color: edge, alpha: 0.9 });
+            ed.ellipse(ix, iy, rx * f, ry * f).stroke({ width: edgeW, color: edge, alpha: L.edgeA * 0.8 });
+          }
         }
         if (L.flash > 0) g.ellipse(ix, iy, rx, ry).fill({ color: edge, alpha: 0.22 * L.flash });
         g.ellipse(ix, iy, rx, ry).stroke({ width: rimW, color, alpha: L.rimA });
         if (L.double) g.ellipse(ix, iy, rx - 5 * lw, ry - 2.5 * lw).stroke({ width: 1.4 * lw, color: edge, alpha: L.rimA * 0.7 });
+        ed.ellipse(ix, iy, rx, ry).stroke({ width: edgeW, color, alpha: L.edgeA });
         gl.ellipse(ix, iy, rx, ry).fill({ color, alpha: L.glowA });
         break;
       }
@@ -113,14 +128,19 @@ export class Telegraphs {
         const ix = (cx - cy) * ISO_X, iy = (cx + cy) * ISO_Y;
         if (L.halo > 0) g.ellipse(ix, iy, r1 * ISO_RX + 4 * lw, r1 * ISO_RY + 2 * lw).stroke({ width: 6 * lw, color, alpha: L.halo });
         g.poly(full).fill({ color, alpha: L.baseA });
-        const rp = r0 + (r1 - r0) * p;
-        if (p > 0) {
+        const rp = r0 + (r1 - r0) * f;
+        if (f > 0) {
           g.poly(conePts(cx, cy, 0, Math.PI, rp, r0)).fill({ color, alpha: L.fillA });
-          if (p < 1) g.ellipse(ix, iy, rp * ISO_RX, rp * ISO_RY).stroke({ width: 2.6 * lw, color: edge, alpha: 0.9 });
+          if (p < 1) {
+            g.ellipse(ix, iy, rp * ISO_RX, rp * ISO_RY).stroke({ width: 2.6 * lw, color: edge, alpha: 0.9 });
+            ed.ellipse(ix, iy, rp * ISO_RX, rp * ISO_RY).stroke({ width: edgeW, color: edge, alpha: L.edgeA * 0.8 });
+          }
         }
         if (L.flash > 0) g.poly(full).fill({ color: edge, alpha: 0.22 * L.flash });
         g.ellipse(ix, iy, r1 * ISO_RX, r1 * ISO_RY).stroke({ width: rimW, color, alpha: L.rimA });
         g.ellipse(ix, iy, r0 * ISO_RX, r0 * ISO_RY).stroke({ width: rimW * 0.7, color, alpha: L.rimA * 0.85 });
+        ed.ellipse(ix, iy, r1 * ISO_RX, r1 * ISO_RY).stroke({ width: edgeW, color, alpha: L.edgeA });
+        ed.ellipse(ix, iy, r0 * ISO_RX, r0 * ISO_RY).stroke({ width: edgeW, color, alpha: L.edgeA * 0.8 });
         gl.poly(full).fill({ color, alpha: L.glowA });
         break;
       }
@@ -129,14 +149,19 @@ export class Telegraphs {
         const full = conePts(cx, cy, t.dir, half, t.radius);
         if (L.halo > 0) g.poly(full).stroke({ width: 7 * lw, color, alpha: L.halo, join: 'round' });
         g.poly(full).fill({ color, alpha: L.baseA });
-        if (p > 0) {
-          const rp = t.radius * p;
+        if (f > 0) {
+          const rp = t.radius * f;
           g.poly(conePts(cx, cy, t.dir, half, rp)).fill({ color, alpha: L.fillA });
-          if (p < 1) g.poly(arcPts(cx, cy, t.dir, half, rp), false).stroke({ width: 2.8 * lw, color: edge, alpha: 0.92, cap: 'round' });
+          if (p < 1) {
+            const arc = arcPts(cx, cy, t.dir, half, rp);
+            g.poly(arc, false).stroke({ width: 2.8 * lw, color: edge, alpha: 0.92, cap: 'round' });
+            ed.poly(arc, false).stroke({ width: edgeW, color: edge, alpha: L.edgeA * 0.8, cap: 'round' });
+          }
         }
         if (L.flash > 0) g.poly(full).fill({ color: edge, alpha: 0.22 * L.flash });
         g.poly(full).stroke({ width: rimW, color, alpha: L.rimA, join: 'round' });
         if (L.double) g.poly(arcPts(cx, cy, t.dir, half * 0.92, t.radius * 0.9), false).stroke({ width: 1.4 * lw, color: edge, alpha: L.rimA * 0.7 });
+        ed.poly(full).stroke({ width: edgeW, color, alpha: L.edgeA, join: 'round' });
         gl.poly(full).fill({ color, alpha: L.glowA });
         break;
       }
@@ -147,13 +172,14 @@ export class Telegraphs {
         const full = rectPts(cx, cy, dx, dy, len, half);
         if (L.halo > 0) g.poly(full).stroke({ width: 7 * lw, color, alpha: L.halo, join: 'round' });
         g.poly(full).fill({ color, alpha: L.baseA });
-        if (p > 0) {
-          g.poly(rectPts(cx, cy, dx, dy, len * p, half)).fill({ color, alpha: L.fillA });
-          if (p < 1) g.poly(rectPts(cx, cy, dx, dy, len * p, half, Math.max(0, len * p - 0.14))).fill({ color: edge, alpha: 0.85 });
+        if (f > 0) {
+          g.poly(rectPts(cx, cy, dx, dy, len * f, half)).fill({ color, alpha: L.fillA });
+          if (p < 1) g.poly(rectPts(cx, cy, dx, dy, len * f, half, Math.max(0, len * f - 0.14))).fill({ color: edge, alpha: 0.85 });
         }
         if (L.flash > 0) g.poly(full).fill({ color: edge, alpha: 0.22 * L.flash });
         g.poly(full).stroke({ width: rimW, color, alpha: L.rimA, join: 'round' });
         if (L.double) g.poly(rectPts(cx, cy, dx, dy, len - 0.12, Math.max(0.05, half - 0.12), 0.12)).stroke({ width: 1.4 * lw, color: edge, alpha: L.rimA * 0.6 });
+        ed.poly(full).stroke({ width: edgeW, color, alpha: L.edgeA, join: 'round' });
         // Chevrons pointing along the line for direction.
         const n = Math.max(1, Math.floor(len / 1.4));
         for (let i = 0; i < n; i++) {
@@ -163,7 +189,7 @@ export class Telegraphs {
           iso(cx + dx * (s - 0.3) + nx * half * 0.55, cy + dy * (s - 0.3) + ny * half * 0.55);
           iso(cx + dx * s, cy + dy * s);
           iso(cx + dx * (s - 0.3) - nx * half * 0.55, cy + dy * (s - 0.3) - ny * half * 0.55);
-          const lit = s <= len * p;
+          const lit = s <= len * f;
           g.poly(pts.slice(), false).stroke({ width: 2 * lw, color: lit ? edge : color, alpha: lit ? 0.9 : L.rimA * 0.6, cap: 'round', join: 'round' });
         }
         gl.poly(full).fill({ color, alpha: L.glowA });
@@ -205,5 +231,5 @@ export class Telegraphs {
     }
   }
 
-  destroy(): void { this.gfx.destroy(); }
+  destroy(): void { this.gfx.destroy(); this.edges.destroy(); }
 }

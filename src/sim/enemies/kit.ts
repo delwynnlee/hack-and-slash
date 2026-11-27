@@ -10,8 +10,11 @@
 import type { Vec2 } from '../../core/math';
 import { turnToward } from '../../core/math';
 import { setAnim } from '../actions';
+import { notifyGhostEvade } from '../combat';
 import { ENEMIES } from '../../content/enemies';
+import { dodgeGhost } from '../player/riposte';
 import { hasLineOfSight, steerToward } from '../physics';
+import { routeWaypoint } from './route';
 import { isStunned } from '../status';
 import type { DamageSpec, Entity, EnemyDef, WorldLike } from '../types';
 
@@ -89,6 +92,7 @@ export function moveSpeedOf(e: Entity): number {
 }
 
 const goalScratch: Vec2 = { x: 0, y: 0 };
+const routeScratch: Vec2 = { x: 0, y: 0 };
 
 /**
  * Walk toward (gx, gy) using wall/pillar-avoiding steering (physics.steerToward), re-evaluated every
@@ -111,7 +115,10 @@ export function moveToward(
     const gdx = (m.goalX ?? Infinity) - gx, gdy = (m.goalY ?? Infinity) - gy;
     if (!((m.steerAt ?? -Infinity) > w.time) || gdx * gdx + gdy * gdy > RESTEER_GOAL_SHIFT_SQ) {
       goalScratch.x = gx; goalScratch.y = gy;
-      const dir = steerToward(w, e, goalScratch);
+      // A wall between us and the goal: head for the farthest visible tile on the shortest tile path
+      // (route.ts) instead of sliding along the wall.
+      const via = routeWaypoint(w, e.pos, goalScratch, routeScratch);
+      const dir = steerToward(w, e, via ?? goalScratch);
       m.steerX = dir.x; m.steerY = dir.y;
       m.goalX = gx; m.goalY = gy;
       // Spread re-evaluations of a crowd over different steps.
@@ -192,6 +199,56 @@ export function locomotionAnim(w: WorldLike, e: Entity): void {
   if ((a === 'hit' || a === 'stagger' || a === 'rise') && w.time < e.vis.animStart + e.vis.animDur) return;
   const moving = e.vel.x * e.vel.x + e.vel.y * e.vel.y > MOVING_SPEED * MOVING_SPEED;
   setAnim(w, e, moving ? 'run' : 'idle');
+}
+
+/** A wave's last stand: at most this many enemies left (arrivals still due included). */
+export const LAST_STAND_MAX = 2;
+const standCache = new WeakMap<WorldLike, { time: number; value: boolean }>();
+
+/**
+ * Wave "last stand" (M1 polish 2): at most LAST_STAND_MAX enemies are left in the fight (enemies
+ * still due to arrive count, read from the director) and every one of them is a caster or a
+ * summoner. Casters and summoners then stop backing off / fleeing and press the attack, so no wave
+ * ends in a long chase. Evaluated once per step per world.
+ */
+export function inLastStand(w: WorldLike): boolean {
+  let c = standCache.get(w);
+  if (c && c.time === w.time) return c.value;
+  let n = 0, ok = true;
+  const ents = w.entities;
+  for (let i = 0; i < ents.length && ok; i++) {
+    const e = ents[i];
+    if (e.kind !== 'enemy' || !e.alive || e.remove) continue;
+    n++;
+    const b = defOf(e)?.behaviour;
+    if (n > LAST_STAND_MAX || (b !== 'caster' && b !== 'summoner')) ok = false;
+  }
+  const d = w.director;
+  const pending = d.phase === 'fighting' ? Math.max(0, d.enemiesRemainingInWave - d.enemiesAlive) : 0;
+  const value = ok && n > 0 && n + pending <= LAST_STAND_MAX;
+  if (!c) { c = { time: w.time, value }; standCache.set(w, c); } else { c.time = w.time; c.value = value; }
+  return value;
+}
+
+const ghost: Vec2 = { x: 0, y: 0 };
+
+/**
+ * Perfect-dodge check for a melee / area strike (Riposte, player/riposte.ts): if the player is not
+ * among `hits` but is rolling through Grave Step i-frames from a spot inside the strike's shape
+ * (`inside(p, bodyRadius)`), the strike was negated by those i-frames — report it to the evade hook
+ * (combat.notifyGhostEvade: no 'Evaded' text, nothing applied) so the Riposte rule sees it. Call after
+ * the strike dealt its real hits. Returns true when the ghost was inside the shape (the caller must
+ * not count the player as hit: the real body stays hittable after the i-frames).
+ */
+export function strikeDodgeGhost(
+  w: WorldLike, self: Entity, hits: readonly Entity[], spec: DamageSpec, inside: (p: Vec2, r: number) => boolean, dir?: Vec2 | null,
+): boolean {
+  const p = w.player();
+  if (!p || !p.alive || p.remove || p.team === self.team || hits.includes(p)) return false;
+  const g = dodgeGhost(w, p, ghost);
+  if (!g || !inside(g, p.radius)) return false;
+  notifyGhostEvade(w, self, p, spec, dir ?? null);
+  return true;
 }
 
 const specCache = new Map<string, DamageSpec>();

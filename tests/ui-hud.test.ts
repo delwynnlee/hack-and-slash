@@ -148,9 +148,12 @@ describe('waveView', () => {
     expect(waveView(d({ phase: 'intermission', wave: 9, countdown: 3 })).label).toBe('Final wave');
   });
 
-  it('victory and defeat use headlines', () => {
-    expect(waveView(d({ phase: 'victory', wave: 10 }))).toMatchObject({ headline: 'Victory', tone: 'victory' });
-    expect(waveView(d({ phase: 'defeat', wave: 7 }))).toMatchObject({ headline: 'Fallen', sub: 'On wave 7', tone: 'defeat' });
+  it('victory and defeat keep the count (the centre banner says the words)', () => {
+    expect(waveView(d({ phase: 'victory', wave: 10 }))).toMatchObject({ label: 'Wave', wave: 10, total: 10, headline: '', sub: 'All waves cleared', tone: 'victory' });
+    expect(waveView(d({ phase: 'defeat', wave: 7 }))).toMatchObject({ label: 'Wave', wave: 7, headline: '', sub: 'Fallen', tone: 'defeat' });
+    expect(waveView(d({ phase: 'defeat', wave: 0 }))).toMatchObject({ headline: 'Fallen', sub: 'Before the first wave', tone: 'defeat' });
+    // Never the banner's own words.
+    expect(waveView(d({ phase: 'victory', wave: 10 })).headline).not.toBe('Victory');
   });
 
   it('reuses the output object', () => {

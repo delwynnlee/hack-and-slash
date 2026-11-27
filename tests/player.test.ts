@@ -106,15 +106,17 @@ describe('createPlayer', () => {
     const w = makeWorld();
     const p = createPlayer(w, { x: 4, y: 4 }, 'risen');
     const s = p.stats!;
-    expect([s.get('weaponMin'), s.get('weaponMax'), s.get('maxLife'), s.get('armor')]).toEqual([28, 44, 420, 220]);
-    expect(s.get('attackSpeed')).toBeCloseTo(1.25, 9);
+    // Polish round 2 Risen row (docs/M1_COMBAT_SPEC.md revision log).
+    expect([s.get('weaponMin'), s.get('weaponMax'), s.get('maxLife'), s.get('armor')]).toEqual([20, 32, 160, 30]);
+    expect(s.get('attackSpeed')).toBeCloseTo(1.2, 9);
     expect(s.get('critChance')).toBeCloseTo(0.12, 9);
     expect(s.get('critMulti')).toBeCloseTo(1.8, 9);
     expect(s.get('cooldownRecovery')).toBeCloseTo(0.15, 9);
     expect(s.get('areaOfEffect')).toBeCloseTo(0.15, 9);
     expect(s.get('rageOnHit')).toBe(8);
-    expect(s.breakdown('attackSpeed').increased).toBeCloseTo(0.25, 9);
-    expect(p.health!.max).toBe(420);
+    expect(s.get('lifeOnHit')).toBe(5);
+    expect(s.breakdown('attackSpeed').increased).toBeCloseTo(0.2, 9);
+    expect(p.health!.max).toBe(160);
     expect(p.player!.level).toBe(15);
     expect(p.vis.equipment).toEqual({ weapon: 'risen_greatsword', helm: 'risen_helm', chest: 'risen_plate' });
   });

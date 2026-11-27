@@ -4,7 +4,7 @@
  * Runs every tier × bot × seed through the full 10-wave laboratory, then the controlled TTK, DPS,
  * survival (GAME_BALANCE.md §6) and sim-cost scenarios (TEST_PLAN.md §2.3), writes
  * docs/SIM_REPORT.md and prints a summary. Environment overrides:
- *   SIM_SEEDS=12        number of seeds per tier × bot (default 32; seeds are 1..N)
+ *   SIM_SEEDS=12        number of seeds per tier × bot (default 64 — at 32 one seed moves a win rate by 3 pp; seeds are 1..N)
  *   SIM_TIERS=hollow,risen
  *   SIM_BOTS=skilled
  *   SIM_TTK_TRIALS=160  seeded trials per TTK cell (default 160)
@@ -23,7 +23,7 @@ import type { DpsRow, TtkRow } from './report';
 import { BOTS, TIERS, TTK_CASES, measureDps, measureSimCost, measureSurvival, measureTtk, runLab } from './runner';
 import type { RunResult, TtkCase } from './runner';
 
-const seedCount = Math.max(1, Number(env.SIM_SEEDS ?? 32) | 0);
+const seedCount = Math.max(1, Number(env.SIM_SEEDS ?? 64) | 0);
 const tiers = (env.SIM_TIERS ? env.SIM_TIERS.split(',') : TIERS) as PowerTierId[];
 const bots = (env.SIM_BOTS ? env.SIM_BOTS.split(',') : BOTS) as BotName[];
 const out = env.SIM_OUT ?? 'docs/SIM_REPORT.md';

@@ -3,6 +3,7 @@
  *
  *  - Locomotion: vel × (action ? spec.moveMult : 1) × status moveSpeedFactor; zero while dead,
  *    staggered or stunned. External `push` (knockback, corpse fling) is added and decays at 10/s.
+ *    The player's locomotion slides around solid round props it drives into (≥ 80 % speed kept).
  *  - Collision: circle vs solid tiles (closest point on each tile AABB) and vs solid prop circles,
  *    sub-stepped whenever a step's displacement exceeds half the radius, so fast bodies (charges,
  *    knockback, 30 u/s) cannot tunnel through one-tile walls.
@@ -142,6 +143,64 @@ function moveWithCollision(map: MapData, e: Entity, dx: number, dy: number): boo
 
 // ───────────────────────────── integration ─────────────────────────────
 
+// ───────────────────────────── player prop slide ─────────────────────────────
+
+/** Contact tolerance (u) beyond this step's move within which a round prop redirects the player. */
+const SLIDE_CONTACT = 0.03;
+/** Speed kept while rounding a prop, as a fraction of the intended speed (at least). */
+export const PROP_SLIDE_MIN_SPEED = 0.8;
+/** Approaches closer than this to dead-centre (|tangent| / speed) use the remembered side. */
+const SLIDE_HEAD_ON = 0.05;
+const SLIDE_SIDE_KEY = 'physics.slideSide';
+const slide: Vec2 = { x: 0, y: 0 };
+
+/**
+ * Player locomotion only: when the intended move drives into a solid round prop (pillar, brazier,
+ * gravestone…) the into-the-prop component is turned along its surface, keeping at least
+ * PROP_SLIDE_MIN_SPEED of the speed, so pushing into a pillar off-centre (or even head-on) rounds it
+ * instead of stopping dead. Writes the new velocity to `slide`; false when nothing applies.
+ */
+function slideAroundProps(map: MapData, e: Entity, vx: number, vy: number, dt: number): boolean {
+  const speed = Math.hypot(vx, vy);
+  if (speed < 1e-6) return false;
+  const r = Math.max(0.05, e.radius);
+  const reach = speed * dt + SLIDE_CONTACT;
+  const props = map.props;
+  let best = -1, bestGap = Infinity;
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    if (!p.solid) continue;
+    const dx = e.pos.x - p.pos.x, dy = e.pos.y - p.pos.y;
+    const gap = Math.hypot(dx, dy) - r - p.radius;
+    if (gap > reach || gap >= bestGap) continue;
+    // Only props the move drives into.
+    if (dx * vx + dy * vy >= 0) continue;
+    best = i; bestGap = gap;
+  }
+  if (best < 0) return false;
+  const p = props[best];
+  let nx = e.pos.x - p.pos.x, ny = e.pos.y - p.pos.y;
+  const d = Math.hypot(nx, ny);
+  if (d < 1e-9) return false;
+  nx /= d; ny /= d;
+  const vn = vx * nx + vy * ny;
+  let tx = vx - vn * nx, ty = vy - vn * ny;
+  let tl = Math.hypot(tx, ty);
+  if (tl < SLIDE_HEAD_ON * speed) {
+    // (Nearly) dead-centre: keep rounding on the side chosen last time (default: by body id).
+    const stored = e.data[SLIDE_SIDE_KEY];
+    const side = stored === 1 || stored === -1 ? stored : e.id % 2 === 0 ? 1 : -1;
+    tx = -ny * side; ty = nx * side; tl = 1;
+  } else {
+    // Remember the side (sign of the tangent relative to the left-hand perpendicular of n).
+    e.data[SLIDE_SIDE_KEY] = tx * -ny + ty * nx >= 0 ? 1 : -1;
+  }
+  const keep = Math.max(PROP_SLIDE_MIN_SPEED * speed, Math.hypot(vx - vn * nx, vy - vn * ny));
+  slide.x = (tx / tl) * keep;
+  slide.y = (ty / tl) * keep;
+  return true;
+}
+
 /** Add an impulse (units/s) scaled by 1/mass; ignored during superArmor. */
 export function applyKnockback(e: Entity, dir: Vec2, strength: number): void {
   if (!(strength > 0)) return;
@@ -177,6 +236,7 @@ export function updatePhysics(w: WorldLike, dt: number): void {
     if (canLocomote(w, e)) {
       const f = (e.action ? e.action.spec.moveMult : 1) * moveSpeedFactor(e);
       vx = e.vel.x * f; vy = e.vel.y * f;
+      if (e.kind === 'player' && (vx !== 0 || vy !== 0) && slideAroundProps(map, e, vx, vy, dt)) { vx = slide.x; vy = slide.y; }
     }
     vx += e.push.x; vy += e.push.y;
     e.push.x *= decay; e.push.y *= decay;

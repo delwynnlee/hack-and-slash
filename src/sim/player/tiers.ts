@@ -23,22 +23,25 @@ export const POWER_TIERS: PowerTierDef[] = [
  * | Tier      | Weapon  | Life | Armor | AtkSpd | Crit | CritMulti | Other                                   |
  * |-----------|---------|------|-------|--------|------|-----------|-----------------------------------------|
  * | Hollow    | 9–15    | 120  | 20    | +0 %   | 5 %  | 1.5       | —                                       |
- * | Risen     | 28–44   | 420  | 220   | +25 %  | 12 % | 1.8       | CDR 15 %, area +15 %, rageOnHit 8       |
+ * | Risen     | 20–32   | 160  | 30    | +20 %  | 12 % | 1.8       | CDR 15 %, area +15 %, rageOnHit 8, lifeOnHit 5 |
  * | Ascendant | 80–125  | 1300 | 700   | +55 %  | 25 % | 2.4       | CDR 35 %, area +40 %, lifeOnHit 6, move +12 % |
  */
-const TIER_PACKAGES: Readonly<Record<PowerTierId, readonly Omit<StatModifier, 'source'>[]>> = {
+export const TIER_PACKAGES: Readonly<Record<PowerTierId, readonly Omit<StatModifier, 'source'>[]>> = {
   hollow: [],
+  // Polish round 2: Risen became a real fight (reactive bot loses 10–25 % per wave in waves 4–8):
+  // weapon 28–44 → 20–32, life 420 → 160, armour 220 → 30, attack speed +25 % → +20 %, lifeOnHit 5.
   risen: [
-    { stat: 'weaponMin', kind: 'flat', value: 19 },
-    { stat: 'weaponMax', kind: 'flat', value: 29 },
-    { stat: 'maxLife', kind: 'flat', value: 300 },
-    { stat: 'armor', kind: 'flat', value: 200 },
-    { stat: 'attackSpeed', kind: 'increased', value: 0.25 },
+    { stat: 'weaponMin', kind: 'flat', value: 11 },
+    { stat: 'weaponMax', kind: 'flat', value: 17 },
+    { stat: 'maxLife', kind: 'flat', value: 40 },
+    { stat: 'armor', kind: 'flat', value: 10 },
+    { stat: 'attackSpeed', kind: 'increased', value: 0.2 },
     { stat: 'critChance', kind: 'flat', value: 0.07 },
     { stat: 'critMulti', kind: 'flat', value: 0.3 },
     { stat: 'cooldownRecovery', kind: 'flat', value: 0.15 },
     { stat: 'areaOfEffect', kind: 'flat', value: 0.15 },
     { stat: 'rageOnHit', kind: 'flat', value: 2 },
+    { stat: 'lifeOnHit', kind: 'flat', value: 5 },
   ],
   ascendant: [
     { stat: 'weaponMin', kind: 'flat', value: 71 },

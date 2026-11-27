@@ -14,7 +14,7 @@ import { BASH_ID, CLEAVE_ID } from '../src/sim/enemies/behaviours/guardian';
 import { CHANNEL_ID } from '../src/sim/enemies/behaviours/summoner';
 import { CLAW_ID } from '../src/sim/enemies/behaviours/swarmer';
 import { ENEMIES } from '../src/content/enemies';
-import { createEnemy } from '../src/sim/enemies/factory';
+import { GRACE_KEY, createEnemy } from '../src/sim/enemies/factory';
 import { SUMMONER_KEY, clearShot } from '../src/sim/enemies/kit';
 import { tokenHolders } from '../src/sim/enemies/tokens';
 import { updatePhysics } from '../src/sim/physics';
@@ -85,6 +85,16 @@ function sturdyPlayer(w: World, x: number, y: number): Entity {
   return spawnPlayer(w, { pos: { x, y }, life: 100000, poise: 100000 });
 }
 
+/**
+ * A dormant Grave Knight far away (never acts): keeps a caster / summoner scenario out of the wave's
+ * "last stand" (≤ 2 enemies left, all casters / summoners), where they no longer back off or flee.
+ */
+function bystander(w: World, x: number, y: number): Entity {
+  const k = createEnemy(w, 'grave_knight', { x, y });
+  k.ai!.mem[GRACE_KEY] = Infinity;
+  return k;
+}
+
 describe('swarmer (husk)', () => {
   it('never lets more than 3 enemies wind up or strike in melee at once', () => {
     const w = makeWorld(24, 24, 7);
@@ -131,7 +141,7 @@ describe('swarmer (husk)', () => {
     const h = createEnemy(w, 'husk', { x: 11.3, y: 10 });
     const tgs = logTelegraphs(w);
     runUntil(w, () => !!h.action && h.action.spec.id === CLAW_ID, 4);
-    expect(tgs.at(-1)).toMatchObject({ ownerId: h.id, shape: 'cone', duration: 0.45, danger: 'normal' });
+    expect(tgs.at(-1)).toMatchObject({ ownerId: h.id, shape: 'cone', duration: 0.55, danger: 'normal' });
     // Step out of the cone during the wind-up: the claw whiffs.
     p.pos.x = 6;
     runFor(w, 0.8);
@@ -257,6 +267,7 @@ describe('caster (ash cultist)', () => {
   it('backs off when the player is closer than 4 u', () => {
     const w = makeWorld(30, 30, 3);
     const p = sturdyPlayer(w, 15, 15);
+    bystander(w, 2, 2);
     const c = createEnemy(w, 'ash_cultist', { x: 17, y: 15 });
     runFor(w, 2);
     expect(Math.hypot(c.pos.x - p.pos.x, c.pos.y - p.pos.y)).toBeGreaterThan(4);
@@ -287,18 +298,19 @@ describe('caster (ash cultist)', () => {
     expect(hasStatus(p, 'burn') || p.player!.stats.damageTaken >= 12).toBe(true);
   });
 
-  it('only casts with a clear line of fire (walls and pillars block)', () => {
+  it('only casts Ember Bolts with a clear line of fire (walls and pillars block)', () => {
     const w = makeWorld(30, 30, 8);
     const p = sturdyPlayer(w, 8, 15);
+    bystander(w, 2, 2);
     solidRect(w, 12, 10, 12, 20);
     const c = createEnemy(w, 'ash_cultist', { x: 16, y: 15 });
-    const casts: boolean[] = [];
+    const bolts: boolean[] = [];
     w.events.on('attackStarted', (ev) => {
-      if (ev.source === c) casts.push(clearShot(w, c.pos, p.pos));
+      if (ev.source === c && ev.actionId === BOLT_ID) bolts.push(clearShot(w, c.pos, p.pos));
     });
     runFor(w, 10);
-    expect(casts.length).toBeGreaterThan(0);
-    expect(casts.every(Boolean)).toBe(true);
+    expect(bolts.length).toBeGreaterThan(0);
+    expect(bolts.every(Boolean)).toBe(true);
   });
 
   it('Ash Ring: heavy circle under the player, erupts 1.2 s later where it was placed', () => {
@@ -317,7 +329,8 @@ describe('caster (ash cultist)', () => {
     let hitAt = -1;
     w.events.on('damageTaken', (ev) => { if (ev.target === p && hitAt < 0) hitAt = w.time; });
     runFor(w, 1.5);
-    expect(p.player!.stats.damageTaken).toBeCloseTo(18);
+    expect(p.player!.stats.damageTaken).toBeCloseTo(ENEMIES.ash_cultist.tuning.ringDamage);
+    expect(ENEMIES.ash_cultist.tuning.ringDamage).toBe(18);
     expect(hitAt - ring.start).toBeGreaterThanOrEqual(1.2 - 1e-6);
   });
 
@@ -502,6 +515,7 @@ describe('summoner (bone caller)', () => {
   it('flees when the player comes within 4 u and keeps behind its allies', () => {
     const w = makeWorld(30, 30, 4);
     const p = sturdyPlayer(w, 15, 15);
+    bystander(w, 2, 2);
     const b = createEnemy(w, 'bone_caller', { x: 17.5, y: 15 });
     step(w);
     b.ai!.cooldowns.summon = Infinity;
