@@ -13,7 +13,7 @@ Goal: fighting is enjoyable **without loot**. Hollow tier = careful fights again
 - Dodge i-frames honoured exactly; no enemy hit can land during them.
 
 ## Revenant (melee, Rage)
-Base (Hollow tier, Lv 1): maxLife 120, lifeRegen 1/s, armor 40, maxPoise 60, Rage max 100, weapon 9–15 (Rusted Greatsword), attackSpeed 1.0, critChance 0.05, critMulti 1.5, moveSpeed 5.0, dodgeCharges 2, dodgeRecharge 1.6 s/charge, rageOnHit 6.
+Base (Hollow tier, Lv 1): maxLife 120, lifeRegen 1/s, armor 20, maxPoise 60, Rage max 100, weapon 9–15 (Rusted Greatsword), attackSpeed 1.0, critChance 0.05, critMulti 1.5, moveSpeed 5.0, dodgeCharges 2, dodgeRecharge 1.6 s/charge, rageOnHit 6.
 - **Wrath (passive):** each 10 Rage = +2 % attack speed and +2 % damage (max +20 %/+20 %). Rage: +6 per hit landed (+2 per extra target, cap +12 per swing), +1 per 2 % max life lost; decays 8/s after 3 s without dealing/taking damage.
 
 **Primary — Grave Cleave** (hold-to-attack chains automatically)
@@ -41,15 +41,25 @@ Hold: spin; every 0.25 s (÷ attack speed) hits circle r 2.4 for ×0.55, 35 % ch
 **Power tiers (lab only, to feel the curve)**
 | Tier | Lv | Weapon | Life | Armor | AtkSpd | Crit | CritMulti | Other |
 |---|---|---|---|---|---|---|---|---|
-| Hollow | 1 | 9–15 | 120 | 40 | +0 % | 5 % | 1.5 | — |
+| Hollow | 1 | 9–15 | 120 | 20 | +0 % | 5 % | 1.5 | — |
 | Risen | 15 | 28–44 | 420 | 220 | +25 % | 12 % | 1.8 | CDR 15 %, area +15 %, rageOnHit 8 |
 | Ascendant | 40 | 80–125 | 1300 | 700 | +55 % | 25 % | 2.4 | CDR 35 %, area +40 %, lifeOnHit 6, move +12 % |
+
+## Core formulas (authoritative)
+- Attacker scaling per damage type: `amount × (1 + Σ increased pools) × Π(1 + more)`, pools = `damage` + `<type>Damage` + `meleeDamage` (tag melee) + `aoeDamage` (tag aoe) + `dotDamage` (tag dot) + `damageVsStaggered` (target staggered) + Wrath; status `enrage`/`weaken` multiply.
+- Crit: chance = critChance + spec.critBonus (DoTs never crit); multiplier = critMulti.
+- Armour (physical only): reduction = A / (A + 10 × rawPhysicalHit), capped 0.85 — big hits pierce armour.
+- Resistance: multiplier = 1 − (min(res, 0.75) − pen), res ≥ −1.
+- Frontal guard: −reduction (knight 80 %) when attacker is within the guard half-angle of the defender's facing, unless `ignoreGuard` or DoT; poise damage halved when guarded.
+- Taken multipliers: `damageTaken` stat × Vulnerable (+20 %) × Fortify (−20 %).
+- Poise: stagger × attacker staggerPower; at 0 → staggered 1.2 s (player 0.6 s), action interrupted unless superArmor; poise refills after 2.5 s without hits.
+- Knockback: impulse / mass, decays (rate 10/s); halved if blocked; ignored by superArmor.
 
 ## Enemies (fixed stats — not scaled to player)
 | Enemy | Role | Life | Armor | Speed | Poise | Key behaviour |
 |---|---|---|---|---|---|---|
 | **Husk** | swarmer | 34 | 5 | 2.4 ±15 % | 15 | Rises from ground. Surrounds (takes a ring slot). Claw lunge: wind-up 0.55 s (cone 1.4), 7 dmg, CD 1.6 s. |
-| **Grave Knight** | guardian | 160 | 60 | 1.9 | 90 | Frontal guard (half-angle 70°, −80 %) when not attacking. Slow turn (2.2 rad/s) → flank him. Shield Bash wind-up 0.5 s (cone 1.8) 10 dmg + knock. Overhead Cleave wind-up 1.0 s heavy line 3×1.2, 26 dmg; 0.9 s recovery with guard down. Stagger drops guard 2 s. |
+| **Grave Knight** | guardian | 120 | 30 | 1.9 | 90 | Frontal guard (half-angle 70°, −80 %) when not attacking. Slow turn (2.2 rad/s) → flank him. Shield Bash wind-up 0.5 s (cone 1.8) 10 dmg + knock. Overhead Cleave wind-up 1.0 s heavy line 3×1.2, 26 dmg; 0.9 s recovery with guard down. Stagger drops guard 2 s. |
 | **Ash Cultist** | caster | 55 | 10 (fire res 50 %) | 2.8 | 25 | Keeps 6–9 u away, strafes, backs off < 4 u. Ember Bolt: 0.7 s cast, projectile 9 u/s, 12 fire, burn 2 s. Ash Ring every ~8 s: circle r 1.8 under player, 1.2 s, 18 fire. |
 | **Gorehound** | charger | 80 | 20 | 3.6 | 40 | Circles at 5–7 u. Charge: wind-up 0.8 s line telegraph, 14 u/s up to 9 u, 18 dmg + knock 9. Hitting a wall/pillar stuns it 1.5 s. Bite 6 dmg in melee. |
 | **Bone Caller** | summoner | 70 | 8 | 2.2 | 20 | Stays behind allies, flees when approached. Every 7 s channels 1.2 s (telegraph circles) raising 2 husks (max 6 summoned alive). Staggering it cancels the channel. |

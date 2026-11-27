@@ -1,7 +1,7 @@
 // STUB — implemented by the combat-core workstream. Keep these exported signatures.
 import type { Vec2 } from '../core/math';
 import type { Entity, WorldLike } from './types';
-/** Integrate vel (× action moveMult × status factor) + push (decays), resolve circle-vs-tile/prop collision and entity separation (by mass). Updates facing toward motion when idle. Moves projectiles? No — projectiles move in projectiles.ts. */
+/** Integrate vel (× action moveMult × status factor) + push (decays), resolve circle-vs-tile/prop collision and entity separation (by mass). Does NOT change facing (controllers/AI own facing). Projectiles move in projectiles.ts, not here. */
 export function updatePhysics(_w: WorldLike, _dt: number): void { throw new Error('TODO'); }
 /** Add an impulse (units/s) scaled by 1/mass; ignored during superArmor. */
 export function applyKnockback(_e: Entity, _dir: Vec2, _strength: number): void { throw new Error('TODO'); }
