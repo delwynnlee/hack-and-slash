@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <title>Hollow Covenant — Renderer Preview</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #050405; overflow: hidden; }
+    #stage { position: fixed; inset: 0; }
+    #hud { position: fixed; left: 8px; top: 6px; font: 12px/1.35 Georgia, serif; color: #cfc4a8; text-shadow: 0 1px 2px #000; pointer-events: none; white-space: pre; opacity: 0.85; }
+  </style>
+</head>
+<body>
+  <div id="stage"></div>
+  <div id="hud"></div>
+  <script type="module" src="/src/render/preview/main.ts"></script>
+</body>
+</html>

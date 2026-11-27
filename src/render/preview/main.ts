@@ -1,0 +1,90 @@
+/**
+ * Renderer preview entry (dev only: open /render-preview.html).
+ *
+ * Query parameters:
+ *   scene=gallery|arena|anims   what to show (default arena)
+ *   anim=<AnimName>             gallery/anims: force one animation (loops)
+ *   u=<0..1>                    freeze the forced animation at this progress
+ *   face=<deg>                  world facing for gallery rigs (default 45 = toward camera); spin=1 rotates
+ *   rig=<RigId>                 anims scene: which rig
+ *   t=<seconds>                 deterministic: simulate t seconds, render once, then stop (screenshots)
+ *   aim=circle|line|cone [valid=0]  show an ability aim preview from the player
+ *   effects=low|medium|high, dpr=<n>, flashes=reduced
+ */
+import { DEFAULT_SETTINGS, type Settings } from '../../app/contracts';
+import { Renderer } from '../Renderer';
+import { buildScene } from './scenes';
+
+declare global {
+  interface Window { __hcPreview?: { ready: boolean; renderer: Renderer; stepTo(t: number): void } }
+}
+
+async function main(): Promise<void> {
+  const q = new URLSearchParams(location.search);
+  const settings: Settings = {
+    ...DEFAULT_SETTINGS,
+    effects: (q.get('effects') as Settings['effects']) ?? 'high',
+    maxPixelRatio: Number(q.get('dpr') ?? 2),
+    reducedFlashes: q.get('flashes') === 'reduced',
+  };
+  const stage = document.getElementById('stage') as HTMLElement;
+  const hud = document.getElementById('hud') as HTMLElement;
+  const renderer = new Renderer(stage, settings);
+  const t0 = performance.now();
+  await renderer.init();
+  const t1 = performance.now();
+  const scene = buildScene(q);
+  renderer.setWorld(scene.sim.world);
+  const bakeInfo = `init ${Math.round(t1 - t0)} ms · map bake ${Math.round(performance.now() - t1)} ms`;
+  console.info(`[preview] ${bakeInfo}`);
+  const aim = q.get('aim');
+  if (aim === 'circle' || aim === 'line' || aim === 'cone') {
+    const dir = { x: Math.SQRT1_2, y: -Math.SQRT1_2 };
+    const valid = q.get('valid') !== '0';
+    scene.tick = () => {
+      const pp = scene.sim.world.player();
+      if (!pp) return;
+      renderer.setAimPreview(aim === 'circle'
+        ? { shape: 'circle', origin: { ...pp.pos }, dir, length: 4.5, radius: 2.6, valid }
+        : aim === 'line' ? { shape: 'line', origin: { ...pp.pos }, dir, length: 8, radius: 0.9, valid } : { shape: 'cone', origin: { ...pp.pos }, dir, length: 2.3, radius: 2.2, valid });
+    };
+  }
+
+  const fixedT = q.get('t');
+  const pump = (realDt: number): void => {
+    const alpha = scene.sim.advance(realDt);
+    scene.tick?.(realDt);
+    renderer.handleFx(scene.sim.world.drainFx());
+    renderer.render(scene.sim.world, alpha, realDt);
+  };
+
+  const api = {
+    ready: false,
+    renderer,
+    stepTo(t: number): void {
+      while (scene.sim.world.time < t - 1e-6) pump(1 / 60);
+      pump(1 / 60);
+    },
+  };
+  window.__hcPreview = api;
+
+  if (fixedT !== null) {
+    api.stepTo(Number(fixedT));
+    api.ready = true;
+    hud.textContent = `${scene.title}\nt=${fixedT}s · ${bakeInfo}`;
+    return;
+  }
+  let last = performance.now();
+  const loop = (now: number): void => {
+    const dt = (now - last) / 1000;
+    last = now;
+    pump(dt);
+    const s = renderer.debugStats();
+    hud.textContent = `${scene.title}\n${s.fps ?? 0} fps · ${s.sprites} sprites · ${s.particles} particles\n${bakeInfo}`;
+    requestAnimationFrame(loop);
+  };
+  api.ready = true;
+  requestAnimationFrame(loop);
+}
+
+void main();

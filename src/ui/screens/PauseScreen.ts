@@ -1,0 +1,133 @@
+/**
+ * Pause menu: Resume, Restart run, Settings, How to Play, Quit to title, plus the Sandbox panel that
+ * summons any enemy defined in src/content/enemies.ts (read at runtime, so new definitions appear
+ * without UI changes) with an Elite toggle. Restart and Quit need a second press to confirm.
+ */
+import { ENEMIES } from '../../content/enemies';
+import type { EnemyBehaviour } from '../../sim/types';
+import { button, h, ornamentRule, uid } from '../dom';
+import { makeArmed, type ArmedButton } from '../widgets/armed';
+import { Switch } from '../widgets/Switch';
+import { Screen } from './Screen';
+import '../styles/pause.css';
+
+export interface PauseActions {
+  resume(): void;
+  restart(): void;
+  settings(): void;
+  howTo(): void;
+  quit(): void;
+  spawn(defId: string, elite: boolean): void;
+}
+
+const ROLE_NAMES: Readonly<Record<EnemyBehaviour, string>> = {
+  swarmer: 'Swarmer',
+  guardian: 'Guardian',
+  caster: 'Caster',
+  charger: 'Charger',
+  summoner: 'Summoner',
+  dummy: 'Target practice',
+};
+
+function prettyId(id: string): string {
+  return id.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export class PauseScreen extends Screen {
+  private readonly resumeBtn: HTMLButtonElement;
+  private readonly armed: ArmedButton[] = [];
+  private readonly grid: HTMLElement;
+  private readonly log: HTMLElement;
+  private readonly elite: Switch;
+  private enemyKey = '';
+  private summoned = 0;
+
+  constructor(private readonly actions: PauseActions) {
+    super('pause', 'Paused');
+    this.el.classList.add('hc-scrim');
+
+    this.resumeBtn = button('hc-btn hc-btn--primary', 'Resume', () => this.actions.resume());
+    const restart = h('button', { type: 'button', class: 'hc-btn' });
+    const quit = h('button', { type: 'button', class: 'hc-btn' });
+    this.armed.push(makeArmed(restart, 'Restart run', 'Confirm restart', () => this.actions.restart()));
+    this.armed.push(makeArmed(quit, 'Quit to title', 'Confirm quit', () => this.actions.quit()));
+
+    const menu = h('div', { class: 'hc-panel hc-grain hc-pause__menu' }, [
+      h('h2', { class: 'hc-h2 hc-pause__title', id: this.titleId, text: 'Paused' }),
+      ornamentRule('hc-pause__rule'),
+      h('div', { class: 'hc-stack' }, [
+        this.resumeBtn,
+        restart,
+        button('hc-btn', 'Settings', () => this.actions.settings()),
+        button('hc-btn', 'How to Play', () => this.actions.howTo()),
+        quit,
+      ]),
+    ]);
+
+    const eliteLabel = uid('hc-elite');
+    this.elite = new Switch(eliteLabel, () => undefined, 'hc-sandbox__switch');
+    this.grid = h('div', { class: 'hc-sandbox__grid' });
+    this.log = h('p', { class: 'hc-sandbox__log', role: 'status', 'aria-live': 'polite' });
+    const sandbox = h('div', { class: 'hc-panel hc-grain hc-pause__sandbox' }, [
+      h('div', { class: 'hc-sandbox__head' }, [
+        h('span', { class: 'hc-eyebrow', text: 'Sandbox' }),
+        h('h3', { class: 'hc-h3', text: 'Summon a foe' }),
+        h('p', { class: 'hc-note', text: 'It rises beside you when you resume.' }),
+      ]),
+      this.grid,
+      h('div', { class: 'hc-sandbox__elite' }, [
+        h('div', { class: 'hc-sandbox__elite-text' }, [
+          h('span', { class: 'hc-sandbox__elite-label', id: eliteLabel, text: 'Elite' }),
+          h('span', { class: 'hc-note', text: '+150% life, +30% damage, one modifier' }),
+        ]),
+        this.elite.el,
+      ]),
+      this.log,
+    ]);
+
+    this.el.appendChild(h('div', { class: 'hc-pause' }, [menu, sandbox]));
+    this.refreshEnemies();
+  }
+
+  /** Rebuild the enemy buttons if the content set changed (definitions are read at runtime). */
+  refreshEnemies(): void {
+    const ids = Object.keys(ENEMIES);
+    const key = ids.join('|');
+    if (key === this.enemyKey && this.grid.childElementCount > 0) return;
+    this.enemyKey = key;
+    this.grid.replaceChildren();
+    if (ids.length === 0) {
+      this.grid.appendChild(h('p', { class: 'hc-note hc-sandbox__empty', text: 'No enemy definitions are loaded in this build.' }));
+      return;
+    }
+    for (const id of ids) {
+      const def = ENEMIES[id];
+      const name = def?.name || prettyId(id);
+      const role = def ? ROLE_NAMES[def.behaviour] ?? prettyId(def.behaviour) : '';
+      const b = button('hc-btn hc-sandbox__foe', '', () => this.summon(id, name), { 'data-enemy': id });
+      b.replaceChildren(h('span', { class: 'hc-sandbox__name', text: name }), role ? h('span', { class: 'hc-sandbox__role', text: role }) : '');
+      this.grid.appendChild(b);
+    }
+  }
+
+  initialFocus(): HTMLElement | null { return this.resumeBtn; }
+
+  back(): void { this.actions.resume(); }
+
+  protected override onOpen(): void {
+    this.refreshEnemies();
+    this.summoned = 0;
+    this.log.textContent = '';
+  }
+
+  protected override onClose(): void {
+    for (const a of this.armed) a.disarm();
+  }
+
+  private summon(id: string, name: string): void {
+    const elite = this.elite.checked;
+    this.actions.spawn(id, elite);
+    this.summoned++;
+    this.log.textContent = `${elite ? 'Elite ' : ''}${name} summoned${this.summoned > 1 ? ` (${this.summoned} this pause)` : ''}.`;
+  }
+}

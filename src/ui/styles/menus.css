@@ -1,0 +1,338 @@
+/*
+ * Shared menu styling: screens, weathered stone panels with thin gold rules, buttons, headings,
+ * ornaments and the CSS-gradient grain. Screen-specific layouts live in their own files.
+ */
+
+.hc-ui {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  font-family: var(--hc-serif);
+  color: var(--hc-bone);
+}
+
+/* ───────── screens ───────── */
+
+.hc-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--hc-edge-top) var(--hc-edge-right) var(--hc-edge-bottom) var(--hc-edge-left);
+  overflow: hidden;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  outline: none;
+  touch-action: manipulation;
+  transition: opacity var(--hc-dur) ease-in, visibility 0s linear var(--hc-dur);
+}
+
+.hc-screen.is-open {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity var(--hc-dur) var(--hc-ease-out), visibility 0s linear 0s;
+}
+
+.hc-screen > * {
+  transform: translateY(6px);
+  transition: transform var(--hc-dur-slow) var(--hc-ease-out);
+}
+
+.hc-screen.is-open > * {
+  transform: none;
+}
+
+/* Scrims for screens shown over the running game. */
+.hc-scrim {
+  background:
+    radial-gradient(120% 100% at 50% 45%, rgba(8, 6, 5, 0.6) 0%, rgba(4, 3, 3, 0.9) 100%),
+    rgba(6, 5, 4, 0.35);
+}
+
+/* ───────── grain (CSS gradients only, no images) ─────────
+   The element must be positioned (screens are absolute, panels relative). */
+
+.hc-grain {
+  isolation: isolate;
+}
+
+.hc-grain::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0.9;
+  background-image:
+    repeating-radial-gradient(circle at 17% 23%, rgba(255, 244, 220, 0.028) 0 0.6px, rgba(0, 0, 0, 0) 1px 2.3px),
+    repeating-radial-gradient(circle at 73% 61%, rgba(0, 0, 0, 0.2) 0 0.7px, rgba(0, 0, 0, 0) 1.1px 3.1px),
+    repeating-radial-gradient(circle at 41% 87%, rgba(255, 244, 220, 0.02) 0 0.5px, rgba(0, 0, 0, 0) 0.9px 1.9px),
+    repeating-linear-gradient(97deg, rgba(0, 0, 0, 0.06) 0 1px, rgba(0, 0, 0, 0) 1px 7px),
+    radial-gradient(140% 90% at 20% 0%, rgba(255, 236, 200, 0.05), rgba(0, 0, 0, 0) 60%),
+    radial-gradient(120% 100% at 100% 100%, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0) 60%);
+}
+
+/* ───────── panels ───────── */
+
+.hc-panel {
+  position: relative;
+  isolation: isolate;
+  background:
+    linear-gradient(180deg, rgba(38, 33, 28, 0.96) 0%, rgba(24, 21, 18, 0.97) 38%, rgba(15, 13, 11, 0.98) 100%);
+  border: 1px solid rgba(184, 145, 58, 0.5);
+  border-radius: 3px;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.85),
+    inset 0 0 0 3px rgba(11, 10, 9, 0.75),
+    inset 0 0 0 4px rgba(184, 145, 58, 0.16),
+    inset 0 1px 24px rgba(0, 0, 0, 0.55),
+    0 22px 60px rgba(0, 0, 0, 0.75);
+}
+
+/* Corner brackets: eight thin gold strokes drawn with gradients. */
+.hc-panel::before {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  z-index: 1;
+  pointer-events: none;
+  --c: rgba(227, 196, 124, 0.75);
+  --l: 16px;
+  background:
+    linear-gradient(var(--c), var(--c)) top left / var(--l) 1px no-repeat,
+    linear-gradient(var(--c), var(--c)) top left / 1px var(--l) no-repeat,
+    linear-gradient(var(--c), var(--c)) top right / var(--l) 1px no-repeat,
+    linear-gradient(var(--c), var(--c)) top right / 1px var(--l) no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom left / var(--l) 1px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom left / 1px var(--l) no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom right / var(--l) 1px no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom right / 1px var(--l) no-repeat;
+}
+
+.hc-panel.hc-grain::after {
+  z-index: 0;
+}
+
+.hc-panel > * {
+  position: relative;
+  z-index: 2;
+}
+
+/* ───────── type ───────── */
+
+.hc-eyebrow {
+  font: 600 13px/1.2 var(--hc-serif);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--hc-gold);
+}
+
+.hc-h2 {
+  font: 600 var(--hc-fs-h2) / 1.1 var(--hc-serif);
+  font-variant-caps: small-caps;
+  letter-spacing: 0.14em;
+  color: var(--hc-bone);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+}
+
+.hc-h3 {
+  font: 600 var(--hc-fs-h3) / 1.15 var(--hc-serif);
+  font-variant-caps: small-caps;
+  letter-spacing: 0.1em;
+  color: var(--hc-bone);
+}
+
+.hc-lead {
+  font: italic 400 var(--hc-fs-body) / 1.4 var(--hc-serif);
+  color: var(--hc-bone-dim);
+}
+
+.hc-note {
+  font: 400 var(--hc-fs-small) / 1.35 var(--hc-serif);
+  color: var(--hc-bone-dim);
+}
+
+/* ornamental rule with a centre lozenge */
+.hc-rule {
+  position: relative;
+  height: 1px;
+  margin: 10px auto;
+  width: 100%;
+  background: linear-gradient(90deg, rgba(184, 145, 58, 0), var(--hc-gold) 22%, var(--hc-gold) 78%, rgba(184, 145, 58, 0));
+}
+
+.hc-rule__gem {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  background: var(--hc-gold-hi);
+  box-shadow: 0 0 0 2px var(--hc-stone-lo), 0 0 0 3px rgba(184, 145, 58, 0.55);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+/* ───────── buttons ───────── */
+
+.hc-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 20px;
+  margin: 0;
+  border: 1px solid rgba(184, 145, 58, 0.42);
+  border-radius: 2px;
+  background: linear-gradient(180deg, #27221d 0%, #1a1613 55%, #131110 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 238, 205, 0.07), inset 0 -1px 0 rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.55);
+  color: var(--hc-bone);
+  font: 600 16px/1 var(--hc-serif);
+  font-variant-caps: small-caps;
+  letter-spacing: 0.12em;
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color var(--hc-dur-fast), color var(--hc-dur-fast), background var(--hc-dur-fast), transform 80ms;
+}
+
+@media (hover: hover) {
+  .hc-btn:hover {
+    border-color: rgba(227, 196, 124, 0.85);
+    color: #fff4df;
+  }
+}
+
+.hc-btn:active {
+  transform: translateY(1px);
+  background: linear-gradient(180deg, #171411 0%, #110f0d 100%);
+}
+
+.hc-btn[disabled] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.hc-btn--primary {
+  min-height: 52px;
+  padding: 0 28px;
+  border-color: rgba(227, 196, 124, 0.85);
+  background:
+    radial-gradient(120% 140% at 50% 0%, rgba(255, 180, 140, 0.16), rgba(0, 0, 0, 0) 55%),
+    linear-gradient(180deg, #9a2420 0%, #6e1416 52%, #420b0c 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 210, 180, 0.22),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.35),
+    0 0 0 1px rgba(0, 0, 0, 0.85),
+    0 4px 16px rgba(0, 0, 0, 0.6),
+    0 0 22px rgba(138, 28, 28, 0.35);
+  color: #fbefdc;
+  font-size: 18px;
+  letter-spacing: 0.14em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+@media (hover: hover) {
+  .hc-btn--primary:hover {
+    background:
+      radial-gradient(120% 140% at 50% 0%, rgba(255, 190, 150, 0.24), rgba(0, 0, 0, 0) 55%),
+      linear-gradient(180deg, #ad2a24 0%, #7c1718 52%, #4a0c0d 100%);
+  }
+}
+
+.hc-btn--primary:active {
+  background: linear-gradient(180deg, #5e1213 0%, #3a0a0b 100%);
+}
+
+.hc-btn--ghost {
+  min-height: 44px;
+  padding: 0 12px;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  color: var(--hc-bone-dim);
+  font-size: 15px;
+}
+
+@media (hover: hover) {
+  .hc-btn--ghost:hover {
+    border-color: transparent;
+    color: var(--hc-gold-hi);
+  }
+}
+
+.hc-btn--ghost:active {
+  background: rgba(184, 145, 58, 0.08);
+}
+
+.hc-btn--armed {
+  border-color: var(--hc-crimson-hi);
+  color: #ffd9cf;
+  background: linear-gradient(180deg, #3b1210 0%, #250a09 100%);
+}
+
+.hc-btn__chev {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.hc-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hc-stack > .hc-btn {
+  width: 100%;
+}
+
+/* keyboard / gamepad focus on menu controls */
+.hc-ui :focus-visible {
+  outline: 2px solid var(--hc-gold-hi);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px rgba(227, 196, 124, 0.16);
+}
+
+/* Screens receive programmatic focus (so Tab starts inside them) but never show a ring. */
+.hc-ui .hc-screen:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.hc-ui .hc-btn--primary:focus-visible {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 210, 180, 0.22),
+    0 0 0 6px rgba(227, 196, 124, 0.18),
+    0 0 26px rgba(194, 58, 46, 0.45);
+}
+
+.hc-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid rgba(184, 145, 58, 0.5);
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #2a241e, #17130f);
+  font: 600 13px/1 var(--hc-serif);
+  letter-spacing: 0.04em;
+  color: var(--hc-bone);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hc-screen > * {
+    transform: none;
+  }
+}

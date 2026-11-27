@@ -1,0 +1,120 @@
+/* How to Play: one control scheme at a time (two-column list) and three survival rules. */
+
+.hc-howto {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 820px);
+  max-height: 100%;
+  padding: 8px 16px 14px;
+}
+
+.hc-howto__head {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(184, 145, 58, 0.3);
+}
+
+.hc-howto__head .hc-back {
+  justify-self: start;
+}
+
+.hc-howto__scheme {
+  justify-self: end;
+}
+
+.hc-howto__scheme .hc-seg {
+  grid-auto-columns: minmax(0, auto);
+}
+
+.hc-howto__scheme .hc-seg__opt {
+  min-height: 42px;
+  padding: 0 11px;
+  font-size: 14px;
+}
+
+.hc-howto__body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  padding: 12px 4px 0 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(184, 145, 58, 0.4) transparent;
+}
+
+.hc-howto__list {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 28px;
+  row-gap: 12px;
+}
+
+.hc-howto__list[hidden] {
+  display: none;
+}
+
+.hc-howto__item {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: baseline;
+}
+
+.hc-howto__item dt {
+  font: 600 13px/1.4 var(--hc-serif);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--hc-gold);
+}
+
+.hc-howto__item dd {
+  margin: 0;
+  font: 400 15px/1.4 var(--hc-serif);
+  color: var(--hc-bone);
+}
+
+.hc-howto__item .hc-kbd {
+  height: 22px;
+  min-width: 24px;
+  vertical-align: 1px;
+}
+
+.hc-howto__tips {
+  margin: 14px 0 0;
+  padding: 12px 0 0;
+  list-style: none;
+  border-top: 1px solid rgba(184, 145, 58, 0.25);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.hc-howto__tips li {
+  font: italic 400 15px/1.35 var(--hc-serif);
+  color: var(--hc-bone-dim);
+}
+
+.hc-howto__tips b {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--hc-bone);
+}
+
+@media (max-width: 720px) {
+  .hc-howto__list {
+    column-gap: 16px;
+  }
+
+  .hc-howto__item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hc-howto__tips {
+    gap: 12px;
+  }
+}

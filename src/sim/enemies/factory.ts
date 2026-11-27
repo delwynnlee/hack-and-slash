@@ -1,5 +1,142 @@
-// STUB — implemented by the enemies workstream.
+/**
+ * Enemy factory: builds a fully initialised enemy (or training dummy) from its definition in
+ * src/content/enemies.ts and spawns it into the world.
+ *
+ *  - Stats: life, armour, resistances, move speed (husks get ±15 % individual variance), poise;
+ *    enemies never crit (critChance 0).
+ *  - Elites: +150 % life, +30 % damage ('elite' damage-pool modifier), +20 % speed, tint, larger
+ *    scale, name prefix, ×3 xp and one modifier (Ironclad / Frenzied) rolled with world.rng.
+ *  - Spawn presentation: 'rise' plays the 0.9 s rise animation (rooted, no attacks, super armour,
+ *    0.6 s of invulnerability) and emits a 'spawn' fx; 'portal'/'summon' emit only the fx.
+ *    Every new enemy also waits a short spawn grace before its first decision.
+ */
 import type { Vec2 } from '../../core/math';
-import type { Entity, WorldLike } from '../types';
-export interface EnemySpawnOptions { elite?: boolean; /** multiplier on life & damage for endless waves */ scale?: number }
-export function createEnemy(_w: WorldLike, _defId: string, _pos: Vec2, _opts?: EnemySpawnOptions): Entity { throw new Error('TODO'); }
+import { ENEMIES } from '../../content/enemies';
+import type { SwarmerTuning } from '../../content/enemies';
+import { startAction } from '../actions';
+import { Stats } from '../stats';
+import type { ActionSpec, Entity, EntityId, StatId, WorldLike } from '../types';
+import { makeEntity } from '../world';
+import { ELITE_MODIFIERS, ELITE_SCALE, ELITE_XP_MULT, applyElite, applyScale, rollEliteModifier } from './elites';
+import type { EliteModifierId } from './elites';
+import { ensureEnemyHooks } from './hooks';
+import { ELITE_MODIFIER_KEY, SUMMONER_KEY, tuningOf } from './kit';
+
+export type SpawnStyle = 'rise' | 'portal' | 'summon' | 'none';
+
+export interface EnemySpawnOptions {
+  elite?: boolean;
+  /** multiplier on life & damage for endless waves */
+  scale?: number;
+  /** Force an elite modifier instead of rolling one with world.rng. */
+  modifier?: EliteModifierId;
+  /** Replaces the base name (e.g. 'Vigil Captain'); elites still get their modifier prefix. */
+  title?: string;
+  /** Visual scale multiplier on top of the elite scale. */
+  visScale?: number;
+  /** Spawn presentation (default 'none'). */
+  spawnStyle?: SpawnStyle;
+  /** Bone Caller that raised this enemy (counts toward its summon cap). */
+  summonerId?: EntityId;
+  /** Initial facing in radians (default: toward the player, else a random heading). */
+  facing?: number;
+  /** Seconds before the first decision (default 0.5; a rise adds its own duration). */
+  grace?: number;
+  /** Emit an 'announce' fx for elites (default true). */
+  announce?: boolean;
+}
+
+export const RISE_ACTION_ID = 'enemy.rise';
+export const RISE_SECONDS = 0.9;
+export const RISE_INVULNERABLE_SECONDS = 0.6;
+export const DEFAULT_SPAWN_GRACE = 0.5;
+/** ai.mem key: world.time before which a fresh enemy makes no decisions. */
+export const GRACE_KEY = 'graceUntil';
+
+const RISE_SPEC: ActionSpec = {
+  id: RISE_ACTION_ID, anim: 'rise', duration: RISE_SECONDS, speedStat: null, moveMult: 0, turnRate: 0, cancelAfter: 1, superArmor: true,
+};
+
+/**
+ * Create an enemy from its definition id and spawn it into the world at `pos`. Returns the spawned
+ * entity. Throws on an unknown id (a content error, not a runtime condition).
+ */
+export function createEnemy(w: WorldLike, defId: string, pos: Vec2, opts?: EnemySpawnOptions): Entity {
+  const def = ENEMIES[defId];
+  if (!def) throw new Error(`createEnemy: unknown enemy definition '${defId}'`);
+  const o = opts ?? {};
+  ensureEnemyHooks(w);
+
+  const isDummy = def.behaviour === 'dummy';
+  const elite = !!o.elite && !isDummy;
+  let moveSpeed = def.moveSpeed;
+  if (def.behaviour === 'swarmer') {
+    const v = tuningOf<SwarmerTuning>(def).speedVariance;
+    if (v > 0) moveSpeed *= 1 + w.rng.range(-v, v);
+  }
+  const base: Partial<Record<StatId, number>> = {
+    maxLife: def.maxLife, armor: def.armor, moveSpeed, maxPoise: def.maxPoise, critChance: 0,
+  };
+  for (const k of Object.keys(def.resists) as (keyof typeof def.resists)[]) base[k] = def.resists[k];
+  const stats = new Stats(base);
+
+  let modifier: EliteModifierId | null = null;
+  if (elite) {
+    modifier = o.modifier ?? rollEliteModifier(w.rng);
+    applyElite(stats, modifier);
+  }
+  if (o.scale !== undefined) applyScale(stats, o.scale);
+
+  const maxLife = stats.get('maxLife');
+  const maxPoise = stats.get('maxPoise');
+  const baseName = o.title ?? def.name;
+  const player = w.player();
+  const facing = o.facing
+    ?? (player && player.alive ? Math.atan2(player.pos.y - pos.y, player.pos.x - pos.x) : w.rng.range(-Math.PI, Math.PI));
+  const rise = o.spawnStyle === 'rise' && !isDummy;
+  const grace = (o.grace ?? DEFAULT_SPAWN_GRACE) + (rise ? RISE_SECONDS : 0);
+
+  const e = makeEntity(w, {
+    kind: isDummy ? 'dummy' : 'enemy',
+    team: 'enemy',
+    name: modifier ? `${ELITE_MODIFIERS[modifier].name} ${baseName}` : baseName,
+    pos,
+    facing,
+    radius: def.radius,
+    mass: def.mass,
+    solid: true,
+    stats,
+    health: { hp: maxLife, max: maxLife, barrier: 0, lastDamagedAt: -Infinity },
+    poise: Number.isFinite(maxPoise) && maxPoise > 0
+      ? { current: maxPoise, max: maxPoise, staggeredUntil: 0, lastHitAt: -Infinity }
+      : undefined,
+    guard: def.guard ? { ...def.guard } : undefined,
+    xp: def.xp * (elite ? ELITE_XP_MULT : 1),
+    ai: {
+      defId: def.id, state: 'idle', stateT: 0, targetId: null, nextThinkAt: w.time,
+      cooldowns: {}, home: { x: pos.x, y: pos.y }, mem: { [GRACE_KEY]: w.time + grace },
+    },
+    vis: {
+      rig: def.rig, anim: 'idle', animStart: w.time, animDur: 1, hitFlash: 0,
+      tint: modifier ? ELITE_MODIFIERS[modifier].tint : null,
+      scale: (elite ? ELITE_SCALE : 1) * (o.visScale ?? 1),
+      elite, equipment: {},
+    },
+  });
+  if (modifier) e.data[ELITE_MODIFIER_KEY] = modifier;
+  if (o.summonerId !== undefined) e.data[SUMMONER_KEY] = o.summonerId;
+  w.spawn(e);
+
+  const at = { x: e.pos.x, y: e.pos.y };
+  if (rise) {
+    startAction(w, e, RISE_SPEC, { force: true, speed: 1 });
+    e.invulnerableUntil = Math.max(e.invulnerableUntil, w.time + RISE_INVULNERABLE_SECONDS);
+    w.emitFx({ type: 'spawn', entityId: e.id, pos: at, style: 'rise' });
+  } else if (o.spawnStyle === 'portal' || o.spawnStyle === 'summon') {
+    w.emitFx({ type: 'spawn', entityId: e.id, pos: at, style: o.spawnStyle });
+  }
+  if (modifier && o.announce !== false) {
+    w.emitFx({ type: 'announce', text: e.name, sub: ELITE_MODIFIERS[modifier].description, style: 'elite' });
+  }
+  return e;
+}

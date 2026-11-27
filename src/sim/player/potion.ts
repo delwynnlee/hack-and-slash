@@ -1,0 +1,90 @@
+/**
+ * Ichor Flask: 3 charges, heals 40 % of max life (× (1 + potionEffect)) — half instantly, the rest
+ * over 1.2 s in 6 ticks — during a 0.35 s 'drink' action at moveMult 0.6. The charge and the instant
+ * heal are committed when the drink starts; dodging out of it (allowed from 50 %) keeps both.
+ * Drinking at full life is refused so a charge is never wasted.
+ *
+ * Kills refill charges: husk 0.12, other enemies 0.25, elites 1.0 of a charge.
+ */
+import { canStartAction, startAction } from '../actions';
+import { heal } from '../combat';
+import type { ActionSpec, Entity, PlayerState, WorldLike } from '../types';
+import {
+  POTION_DRINK_MOVE_MULT, POTION_DRINK_SECONDS, POTION_HEAL_FRACTION, POTION_HOT_SECONDS, POTION_HOT_TICKS, POTION_INSTANT_SHARE,
+  POTION_REFILL_DEFAULT, POTION_REFILL_ELITE, POTION_REFILL_HUSK,
+} from './constants';
+import { runtimeOf } from './runtime';
+import type { PressOutcome } from './runtime';
+
+export const DRINK_SPEC: ActionSpec = {
+  id: 'revenant.drink',
+  anim: 'drink',
+  duration: POTION_DRINK_SECONDS,
+  speedStat: null,
+  moveMult: POTION_DRINK_MOVE_MULT,
+  turnRate: 8,
+  cancelAfter: 1,
+  dodgeCancelAfter: 0.5,
+};
+
+/** Total life restored by one flask. */
+export function potionHealAmount(e: Entity): number {
+  const max = e.health ? e.health.max : 0;
+  const effect = e.stats ? e.stats.get('potionEffect') : 0;
+  return max * POTION_HEAL_FRACTION * Math.max(0, 1 + effect);
+}
+
+/** Drink a flask if possible. */
+export function drinkPotion(w: WorldLike, e: Entity): PressOutcome {
+  const st = e.player, h = e.health;
+  if (!st || !h || !e.alive) return 'rejected';
+  if (st.potionCharges < 1 || h.hp >= h.max - 1e-6) return 'rejected';
+  if (!canStartAction(e, false, w.time)) return 'blocked';
+  if (!startAction(w, e, DRINK_SPEC)) return 'blocked';
+
+  st.potionCharges -= 1;
+  st.stats.potionsUsed += 1;
+  const total = potionHealAmount(e);
+  heal(w, e, total * POTION_INSTANT_SHARE);
+  const rt = runtimeOf(e);
+  // A second flask during the heal-over-time folds the unhealed remainder into the new one.
+  const rest = total * (1 - POTION_INSTANT_SHARE) + rt.hotTicks * rt.hotPerTick;
+  rt.hotTicks = POTION_HOT_TICKS;
+  rt.hotPerTick = rest / POTION_HOT_TICKS;
+  rt.hotTimer = POTION_HOT_SECONDS / POTION_HOT_TICKS;
+  w.emitFx({ type: 'sfx', id: 'potion', pos: { x: e.pos.x, y: e.pos.y } });
+  return 'done';
+}
+
+/** Apply pending heal-over-time ticks. */
+export function tickPotion(w: WorldLike, e: Entity, dt: number): void {
+  const rt = runtimeOf(e);
+  if (rt.hotTicks <= 0) return;
+  rt.hotTimer -= dt;
+  const interval = POTION_HOT_SECONDS / POTION_HOT_TICKS;
+  while (rt.hotTimer <= 1e-9 && rt.hotTicks > 0) {
+    rt.hotTicks -= 1;
+    rt.hotTimer += interval;
+    heal(w, e, rt.hotPerTick);
+  }
+  if (rt.hotTicks <= 0) { rt.hotTicks = 0; rt.hotPerTick = 0; rt.hotTimer = 0; }
+}
+
+/** Fraction of a flask charge refilled by killing `victim`. */
+export function potionRefillFor(victim: Entity): number {
+  if (victim.vis.elite) return POTION_REFILL_ELITE;
+  const def = victim.ai ? victim.ai.defId : victim.vis.rig;
+  return def === 'husk' ? POTION_REFILL_HUSK : POTION_REFILL_DEFAULT;
+}
+
+/** Add refill progress; whole charges are granted up to potionMax (progress is dropped when full). */
+export function addPotionFill(st: PlayerState, amount: number): void {
+  if (!(amount > 0)) return;
+  if (st.potionCharges >= st.potionMax) { st.potionFill = 0; return; }
+  st.potionFill += amount;
+  while (st.potionFill >= 1 - 1e-9 && st.potionCharges < st.potionMax) {
+    st.potionFill = Math.max(0, st.potionFill - 1);
+    st.potionCharges += 1;
+  }
+  if (st.potionCharges >= st.potionMax) st.potionFill = 0;
+}

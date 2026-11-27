@@ -1,0 +1,132 @@
+/**
+ * Settings screen: every Settings field (see settings/fields.ts), grouped into four tabs (Audio,
+ * Combat, Controls, Display) with large sliders, switches and segmented controls. Every change is
+ * reported immediately through `change` (applied live by the shell; persisted by the UiManager).
+ */
+import type { Settings } from '../../app/contracts';
+import { button, h, uid } from '../dom';
+import { choiceIndex, SETTINGS_GROUPS, type ChoiceField, type SettingsField } from '../settings/fields';
+import { makeArmed, type ArmedButton } from '../widgets/armed';
+import { Segmented } from '../widgets/Segmented';
+import { Slider } from '../widgets/Slider';
+import { Switch } from '../widgets/Switch';
+import { Screen } from './Screen';
+import '../styles/settings.css';
+
+export interface SettingsActions {
+  /** A field changed; `commit` is false while a slider is still being dragged. */
+  change(patch: Partial<Settings>, commit: boolean): void;
+  restoreDefaults(): void;
+  back(): void;
+}
+
+type Binding = (s: Settings) => void;
+
+export class SettingsScreen extends Screen {
+  private readonly tabs: HTMLButtonElement[] = [];
+  private readonly panels: HTMLElement[] = [];
+  private readonly bindings: Binding[] = [];
+  private readonly reset: ArmedButton;
+  private readonly backBtn: HTMLButtonElement;
+  private active = 0;
+
+  constructor(private readonly actions: SettingsActions, initial: Settings) {
+    super('settings', 'Settings');
+    this.el.classList.add('hc-scrim');
+
+    this.backBtn = button('hc-btn hc-btn--ghost hc-back', '', () => this.actions.back(), { 'aria-label': 'Back' });
+    this.backBtn.innerHTML = '<svg class="hc-btn__chev" viewBox="0 0 14 14" aria-hidden="true"><path d="M9 2 L4 7 L9 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back</span>';
+    const resetBtn = h('button', { type: 'button', class: 'hc-btn hc-btn--ghost hc-settings__reset' });
+    this.reset = makeArmed(resetBtn, 'Restore defaults', 'Confirm restore', () => this.actions.restoreDefaults());
+
+    const head = h('header', { class: 'hc-settings__head' }, [
+      this.backBtn,
+      h('h2', { class: 'hc-h2', id: this.titleId, text: 'Settings' }),
+      resetBtn,
+    ]);
+
+    const tablist = h('div', { class: 'hc-tabs', role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': 'Settings sections' });
+    const panelsEl = h('div', { class: 'hc-settings__panels' });
+    SETTINGS_GROUPS.forEach((group, i) => {
+      const tabId = uid('hc-tab');
+      const panelId = uid('hc-panel');
+      const tab = button('hc-tab', group.label, () => this.selectTab(i, false), {
+        role: 'tab', id: tabId, 'aria-controls': panelId, 'aria-selected': 'false',
+      });
+      // Automatic activation: focusing a tab (arrow keys, gamepad) shows its panel.
+      tab.addEventListener('focus', () => { if (this.active !== i) this.selectTab(i, false); });
+      const panel = h('div', { class: 'hc-settings__panel', role: 'tabpanel', id: panelId, 'aria-labelledby': tabId, hidden: true });
+      for (const field of group.fields) panel.appendChild(this.row(field));
+      tablist.appendChild(tab);
+      panelsEl.appendChild(panel);
+      this.tabs.push(tab);
+      this.panels.push(panel);
+    });
+
+    const panelEl = h('div', { class: 'hc-panel hc-grain hc-settings' }, [head, h('div', { class: 'hc-settings__body' }, [tablist, panelsEl])]);
+    this.el.appendChild(panelEl);
+    this.selectTab(0, false);
+    this.sync(initial);
+  }
+
+  /** Reflect `s` in every control (no callbacks fire). */
+  sync(s: Settings): void {
+    for (const bind of this.bindings) bind(s);
+  }
+
+  initialFocus(): HTMLElement | null { return this.tabs[this.active] ?? this.backBtn; }
+
+  back(): void { this.actions.back(); }
+
+  protected override onClose(): void {
+    this.reset.disarm();
+  }
+
+  private selectTab(i: number, focus: boolean): void {
+    this.active = i;
+    this.tabs.forEach((t, j) => {
+      const on = i === j;
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.classList.toggle('is-on', on);
+      t.tabIndex = on ? 0 : -1;
+      this.panels[j].hidden = !on;
+    });
+    this.panels[i].scrollTop = 0;
+    if (focus) this.tabs[i].focus({ preventScroll: true });
+  }
+
+  private row(field: SettingsField): HTMLElement {
+    const labelId = uid('hc-lbl');
+    const text = h('div', { class: 'hc-row__text' }, [
+      h('span', { class: 'hc-row__label', id: labelId, text: field.label }),
+      field.hint ? h('span', { class: 'hc-row__hint', text: field.hint }) : null,
+    ]);
+    let control: HTMLElement;
+    switch (field.kind) {
+      case 'slider': {
+        const slider = new Slider({
+          min: field.min, max: field.max, step: field.step, labelledBy: labelId, format: field.format,
+          onInput: (v) => this.actions.change({ [field.key]: v } as Partial<Settings>, false),
+          onCommit: (v) => this.actions.change({ [field.key]: v } as Partial<Settings>, true),
+        });
+        this.bindings.push((s) => slider.set(s[field.key]));
+        control = slider.el;
+        break;
+      }
+      case 'toggle': {
+        const sw = new Switch(labelId, (on) => this.actions.change({ [field.key]: on } as Partial<Settings>, true));
+        this.bindings.push((s) => sw.set(s[field.key]));
+        control = sw.el;
+        break;
+      }
+      case 'choice': {
+        const f: ChoiceField = field;
+        const seg = new Segmented(labelId, f.options, (v) => this.actions.change({ [f.key]: v } as Partial<Settings>, true));
+        this.bindings.push((s) => seg.select(choiceIndex(f, s[f.key])));
+        control = seg.el;
+        break;
+      }
+    }
+    return h('div', { class: `hc-row hc-row--${field.kind}` }, [text, h('div', { class: 'hc-row__control' }, [control])]);
+  }
+}

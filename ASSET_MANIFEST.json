@@ -1,0 +1,392 @@
+{
+  "budget": {
+    "proposedUSD": 10,
+    "approvedUSD": 0,
+    "spentUSD": 0,
+    "accountBalanceNote": "OpenRouter account showed $10 total credits with $2.37 already used before this project (≈ $7.63 available) on 2026-11-27"
+  },
+  "generationLog": [],
+  "assets": [
+    {
+      "id": "rig.revenant",
+      "family": "rigs",
+      "status": "procedural-placeholder",
+      "description": "Player cut-out rig: 13 painted parts with front/back views, 3 equipment variants per slot (chest rags|risen|ascendant, helm hood|risen|ascendant, weapon rusted|risen|ascendant)",
+      "source": [
+        "src/render/art/revenant.ts",
+        "src/render/rig/specs.ts",
+        "src/render/rig/humanoid.ts"
+      ],
+      "runtimeKeys": [
+        "rev.cloak.*",
+        "rev.torso.*",
+        "rev.hips.*",
+        "rev.thigh.*",
+        "rev.shin.*",
+        "rev.uarm.*",
+        "rev.farm.*",
+        "rev.head.*",
+        "rev.weapon.*"
+      ],
+      "license": "original procedural code, project-owned",
+      "targetSpec": "ART_DIRECTION.md §5, §7",
+      "notes": "Equipment layering contract: EquipmentVisuals weapon/helm/chest; gloves/boots layers need contract fields (M3)."
+    },
+    {
+      "id": "rig.husk",
+      "family": "rigs",
+      "status": "procedural-placeholder",
+      "description": "Husk swarmer humanoid rig (hunched, long arms)",
+      "source": [
+        "src/render/art/husk.ts",
+        "src/render/rig/specs.ts"
+      ],
+      "runtimeKeys": [
+        "husk.torso.*",
+        "husk.hips.*",
+        "husk.head.*",
+        "husk.thigh",
+        "husk.shin",
+        "husk.uarm",
+        "husk.farm"
+      ],
+      "license": "original procedural code, project-owned",
+      "targetSpec": "ART_DIRECTION.md §5, §7"
+    },
+    {
+      "id": "rig.grave_knight",
+      "family": "rigs",
+      "status": "procedural-placeholder",
+      "description": "Grave Knight humanoid rig with cape, weapon and plate-oriented shield",
+      "source": [
+        "src/render/art/knight.ts",
+        "src/render/rig/specs.ts"
+      ],
+      "runtimeKeys": [
+        "knight.cape.*",
+        "knight.torso.*",
+        "knight.hips.*",
+        "knight.head.*",
+        "knight.shield.*",
+        "knight.thigh",
+        "knight.shin",
+        "knight.uarm",
+        "knight.farm",
+        "knight.weapon"
+      ],
+      "license": "original procedural code, project-owned",
+      "targetSpec": "ART_DIRECTION.md §5, §7"
+    },
+    {
+      "id": "rig.ash_cultist",
+      "family": "rigs",
+      "status": "procedural-placeholder",
+      "description": "Ash Cultist robed rig with casting-hand glow points",
+      "source": [
+        "src/render/art/robed.ts",
+        "src/render/rig/specs.ts"
+      ],
+      "runtimeKeys": [
+        "cult.torso.*",
+        "cult.skirt.*",
+        "cult.head.*",
+        "cult.uarm",
+        "cult.farm"
+      ],
+      "license": "original procedural code, project-owned",
+      "targetSpec": "ART_DIRECTION.md §5, §7"
+    },
+    {
+      "id": "rig.bone_caller",
+      "family": "rigs",
+      "status": "procedural-placeholder",
+      "description": "Bone Caller robed summoner rig with necro glow",
+      "source": [
+        "src/render/art/robed.ts",
+        "src/render/rig/specs.ts"
+      ],
+      "runtimeKeys": [
+        "caller.torso.*",
+        "caller.skirt.*",
+        "caller.head.*",
+        "caller.uarm",
+        "caller.farm",
+        "caller.staff"
+      ],
+      "license": "original procedural code, project-owned",
+      "targetSpec": "ART_DIRECTION.md §5, §7"
+    },
+    {
+      "id": "rig.gorehound",
+      "family": "rigs",
+      "status": "procedural-placeholder",
+      "description": "Gorehound quadruped rig with side-profile and open-maw head variants",
+      "source": [
+        "src/render/art/beasts.ts",
+        "src/render/rig/quadruped.ts"
+      ],
+      "runtimeKeys": [
+        "hound.head.f",
+        "hound.head.fo",
+        "hound.head.b",
+        "hound.head.s",
+        "hound.head.so",
+        "hound.chest",
+        "hound.ribs",
+        "hound.rump",
+        "hound.tail",
+        "hound.fleg.u",
+        "hound.fleg.l",
+        "hound.hleg.u",
+        "hound.hleg.l"
+      ],
+      "license": "original procedural code, project-owned",
+      "targetSpec": "ART_DIRECTION.md §5, §7"
+    },
+    {
+      "id": "rig.dummy",
+      "family": "rigs",
+      "status": "procedural-placeholder",
+      "description": "Training dummy (straw and wood)",
+      "source": [
+        "src/render/art/beasts.ts",
+        "src/render/rig/specs.ts"
+      ],
+      "runtimeKeys": [
+        "dummy.post",
+        "dummy.bar",
+        "dummy.body",
+        "dummy.head"
+      ],
+      "license": "original procedural code, project-owned",
+      "targetSpec": "ART_DIRECTION.md §5"
+    },
+    {
+      "id": "props.crypt",
+      "family": "props",
+      "status": "procedural-placeholder",
+      "description": "Ashen crypt props: pillar (whole/broken), brazier (flame anchor 0,-27 pt), gravestones, rubble, candle clusters, sarcophagus, statue, banners",
+      "source": [
+        "src/render/art/props.ts"
+      ],
+      "runtimeKeys": [
+        "prop.pillar.0",
+        "prop.pillar.1",
+        "prop.brazier",
+        "prop.gravestone.*",
+        "prop.rubble.*",
+        "prop.candles.*",
+        "prop.sarcophagus",
+        "prop.statue",
+        "prop.banner.*"
+      ],
+      "license": "original procedural code, project-owned",
+      "targetSpec": "ART_DIRECTION.md §10"
+    },
+    {
+      "id": "floor.ashen_crypt",
+      "family": "floor",
+      "status": "procedural-placeholder",
+      "description": "Floor tiles (128x64 px diamonds), slate variants, decals (moss, blood, ash, pebbles, crack), scattered bones, AO and cliff edge strips, ritual circle",
+      "source": [
+        "src/render/art/floor.ts",
+        "src/render/map/MapView.ts"
+      ],
+      "runtimeKeys": [
+        "floor.tile.*",
+        "floor.slate.*",
+        "floor.decal.*",
+        "floor.bones.*",
+        "floor.ao.*",
+        "floor.cliff.*",
+        "floor.ritual"
+      ],
+      "license": "original procedural code, project-owned",
+      "targetSpec": "ART_DIRECTION.md §10"
+    },
+    {
+      "id": "floor.walls",
+      "family": "floor",
+      "status": "procedural-placeholder",
+      "description": "Wall blocks: full height 1.6 u and short 0.42 u variants",
+      "source": [
+        "src/render/art/walls.ts"
+      ],
+      "runtimeKeys": [
+        "wall.full.*",
+        "wall.short.*"
+      ],
+      "license": "original procedural code, project-owned",
+      "targetSpec": "ART_DIRECTION.md §10"
+    },
+    {
+      "id": "fx.atlas",
+      "family": "effects",
+      "status": "procedural-placeholder",
+      "description": "FX atlas page: particles (dot, glow, light, ember, spark, streak, smoke, dust, drop, clod, flake, mote, shard), decals (ring, shock, crack, scorch, crackline, hole, rune, shadow), markers (target, chevron), projectiles (orb, blade), flames",
+      "source": [
+        "src/render/art/fx.ts",
+        "src/render/fx/*"
+      ],
+      "runtimeKeys": [
+        "fx.dot",
+        "fx.glow",
+        "fx.light",
+        "fx.ember",
+        "fx.spark",
+        "fx.streak",
+        "fx.smoke0",
+        "fx.smoke1",
+        "fx.dust",
+        "fx.drop",
+        "fx.clod",
+        "fx.flake",
+        "fx.ring",
+        "fx.shock",
+        "fx.crack0",
+        "fx.crack1",
+        "fx.scorch",
+        "fx.flame0",
+        "fx.flame1",
+        "fx.rune",
+        "fx.hole",
+        "fx.shadow",
+        "fx.target",
+        "fx.chevron",
+        "fx.shard",
+        "fx.orb",
+        "fx.blade",
+        "fx.mote",
+        "fx.crackline",
+        "fx.white"
+      ],
+      "license": "original procedural code, project-owned",
+      "targetSpec": "ART_DIRECTION.md §11"
+    },
+    {
+      "id": "fx.screen",
+      "family": "effects",
+      "status": "procedural-placeholder",
+      "description": "Swing-trail ribbon, fog bank and vignette textures; darkness light map",
+      "source": [
+        "src/render/art/fx.ts",
+        "src/render/lighting/*",
+        "src/render/fx/Atmosphere.ts"
+      ],
+      "runtimeKeys": [
+        "trail",
+        "fog",
+        "vignette"
+      ],
+      "license": "original procedural code, project-owned",
+      "targetSpec": "ART_DIRECTION.md §3, §11"
+    },
+    {
+      "id": "audio.sfx",
+      "family": "audio",
+      "status": "procedural-placeholder",
+      "description": "Procedural WebAudio SFX bank covering every SfxId plus internal hit layers (melee, impacts, abilities, enemies, deaths, UI cues)",
+      "source": [
+        "src/audio/synth/catalog.ts",
+        "src/audio/synth/recipes/*",
+        "src/audio/synth/layers/*"
+      ],
+      "runtimeKeys": [
+        "swing_light",
+        "swing_heavy",
+        "hit_flesh",
+        "hit_bone",
+        "hit_armor",
+        "hit_block",
+        "crit",
+        "slam",
+        "leap_launch",
+        "leap_land",
+        "spin",
+        "fissure",
+        "shout",
+        "rage_full",
+        "dodge",
+        "potion",
+        "player_hurt",
+        "low_life",
+        "stagger",
+        "enemy_windup",
+        "enemy_charge",
+        "enemy_attack",
+        "fire_cast",
+        "fire_impact",
+        "bone_raise",
+        "death_husk",
+        "death_bone",
+        "death_heavy",
+        "death_beast",
+        "death_cultist",
+        "wave_start",
+        "wave_clear",
+        "defeat",
+        "ui_click",
+        "ui_back",
+        "ui_open",
+        "layer_heavy",
+        "layer_crit"
+      ],
+      "license": "original procedural code, project-owned",
+      "targetSpec": "MASTER_DESIGN.md §5 (region soundscapes)"
+    },
+    {
+      "id": "audio.ambience",
+      "family": "audio",
+      "status": "procedural-placeholder",
+      "description": "Procedural ambience loops: wind, drone, crackle, drum, bell toll",
+      "source": [
+        "src/audio/ambience/*"
+      ],
+      "runtimeKeys": [
+        "amb_wind",
+        "amb_drone",
+        "amb_crackle",
+        "amb_drum",
+        "amb_bell"
+      ],
+      "license": "original procedural code, project-owned",
+      "targetSpec": "MASTER_DESIGN.md §5"
+    },
+    {
+      "id": "audio.haptics",
+      "family": "audio",
+      "status": "procedural-placeholder",
+      "description": "Haptic patterns (light, medium, heavy) with rate limiting",
+      "source": [
+        "src/audio/haptics/*",
+        "src/audio/Haptics.ts"
+      ],
+      "runtimeKeys": [
+        "light",
+        "medium",
+        "heavy"
+      ],
+      "license": "original procedural code, project-owned",
+      "targetSpec": "TEST_PLAN.md §3.2",
+      "notes": "iOS web vibration support is limited; verify on device."
+    },
+    {
+      "id": "ui.icons.pwa",
+      "family": "ui",
+      "status": "procedural-placeholder",
+      "description": "PWA home-screen icons (192, 512) generated by script",
+      "source": [
+        "scripts/make-icons.py",
+        "public/icons/*",
+        "public/manifest.webmanifest"
+      ],
+      "runtimeKeys": [
+        "icon-192.png",
+        "icon-512.png"
+      ],
+      "license": "original procedural code, project-owned",
+      "targetSpec": "ART_DIRECTION.md §1",
+      "notes": "Replace with final key art in M7."
+    }
+  ]
+}

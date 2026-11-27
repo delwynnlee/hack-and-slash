@@ -1,0 +1,139 @@
+/* Pause menu: command column on the left, sandbox summoning panel on the right. */
+
+.hc-pause {
+  display: grid;
+  grid-template-columns: minmax(230px, 280px) minmax(0, 380px);
+  align-items: stretch;
+  gap: 18px;
+  max-height: 100%;
+}
+
+.hc-pause__menu {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 18px 16px;
+}
+
+.hc-pause__title {
+  text-align: center;
+  font-size: 24px;
+  letter-spacing: 0.2em;
+  padding-left: 0.2em;
+}
+
+.hc-pause__rule {
+  width: 76%;
+  margin: 9px auto 14px;
+}
+
+.hc-pause__menu .hc-btn--primary {
+  min-height: 50px;
+}
+
+.hc-pause__sandbox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 14px 16px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.hc-sandbox__head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.hc-sandbox__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.hc-sandbox__foe {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  min-height: 48px;
+  padding: 6px 12px;
+  text-align: left;
+  font-variant-caps: normal;
+  letter-spacing: 0.02em;
+  white-space: normal;
+}
+
+.hc-sandbox__name {
+  font: 600 15px/1.1 var(--hc-serif);
+  color: var(--hc-bone);
+}
+
+.hc-sandbox__role {
+  font: italic 400 13px/1.1 var(--hc-serif);
+  color: var(--hc-bone-dim);
+}
+
+.hc-sandbox__empty {
+  grid-column: 1 / -1;
+  padding: 10px 0;
+}
+
+.hc-sandbox__elite {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(184, 145, 58, 0.18);
+}
+
+.hc-sandbox__elite-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hc-sandbox__elite-label {
+  font: 600 16px/1.1 var(--hc-serif);
+  font-variant-caps: small-caps;
+  letter-spacing: 0.08em;
+  color: #f0d79a;
+}
+
+.hc-sandbox__log {
+  min-height: 18px;
+  font: italic 400 13px/1.3 var(--hc-serif);
+  color: var(--hc-gold-hi);
+}
+
+@media (max-width: 700px) {
+  .hc-pause {
+    grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
+    gap: 12px;
+  }
+}
+
+@media (max-height: 360px) {
+  .hc-pause__menu {
+    padding: 10px 14px 12px;
+  }
+
+  .hc-pause__rule {
+    margin: 6px auto 10px;
+  }
+
+  .hc-pause__menu .hc-stack {
+    gap: 6px;
+  }
+
+  .hc-pause__menu .hc-btn {
+    min-height: 42px;
+  }
+
+  .hc-pause__menu .hc-btn--primary {
+    min-height: 46px;
+  }
+}

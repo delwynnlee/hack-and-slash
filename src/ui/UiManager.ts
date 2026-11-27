@@ -1,0 +1,355 @@
+/**
+ * UiManager — the DOM menu shell and HUD owner.
+ *
+ * Wiring (app shell):
+ *   const ui = new UiManager(document.getElementById('ui')!, document.getElementById('hud')!, loadSettings(), callbacks);
+ *   ui.setRecords(loadRecords());  ui.showTitle();
+ *   each frame in a run: ui.hud.update(world, dt); ui.hud.handleFx(fx); ui.hud.setFps(fps);
+ *   pause button / Esc: ui.showPause();   run over: ui.showResults(summary);   input.setEnabled(!ui.isMenuOpen()).
+ *
+ * Screens: Title, Pause (with the enemy sandbox), Settings, How to Play and Results, one open at a
+ * time; plus the portrait "turn your iPhone" overlay and the iOS install hint. The manager switches
+ * its own screens before invoking a callback (Resume hides the menus, then calls onResume), so the
+ * shell only drives the game. Settings changes are validated, persisted (debounced) and reported via
+ * onSettingsChanged; slider drags are coalesced to one report per animation frame.
+ *
+ * Input: every menu control is a real <button> / <input>; arrow keys and gamepads move focus
+ * spatially, Escape / B go back (MenuNavigator). The first user-activating input anywhere calls
+ * onFirstGesture once (FirstGesture; on touch that is the finger lift, see gesture.ts).
+ */
+import type { Settings } from '../app/contracts';
+import { DEFAULT_SETTINGS } from '../app/contracts';
+import { requestPersistentStorage } from '../persist/persistentStorage';
+import type { LabRecords } from '../persist/records';
+import { saveSettings } from '../persist/settings';
+import { sanitizeSettings, settingsEqual } from '../persist/settingsSchema';
+import type { PowerTierId } from '../sim/types';
+import { h } from './dom';
+import { FirstGesture } from './gesture';
+import { Hud } from './Hud';
+import { MenuNavigator } from './nav/MenuNavigator';
+import { InstallHint } from './overlays/InstallHint';
+import { RotateOverlay } from './overlays/RotateOverlay';
+import { HowToScreen } from './screens/HowToScreen';
+import { PauseScreen } from './screens/PauseScreen';
+import { ResultsScreen } from './screens/ResultsScreen';
+import type { Screen, ScreenId } from './screens/Screen';
+import { SettingsScreen } from './screens/SettingsScreen';
+import { TitleScreen } from './screens/TitleScreen';
+import type { RunSummary, UiCallbacks } from './types';
+
+export type { RunSummary, UiCallbacks } from './types';
+export type { LabRecords } from '../persist/records';
+
+/** Debounce for persisting slider drags (toggles and releases save at once). */
+const SAVE_DEBOUNCE_MS = 400;
+const BOOT_FADE_MS = 450;
+
+export class UiManager {
+  readonly hud: Hud;
+  private readonly el: HTMLElement;
+  private readonly win: Window;
+  private readonly doc: Document;
+  private readonly title: TitleScreen;
+  private readonly pause: PauseScreen;
+  private readonly settingsScreen: SettingsScreen;
+  private readonly howTo: HowToScreen;
+  private readonly results: ResultsScreen;
+  private readonly screens: Record<ScreenId, Screen>;
+  private readonly rotate: RotateOverlay;
+  private readonly installHint: InstallHint;
+  private readonly nav: MenuNavigator;
+  private readonly gesture: FirstGesture;
+  private current: Screen | null = null;
+  private returnFromSettings: ScreenId = 'title';
+  private returnFromHowTo: ScreenId = 'title';
+  private value: Settings;
+  private records: LabRecords | null = null;
+  private keyboardMode = false;
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private notifyRaf = 0;
+  private persistRequested = false;
+  private bootDismissed = false;
+
+  private readonly onPointerDown = (): void => {
+    this.keyboardMode = false;
+  };
+
+  private readonly onHidden = (): void => {
+    if (this.doc.visibilityState === 'hidden') this.flushSave();
+  };
+
+  constructor(root: HTMLElement, hudRoot: HTMLElement, settings: Settings, private readonly callbacks: UiCallbacks) {
+    this.doc = root.ownerDocument;
+    this.win = this.doc.defaultView ?? window;
+    this.value = sanitizeSettings(settings);
+    this.hud = new Hud(hudRoot, this.value);
+    this.hud.setVisible(false);
+
+    this.title = new TitleScreen({
+      enter: (tier) => this.start(tier),
+      settings: () => this.openSettings('title'),
+      howTo: () => this.openHowTo('title'),
+      tierChanged: (tier) => this.change({ lastTier: tier }, true),
+    }, this.value.lastTier);
+    this.pause = new PauseScreen({
+      resume: () => this.resume(),
+      restart: () => this.restart(),
+      settings: () => this.openSettings('pause'),
+      howTo: () => this.openHowTo('pause'),
+      quit: () => this.quit(),
+      spawn: (id, elite) => this.callbacks.onSpawn(id, elite),
+    });
+    this.settingsScreen = new SettingsScreen({
+      change: (patch, commit) => this.change(patch, commit),
+      restoreDefaults: () => this.restoreDefaults(),
+      back: () => this.open(this.screens[this.returnFromSettings]),
+    }, this.value);
+    this.howTo = new HowToScreen({ back: () => this.open(this.screens[this.returnFromHowTo]) }, this.win);
+    this.results = new ResultsScreen({
+      retry: (tier) => this.start(tier),
+      changeTier: () => {
+        this.leaveRun();
+        this.title.focusTiers();
+      },
+      title: () => this.leaveRun(),
+    });
+    this.screens = { title: this.title, pause: this.pause, settings: this.settingsScreen, howto: this.howTo, results: this.results };
+
+    this.installHint = new InstallHint(this.win);
+    this.title.footer.appendChild(this.installHint.el);
+    this.rotate = new RotateOverlay(this.win, (visible) => this.callbacks.onRotateOverlay?.(visible));
+
+    this.el = h('div', { class: 'hc-ui' }, [
+      this.title.el, this.pause.el, this.settingsScreen.el, this.howTo.el, this.results.el, this.rotate.el,
+    ]);
+    root.appendChild(this.el);
+
+    this.nav = new MenuNavigator(this.win, this.doc, {
+      activeRoot: () => this.current?.el ?? null,
+      back: () => this.current?.back(),
+      resume: () => { if (this.current === this.pause) this.resume(); },
+      keyboardUsed: () => this.keyboardUsed(),
+    });
+    this.gesture = new FirstGesture(this.win, () => this.callbacks.onFirstGesture());
+    this.win.addEventListener('pointerdown', this.onPointerDown, true);
+    this.doc.addEventListener('visibilitychange', this.onHidden);
+    this.win.addEventListener('pagehide', this.flushSave);
+  }
+
+  // ───────── public API ─────────
+
+  showTitle(): void {
+    this.hud.setVisible(false);
+    this.open(this.title);
+  }
+
+  showPause(): void {
+    this.hud.setVisible(true);
+    this.open(this.pause);
+  }
+
+  hideMenus(): void {
+    this.open(null);
+    this.hud.setVisible(true);
+  }
+
+  showResults(summary: RunSummary): void {
+    this.hud.setVisible(false);
+    this.results.show(summary, this.records);
+    this.open(this.results);
+  }
+
+  isMenuOpen(): boolean {
+    return this.current !== null;
+  }
+
+  setRecords(records: LabRecords): void {
+    this.records = records;
+    this.title.setRecords(records);
+  }
+
+  /** Current (validated) settings. */
+  get settings(): Settings {
+    return this.value;
+  }
+
+  /** Apply settings changed outside the menus (no callback, no save). */
+  setSettings(s: Settings): void {
+    this.value = sanitizeSettings(s);
+    this.settingsScreen.sync(this.value);
+    this.title.selectTier(this.value.lastTier, false);
+    this.hud.setSettings(this.value);
+  }
+
+  /** Whether the portrait overlay is covering the game. */
+  get rotateOverlayVisible(): boolean {
+    return this.rotate.visible;
+  }
+
+  destroy(): void {
+    this.flushSave();
+    if (this.notifyRaf) this.win.cancelAnimationFrame(this.notifyRaf);
+    this.nav.destroy();
+    this.gesture.dispose();
+    this.rotate.destroy();
+    this.win.removeEventListener('pointerdown', this.onPointerDown, true);
+    this.doc.removeEventListener('visibilitychange', this.onHidden);
+    this.win.removeEventListener('pagehide', this.flushSave);
+    this.el.remove();
+    this.hud.destroy();
+  }
+
+  // ───────── navigation ─────────
+
+  private open(next: Screen | null): void {
+    this.dismissBoot();
+    const prev = this.current;
+    if (prev === next) {
+      if (next) this.focusScreen(next);
+      return;
+    }
+    if (prev) {
+      const active = this.doc.activeElement as HTMLElement | null;
+      if (active && prev.el.contains(active)) active.blur();
+      prev.setOpen(false);
+    }
+    this.current = next;
+    if (next) {
+      next.setOpen(true);
+      this.focusScreen(next);
+    }
+    this.nav.setActive(next !== null);
+  }
+
+  private focusScreen(s: Screen): void {
+    const target = this.keyboardMode ? s.initialFocus() : null;
+    (target ?? s.el).focus({ preventScroll: true });
+  }
+
+  /** Keyboard / gamepad input arrived: focus the screen's primary control if focus is not on a control yet. */
+  private keyboardUsed(): boolean {
+    this.keyboardMode = true;
+    const cur = this.current;
+    const active = this.doc.activeElement;
+    if (!cur || (active !== cur.el && cur.el.contains(active))) return false;
+    const target = cur.initialFocus();
+    if (!target) return false;
+    target.focus({ preventScroll: true });
+    return true;
+  }
+
+  private openSettings(from: ScreenId): void {
+    this.returnFromSettings = from;
+    this.settingsScreen.sync(this.value);
+    this.open(this.settingsScreen);
+  }
+
+  private openHowTo(from: ScreenId): void {
+    this.returnFromHowTo = from;
+    this.open(this.howTo);
+  }
+
+  private start(tier: PowerTierId): void {
+    if (tier !== this.value.lastTier) this.change({ lastTier: tier }, true);
+    if (!this.persistRequested) {
+      this.persistRequested = true;
+      void requestPersistentStorage();
+    }
+    this.hud.reset();
+    this.hideMenus();
+    this.callbacks.onStart(tier);
+  }
+
+  private resume(): void {
+    this.hideMenus();
+    this.callbacks.onResume();
+  }
+
+  private restart(): void {
+    this.hud.reset();
+    this.hideMenus();
+    this.callbacks.onRestart();
+  }
+
+  private quit(): void {
+    this.leaveRun();
+  }
+
+  /** Abandon the run (pause Quit, results Title / Change tier) and show the title. */
+  private leaveRun(): void {
+    this.callbacks.onQuit();
+    this.hud.reset();
+    this.showTitle();
+  }
+
+  private dismissBoot(): void {
+    if (this.bootDismissed) return;
+    this.bootDismissed = true;
+    const boot = this.doc.getElementById('boot');
+    if (!boot) return;
+    boot.classList.add('is-leaving');
+    this.win.setTimeout(() => boot.remove(), BOOT_FADE_MS);
+  }
+
+  // ───────── settings ─────────
+
+  private change(patch: Partial<Settings>, commit: boolean): void {
+    const next = sanitizeSettings({ ...this.value, ...patch });
+    if (settingsEqual(next, this.value)) {
+      if (commit) this.flushSave();
+      return;
+    }
+    this.value = next;
+    this.hud.setSettings(next);
+    if (patch.lastTier !== undefined) {
+      this.title.selectTier(next.lastTier, false);
+      this.settingsScreen.sync(next);
+    }
+    this.scheduleSave(commit);
+    this.notify(commit);
+  }
+
+  private restoreDefaults(): void {
+    this.value = sanitizeSettings(DEFAULT_SETTINGS);
+    this.settingsScreen.sync(this.value);
+    this.title.selectTier(this.value.lastTier, false);
+    this.hud.setSettings(this.value);
+    this.scheduleSave(true);
+    this.notify(true);
+  }
+
+  private notify(now: boolean): void {
+    if (now) {
+      if (this.notifyRaf) this.win.cancelAnimationFrame(this.notifyRaf);
+      this.notifyRaf = 0;
+      this.callbacks.onSettingsChanged(this.value);
+      return;
+    }
+    if (this.notifyRaf) return;
+    this.notifyRaf = this.win.requestAnimationFrame(() => {
+      this.notifyRaf = 0;
+      this.callbacks.onSettingsChanged(this.value);
+    });
+  }
+
+  private scheduleSave(now: boolean): void {
+    if (this.saveTimer !== null) clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    if (now) {
+      saveSettings(this.value);
+      return;
+    }
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      saveSettings(this.value);
+    }, SAVE_DEBOUNCE_MS);
+  }
+
+  private readonly flushSave = (): void => {
+    if (this.saveTimer === null) return;
+    clearTimeout(this.saveTimer);
+    this.saveTimer = null;
+    saveSettings(this.value);
+  };
+}

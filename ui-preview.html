@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0b0a09" />
+  <title>Hollow Covenant: UI preview (dev)</title>
+  <link rel="icon" type="image/svg+xml" href="./icons/favicon.svg" />
+  <style>
+    html, body { margin: 0; background: #0b0a09; overflow: hidden; }
+    #dev { position: fixed; left: 50%; bottom: 4px; transform: translateX(-50%); z-index: 100; display: flex; gap: 3px;
+      font: 600 11px/1 ui-monospace, Menlo, monospace; opacity: 0.85; }
+    #dev button { font: inherit; color: #e8dcc0; background: rgba(20, 18, 24, 0.9); border: 1px solid #5a4a2a;
+      border-radius: 4px; padding: 5px 6px; }
+  </style>
+</head>
+<body>
+  <div id="game"></div>
+  <div id="controls"></div>
+  <div id="hud"></div>
+  <div id="ui"></div>
+  <script type="module" src="/src/ui/preview.ts"></script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0b0a0d" />
+  <title>Hollow Covenant: input preview (dev)</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0b0a0d; overflow: hidden; }
+    #game { position: fixed; inset: 0; }
+    #scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    #dev { position: fixed; top: 6px; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; gap: 4px;
+      font: 600 11px/1 ui-monospace, Menlo, monospace; }
+    #dev button { font: inherit; color: #e8dcc0; background: rgba(20, 18, 24, 0.82); border: 1px solid #5a4a2a;
+      border-radius: 6px; padding: 6px 7px; }
+    #dev button[aria-pressed="true"] { border-color: #f0cf78; color: #f0cf78; }
+    #readout { position: fixed; left: 50%; bottom: 4px; transform: translateX(-50%); z-index: 20; pointer-events: none;
+      font: 11px/1.35 ui-monospace, Menlo, monospace; color: #cfc4a8; background: rgba(0, 0, 0, 0.5); padding: 4px 8px;
+      border-radius: 6px; white-space: pre; text-align: center; }
+    #menu { position: fixed; inset: 0; z-index: 30; display: none; align-items: center; justify-content: center;
+      background: rgba(5, 4, 6, 0.7); font: 600 18px Georgia, serif; color: #f0e2bf; flex-direction: column; gap: 14px; }
+    #menu.open { display: flex; }
+    #menu button { font: 600 16px Georgia, serif; color: #f0e2bf; background: #2a1f1c; border: 1px solid #a9802f;
+      border-radius: 8px; padding: 10px 22px; }
+  </style>
+</head>
+<body>
+  <div id="game"><canvas id="scene"></canvas></div>
+  <div id="dev"></div>
+  <div id="readout"></div>
+  <div id="menu"><div>Paused</div><button id="resume" type="button">Resume</button></div>
+  <script type="module" src="/src/input/preview.ts"></script>
+</body>
+</html>

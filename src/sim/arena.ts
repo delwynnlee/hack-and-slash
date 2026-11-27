@@ -1,11 +1,12 @@
-// STUB — implemented by the enemies workstream.
-import type { MapData, PowerTierId, WorldLike } from './types';
-/** Hand-authored combat-laboratory courtyard (~26×26 tiles): walls, pillars, braziers, graves, lights. */
-export function createArenaMap(): MapData { throw new Error('TODO'); }
-export interface LabOptions { tier: PowerTierId; startWave?: number; seed?: number }
-/** Initialise director state, spawn the player at map.playerSpawn and a training dummy. */
-export function startLab(_w: WorldLike, _opts: LabOptions): void { throw new Error('TODO'); }
-/** Wave flow: intro countdown → fighting → intermission → … → victory; defeat when player dies. */
-export function updateDirector(_w: WorldLike, _dt: number): void { throw new Error('TODO'); }
-/** Debug/sandbox: spawn a specific enemy near the player. */
-export function spawnNearPlayer(_w: WorldLike, _defId: string, _elite?: boolean): void { throw new Error('TODO'); }
+/**
+ * Combat laboratory: the hand-authored courtyard map and the wave director. Implementation lives in
+ * src/sim/arena/ (map.ts, waves.ts, director.ts); this module is the stable public entry point.
+ */
+export { createArenaMap, arenaLayout } from './arena/map';
+export type { ArenaLayout } from './arena/map';
+export { LAB_WAVES, waveSize } from './arena/waves';
+export type { WaveDef, WaveEntry } from './arena/waves';
+export {
+  INTERMISSION_SECONDS, INTRO_SECONDS, MIN_SPAWN_DISTANCE, SPAWN_SPREAD_SECONDS, spawnNearPlayer, startLab, updateDirector,
+} from './arena/director';
+export type { LabOptions } from './arena/director';

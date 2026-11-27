@@ -1,0 +1,349 @@
+/**
+ * MapView — static level presentation.
+ *
+ * bake(): composes the floor (flagstones, decals, wall AO, void cliffs, ritual circles, flat bones and
+ * baked prop shadows) once into 512-point chunk RenderTextures; creates depth-sorted wall blocks
+ * (full height at the back, short stubs on camera-side edges) and prop sprites with animated fire.
+ * update(): per-frame culling, wall fading when a block hides the player, flame flicker, banner sway,
+ * and pushing flickering map lights into the light buffer.
+ */
+import { Container, Matrix, RenderTexture, Sprite, type Renderer, type Texture } from 'pixi.js';
+import { Rng } from '../../core/rng';
+import type { LightDef, MapData, PropDef } from '../../sim/types';
+import { BRAZIER_FLAME, CANDLE_FLAMES } from '../art/props';
+import { WALL_FULL } from '../art/walls';
+import type { Camera } from '../camera';
+import { ISO_RX, ISO_X, ISO_Y } from '../constants';
+import type { Emitters } from '../fx/Emitters';
+import type { LightBuffer } from '../lighting/Lighting';
+import type { TextureBank } from '../paint/bank';
+
+const CHUNK = 512;
+
+interface Chunk { sprite: Sprite; rt: RenderTexture; x0: number; y0: number }
+interface Wall { sprite: Sprite; ix: number; iy: number; depth: number; full: boolean; alpha: number }
+interface Flame { sprite: Sprite; base: number; phase: number }
+interface Prop { def: PropDef; sprite: Sprite | null; ix: number; iy: number; flames: Flame[]; glow: Sprite | null; phase: number; emberT: number }
+interface MapLight { def: LightDef; ix: number; iy: number; phase: number }
+
+export interface ViewRect { x0: number; y0: number; x1: number; y1: number }
+
+const hash = (x: number, y: number): number => {
+  let h = (x * 374761393 + y * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return (h ^ (h >>> 16)) >>> 0;
+};
+
+export class MapView {
+  readonly floor = new Container();
+  private chunks: Chunk[] = [];
+  private walls: Wall[] = [];
+  private props: Prop[] = [];
+  private lights: MapLight[] = [];
+  ritualCenters: { x: number; y: number; r: number }[] = [];
+
+  constructor(private readonly bank: TextureBank, private readonly sorted: Container, private readonly emissive: Container) {}
+
+  get spriteCount(): number { return this.walls.length + this.props.length + this.chunks.length; }
+
+  private walkable(m: MapData, x: number, y: number): boolean {
+    if (x < 0 || y < 0 || x >= m.width || y >= m.height) return false;
+    const i = y * m.width + x;
+    return m.solid[i] === 0 && m.floor[i] !== 0;
+  }
+
+  private isVoid(m: MapData, x: number, y: number): boolean {
+    if (x < 0 || y < 0 || x >= m.width || y >= m.height) return true;
+    return m.floor[y * m.width + x] === 0 && m.solid[y * m.width + x] === 0;
+  }
+
+  private isWall(m: MapData, x: number, y: number): boolean {
+    if (x < 0 || y < 0 || x >= m.width || y >= m.height) return false;
+    return m.solid[y * m.width + x] === 1;
+  }
+
+  bake(map: MapData, renderer: Renderer, floorResolution: number): void {
+    this.clear();
+    this.bakeFloor(map, renderer, floorResolution);
+    this.buildWalls(map);
+    this.buildProps(map);
+    for (const l of map.lights) this.lights.push({ def: l, ix: (l.pos.x - l.pos.y) * ISO_X, iy: (l.pos.x + l.pos.y) * ISO_Y, phase: hash(Math.round(l.pos.x * 10), Math.round(l.pos.y * 10)) % 1000 / 159 });
+    // Props that burn but have no authored light get a small automatic one.
+    for (const p of map.props) {
+      if (p.kind !== 'brazier' && p.kind !== 'candles') continue;
+      if (map.lights.some((l) => Math.hypot(l.pos.x - p.pos.x, l.pos.y - p.pos.y) < 1.2)) continue;
+      const def: LightDef = p.kind === 'brazier'
+        ? { pos: p.pos, z: 1, radius: 5.5, color: 0xff9040, intensity: 0.95, flicker: true }
+        : { pos: p.pos, z: 0.3, radius: 2.6, color: 0xffb060, intensity: 0.6, flicker: true };
+      this.lights.push({ def, ix: (p.pos.x - p.pos.y) * ISO_X, iy: (p.pos.x + p.pos.y) * ISO_Y, phase: (p.id * 1.7) % 6.28 });
+    }
+  }
+
+  // ───────────────────────── floor ─────────────────────────
+  private bakeFloor(m: MapData, renderer: Renderer, res: number): void {
+    const root = new Container();
+    const tiles = new Container();
+    const decals = new Container();
+    const top = new Container();
+    root.addChild(tiles, decals, top);
+    const rng = new Rng(`floor:${m.width}x${m.height}:${m.floor.length}:${m.solid.reduce((a, b) => a + b, 0)}`);
+    const t = (k: string): Texture => this.bank.tex(k);
+    const put = (layer: Container, tex: Texture, ix: number, iy: number, sx = 1, sy = 1, alpha = 1): void => {
+      const s = new Sprite(tex);
+      const da = tex.defaultAnchor;
+      s.anchor.set(da?.x ?? 0.5, da?.y ?? 0.5);
+      s.position.set(ix, iy);
+      s.scale.set(sx, sy);
+      s.alpha = alpha;
+      layer.addChild(s);
+    };
+    for (let y = 0; y < m.height; y++) {
+      for (let x = 0; x < m.width; x++) {
+        const v = m.floor[y * m.width + x];
+        if (v === 0) continue;
+        const h = hash(x, y);
+        const ix = (x - y) * ISO_X, iy = (x + y + 1) * ISO_Y;
+        const key = v === 5 ? `floor.slate.${h % 3}` : `floor.tile.${(((v - 1) % 4) * 2 + (h >>> 4) % 2) % 8}`;
+        put(tiles, t(key), ix, iy, (h & 1) ? -1 : 1, 1);
+        if (this.isWall(m, x, y)) continue;
+        // Wall ambient occlusion on edges facing a wall behind.
+        if (this.isWall(m, x - 1, y)) put(top, t('floor.ao.ul'), ix, iy);
+        if (this.isWall(m, x, y - 1)) put(top, t('floor.ao.ur'), ix, iy);
+        // Cliffs where the floor ends toward the camera.
+        if (this.isVoid(m, x + 1, y)) put(top, t('floor.cliff.r'), ix, iy);
+        if (this.isVoid(m, x, y + 1)) put(top, t('floor.cliff.l'), ix, iy);
+        if (v === 5) continue;
+        const adj = (this.isWall(m, x - 1, y) ? 1 : 0) + (this.isWall(m, x, y - 1) ? 1 : 0) + (this.isWall(m, x + 1, y) ? 1 : 0) + (this.isWall(m, x, y + 1) ? 1 : 0);
+        const jx = rng.range(-10, 10), jy = rng.range(-5, 5), flip = rng.chance(0.5) ? -1 : 1;
+        const r = rng.next();
+        if (r < 0.06 + adj * 0.14) put(decals, t(`floor.decal.moss${rng.int(0, 2)}`), ix + jx, iy + jy, flip, 1, 0.9);
+        else if (r < 0.16 + adj * 0.14) put(decals, t(`floor.decal.ash${rng.int(0, 1)}`), ix + jx, iy + jy, flip, 1, 0.85);
+        else if (r < 0.2 + adj * 0.14) put(decals, t(`floor.decal.pebbles${rng.int(0, 1)}`), ix + jx, iy + jy, flip, 1);
+        else if (r < 0.26 + adj * 0.14) put(decals, t(`floor.decal.crack${rng.int(0, 1)}`), ix + jx, iy + jy, flip, 1, 0.85);
+        else if (r < 0.285 + adj * 0.14) put(decals, t(`floor.decal.blood${rng.int(0, 2)}`), ix + jx, iy + jy, flip, 1, 0.8);
+      }
+    }
+    // Ritual circles over connected regions of variant-5 tiles.
+    this.ritualCenters = this.findRituals(m);
+    for (const c of this.ritualCenters) {
+      const s = (c.r * 2 * ISO_RX) / 256;
+      put(decals, t('floor.ritual'), (c.x - c.y) * ISO_X, (c.x + c.y) * ISO_Y, s, s * 0.5, 0.95);
+    }
+    // Flat props and static cast shadows.
+    for (const p of m.props) {
+      const ix = (p.pos.x - p.pos.y) * ISO_X, iy = (p.pos.x + p.pos.y) * ISO_Y;
+      if (p.kind === 'bones') { put(decals, t(`floor.bones.${p.variant % 2}`), ix, iy, Math.cos(p.rot) < 0 ? -1 : 1, 1); continue; }
+      const sh = p.kind === 'pillar' ? 1.6 : p.kind === 'statue' ? 1.4 : p.kind === 'sarcophagus' ? 2.2 : p.kind === 'gravestone' ? 0.7 : p.kind === 'brazier' ? 0.7 : p.kind === 'banner' ? 0.6 : 0.5;
+      // Key light comes from the upper left, so static shadows fall toward the lower right.
+      put(top, t('fx.shadow'), ix + 14, iy + 6, sh * 1.25, sh * 0.85, 0.7);
+    }
+    // Render into chunks.
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let y = 0; y < m.height; y++) for (let x = 0; x < m.width; x++) {
+      if (m.floor[y * m.width + x] === 0) continue;
+      const ix = (x - y) * ISO_X, iy = (x + y + 1) * ISO_Y;
+      minX = Math.min(minX, ix - 40); maxX = Math.max(maxX, ix + 40);
+      minY = Math.min(minY, iy - 24); maxY = Math.max(maxY, iy + 70);
+    }
+    if (!Number.isFinite(minX)) { root.destroy({ children: true }); return; }
+    const x0 = Math.floor(minX / CHUNK) * CHUNK, y0 = Math.floor(minY / CHUNK) * CHUNK;
+    for (let cy = y0; cy < maxY; cy += CHUNK) {
+      for (let cx = x0; cx < maxX; cx += CHUNK) {
+        const rt = RenderTexture.create({ width: CHUNK, height: CHUNK, resolution: res });
+        renderer.render({ container: root, target: rt, clear: true, clearColor: [0, 0, 0, 0], transform: new Matrix(1, 0, 0, 1, -cx, -cy) });
+        const sprite = new Sprite(rt);
+        sprite.position.set(cx, cy);
+        this.floor.addChild(sprite);
+        this.chunks.push({ sprite, rt, x0: cx, y0: cy });
+      }
+    }
+    root.destroy({ children: true });
+  }
+
+  private findRituals(m: MapData): { x: number; y: number; r: number }[] {
+    const seen = new Uint8Array(m.width * m.height);
+    const out: { x: number; y: number; r: number }[] = [];
+    for (let i = 0; i < seen.length; i++) {
+      if (seen[i] || m.floor[i] !== 5) continue;
+      const stack = [i];
+      seen[i] = 1;
+      let n = 0, sx = 0, sy = 0;
+      while (stack.length) {
+        const k = stack.pop() as number;
+        const x = k % m.width, y = (k / m.width) | 0;
+        n++; sx += x + 0.5; sy += y + 0.5;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= m.width || ny >= m.height) continue;
+          const j = ny * m.width + nx;
+          if (!seen[j] && m.floor[j] === 5) { seen[j] = 1; stack.push(j); }
+        }
+      }
+      if (n >= 4) out.push({ x: sx / n, y: sy / n, r: Math.sqrt(n / Math.PI) + 0.35 });
+    }
+    return out;
+  }
+
+  // ───────────────────────── walls ─────────────────────────
+  private buildWalls(m: MapData): void {
+    // A wall is "front" (camera side) when no walkable tile lies beyond it toward +x or +y.
+    const beyondX = new Uint8Array(m.width * m.height), beyondY = new Uint8Array(m.width * m.height);
+    for (let y = 0; y < m.height; y++) {
+      let seen = 0;
+      for (let x = m.width - 1; x >= 0; x--) { beyondX[y * m.width + x] = seen; if (this.walkable(m, x, y)) seen = 1; }
+    }
+    for (let x = 0; x < m.width; x++) {
+      let seen = 0;
+      for (let y = m.height - 1; y >= 0; y--) { beyondY[y * m.width + x] = seen; if (this.walkable(m, x, y)) seen = 1; }
+    }
+    for (let y = 0; y < m.height; y++) {
+      for (let x = 0; x < m.width; x++) {
+        const i = y * m.width + x;
+        if (m.solid[i] !== 1) continue;
+        const full = beyondX[i] === 1 || beyondY[i] === 1;
+        const h = hash(x, y);
+        const tex = this.bank.tex(full ? `wall.full.${h % 3}` : `wall.short.${h % 2}`);
+        const s = new Sprite(tex);
+        s.anchor.copyFrom(tex.defaultAnchor ?? { x: 0.5, y: 0.5 });
+        const ix = (x - y) * ISO_X, iy = (x + y + 1) * ISO_Y;
+        s.position.set(ix, iy);
+        s.zIndex = x + y + 1;
+        this.sorted.addChild(s);
+        this.walls.push({ sprite: s, ix, iy, depth: x + y + 1, full, alpha: 1 });
+      }
+    }
+  }
+
+  // ───────────────────────── props ─────────────────────────
+  private buildProps(m: MapData): void {
+    const flameTex = [this.bank.tex('fx.flame0'), this.bank.tex('fx.flame1')];
+    const glowTex = this.bank.tex('fx.glow');
+    for (const def of m.props) {
+      if (def.kind === 'bones') continue;
+      const ix = (def.pos.x - def.pos.y) * ISO_X, iy = (def.pos.x + def.pos.y) * ISO_Y;
+      const key = this.propKey(def);
+      const tex = this.bank.tex(key);
+      const s = new Sprite(tex);
+      s.anchor.copyFrom(tex.defaultAnchor ?? { x: 0.5, y: 1 });
+      s.position.set(ix, iy);
+      const mirror = def.kind === 'sarcophagus' ? Math.abs(Math.sin(def.rot)) > Math.abs(Math.cos(def.rot)) : (def.kind === 'gravestone' || def.kind === 'statue') && Math.cos(def.rot) < 0;
+      s.scale.set(mirror ? -1 : 1, 1);
+      s.zIndex = def.pos.x + def.pos.y + (def.kind === 'sarcophagus' ? 0.3 : 0);
+      this.sorted.addChild(s);
+      const prop: Prop = { def, sprite: s, ix, iy, flames: [], glow: null, phase: (def.id * 2.39) % 6.28, emberT: 0 };
+      const anchors = def.kind === 'brazier' ? [BRAZIER_FLAME, BRAZIER_FLAME, BRAZIER_FLAME] : def.kind === 'candles' ? CANDLE_FLAMES[def.variant % 2] : [];
+      anchors.forEach((a, i) => {
+        const f = new Sprite(flameTex[i % 2]);
+        f.anchor.copyFrom(f.texture.defaultAnchor ?? { x: 0.5, y: 0.9 });
+        f.blendMode = 'add';
+        const dx = def.kind === 'brazier' ? (i - 1) * 3.2 : a.x;
+        f.position.set(ix + dx, iy + a.y + (def.kind === 'brazier' ? Math.abs(i - 1) * 1.5 : 0));
+        this.emissive.addChild(f);
+        prop.flames.push({ sprite: f, base: def.kind === 'brazier' ? (i === 1 ? 1.15 : 0.8) : 0.32, phase: i * 1.9 + prop.phase });
+      });
+      if (anchors.length) {
+        const g = new Sprite(glowTex);
+        g.anchor.set(0.5);
+        g.blendMode = 'add';
+        g.tint = def.kind === 'brazier' ? 0xff7a2a : 0xffa050;
+        g.position.set(ix, iy + (def.kind === 'brazier' ? BRAZIER_FLAME.y - 4 : -8));
+        const gs = def.kind === 'brazier' ? 1.5 : 0.7;
+        g.scale.set(gs, gs * 0.85);
+        this.emissive.addChild(g);
+        prop.glow = g;
+      }
+      this.props.push(prop);
+    }
+  }
+
+  private propKey(p: PropDef): string {
+    switch (p.kind) {
+      case 'pillar': return `prop.pillar.${p.variant % 2}`;
+      case 'brazier': return 'prop.brazier';
+      case 'gravestone': return `prop.gravestone.${p.variant % 3}`;
+      case 'rubble': return `prop.rubble.${p.variant % 2}`;
+      case 'candles': return `prop.candles.${p.variant % 2}`;
+      case 'sarcophagus': return 'prop.sarcophagus';
+      case 'statue': return 'prop.statue';
+      case 'banner': return `prop.banner.${p.variant % 2}`;
+      default: return 'prop.rubble.0';
+    }
+  }
+
+  // ───────────────────────── per frame ─────────────────────────
+  /**
+   * @param view visible iso-plane rectangle (with margin)
+   * @param player player world position (null if none) for wall fading
+   */
+  update(dt: number, time: number, view: ViewRect, player: { x: number; y: number } | null, lights: LightBuffer, emit: Emitters | null): void {
+    for (const c of this.chunks) c.sprite.visible = c.x0 < view.x1 && c.x0 + CHUNK > view.x0 && c.y0 < view.y1 && c.y0 + CHUNK > view.y0;
+    const pix = player ? (player.x - player.y) * ISO_X : 0, piy = player ? (player.x + player.y) * ISO_Y : 0;
+    const pd = player ? player.x + player.y : -Infinity;
+    const k = Math.min(1, dt * 9);
+    for (const w of this.walls) {
+      const vis = w.ix + 34 > view.x0 && w.ix - 34 < view.x1 && w.iy + 20 > view.y0 && w.iy - 20 - WALL_FULL * 32 < view.y1;
+      w.sprite.visible = vis;
+      if (!vis) continue;
+      let target = 1;
+      if (w.full && player && w.depth > pd + 0.2) {
+        const overlapX = Math.abs(w.ix - pix) < 44;
+        const overlapY = piy - 70 < w.iy + 16 && piy > w.iy - 16 - WALL_FULL * 32;
+        if (overlapX && overlapY) target = 0.28;
+      }
+      w.alpha += (target - w.alpha) * k;
+      w.sprite.alpha = w.alpha;
+    }
+    for (const p of this.props) {
+      const vis = p.ix + 60 > view.x0 && p.ix - 60 < view.x1 && p.iy + 30 > view.y0 && p.iy - 120 < view.y1;
+      if (p.sprite) p.sprite.visible = vis;
+      if (p.def.kind === 'banner' && p.sprite) p.sprite.skew.x = Math.sin(time * 0.9 + p.phase) * 0.035;
+      if (p.def.kind === 'pillar' || p.def.kind === 'statue') {
+        if (p.sprite && player && p.def.pos.x + p.def.pos.y > pd + 0.3 && Math.abs(p.ix - pix) < 26 && piy < p.iy + 6 && piy > p.iy - 90) p.sprite.alpha += (0.35 - p.sprite.alpha) * k;
+        else if (p.sprite) p.sprite.alpha += (1 - p.sprite.alpha) * k;
+      }
+      for (const f of p.flames) {
+        f.sprite.visible = vis;
+        if (!vis) continue;
+        const n = Math.sin(time * 11 + f.phase) * 0.5 + Math.sin(time * 23.7 + f.phase * 2.3) * 0.3 + Math.sin(time * 5.1 + f.phase) * 0.2;
+        f.sprite.scale.set(f.base * (0.85 + n * 0.08), f.base * (1 + n * 0.22));
+        f.sprite.rotation = Math.sin(time * 3.1 + f.phase) * 0.08;
+        f.sprite.alpha = 0.85 + n * 0.12;
+      }
+      if (p.glow) {
+        p.glow.visible = vis;
+        p.glow.alpha = (p.def.kind === 'brazier' ? 0.42 : 0.28) * (0.9 + 0.1 * Math.sin(time * 9 + p.phase));
+      }
+      if (vis && emit && p.def.kind === 'brazier') {
+        p.emberT -= dt;
+        if (p.emberT <= 0) { p.emberT = 0.12 + emit.rng.next() * 0.2; emit.embers(p.def.pos.x, p.def.pos.y, 1.05, 1, 0.15, 0xff8a3a, 1.8); }
+      }
+    }
+    for (const l of this.lights) {
+      const d = l.def;
+      if (l.ix + 300 < view.x0 || l.ix - 300 > view.x1 || l.iy + 200 < view.y0 || l.iy - 200 > view.y1) continue;
+      const fl = d.flicker ? 0.86 + 0.08 * Math.sin(time * 9.3 + l.phase) + 0.05 * Math.sin(time * 23.1 + l.phase * 1.7) + 0.03 * Math.sin(time * 41 + l.phase * 3) : 1;
+      lights.push(l.ix, l.iy, d.radius * (d.flicker ? 0.97 + 0.03 * fl : 1), d.color, d.intensity * fl);
+    }
+    for (const c of this.ritualCenters) lights.push((c.x - c.y) * ISO_X, (c.x + c.y) * ISO_Y, c.r * 1.3, 0xb02020, 0.22 + 0.06 * Math.sin(time * 1.3));
+  }
+
+  /** Iso-plane rectangle of the camera view, expanded by a margin in points. */
+  static viewRect(cam: Camera, margin: number, out: ViewRect): ViewRect {
+    out.x0 = -cam.offsetX / cam.zoom - margin;
+    out.y0 = -cam.offsetY / cam.zoom - margin;
+    out.x1 = (cam.viewW - cam.offsetX) / cam.zoom + margin;
+    out.y1 = (cam.viewH - cam.offsetY) / cam.zoom + margin;
+    return out;
+  }
+
+  clear(): void {
+    for (const c of this.chunks) { c.sprite.destroy(); c.rt.destroy(true); }
+    for (const w of this.walls) w.sprite.destroy();
+    for (const p of this.props) { p.sprite?.destroy(); for (const f of p.flames) f.sprite.destroy(); p.glow?.destroy(); }
+    this.chunks = [];
+    this.walls = [];
+    this.props = [];
+    this.lights = [];
+    this.ritualCenters = [];
+  }
+}

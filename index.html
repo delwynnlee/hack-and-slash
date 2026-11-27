@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Hollow Covenant" />
+  <meta name="application-name" content="Hollow Covenant" />
+  <meta name="theme-color" content="#0b0a09" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="format-detection" content="telephone=no" />
+  <meta name="description" content="Hollow Covenant: an isometric dark-fantasy action RPG for iPhone." />
+  <title>Hollow Covenant</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <!-- Paint the page dark before any stylesheet arrives (no white flash on launch). -->
+  <style>html,body{margin:0;background:#0b0a09;overflow:hidden}</style>
+</head>
+<body>
+  <div id="game"></div>
+  <div id="controls"></div>
+  <div id="hud" aria-live="off"></div>
+  <div id="ui"></div>
+  <div id="boot" aria-hidden="true">
+    <svg viewBox="-50 -50 100 100">
+      <defs>
+        <linearGradient id="boot-gold" x1="0" y1="-50" x2="0" y2="50" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#f3dc9a" /><stop offset="0.45" stop-color="#c9a24c" /><stop offset="1" stop-color="#7a5a1e" />
+        </linearGradient>
+      </defs>
+      <path d="M8.55 -37.03 A38 38 0 0 1 8.55 37.03 M-8.55 37.03 A38 38 0 0 1 -8.55 -37.03" fill="none" stroke="url(#boot-gold)" stroke-width="3.2" stroke-linecap="round" />
+      <path d="M-3.8 -25.6 L3.8 -25.6 L3.3 29 L0 45 L-3.3 29 Z M-16 -31.6 Q0 -27.2 16 -31.6 L14.6 -27.4 Q0 -23.6 -14.6 -27.4 Z M0 -48.5 L3.4 -44 L0 -39.5 L-3.4 -44 Z" fill="url(#boot-gold)" />
+    </svg>
+  </div>
+  <noscript>
+    <p style="position:fixed;inset:auto 0 40%;text-align:center;color:#d8cfc0;font:16px Georgia,serif">Hollow Covenant needs JavaScript to run.</p>
+  </noscript>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
