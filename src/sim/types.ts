@@ -241,7 +241,12 @@ export type FxEvent =
   | { type: 'heal'; entityId: EntityId; amount: number }
   | { type: 'trail'; entityId: EntityId; style: 'leap' | 'charge' | 'dodge'; on: boolean }
   | { type: 'haptic'; pattern: 'light' | 'medium' | 'heavy' }
-  | { type: 'announce'; text: string; sub?: string; style: 'wave' | 'victory' | 'defeat' | 'elite' | 'info' };
+  | { type: 'announce'; text: string; sub?: string; style: 'wave' | 'victory' | 'defeat' | 'elite' | 'info' }
+  /**
+   * Perfect dodge (M1 polish 2). 'ready': an enemy hit was negated by dodge i-frames and a riposte is armed;
+   * 'spent': the riposte hit landed; 'expired': the window closed unused. `until` = world time the window ends.
+   */
+  | { type: 'riposte'; entityId: EntityId; phase: 'ready' | 'spent' | 'expired'; pos: Vec2; until?: number };
 
 // ───────────────────────────── Gameplay events (effect / proc system) ─────────────────────────────
 export interface GameEvents {
