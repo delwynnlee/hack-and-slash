@@ -204,7 +204,9 @@ export interface Telegraph {
   radius: number;
   innerRadius?: number;
   halfAngle?: number;
+  /** Line length (falls back to radius when absent). */
   length?: number;
+  /** FULL width of a line telegraph (not half-width). */
   width?: number;
   /** world.time the telegraph was created. */
   start: number;
@@ -227,11 +229,11 @@ export type SfxId =
 
 export type FxEvent =
   | { type: 'hit'; pos: Vec2; targetId: EntityId; sourceId: EntityId | null; amount: number; damageType: DamageType; crit: boolean; blocked: boolean; killed: boolean; heavy: boolean; dir: Vec2 }
-  | { type: 'swing'; ownerId: EntityId; pos: Vec2; facing: number; halfAngle: number; radius: number; style: 'sweep' | 'thrust' | 'spin' | 'overhead'; color?: number }
+  | { type: 'swing'; ownerId: EntityId; pos: Vec2; facing: number; halfAngle: number; radius: number; style: 'sweep' | 'thrust' | 'spin' | 'overhead'; color?: number; /** Sweep direction in screen terms: 1 = right→left, -1 = left→right. */ sweepDir?: 1 | -1 }
   | { type: 'impact'; pos: Vec2; radius: number; style: 'slam' | 'leap' | 'explosion' | 'fissure' | 'fire' | 'bone' | 'blood' | 'dust'; dir?: number; length?: number }
   | { type: 'shake'; intensity: number; duration: number }
   | { type: 'sfx'; id: SfxId; pos?: Vec2; volume?: number; pitch?: number }
-  | { type: 'text'; pos: Vec2; text: string; kind: 'damage' | 'crit' | 'heal' | 'status' | 'info' | 'player_damage'; color?: number }
+  | { type: 'text'; pos: Vec2; text: string; kind: 'damage' | 'crit' | 'heal' | 'status' | 'info' | 'player_damage'; color?: number; /** Entity the number belongs to (lets the renderer anchor it at head height). */ entityId?: EntityId }
   | { type: 'death'; entityId: EntityId; pos: Vec2; rig: RigId | 'none'; overkill: boolean; dir: Vec2 }
   | { type: 'spawn'; entityId: EntityId; pos: Vec2; style: 'rise' | 'portal' | 'summon' }
   | { type: 'status'; entityId: EntityId; status: StatusId; applied: boolean }
@@ -468,6 +470,7 @@ export type PowerTierId = 'hollow' | 'risen' | 'ascendant';
 export interface DirectorState {
   mode: 'lab';
   phase: 'intro' | 'intermission' | 'fighting' | 'victory' | 'defeat';
+  /** 0 before the first wave starts; set to N when wave N begins (stays N through the following intermission). */
   wave: number;
   totalWaves: number;
   /** Seconds left in intro/intermission countdown. */
