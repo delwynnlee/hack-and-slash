@@ -118,6 +118,33 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
   },
 ];
 
+/** Item-level threshold of the loot filter: 0 = off. */
+const formatFilter = (v: number): string => (v <= 0 ? 'Off' : `Below ilvl ${Math.round(v)}`);
+
+/**
+ * M2 "Loot" tab (SPEC §7.12; fields from the W0 rules). NOT in SETTINGS_GROUPS yet: the filter and its two
+ * steppers ship together (SPEC §4.11: no build shows a stepper that does nothing), so stream E appends this
+ * group to SETTINGS_GROUPS in the same merge as A's loot filter, turns the two thresholds into steppers with
+ * "Set to my level − 3", and updates tests/ui-settings.test.ts (group count).
+ */
+export const LOOT_SETTINGS_GROUP: SettingsGroup = {
+  id: 'loot',
+  label: 'Loot',
+  fields: [
+    choice('lootLabels', 'Label size', { standard: 'Standard', large: 'Large' }, 'Names of items on the ground'),
+    { kind: 'toggle', key: 'lootGather', label: 'Gather on clear', hint: 'Every item in a cleared room flies to your bag' },
+    { kind: 'toggle', key: 'autoPickup', label: 'Walk-over pickup', hint: 'Pick items up by walking over them' },
+    slider('lootHideCommonBelow', 'Hide Commons below', formatFilter, 'Item level; a Common with full sockets always shows'),
+    slider('lootHideMagicBelow', 'Hide Magics below', formatFilter, 'Item level'),
+  ],
+};
+
+/**
+ * Persisted keys that no Settings tab shows: the title remembers the last mode (like lastTier, but with no
+ * picker of its own).
+ */
+export const HIDDEN_SETTINGS_KEYS: readonly SettingsKey[] = ['lastMode'];
+
 /** Index of the option to highlight for `value` (exact match, else nearest number). */
 export function choiceIndex(field: ChoiceField, value: unknown): number {
   const exact = field.options.findIndex((o) => o.value === value);

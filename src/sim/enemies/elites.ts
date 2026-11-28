@@ -29,7 +29,8 @@ export const ELITE_TUNING = { lifeIncrease: 1.5, damageMore: 0.6, speedMore: 0.2
 export const ELITE_LIFE_INCREASE = ELITE_TUNING.lifeIncrease;
 export const ELITE_DAMAGE_MORE = ELITE_TUNING.damageMore;
 export const ELITE_SPEED_MORE = ELITE_TUNING.speedMore;
-export const ELITE_XP_MULT = 3;
+/** Elite XP multiplier (GAME_BALANCE §7, M2 W0: 3 → 4). The lab never reads XP. */
+export const ELITE_XP_MULT = 4;
 export const ELITE_SCALE = 1.15;
 
 export const ELITE_MODIFIERS: Readonly<Record<EliteModifierId, EliteModifierDef>> = {

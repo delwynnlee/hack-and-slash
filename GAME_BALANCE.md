@@ -20,7 +20,14 @@ Conventions: percentages are fractions in code (0.25 = 25 %). Times are seconds.
 | Scalar | maxLife, lifeRegen, armor, blockReduction, maxPoise, damageTaken, maxResource, resourceRegen, rageOnHit, weaponMin/Max, attackSpeed, castSpeed, critMulti, staggerPower, knockback, moveSpeed, dodgeCharges, dodgeRecharge | full formula |
 | Pool (additive) | resFire/Cold/Lightning/Void/Poison, blockChance, critChance, damage, `<type>Damage`, meleeDamage, aoeDamage, dotDamage, damageVsStaggered, areaOfEffect, penPhysical, penElemental, cooldownRecovery, lifeOnHit, lifeOnKill, lifeSteal, potionEffect, treasureFind, resourceGen | base + Σflat + Σincreased. `more` mods are applied separately by the damage pipeline |
 
-**Defaults.** attackSpeed 1, castSpeed 1, critChance 0.05, critMulti 1.5, moveSpeed 5, dodgeRecharge 1.6, staggerPower 1, knockback 1, damageTaken 1. Everything else is 0.
+**M2 stat ids** (ITEM_DESIGN.md §4.3; appended to `STAT_IDS` in the M2 W0 step, never reordered; consumers in docs/M2_SPEC.md §3.6, from M2 Increment 2):
+
+| Family | Stats |
+|---|---|
+| Pool (additive) | damageVsElites, bleedChance, burnChance, poisonChance, chillChance, shockChance, statusDuration, xpGain, summonDamage, summonLife, spellDamage, trapDamage, guardPierce, resourceCostReduction, projectileSpeed |
+| Scalar | addedFire, addedCold, addedLightning, addedVoid, addedPoison, addedBlood (flat added damage per type), thorns, potionCharges (whole charges), knockbackTaken (a multiplier) |
+
+**Defaults.** attackSpeed 1, castSpeed 1, critChance 0.05, critMulti 1.5, moveSpeed 5, dodgeRecharge 1.6, staggerPower 1, knockback 1, damageTaken 1, knockbackTaken 1 (M2). Everything else is 0.
 
 **Clamps.** These apply to the final value only, so breakdowns can still show uncapped numbers:
 
@@ -36,6 +43,10 @@ Conventions: percentages are fractions in code (0.25 = 25 %). Times are seconds.
 | damageTaken | ≥ 0.1 |
 | dodgeRecharge | ≥ 0.1 |
 | life, armour, poise, resource, weapon, charges, staggerPower, knockback | ≥ 0 |
+| bleedChance, burnChance, poisonChance, chillChance, shockChance (M2) | 0–1 |
+| resourceCostReduction (M2) | 0–0.8 |
+| potionCharges (M2) | 0–3, whole charges (floor) |
+| knockbackTaken (M2) | ≥ 0 |
 
 ## 2. Damage pipeline [A]
 
@@ -56,6 +67,23 @@ Order: i-frames → attacker scaling → crit → guard/block → armour → res
 | Poise | stagger × attacker staggerPower. At 0 → staggered 1.2 s (player 0.6 s), action interrupted unless superArmor. Poise refills when the stagger ends, or after 2.5 s without hits |
 | Knockback | impulse / mass. Decays at rate 10/s. Halved if blocked. Ignored by superArmor |
 | Death fling | min(14, (3 + 0.5 × knockback) × (1.5 if overkill)) / √max(1, mass). Overkill = overkill ≥ 50 % of max life, which bursts the corpse (`bone`/`blood`). Corpse fades after 6 s |
+
+**M2 pipeline additions** (docs/M2_SPEC.md §3.3, §3.6, §3.8; the lab is unchanged: no lab entity has these stats or
+hooks, and `tests/lab-golden.test.ts` proves it):
+- **Added damage** per type (`added*`) applies to **attack hits only**: `lerp(v/2, v, t) × skill coefficient`, where t is
+  the weapon roll's own fraction (no extra RNG draw). Converted damage scales only as its new type.
+- **Conversion** happens after added damage and before the type pools; it keeps the attack / melee / slam tags.
+- **damageVsElites** is an attacker pool, applied when the target's `rank` is elite or boss.
+- **guardPierce** at the guard step: guard reduction × (1 − guardPierce).
+- **Status chances** (bleed, poison, burn …) roll after a landed attack hit, drawing `world.rng` only when the chance
+  is > 0. Default magnitudes for Grave Cleave: Bleed 3 s at 20 %/s of the hit, Burn 3 s at 15 %/s, Poison 3 s at
+  10 %/s per stack.
+- **Thorns** on the defender side: physical, unscaled, `proc` tag, depth 1, only against melee hits that dealt damage.
+- **knockbackTaken** multiplies the knockback impulse.
+- **Hit-hook order** (item powers, Inc 3): outgoing conversion 100 → more 200 → crit 300, before attacker scaling;
+  incoming reduce 100 → defer 200, before the guard step; `lethal` runs before lethal damage is applied (survive at 1
+  life); `commit` after the events. `previewHitTotal` runs the hooks with `preview = true`: nothing changes and no
+  RNG is drawn.
 
 **Statuses [A].**
 
@@ -169,7 +197,7 @@ Risen row changed in polish round 2 (was 28–44 / 420 / 220 / +25 % / no lifeOn
 7. 8 Husks + 2 Cultists (elite Husk)
 8. 2 Gorehounds + 2 Cultists + elite Knight
 9. 2 Bone Callers + 2 Knights + 6 Husks
-10. **The Ashen Vigil**: elite Knight captain + 2 Gorehounds + 2 Cultists + Bone Caller + 4 Husks
+10. **The Last Watch** (renamed in M2 W0; the M2 boss owns "The Ashen Vigil"): elite Knight captain ("Watch Captain") + 2 Gorehounds + 2 Cultists + Bone Caller + 4 Husks
 
 Intro 3 s, intermission 4 s.
 
@@ -274,7 +302,7 @@ Risen row changed in polish round 2 (was 420 / A 220: EHP 1190 vs 12, 775 vs 26)
 | Ember Bolt 12 fire | 12 (10 %) · 10 | 12 (7.5 %) · 14 | 12 (0.9 %) · 109 |
 | Ash Ring 18 fire (heavy) | 18 (15 %) · 7 | 18 (11.3 %) · 9 | 18 (1.4 %) · 73 |
 
-Design reading: light attacks (claw, bash, bolt, bite) cost 4–17 % of a Hollow life bar and come often; the knight's heavy Overhead Cleave (1.0 s ground telegraph) costs 45 % — 73 % from the elite Vigil Captain. Reading that telegraph is the main skill test; a missed elite cleave is the main way a careful player dies late in the lab (§10).
+Design reading: light attacks (claw, bash, bolt, bite) cost 4–17 % of a Hollow life bar and come often; the knight's heavy Overhead Cleave (1.0 s ground telegraph) costs 45 % — 73 % from the elite Watch Captain. Reading that telegraph is the main skill test; a missed elite cleave is the main way a careful player dies late in the lab (§10).
 
 **Incoming DPS, three husks holding all melee tokens.** Each claw cycles every 2.65 s (0.55 wind-up + 0.2 strike + 0.3 recovery + 1.6 CD), so raw DPS is 3 × 12 / 2.65 = 13.6.
 
@@ -283,6 +311,25 @@ Design reading: light attacks (claw, bash, bolt, bite) cost 4–17 % of a Hollow
 | Hollow | 10.6 | **11.3 s** (25 s with flasks) |
 | Risen | 9.9 | 16 s (36 s with flasks; lifeOnHit adds 5 per landed hit) |
 | Ascendant | 1.0 (before lifeOnHit 6) | effectively immune |
+
+**The Ashen Vigil (M2 Increment 3, docs/M2_SPEC.md §6.12) [est].** Base damage at area 1, × the area damage factor
+only (no elite multiplier). Share of **on-curve life** (the curve harness's hero at level a + 1 with best-of-12 gear:
+Descent I Vigil ≈ Lv 6, life ≈ 210, armour ≈ 95, fire res 10 %; Descent V Vigil ≈ Lv 17, life ≈ 400, armour ≈ 210, fire
+res 25 %):
+
+| Attack (base, area 1) | Class | Descent I (area 5) | Descent V (area 16) |
+|---|---|---|---|
+| Shield Bash 18 physical | light, 0.5 s | 11 % | 13 % |
+| Overhead Cleave 72 physical | heavy, 1.0 s | 55 % | 62 % |
+| Cleave chain 44 per hit (phase 2) | heavy, 1.0 s then 0.8 s | 32 % per hit (64 % both) | 36 % (72 %) |
+| Vigil Sweep 52 physical | heavy, 0.9 s | 39 % | 43 % |
+| Ember Brand 32 fire + Burn 3 s at 6/s | heavy, 1.1 s | 24 % + 13 % = 37 % | 22 % + 13 % = 35 % |
+| Ember lane 8 fire per second (ground) | hazard, 1.2 s | 6 % per second | 6 % per second |
+| Choir husk claw 12 (M1) | light, 0.55 s | 7 % | 8 % |
+| (reference: M1 knight cleave 56 at the same area) | heavy | 42 % | 47 % |
+
+`tests/boss-data.test.ts` (Inc 3) asserts every light ≤ 20 %, every heavy 25–75 %, a full Cleave chain ≤ 75 % and ground
+damage ≤ 8 % per second, at both Descents.
 
 **Finding.** Ascendant has no fail state against the fixed M1 roster (≤ 4 % of life even from an elite cleave). That is intended for the lab ("annihilate whole waves"); from M2 on, enemies scale with area level (§7) so threat returns. Risen is now a real fight: two elite cleaves kill it.
 
@@ -309,6 +356,9 @@ The lab fantasy (packs die in one or two hits) survives, and heavies matter agai
 - `T(L) = 3.9 + 0.044 L + 0.0212 L²` minutes at reference pace.
 - Monster XP = `baseXp × (1 + 0.12 (a − 1)) × gap`, with `gap = max(0.25, 1 − 0.08 × max(0, |L − a| − 3))`.
 - Base XP weights: husk 3, cultist 6, bone caller 7, gorehound 7, knight 10. Elite × 4, mini-boss 150, boss 400.
+  **In code since M2 W0** (`src/content/enemies.ts`, `ELITE_XP_MULT` 4 in `src/sim/enemies/elites.ts`; M1 had 4 / 9 / 12 /
+  11 / 14 and × 3 — the lab never reads XP). The Ashen Vigil is the mini-boss (150). Summons, choir adds and the
+  training dummy give 0. XP is granted where loot rolls, once per source key per run (docs/M2_SPEC.md §5.2).
 - Reference pace = **50 base XP per minute** (about 10 kills/min of mixed packs).
 - One passive point per level from Lv 2 (59 total), plus 6 from campaign relic shrines.
 
@@ -329,6 +379,17 @@ The lab fantasy (packs die in one or two hits) survives, and heavies matter agai
 | 59 | 31,960 | 505,550 | 80.3 | 28.60 | |
 | 60 | — | 537,510 | — | **29.94** | Cap |
 
+**M2 rules (written back from docs/M2_SPEC.md §5).**
+- **Level growth** per level above 1 (modifier source `lvl`): +12 maxLife, +2 armour, +1 maxPoise (Lv 20: 348 base
+  life). Level-up: full life, banner and sound, no flask refill. Tuned only by `tests/balance/curve.sim.ts`: a Grave
+  Knight Overhead Cleave takes 25–45 % of on-curve life at area L − 1, an elite cleave ≤ 75 %.
+- **Abilities:** in M2 the hero has Grave Cleave, Ruinous Leap, Reaping Gale and Earthsplitter from Lv 1; the MASTER
+  §6.1 unlock levels apply from M3.
+- **Fixed Descent areas:** `area(d, f) = 3 (d − 1) + f + 1` (Descent I floors 2 / 3 / 4, Vigil 5 … Descent V 14 / 15 /
+  16, Vigil 16). Area scaling runs inside `createEnemy` (life, damage, armour factors above; resistances + ⌊a/3⌋ %,
+  max 25 %); the lab never calls it. XP × (1 + 0.12 (a − 1)): area 2 × 1.12, 5 × 1.48, 8 × 1.84, 11 × 2.20, 14 × 2.56, 16 × 2.80.
+- **Courtyard Spoils** area = `clamp(heroLevel − 1, 2, 4)`, fixed for the run at its start (Rares from hero Lv 5).
+
 This targets a 14 h campaign to Lv 45 and about 16 h of endgame to Lv 60, around 30 h of meaningful progression. After Lv 60, progression continues only through items, inscriptions and Abyss depth. There is no infinite stat treadmill.
 
 ## 8. Loot-rate model [H]
@@ -341,6 +402,22 @@ This targets a 14 h campaign to Lv 45 and about 16 h of endgame to Lv 60, around
 | Elite / champion | 1.5 avg (1 + 50 % second) | — | Glyph 5 % |
 | Chest | 1.5 avg | — | Secret reliquary chest: 3 rolls, floor Rare |
 | Boss | 4 | Magic | First kill of each boss: +1 guaranteed Rare-or-better |
+
+**M2 source table** (docs/M2_SPEC.md §4.1; the gates of §8.2 apply to every row; Courtyard Spoils uses the kill, elite,
+chest and urn rows at its area and never rolls Legendary or Mythic):
+
+| Source | Item rolls | Floor | Mults Magic / Rare / Legendary / Mythic | ilvl bonus | Grave Ash | Oath Embers | Glyph (Inc 4) |
+|---|---|---|---|---|---|---|---|
+| Normal kill | 8 % chance of 1 | — | 1 / 1 / 1 / 1 | 0 | 25 %: U{1, 1 + ⌊a/4⌋} | — | 0.4 % |
+| Elite | 1 + 50 % second | — | 1.5 / 2.5 / 3 / 3 | +1 | U{3, 6} | 10 %: 1 | 5 % |
+| Chest (treasure room, courtyard reliquary) | 1 + 50 % second | — | 1 / 1.5 / 1.5 / 1.5 | +1 | U{4, 8} | — | 3 % |
+| Opening urn (first clear of every run) | 1 | Magic for the hero's first 5 runs, then — | chest | +1 | U{2, 4} | — | — |
+| Secret reliquary chest | 2 | Magic | chest | +2 | U{8, 14} | 1 | 100 % (1) |
+| The Ashen Vigil | 4, + 1 bonus roll on the first kill per Descent (I: Magic-or-better; II–V: Rare-or-better) | Magic | 1 / 2.5 / 8 (Descent I: 3) / 10 | +2 | 20 + 4 (d − 1) | 1 + ⌊d/2⌋ | 25 % (1) |
+
+Item level = `min(19, areaLevel + ilvl bonus)`. Martyr's Tears: 2 on the hero's first Vigil kill only. The Vigil uses
+elite-level Rare and mini-boss Legendary / Mythic multipliers (it is a mini-boss killed ≈ 3.9 times an hour of M2 play).
+Summons, choir adds and dummies are never sources. The Set check is disabled in M2 (every M2 area < 18).
 
 ### 8.2 Rarity roll (cascade)
 
@@ -361,6 +438,16 @@ Each item roll checks rarities in order: Mythic → Legendary → Set → Rare �
 | Elite | 51.1 % | 34.8 % | 12.3 % | 0.96 % | 0.77 % | 0.135 % |
 | Chest | 66.9 % | 24.7 % | 7.43 % | 0.48 % | 0.39 % | 0.068 % |
 | Boss | — | 54.7 % | 36.4 % | 5.07 % | 2.93 % | 0.90 % |
+
+**M2 gates** (docs/M2_SPEC.md §4.3; every gate reads the AREA level, never item level, so source ilvl bonuses cannot
+open a gate early; a check is skipped when its eligible pool is empty):
+- **Rare:** `areaLevel ≥ rareMinArea` = **4** (Descent I floor 3 onward; the courtyard from hero Lv 5).
+- **Legendary (natural):** Ossuary only, `areaLevel ≥ legendaryMinArea` = **4**, `playSec ≥ legendaryMinPlaySec` =
+  **20 min**, and at least one named item with `minArea ≤ area` in the active pool.
+- **Mythic:** Ossuary only, area ≥ 16.
+- Anchors and pity bypass the played-time gate but not the Ossuary rule; the interesting-Rare anchor bypasses the
+  Rare area gate (it fires on floor ≥ 2). All three are tuning knobs (§8.7).
+- Legendary pick weight: 1 × source weight (Vigil: Bastion × 4) × 1.5 if not yet found (the discovery weight, §8.4 #7).
 
 ### 8.3 Treasure Find (diminishing returns)
 
@@ -393,6 +480,23 @@ TF never affects item quantity, bad-luck protection counters, set-piece choice, 
 7. **Specific items.** The first copy of a named item is always a drop (discovery). Later copies can be targeted through The Hunt and the Reliquary Echo (MASTER_DESIGN.md §8).
 8. **Mythic.** No hard pity, because Mythics are never required. A soft ramp applies after 12 eligible hours without one: chance × (1 + 0.1 per further hour).
 
+**M2 reading of §8.4** (docs/M2_SPEC.md §4.5–4.6; owner question Q2 confirms the played-time rule):
+- **Played time:** every anchor, every C2 time and every `HeroDoc.firsts` entry uses `playSec` (unpaused gameplay in
+  every mode; menus, inventory, Chapel and pause excluded). At hero creation the anchors are drawn once:
+  `rareAnchorAtSec ~ U(22, 32) min`, `legendaryAnchorAtSec ~ U(45, 75) min`.
+- **#3 First interesting Rare anchor:** the first elite, chest or secret roll on an Ossuary floor ≥ 2 after the anchor
+  time becomes a Rare **built to pass `isInterestingRare`** (≤ 8 attempts; fallback logged). Fires once.
+- **#2 First Legendary anchor:** the first **Ossuary elite, chest, secret or Vigil roll** after `legendaryAnchorAtSec`
+  becomes an anchor-eligible Legendary usable with the current loadout (Coil 0.40, Treads 0.35, Bastion 0.25 with a
+  one-hander) — instead of the literal "first boss kill", which would land ≈ 16 min in with 5-minute floors.
+  `LEGENDARY_ANCHOR_MODE 'firstKill'` keeps the literal rule as a tested one-line fallback until the owner answers Q2.
+- **#1 Pity** counts from the hero's first roll (courtyard included); the n ≥ 300 upgrade **waits for an area-eligible
+  roll** (Ossuary, area ≥ 4): a courtyard or area < 4 roll never upgrades.
+- **Per-Descent first kill:** each Descent's first Vigil kill gives + 1 bonus roll (Descent I Magic-or-better, II–V
+  Rare-or-better).
+- **#6 Essentials:** 2-socket iron two-hander rule (ITEM_DESIGN.md §10.4) instead of the 3-socket one.
+- **#7** is implemented as a × 1.5 pick weight for a named item not yet found.
+
 ### 8.5 Activity profiles (assumptions to validate)
 
 | Phase | Area | Kills/min | Elites/h | Chests/h | Bosses/h | TF | Item rolls/h |
@@ -400,6 +504,10 @@ TF never affects item quantity, bad-luck protection counters, set-piece choice, 
 | Early campaign | 1–16 | 9 | 12 | 15 | 0.6 | 0 | 86 |
 | Late campaign | 16–45 | 11 | 15 | 12 | 0.8 | 30 % | 97 |
 | Endgame | 45–60 | 16 | 25 | 10 | 1.5 | 50 % | 135 |
+| **Ossuary (M2, r2)** [est] | 2–16 | ≈ 6 | ≈ 15 | ≈ 20 (incl. urns) + ≈ 8.6 secret | ≈ 3.9 (Vigil) | 0 | ≈ 114 (kill 28 · elite 23 · chest/urn 28 · secret 17 · Vigil 17) |
+
+The M2 row is per hour of **played time** (full clear, highest unlocked Descent): an expedition ≈ 3 floors × 4.9 min
++ Vigil ≈ 1.6 min ≈ 15.5 min of play, ≈ 3.9 expeditions per hour; ≈ 29–32 kills per floor (docs/M2_SPEC.md §4.12).
 
 | Rate (per hour) | Early | Late | Endgame |
 |---|---|---|---|
@@ -425,6 +533,12 @@ Exponential arrivals give P_q = −ln(1 − q)/λ, so P10 = 0.105/λ, P50 = 0.69
 | Specific Legendary, pool 120 | λ_L / 120 | 9 h | 60 h | 198 h |
 | Complete a 4-piece Set (endgame) | With / without duplicate protection | 4.5 / 6.5 h | **9.7** / 14.6 h | **18** / 28.8 h |
 
+**M2 estimates** (docs/M2_SPEC.md §4.12, [est]: an editor Monte Carlo of the Ossuary profile, 20 000 players × 3 h,
+interesting share 0.5; **`tests/balance/loot.sim.ts` replaces every number**): first interesting Rare P10 / P50 / P90 ≈
+11.5 / **19.0** / 29.9 min (band 8.4–11.4 · 17–23 · 24.3–32.9); first Legendary ≈ 28.7 / **51.9** / 69.7 min (band
+23–31 · 46–62 · 59.5–80.5); P(an interesting Rare by 30 min) ≈ 0.90. The P10s sit at the upper band edge because Rares
+start on Descent I floor 3 (≈ min 10).
+
 **Reading.** Category targets ("a Legendary", "a Set piece", "a Mythic") are met by random drops plus anchors. Specific-item targets are not reachable by drops alone at 120 items (P50 60 h). The Hunt and the Reliquary Echo are therefore **required systems**, not optional ones. Without pity, the campaign Legendary P90 would be 2.9 h; pity cuts it to 2.3 h without moving the median.
 
 ### 8.7 Harness validation (exit criteria for [H] → tuned)
@@ -444,7 +558,7 @@ Exponential arrivals give P_q = −ln(1 − q)/λ, so P10 = 0.105/λ, P50 = 0.69
 | 5 | Knight frontal TTK at Hollow (11.5 s) | Teaches flanking and Earthsplitter; the shield riposte (§4) also punishes hitting the shield. Keep; watch playtest frustration notes |
 | 6 | `cooldownRecovery` semantics | Assumed to be a rate (CD / (1 + r)), as the stat id implies. If it is implemented as a reduction (CD × (1 − r)), Ascendant cooldowns are 0.65 × base instead of 0.74 × base. The abilities workstream should confirm |
 | 7 | Husk claw wind-up | **Resolved in polish round 2:** back to 0.55 s (D3) with an on-body pre-tell. Reverting to 0.45 s makes the reactive bot (0.25 s latency) die more often at Hollow (§10 ablation), i.e. 0.55 s is what makes claws reactable |
-| 8 | **Elite Overhead Cleave = 73 % of a Hollow life bar** (56 × 1.6 = 89.6 raw) | The Vigil Captain's cleave is the late-lab skill check (1.0 s heavy telegraph; the skilled bot never takes it, the reactive bot sometimes does). If playtests call it unfair, lower `elite.damageMore` first, not the normal knight's cleave: at +45 % the reactive bot wins 44/64 (in band) but the skilled bot drops to 57/64 (89 %, just under its floor); at +30 % the reactive bot wins 55/64 (86 %, above the band) |
+| 8 | **Elite Overhead Cleave = 73 % of a Hollow life bar** (56 × 1.6 = 89.6 raw) | The Watch Captain's cleave is the late-lab skill check (1.0 s heavy telegraph; the skilled bot never takes it, the reactive bot sometimes does). If playtests call it unfair, lower `elite.damageMore` first, not the normal knight's cleave: at +45 % the reactive bot wins 44/64 (in band) but the skilled bot drops to 57/64 (89 %, just under its floor); at +30 % the reactive bot wins 55/64 (86 %, above the band) |
 | 9 | Hollow skilled sits at its 90 % floor (29/32 on the report's seeds 1–32, 60/64 over 64 seeds); reactive is mid-band (15/32, 36/64) | The reactive bot's handicaps (latency, 15 % missed reactions, 11 u sight) matter mostly on heavies, so reactive and skilled move together: anything that makes the late waves harder for one costs the other too. Re-check both after any Hollow change |
 | 10 | Risen life 160 relies on lifeOnHit 5 | A Risen player who stops attacking loses the sustain (time to die vs 3 husks without flasks 16 s, §6). Naive bots survive because holding attack heals. Watch playtests for "Risen feels squishy"; the next lever is Risen armour (30 → 60 shifts the reactive bot's mean damage 12 % → ~10 %) |
 | 11 | Riposte "ghost" rule generosity | A strike counts as dodged by the i-frames when its shape holds the roll's start point while the 0.27 s of i-frames run. The `duelist` probe (skilled + roll through every light attack) takes ~2 % of its life in Hollow wave 4 vs 20 % for skilled: a very high skill ceiling. If it trivialises Hollow for experts, shorten the ghost window (e.g. only the first 0.15 s of the roll) before touching Riposte's payoff |
@@ -487,7 +601,7 @@ Per-wave damage (mean % of life) and median engagement times for every tier × b
 |---|---|---|---|
 | Husk claw wind-up | 0.45 → 0.55 s | Hollow skilled W4 27 % (final 22 %); reactive W1–4 56 % of naive (final 52 %); wins unchanged (reactive 35/64, skilled 60/64) | D3 (readability), not a tuning lever. With the on-body pre-tell and a decal that reads from its first frame |
 | Knight Overhead Cleave damage | 26 → 56 | Hollow reactive 62/64 (97 %, above the band); Risen reactive 10 % (9.6, just below) | The heavy, 1.0 s ground-telegraphed attack is where latency and missed reactions cost the reactive bot; the skilled bot never takes it. 54 damage after Hollow armour (45 % of life) |
-| Elite damage | +30 % → +60 % | Hollow reactive 55/64 (86 %); +45 %: reactive 44/64 but skilled 57/64 (89 %) | Mostly the Vigil Captain (wave 10) and the elite knight (wave 8): elite cleave 87.6 after armour = 73 % of Hollow life (watch list #8) |
+| Elite damage | +30 % → +60 % | Hollow reactive 55/64 (86 %); +45 %: reactive 44/64 but skilled 57/64 (89 %) | Mostly the Watch Captain (wave 10) and the elite knight (wave 8): elite cleave 87.6 after armour = 73 % of Hollow life (watch list #8) |
 | Risen life | 420 → 160 | Risen reactive 4 % | Risen was nearly immune (≤ 4 % per wave in round 1) |
 | Risen armour | 220 → 30 | Risen reactive 8 % | 12-damage claws: 9.6 instead of 4.2 |
 | Risen weapon / attack speed | 28–44 / +25 % → 20–32 / +20 % | Risen reactive 8 % | Fights last long enough to be dangerous; §5 Risen column recomputed with the independent model (husk 0.30 → 0.52 s cold, knight flanked 1.12 → 1.66 s, DPS 114.4 → 79.3) |

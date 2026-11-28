@@ -28,8 +28,12 @@ export interface AimPreview {
   valid: boolean;
 }
 
-/** Kinds reported through `InputManager.onButton` (for click haptics / UI sounds). */
-export type ButtonKind = 'attack' | 'ability' | 'dodge' | 'potion' | 'pause';
+/**
+ * Kinds reported through `InputManager.onButton` (for click haptics / UI sounds). M2 (SPEC §2.4):
+ * 'bag' = the bag control's press; 'loot' = a touch-down on a VEILED item's label (the reveal haptic fires
+ * synchronously inside that pointerdown, SPEC §7.7).
+ */
+export type ButtonKind = 'attack' | 'ability' | 'dodge' | 'potion' | 'pause' | 'bag' | 'loot';
 
 /** The device family the player used last; touch controls are shown only for 'touch'. */
 export type InputScheme = 'touch' | 'kbm' | 'gamepad';
@@ -43,8 +47,8 @@ export interface Insets { top: number; right: number; bottom: number; left: numb
 /** Axis-aligned rectangle in logical points. */
 export interface Rect { x0: number; y0: number; x1: number; y1: number }
 
-/** Identifiers of the on-screen controls (hit-test results). */
-export type ControlId = 'attack' | 'ability0' | 'ability1' | 'ability2' | 'dodge' | 'potion' | 'pause';
+/** Identifiers of the on-screen controls (hit-test results). 'bag' (M2) is hit-testable only while shown. */
+export type ControlId = 'attack' | 'ability0' | 'ability1' | 'ability2' | 'dodge' | 'potion' | 'pause' | 'bag';
 
 /** Ability slot index (0..2) of an ability control id, else -1. */
 export function abilitySlotOf(id: ControlId | null): number {

@@ -101,7 +101,8 @@ export class TouchLayer {
     this.joystick.place(l.joystick);
   }
 
-  button(id: ControlId): ButtonView {
+  /** The view of a control; null for the M2 bag until stream F adds its view (it is never shown before that). */
+  button(id: ControlId): ButtonView | null {
     switch (id) {
       case 'attack': return this.attack;
       case 'ability0': return this.abilities[0];
@@ -110,11 +111,12 @@ export class TouchLayer {
       case 'dodge': return this.dodge;
       case 'potion': return this.potion;
       case 'pause': return this.pause;
+      case 'bag': return null;
     }
   }
 
   setPressed(id: ControlId, pressed: boolean): void {
-    this.button(id).setFlag(ButtonFlag.Pressed, pressed);
+    this.button(id)?.setFlag(ButtonFlag.Pressed, pressed);
   }
 
   /** Show or fade out the visual controls (auto-hide for keyboard / gamepad). */

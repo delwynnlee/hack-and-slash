@@ -53,7 +53,11 @@ export const OFFSCREEN_MARGIN = 6;
 
 type DirectorLike = { phase: string; enemiesRemainingInWave: number; enemiesAlive: number };
 
-/** True when the wave is down to its last few enemies (the indicators may show). */
+/**
+ * True when the wave is down to its last few enemies (the indicators may show). Dungeon worlds (M2) use
+ * the same rule: the room director sets `enemiesAlive` / `enemiesRemainingInWave` for the ACTIVE
+ * encounter only (SPEC §6.8), so the arrows point at current-room foes.
+ */
 export function arrowsWanted(d: DirectorLike): boolean {
   if (d.phase !== 'fighting') return false;
   const left = d.enemiesRemainingInWave > 0 ? d.enemiesRemainingInWave : d.enemiesAlive;

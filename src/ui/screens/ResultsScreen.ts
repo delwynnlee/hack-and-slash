@@ -95,7 +95,7 @@ export class ResultsScreen extends Screen {
     this.eyebrow.textContent = `${tier.name} · Lv ${tier.level}`;
     this.heading.textContent = victory ? 'Victory' : 'Fallen';
     this.sub.textContent = victory
-      ? `The Ashen Vigil is broken in ${formatDuration(s.timeSec)}.`
+      ? `The Last Watch is broken in ${formatDuration(s.timeSec)}.`
       : s.wave > 0 ? `The courtyard claims you on wave ${s.wave} of ${s.totalWaves}.` : 'The courtyard claims you before the first wave.';
     this.seal.hidden = !s.newRecord;
     STAT_ROWS.forEach((r, i) => { this.values[i].textContent = r.value(s); });

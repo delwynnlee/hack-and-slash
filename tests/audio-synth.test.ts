@@ -15,6 +15,11 @@ const ALL_SFX: Record<SfxId, true> = {
   enemy_windup: true, enemy_charge: true, enemy_attack: true, fire_cast: true, fire_impact: true, bone_raise: true,
   death_husk: true, death_bone: true, death_heavy: true, death_beast: true, death_cultist: true,
   wave_start: true, wave_clear: true, defeat: true, ui_click: true, ui_back: true, ui_open: true,
+  // M2 (W0 stub recipes, audio/synth/recipes/m2stubs.ts)
+  loot_drop_common: true, loot_drop_magic: true, loot_drop_rare: true, loot_drop_legendary: true, loot_drop_mythic: true,
+  loot_pickup: true, loot_gather: true, loot_reveal: true, currency_pickup: true, ui_bag_full: true, ui_equip: true,
+  chest_open: true, urn_break: true, door_seal: true, door_open: true, trapdoor_reveal: true, stairs_descend: true, font_drink: true,
+  level_up: true, boss_bell: true, boss_phase: true, forge_salvage: true, forge_enhance: true, forge_socket: true, forge_seal: true,
 };
 const SFX_IDS = Object.keys(ALL_SFX) as SfxId[];
 

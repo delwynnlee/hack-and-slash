@@ -220,7 +220,7 @@ function victory(w: WorldLike): void {
   const d = w.director;
   d.phase = 'victory';
   d.countdown = 0;
-  w.emitFx({ type: 'announce', text: 'Victory', sub: 'The Ashen Vigil is broken.', style: 'victory' });
+  w.emitFx({ type: 'announce', text: 'Victory', sub: 'The Last Watch is broken.', style: 'victory' });
   w.emitFx({ type: 'sfx', id: 'wave_clear' });
 }
 

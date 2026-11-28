@@ -6,6 +6,9 @@
  *  - fighting: 0.45 base + 0.07 per living enemy (a full wave of 8+ reaches 1.0);
  *  - intro / intermission: a low simmer (0.15) so the drum breathes between waves;
  *  - victory / defeat: silence (0).
+ *
+ * Dungeon worlds (M2, `director.mode === 'dungeon'`) keep the phase vocabulary: 'fighting' = an encounter
+ * is active, 'intermission' = exploring (the same simmer). Stream F owns the M2 dungeon branch (SPEC §11.3).
  */
 import type { DirectorState } from '../../sim/types';
 

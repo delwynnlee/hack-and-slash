@@ -4,7 +4,7 @@
  * The explicit `Record<BankId, SoundDef>` type makes a missing sound a compile error.
  *
  * `BAKE_ORDER` lists sounds from most to least urgent after unlock: UI first (the unlocking tap itself
- * may click), then the sounds of the first seconds of combat, then the rest.
+ * may click), then the sounds of the first seconds of combat, then the rest, with the M2 sounds last.
  */
 import type { BankId, SoundDef } from './types';
 import { ABILITY_SOUNDS } from './recipes/abilities';
@@ -14,6 +14,7 @@ import { ENEMY_SOUNDS } from './recipes/enemies';
 import { IMPACT_SOUNDS } from './recipes/impacts';
 import { MELEE_SOUNDS } from './recipes/melee';
 import { RIPOSTE_SOUNDS } from './recipes/riposte';
+import { M2_STUB_SOUNDS } from './recipes/m2stubs';
 
 export const SOUNDS: Readonly<Record<BankId, SoundDef>> = {
   ...MELEE_SOUNDS,
@@ -23,6 +24,9 @@ export const SOUNDS: Readonly<Record<BankId, SoundDef>> = {
   ...DEATH_SOUNDS,
   ...CUE_SOUNDS,
   ...RIPOSTE_SOUNDS,
+  // M2 ids LAST (W0 stubs, SPEC §11.3): BANK_IDS keeps every M1 id in its M1 position, so BAKE_ORDER bakes
+  // URGENT, then the M1 rest unchanged, then the M2 sounds.
+  ...M2_STUB_SOUNDS,
 };
 
 export const BANK_IDS = Object.keys(SOUNDS) as BankId[];

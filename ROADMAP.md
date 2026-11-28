@@ -16,7 +16,7 @@ Day-to-day state lives in `STATUS.md` (lead-owned). This file defines **what "do
 |---|---|---|---|
 | 0 | Pre-production | **Done** | Can we build it, and how? |
 | 1 | Combat Laboratory | **In progress** | Is fighting fun without loot? |
-| 2 | First Treasure Hunt | Planned (**most important**) | Does loot make you want one more run? |
+| 2 | First Treasure Hunt | **In progress** (**most important**) | Does loot make you want one more run? |
 | 3 | Deep Systems | Planned | Do builds emerge? |
 | 4 | Classes | Planned | Do four classes feel distinct? |
 | 5 | Campaign | Planned | Does the world pull you through 12–15 h? |
@@ -70,38 +70,43 @@ Delivered:
 - **Quality gate 3 (logged iPhone playtest) is open, so M1 is not Done.** Known open design issues:
   Risen is a cliff at waves 6, 8 and 10, and Ascendant has chase tails.
 
-## M2 — First Treasure Hunt (Planned; most important)
+## M2 — First Treasure Hunt (In progress; most important)
+
+Specified in `docs/M2_SPEC.md` (the what) and planned in `docs/M2_PLAN.md` (5 increments, the first on the
+owner's phone on 2026-12-02). Notes written back from the spec (SPEC §15) are marked *M2 note*.
 
 **Scope**
 - **One polished dungeon:** the Ossuary of the Vigil, 3 floors.
 - **Procedural room assembly:** hand-authored room templates with sockets for doors, spawns, props and secrets, assembled by a seeded graph. 12–15 rooms per floor, 1 secret room per floor.
 - **Boss:** The Ashen Vigil.
 - **Loot:**
-  - Random items: all 46 base families at base tier I; affix families 1–31 and 39–69. These need the additive stat ids in ITEM_DESIGN.md §4.3.
+  - Random items: all 46 base families at base tier I; affix families 1–31 and 39–69. These need the additive stat ids in ITEM_DESIGN.md §4.3 — **the 24 ids are part of M2** (added to the sim contract in the M2 W0 step).
   - **14 Legendaries and 1 Mythic** (Armour of the Last Martyr).
   - Glyphs of depth I and Verses 1, 2, 3 and 10.
-- **Systems:** inventory, shared stash, Forge (salvage, enhance, socket, seal), journal v1, saves (versioned, IndexedDB considered), XP and levels to 20, area scaling.
+  - **Treasure Find and bad-luck protection** (Legendary pity, played-time anchors) — moved from M3 into M2 (SPEC §4.4–4.6), because criterion 2's percentiles depend on them.
+- **Systems:** inventory, shared stash, Forge (salvage, enhance, socket, seal), journal v1, saves (versioned localStorage SaveStores; IndexedDB is **not** used in M2, SPEC §8.6), XP and levels to 20, area scaling.
+- *M2 note:* floors have 12–13 regular rooms (inside the 12–15 above) so a floor takes ≈ 5 minutes (SPEC §6.2); the secret room and the boss chamber are extra.
 
 **Acceptance criteria**
 
 | # | Criterion | Verified by |
 |---|---|---|
-| 1 | Dungeon is replayable: 20 seeds produce valid, fully connected layouts, each with 1 secret room | Generation test |
+| 1 | Dungeon is replayable: 20 seeds produce valid, fully connected layouts, each with 1 secret room | Generation test (*M2 note:* read per floor — 20 seeds × 3 floors, exactly 1 secret on every floor) |
 | 2 | Loot percentiles within ±15 % of GAME_BALANCE.md §8.6: first interesting Rare P50 ≈ 20 min, first Legendary P50 ≈ 54 min | Simulation harness (1 000 players) |
 | 3 | Each Legendary/Mythic power has a passing Vitest test covering trigger, ICD and recursion guard | Unit tests |
 | 4 | Item tooltips show exact values, ranges and tiers | Manual plus snapshot test |
-| 5 | Inventory and stash usable one-handed on a 6.1" iPhone; equip and compare in ≤ 2 taps | Device playtest |
+| 5 | Inventory and stash usable one-handed on a 6.1" iPhone; equip and compare in ≤ 2 taps | Device playtest (*M2 note:* on a tester's 6.1" phone if Q5 finds one; otherwise the recorded substitution — the owner's 6.3" phone plus the 852 × 393 layout tests, SPEC §7.1) |
 | 6 | Saves survive app kill, reboot and update; M1 settings migrate | Save tests plus device |
-| 7 | A 5-minute session (one floor) produces at least one meaningful decision | Playtest log |
+| 7 | A 5-minute session (one floor) produces at least one meaningful decision | Playtest log (*M2 note:* a "meaningful decision" is an **item or Forge decision** with a real alternative, SPEC §9: mixed-delta equip / keep / salvage, competing upgrades, Rare vs Legendary, a Forge spend with an alternative; navigation choices are logged apart and do not count) |
 | 8 | Boss is readable (all heavies telegraphed) and has a first-kill Legendary anchor | Data test plus playtest |
-| 9 | ≥ 70 % of playtesters say "one more run" unprompted | Playtest log (≥ 5 testers) |
+| 9 | ≥ 70 % of playtesters say "one more run" unprompted | Playtest log (≥ 5 testers; *M2 note:* evidence = the SPEC §9 tester protocol — no prompt on the results screen, one unprompted free-text question when a tester ends a session, judged independently by the lead and the owner) |
 
 ## M3 — Deep Systems (Planned)
 
 **Scope**
-- All 74 affix families, with the stat contract extension from ITEM_DESIGN.md §4.3.
+- All 74 affix families (the §4.3 stat contract extension itself already lands in M2).
 - Full Forge: Temper, Reforge with Marks, Bore, Ascend Base, Restore, Unseal.
-- Glyph depths II–III; 14 Verses; Sets; Treasure Find; bad-luck protection; Hunt prototype.
+- Glyph depths II–III; 14 Verses; Sets; TF / pity tuning for late-game areas (Treasure Find and bad-luck protection themselves ship in M2); Hunt prototype.
 - Levels to 60, passives, and equipment visual layers (gloves, boots, legs).
 
 **Acceptance criteria**

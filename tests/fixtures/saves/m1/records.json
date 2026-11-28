@@ -1,0 +1,24 @@
+{
+  "key": "hc.records",
+  "version": 1,
+  "producedBy": "M1 persist code at 0034f65 (SaveStore v1 slots: settings, records, reports), generated once by the W0 lead",
+  "note": "Slot b (seq 2) is the newest record. `values` is what the M1 loader returns.",
+  "slots": {
+    "hc.records.a": "HC|1|1|9f7d47d3|{\"bestWave\":{\"hollow\":5,\"risen\":0,\"ascendant\":0},\"fastestVictorySec\":{\"hollow\":null,\"risen\":null,\"ascendant\":null},\"totalKills\":31,\"runs\":1}",
+    "hc.records.b": "HC|2|1|7a298c3b|{\"bestWave\":{\"hollow\":10,\"risen\":8,\"ascendant\":10},\"fastestVictorySec\":{\"hollow\":704.2,\"risen\":null,\"ascendant\":389.6},\"totalKills\":426,\"runs\":4}"
+  },
+  "values": {
+    "bestWave": {
+      "hollow": 10,
+      "risen": 8,
+      "ascendant": 10
+    },
+    "fastestVictorySec": {
+      "hollow": 704.2,
+      "risen": null,
+      "ascendant": 389.6
+    },
+    "totalKills": 426,
+    "runs": 4
+  }
+}

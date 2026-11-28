@@ -1,5 +1,12 @@
 name: Deploy to GitHub Pages
 
+# M2 (SPEC §12.4, M2_PLAN §1.8):
+#  - build: npm ci → typecheck → npm test → build → upload. A failing test blocks the deploy.
+#  - smoke: the Playwright smoke test (scripts/smoke.mjs) on every push, with a pinned Playwright installed in
+#    the job (it is not a project dependency; scripts/smoke/server.mjs finds it through NODE_PATH).
+#    Non-blocking in Inc 1 (continue-on-error); it becomes a required predecessor of deploy from Inc 2 if its
+#    Inc 1 runs showed < 1 flake in 20.
+
 on:
   push:
     branches: [main]
@@ -26,7 +33,9 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run build # typechecks, then builds the PWA into dist/
+      - run: npm run typecheck
+      - run: npm test # vitest run: a failing test blocks the deploy
+      - run: npm run build # typechecks again, then builds the PWA into dist/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
@@ -40,3 +49,31 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  smoke:
+    runs-on: ubuntu-latest
+    continue-on-error: true # Inc 1: non-blocking (SPEC §12.4)
+    timeout-minutes: 25
+    env:
+      PLAYWRIGHT_VERSION: 1.63.0 # pinned: the version the M1 smoke evidence was recorded with
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the smoke test reads the build id (git hash) on the title screen
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install the pinned Playwright and its Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/playwright" --no-save --no-package-lock "playwright@${PLAYWRIGHT_VERSION}"
+          echo "NODE_PATH=$RUNNER_TEMP/playwright/node_modules" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps chromium
+      - run: npm run smoke -- --build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-screenshots
+          path: test-results/smoke/
+          if-no-files-found: ignore

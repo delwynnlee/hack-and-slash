@@ -5,7 +5,7 @@
  *  - Stats: life, armour, resistances, move speed (husks get ±15 % individual variance), poise;
  *    enemies never crit (critChance 0).
  *  - Elites: +150 % life, +60 % damage ('elite' damage-pool modifier), +20 % speed, tint, larger
- *    scale, name prefix, ×3 xp and one modifier (Ironclad / Frenzied) rolled with world.rng.
+ *    scale, name prefix, ×4 xp (ELITE_XP_MULT) and one modifier (Ironclad / Frenzied) rolled with world.rng.
  *  - Spawn presentation: 'rise' plays the 0.9 s rise animation (rooted, no attacks, super armour,
  *    0.6 s of invulnerability; both shortened by the lab's tier delivery, e.g. 0.45 s / 0.3 s at
  *    Ascendant) and emits a 'spawn' fx; 'portal'/'summon' emit only the fx.
@@ -16,7 +16,7 @@ import { ENEMIES } from '../../content/enemies';
 import type { SwarmerTuning } from '../../content/enemies';
 import { startAction } from '../actions';
 import { Stats } from '../stats';
-import type { ActionSpec, Entity, EntityId, StatId, WorldLike } from '../types';
+import type { ActionSpec, Entity, EntityId, EntityRank, StatId, WorldLike } from '../types';
 import { makeEntity } from '../world';
 import { deliveryRiseSeconds } from '../arena/state';
 import { ELITE_MODIFIERS, ELITE_SCALE, ELITE_XP_MULT, applyElite, applyScale, rollEliteModifier } from './elites';
@@ -32,7 +32,7 @@ export interface EnemySpawnOptions {
   scale?: number;
   /** Force an elite modifier instead of rolling one with world.rng. */
   modifier?: EliteModifierId;
-  /** Replaces the base name (e.g. 'Vigil Captain'); elites still get their modifier prefix. */
+  /** Replaces the base name (e.g. 'Watch Captain'); elites still get their modifier prefix. */
   title?: string;
   /** Visual scale multiplier on top of the elite scale. */
   visScale?: number;
@@ -51,6 +51,14 @@ export interface EnemySpawnOptions {
   grace?: number;
   /** Emit an 'announce' fx for elites (default true). */
   announce?: boolean;
+  /**
+   * M2 area level (SPEC §5.5): stream B applies `applyAreaLevel(stats, areaLevel)` INSIDE createEnemy, before
+   * `maxLife` is copied into `health`, then the elite package. Absent = M1 behaviour (the lab never passes it).
+   * W0: accepted and ignored.
+   */
+  areaLevel?: number;
+  /** M2 rank (SPEC §5.5): stream B sets `entity.rank` from it. Absent = M1 behaviour. W0: accepted and ignored. */
+  rank?: EntityRank;
 }
 
 export const RISE_ACTION_ID = 'enemy.rise';

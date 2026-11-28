@@ -33,6 +33,11 @@ const POOL_STATS: ReadonlySet<StatId> = new Set<StatId>([
   'meleeDamage', 'aoeDamage', 'dotDamage', 'damageVsStaggered', 'areaOfEffect',
   'penPhysical', 'penElemental', 'cooldownRecovery',
   'lifeOnHit', 'lifeOnKill', 'lifeSteal', 'potionEffect', 'treasureFind', 'resourceGen',
+  // M2 (SPEC §2.3, GAME_BALANCE §1). The other new ids are scalars: added* (flat damage per type),
+  // thorns, potionCharges (integer), knockbackTaken (a multiplier, base 1).
+  'damageVsElites', 'bleedChance', 'burnChance', 'poisonChance', 'chillChance', 'shockChance', 'statusDuration',
+  'xpGain', 'summonDamage', 'summonLife', 'spellDamage', 'trapDamage', 'guardPierce', 'resourceCostReduction',
+  'projectileSpeed',
 ]);
 
 /** Base values used when a sheet does not specify one. Unlisted stats default to 0. */
@@ -46,6 +51,8 @@ export const STAT_DEFAULTS: Readonly<Partial<Record<StatId, number>>> = {
   staggerPower: 1,
   knockback: 1,
   damageTaken: 1,
+  // M2: impulse multiplier on the defender (family #37 lowers it); every other new id defaults to 0.
+  knockbackTaken: 1,
 };
 
 const IS_POOL = new Uint8Array(STAT_COUNT);
@@ -99,6 +106,22 @@ function clampFinal(stat: StatId, v: number, baseFlat: number): number {
       return Math.max(0.1, v);
     case 'dodgeRecharge':
       return Math.max(0.1, v);
+    // M2 (SPEC §2.3): status chances are probabilities; the cost reduction is capped at 80 %; flask
+    // charges from items are whole charges 0..3; knockbackTaken never goes negative.
+    case 'bleedChance':
+    case 'burnChance':
+    case 'poisonChance':
+    case 'chillChance':
+    case 'shockChance':
+      return v < 0 ? 0 : v > 1 ? 1 : v;
+    case 'resourceCostReduction':
+      return v < 0 ? 0 : v > 0.8 ? 0.8 : v;
+    case 'potionCharges': {
+      const n = Math.floor(v);
+      return n < 0 ? 0 : n > 3 ? 3 : n;
+    }
+    case 'knockbackTaken':
+      return Math.max(0, v);
     case 'maxLife':
     case 'armor':
     case 'maxPoise':

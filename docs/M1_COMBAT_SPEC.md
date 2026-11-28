@@ -56,6 +56,20 @@ Hold: spin; every 0.25 s (÷ attack speed) hits circle r 2.4 for ×0.55, 35 % ch
 - Taken multipliers: `damageTaken` stat × Vulnerable (+20 %) × Fortify (−20 %).
 - Poise: stagger × attacker staggerPower; at 0 → staggered 1.2 s (player 0.6 s), action interrupted unless superArmor; poise refills after 2.5 s without hits.
 - Knockback: impulse / mass, decays (rate 10/s); halved if blocked; ignored by superArmor.
+- **M2 pipeline additions** (docs/M2_SPEC.md §3.3, §3.6, §3.8; exactly as GAME_BALANCE.md §2 — the lab is unchanged:
+  no lab entity has these stats or hooks, and `tests/lab-golden.test.ts` proves it):
+  - added damage per type (`added*`) on attack hits only: `lerp(v/2, v, t) × skill coefficient` (t = the weapon roll's
+    own fraction, no extra RNG draw); conversion after added damage and before the type pools (converted damage scales
+    only as its new type and keeps the attack / melee / slam tags);
+  - `damageVsElites` in the attacker pools when the target's rank is elite or boss; `guardPierce` at the guard step
+    (guard reduction × (1 − guardPierce));
+  - status chances roll after a landed attack hit (world.rng only when > 0), default magnitudes for Grave Cleave: Bleed
+    3 s at 20 %/s of the hit, Burn 3 s at 15 %/s, Poison 3 s at 10 %/s per stack;
+  - thorns on the defender side (physical, unscaled, `proc`, depth 1, melee hits that dealt damage only); the
+    knockback impulse × `knockbackTaken`;
+  - hit-hook order (Inc 3): outgoing conversion 100 → more 200 → crit 300 before attacker scaling; incoming reduce 100
+    → defer 200 before the guard step; `lethal` before lethal damage is applied; `commit` after the events; a preview
+    (`previewHitTotal`, Riposte) runs the hooks purely: nothing changes and no RNG is drawn.
 
 ## Enemies (fixed stats — not scaled to player)
 | Enemy | Role | Life | Armor | Speed | Poise | Key behaviour |
@@ -72,7 +86,7 @@ Hold: spin; every 0.25 s (÷ attack speed) hits circle r 2.4 for ×0.55, 35 % ch
 **Last stand:** when at most 2 enemies are left in the fight (arrivals still due count) and every one is a caster or summoner, they stop backing off / fleeing and press the attack (above), so no wave ends in a long chase.
 
 ## Waves (combat laboratory)
-1. 3 Husks · 2. 6 Husks · 3. 4 Husks + Ash Cultist · 4. Grave Knight + 3 Husks · 5. 2 Gorehounds + 2 Husks · 6. Bone Caller + 2 Grave Knights + Ash Cultist · 7. 8 Husks + 2 Cultists (elite Husk) · 8. 2 Gorehounds + 2 Cultists + elite Grave Knight · 9. 2 Bone Callers + 2 Knights + 6 Husks · 10. **The Ashen Vigil**: elite Grave Knight captain + 2 Gorehounds + 2 Cultists + Bone Caller + 4 Husks.
+1. 3 Husks · 2. 6 Husks · 3. 4 Husks + Ash Cultist · 4. Grave Knight + 3 Husks · 5. 2 Gorehounds + 2 Husks · 6. Bone Caller + 2 Grave Knights + Ash Cultist · 7. 8 Husks + 2 Cultists (elite Husk) · 8. 2 Gorehounds + 2 Cultists + elite Grave Knight · 9. 2 Bone Callers + 2 Knights + 6 Husks · 10. **The Last Watch** (named "The Ashen Vigil" until M2 W0): elite Grave Knight captain ("Watch Captain") + 2 Gorehounds + 2 Cultists + Bone Caller + 4 Husks.
 Intro countdown 3 s, intermission 4 s. After wave 10 → victory. Player death → defeat. Results show time, kills, damage dealt/taken, highest hit, potions, dodges.
 
 **Tier delivery** (lab presentation of the power curve; enemy stats are never scaled):
@@ -113,3 +127,6 @@ Numbers here are authoritative; GAME_BALANCE.md §10 holds the harness evidence 
 | 2026-11-27 | **Fix round — Ascendant surge spawn spots** (deterministic ring of free spots when every arrival point is crowded; non-numeric) | QA: 91 co-located pairs in 2 496 surge spawns (rising husks popped apart on the next step). Now 0. Tests: tests/director-delivery.test.ts |
 | 2026-11-27 | Tried and not shipped (fix round): **Gorehound last stand** (a lone hound / last 2 kiters close in to bite instead of circling) | Critic: Ascendant chase tails with a last Gorehound. In the sim it did not shorten Ascendant engagement (W5 median 3.6 → 3.8 s skilled) and made Hollow wave 8 harder (skilled 71 → 80 %, wins 59 → 57/64, below the ≥ 90 % target). Reverted; needs device evidence first (the critic's tails were partly CDP input latency) |
 | 2026-11-27 | **Sim harness default 32 → 64 seeds** | At 32 seeds one seed moves a win rate by 3 pp (skilled 28/32 = 88 % vs 59/64 = 92 % for the same code). Result, fix round (64 seeds, docs/SIM_REPORT.md): Hollow naive defeated in waves 4–8 64/64; reactive 42/64 (66 %), waves 1–4 at 52 % of naive's damage; skilled 59/64 (92 %), wave-4 damage 22 %. Risen reactive 10 % per wave in W4–W8, naive 0/64 defeated, skilled 64/64. Ascendant 0 deaths, engagement median ≤ 4.5 s in W1–7, ≤ 6.7 s in W10, wave 7 ≤ 8.7 s from the banner. TTK 54/54 within ±10 % |
+| 2026-11-28 | **M2 W0 — wave 10 renamed** "The Ashen Vigil" / "Vigil Captain" → **"The Last Watch" / "Watch Captain"** (victory text "The Last Watch is broken.") | The M2 Ossuary boss owns the name (docs/M2_SPEC.md §3.10, §6.12). No numeric change; the captain's name is part of the world hash, so `tests/lab-golden.test.ts` was captured after the rename |
+| 2026-11-28 | **M2 W0 — enemy XP** husk 4 → 3, Ash Cultist 9 → 6, Bone Caller 12 → 7, Gorehound 11 → 7, Grave Knight 14 → 10; elite XP × 3 → × 4 | GAME_BALANCE.md §7 values (docs/M2_SPEC.md §5.2). The lab never reads XP; the nine 60 s golden runs (waves 1–8) hash identically on the pre-M2 build |
+| 2026-11-28 | **M2 pipeline additions** (added damage, conversion, damageVsElites, guardPierce, status chances with default magnitudes, thorns, knockbackTaken, the hit-hook order, the lethal hook and preview purity; see Core formulas) | Lab unchanged: no lab entity has these stats or hooks; `lab-golden` proves it. The 24 stat ids exist from M2 W0; their consumers land in M2 Increment 2 |

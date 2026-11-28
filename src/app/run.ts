@@ -38,7 +38,12 @@ export function createBackdropWorld(): World {
   return new World(createArenaMap(), 1);
 }
 
-export const isRunOver = (d: Pick<DirectorState, 'phase'>): boolean => d.phase === 'victory' || d.phase === 'defeat';
+/**
+ * Laboratory run over? Lab-only (M2): dungeon and courtyard worlds end through their session
+ * (`DungeonHudState.exit`, SPEC §2.5), never through this tracker. A director without `mode` counts as the lab.
+ */
+export const isRunOver = (d: Pick<DirectorState, 'phase'> & { mode?: DirectorState['mode'] }): boolean =>
+  (d.mode === undefined || d.mode === 'lab') && (d.phase === 'victory' || d.phase === 'defeat');
 
 /**
  * Run-end sequencing for the shell. The run is recorded on the very first frame it is over ('record'),
@@ -54,7 +59,7 @@ export class RunEndTracker {
   /** True once the run has ended (and was reported as 'record'). */
   get ended(): boolean { return this.endedAt >= 0; }
 
-  update(d: Pick<DirectorState, 'phase'>, now: number): 'record' | 'results' | null {
+  update(d: Pick<DirectorState, 'phase'> & { mode?: DirectorState['mode'] }, now: number): 'record' | 'results' | null {
     if (!isRunOver(d)) return null;
     if (this.endedAt < 0) {
       this.endedAt = now;
@@ -64,7 +69,7 @@ export class RunEndTracker {
   }
 }
 
-/** Record input for persist/records from a finished run. */
+/** Record input for persist/records from a finished LABORATORY run (lab-only: records are lab records). */
 export function runRecord(world: WorldLike, tier: PowerTierId): RunRecordInput {
   const d = world.director;
   const victory = d.phase === 'victory';

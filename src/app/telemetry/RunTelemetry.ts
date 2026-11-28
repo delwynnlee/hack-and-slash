@@ -50,7 +50,8 @@ export const HITCH_MS = 100;
 /** At most this many hitch entries per record (the rest are counted). */
 const MAX_HITCH_MARKS = 40;
 
-export type RunKind = 'run' | 'soak';
+/** 'run' = a laboratory run; 'soak' = a performance soak; M2: 'courtyard' / 'expedition' (report v3, stream F). */
+export type RunKind = 'run' | 'soak' | 'courtyard' | 'expedition';
 export type RunStatus = 'in progress' | 'victory' | 'defeat' | 'abandoned' | 'completed' | 'stopped';
 
 export interface RunMeta {
@@ -70,6 +71,10 @@ export interface RunMeta {
   device: DeviceInfo;
   /** Soak only: planned duration of play (ms). */
   soakPlannedMs?: number;
+  /** M2: the profile hero (courtyard / expedition runs). */
+  heroId?: string;
+  /** M2: debug drops (?forceDrop, in-memory hero) — the report says "debug drops: yes" (SPEC §8.7). */
+  debugDrops?: boolean;
 }
 
 export type TimelineKind =
@@ -376,10 +381,20 @@ export class RunTelemetry {
     for (const u of this.unsub.splice(0)) u();
   }
 
-  /** Per rendered gameplay frame, after the simulation steps: waves and telegraphs (no allocation). */
+  /**
+   * Per rendered gameplay frame, after the simulation steps: waves and telegraphs (no allocation).
+   * Wave logs are lab-only (`director.mode === 'lab'`); a dungeon world (M2) records telegraphs only
+   * until report v3 (stream F) adds its room logs.
+   */
   observe(w: TelemetryWorld): void {
     const d = w.director;
     this.gameSec = d.elapsed;
+    if (d.mode === 'lab') this.observeWaves(w, d);
+    const tgs = w.telegraphs;
+    for (let i = 0; i < tgs.length; i++) this.noteTelegraph(tgs[i]);
+  }
+
+  private observeWaves(w: TelemetryWorld, d: DirectorState): void {
     if (d.wave > this.wavesReached) this.wavesReached = d.wave;
     if (d.phase === 'fighting' && (this.cur === null || this.cur.wave !== d.wave)) this.openWave(w);
     const c = this.cur;
@@ -390,8 +405,6 @@ export class RunTelemetry {
       if (d.phase === 'intermission' || d.phase === 'victory') this.closeWave(w, 'cleared');
       else if (d.phase === 'defeat') this.closeWave(w, 'died');
     }
-    const tgs = w.telegraphs;
-    for (let i = 0; i < tgs.length; i++) this.noteTelegraph(tgs[i]);
   }
 
   /** FX of one frame: perfect dodges (Riposte) of the player. */

@@ -26,6 +26,7 @@ import { emptyMap, makeEntity, World } from '../sim/world';
 import { ENEMIES } from '../content/enemies';
 import type { DirectorState, EnemyBehaviour, EnemyDef, Entity, FxEvent, PlayerState, StatusInstance } from '../sim/types';
 import { UiManager, type RunSummary } from './UiManager';
+import { m2CallbackStubs } from './callbackStubs';
 import '../style.css';
 
 const q = new URLSearchParams(location.search);
@@ -155,6 +156,7 @@ if (flag('install')) {
 }
 
 const ui = new UiManager(document.getElementById('ui') as HTMLElement, document.getElementById('hud') as HTMLElement, settings, {
+  ...m2CallbackStubs(),
   onStart: (tier) => { push('start', tier); playerState.powerTier = tier; },
   onResume: () => push('resume'),
   onRestart: () => push('restart'),

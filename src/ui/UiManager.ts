@@ -20,7 +20,7 @@
  * onFirstGesture once (FirstGesture; on touch that is the finger lift, see gesture.ts).
  */
 import { buildLabel } from '../app/buildInfo';
-import type { Settings } from '../app/contracts';
+import type { ItemIconProvider, Settings } from '../app/contracts';
 import { DEFAULT_SETTINGS } from '../app/contracts';
 import { soakFromQuery } from '../app/soak';
 import { requestPersistentStorage } from '../persist/persistentStorage';
@@ -70,7 +70,8 @@ export class UiManager {
   private readonly devTests: DeviceTestsPanel;
   /** Performance-soak pill (driven by the shell). */
   readonly soak: SoakOverlay;
-  private readonly screens: Record<ScreenId, Screen>;
+  /** Built screens by id (M2 screens are added by stream E as they land; a missing id falls back to the title). */
+  private readonly screens: Partial<Record<ScreenId, Screen>>;
   private readonly rotate: RotateOverlay;
   private readonly installHint: InstallHint;
   private readonly nav: MenuNavigator;
@@ -87,6 +88,8 @@ export class UiManager {
   private notifyRaf = 0;
   private persistRequested = false;
   private bootDismissed = false;
+  /** M2 item icons (SPEC §2.4, §11.1), injected by the app; null until then (cells draw category silhouettes). */
+  private icons: ItemIconProvider | null = null;
 
   private readonly onPointerDown = (): void => {
     this.keyboardMode = false;
@@ -125,14 +128,14 @@ export class UiManager {
     this.settingsScreen = new SettingsScreen({
       change: (patch, commit) => this.change(patch, commit),
       restoreDefaults: () => this.restoreDefaults(),
-      back: () => this.open(this.screens[this.returnFromSettings]),
+      back: () => this.open(this.screens[this.returnFromSettings] ?? this.title),
     }, this.value, [{
       label: 'Device tests',
       el: this.devTests.el,
       onShow: () => this.refreshDeviceTests(),
       onHide: () => this.devTests.disarm(),
     }]);
-    this.howTo = new HowToScreen({ back: () => this.open(this.screens[this.returnFromHowTo]) }, this.win);
+    this.howTo = new HowToScreen({ back: () => this.open(this.screens[this.returnFromHowTo] ?? this.title) }, this.win);
     this.results = new ResultsScreen({
       retry: (tier) => this.start(tier),
       changeTier: () => {
@@ -173,6 +176,16 @@ export class UiManager {
   }
 
   // ───────── public API ─────────
+
+  /**
+   * M2: the item icon provider (render/icons ProceduralIcons or ManifestIcons), injected by the app so the UI
+   * never imports render. Stream E's inventory, tooltip and toasts read it through `itemIcons`.
+   */
+  setItemIcons(provider: ItemIconProvider | null): void {
+    this.icons = provider;
+  }
+
+  get itemIcons(): ItemIconProvider | null { return this.icons; }
 
   showTitle(): void {
     this.hud.setVisible(false);
@@ -335,7 +348,7 @@ export class UiManager {
         flashLabel(btn, 'Copied');
         return;
       }
-      this.showReport({ eyebrow: 'Playtest report', title: r.title, text: r.text, copyFailed: true }, () => this.open(this.screens[from]));
+      this.showReport({ eyebrow: 'Playtest report', title: r.title, text: r.text, copyFailed: true }, () => this.open(this.screens[from] ?? this.title));
     });
   }
 

@@ -4,6 +4,50 @@ All notable changes to Hollow Covenant. Dates are build dates; "headless" means 
 Chromium with software WebGL, not on an iPhone. Nothing listed here has been tested on a physical
 iPhone yet unless it says so.
 
+## [Unreleased — m2-inc1] — 2026-11-28 — M2 Increment 1, contract step W0
+
+Contracts and documented no-op stubs for M2 Increment 1 "Courtyard Spoils" (docs/M2_PLAN.md §2.4). No M2 gameplay
+yet; the laboratory is unchanged apart from the two SPEC-mandated changes below. Not on the phone yet.
+
+### Changed (visible in the lab)
+- **Lab wave 10 renamed "The Last Watch"** (captain "Watch Captain", victory text "The Last Watch is broken."): the
+  M2 Ossuary boss owns "The Ashen Vigil".
+- **Enemy XP** set to GAME_BALANCE §7 (husk 3, cultist 6, bone caller 7, gorehound 7, knight 10; elite × 4). The lab
+  never reads XP.
+
+### Added
+- Sim contract additions (24 stat ids appended to `STAT_IDS`, M2 FX / GameEvents / SFX ids, pickup intent fields,
+  dungeon HUD state), `hash32` / `hashString64`, step hooks 6a / 7a (no-ops), item / loot / dungeon / hero / meta /
+  profile / session contracts with documented stubs, feature flags (`hc.preview` opt-in), M2 Settings keys (schema
+  version stays 1), the bag control in the touch layout (hidden in the lab), 25 stub SFX recipes baked after the M1 sounds.
+- The lab run and the soak moved out of `Game.ts` into `src/app/session/{LabSession,SoakSession}.ts` (no behaviour change).
+- The 46 generated tier-I base item icons moved to `public/icons/items/base/` (owner Q1 = yes; flag `manifestIcons` on).
+- Guard tests: `lab-golden` (captured after the rename and XP change; waves 1–8 hash identically on the pre-M2 build),
+  `arch-boundaries` (+ frozen allowlist), `content-ids` (+ snapshot), `content-names` (charset + denylist), the real M1
+  save fixtures (`tests/fixtures/saves/m1/`), test helpers (dungeon world, fake loot sink, fault-injecting storage, frame
+  driver), `w0-contracts` (lead checks) plus one W0 stub file per stream under its own test globs; `content-docparity`
+  reserved for Inc 2. `arch-boundaries` also fails on a relative import that resolves to nothing (no `.js` bypass) and
+  scans every sim file for `Math.random`.
+- Day-2 test fixtures: 12 hand-written sample items (`tests/fixtures/items/sample.ts`), a ProfileView built from them
+  (`tests/fixtures/profileView.ts`) and courtyard HUD states (`tests/fixtures/dungeonHud.ts`).
+- Contract additions from the W0 verification (SPEC r2.1): FxEvent `currency` and the item `uid` on FxEvent `loot`,
+  `LootView.currency`, `InventoryActions.markSeen`, `Renderer.setBagShown` / `Hud.setBagShown` (stubs), `BakeProbeResult`
+  declared in `app/contracts.ts`; render may import content data; keyboard pickup will be `G` (E stays Reaping Gale).
+- CI: `pages.yml` runs typecheck and `npm test` before the build (a failing test blocks the deploy) and a separate,
+  non-blocking smoke job with pinned Playwright 1.63.0.
+- Doc write-backs of docs/M2_SPEC.md §15 (ROADMAP, ITEM_DESIGN §10, GAME_BALANCE, M1_COMBAT_SPEC, ART_DIRECTION,
+  MASTER_DESIGN, ARCHITECTURE, STATUS).
+
+### Constants (SPEC §14)
+- `FEATURES` introduced (courtyard `preview` at the contract tag, `on` at the Inc 1 integration; manifestIcons on, but
+  never in the single-file build; the rest off). `GEN_VERSION`, `ENCOUNTER_VERSION`,
+  `ITEM_DATA_VERSION`, `ACTIVE_POOL`, `REPORT_VERSION 3` and `OUTER_ZONE_VERSION 4` arrive with their streams.
+
+### Verification
+- `tsc` clean; Vitest 91 files (+1 reserved, skipped), 1 038 tests on 3 consecutive runs; both builds pass (single file
+  1,239 kB); `npm run sim` reproduces docs/SIM_REPORT.md (only the date, wall time and ms/step differ); smoke 63/63
+  (headless Chromium, including the soak pass that exercises the extracted SoakSession). Not on the phone yet.
+
 ## [0.1.0-m1.4] — 2026-11-28 — Stutter fix
 
 ### Fixed

@@ -101,6 +101,9 @@ export function composeIntent(acc: IntentAccumulator, c: ContinuousInput): Input
     dodgePressed: false,
     potionPressed: false,
     selectAt: null,
+    // M2 pickup edges (SPEC §4.10): filled by stream F (label tap / tap-through / E / gamepad); none yet.
+    pickupId: null,
+    pickupNearest: false,
   };
   acc.drainInto(intent);
   return intent;

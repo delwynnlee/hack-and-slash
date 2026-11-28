@@ -19,6 +19,8 @@ export class WaveCounter {
   private kTotal = -1;
   private kCount = -1;
   private kLeft = -1;
+  /** Hidden for dungeon / courtyard worlds (M2: the room label replaces the wave counter, SPEC §7.3). */
+  private dungeon = false;
 
   constructor(doc: Document) {
     const el = doc.createElement('div');
@@ -36,6 +38,12 @@ export class WaveCounter {
   }
 
   update(d: DirectorState): void {
+    const dungeon = d.mode === 'dungeon';
+    if (dungeon !== this.dungeon) {
+      this.dungeon = dungeon;
+      this.el.hidden = dungeon;
+    }
+    if (dungeon) return;
     const left = d.enemiesRemainingInWave > 0 ? d.enemiesRemainingInWave : d.enemiesAlive;
     const count = Math.ceil(d.countdown);
     if (d.phase === this.kPhase && d.wave === this.kWave && d.totalWaves === this.kTotal && count === this.kCount && left === this.kLeft) return;

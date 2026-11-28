@@ -158,14 +158,19 @@ Rules:
   leave it only through `LootSink` (§4.2). Render and UI read the sim through read-only accessors
   (`lootView(w)`, `interactables(w)`, `dungeonHud(w)` = `w.director.dungeon`).
 - **`src/meta` is a new pure layer.** It may import `src/core`, `src/sim/items/**`, `src/sim/loot/types.ts`,
-  `src/sim/hero/types.ts`, `src/sim/dungeon/types.ts` and `src/content/**`. It never imports `sim/world`,
+  `src/sim/loot/ledger.ts` (`createLedger` for a new HeroDoc; ledger.ts imports only core, content and sim `types.ts`
+  files) [W0 fix], `src/sim/hero/types.ts`, `src/sim/dungeon/types.ts` and `src/content/**`. It never imports `sim/world`,
   render, ui, input, audio, app or persist. The hero sheet in `ProfileView` (life, armour, Strike, Toughness) comes
   from `heroSheet(level, equipped)` in `src/sim/items/estimate.ts` (pure; it may use `sim/hero/derive` and
   `sim/stats` internally, a sim → sim import), so meta never imports `sim/hero/derive` or `sim/player` itself.
-- `src/persist/**` may import `src/meta/types.ts` and `src/sim/items/types.ts` (types only).
+- `src/persist/**` may import `src/meta/types.ts` (its types and its constants `BAG_SIZE` / `RECOVERED_MAX`: the file
+  holds only types, type-only imports and numeric constants) [W0 fix] and `src/sim/items/types.ts` (types only).
 - `src/ui/**` never imports `src/render/**`. Icons reach the UI through an `ItemIconProvider` injected by the app (§11.1).
-  `src/ui/**` may import `src/meta/types.ts` and `src/sim/items/types.ts` (types only). **`ProfileView` is declared
-  in `src/meta/types.ts`** (not in `src/app/profile`); `src/app/profile` builds it.
+  `src/ui/**` may import `src/meta/types.ts` (types and the same constants) and `src/sim/items/types.ts` (types only).
+  **`ProfileView` is declared in `src/meta/types.ts`** (not in `src/app/profile`); `src/app/profile` builds it.
+- `src/render/**` may import `src/sim/**` (read-only accessors), `src/content/**` (pure data: the icon manifest, painter
+  parameters) and `src/app/contracts.ts` (which therefore declares `BakeProbeResult`, re-exported by `ui/types.ts`)
+  [W0 fix].
 - `tests/arch-boundaries.test.ts` (W0) parses every import in `src/**` and enforces these rules plus the M1 rules
   (sim imports only core and sim; content imports only sim types; the three allowed cross imports in ARCHITECTURE.md).
   The code already has more cross-layer imports than ARCHITECTURE.md lists (§0: `ui → app/soak`, `ui →
@@ -250,8 +255,10 @@ interface DirectorState { mode: 'lab' | 'dungeon'; /* phases unchanged */ dungeo
 interface InputIntent { /* … */ pickupId: number | null; pickupNearest: boolean }   // emptyIntent: null / false
 
 // FxEvent +=
-| { type: 'loot'; phase: 'drop' | 'land' | 'pickup' | 'gather' | 'reveal' | 'bagFull'; gid: number; rarity: Rarity;
-    veiled: boolean; pos: Vec2; method?: 'walk' | 'gather' | 'tap' }
+| { type: 'loot'; phase: 'drop' | 'land' | 'pickup' | 'gather' | 'reveal' | 'bagFull'; gid: number; uid: string;
+    rarity: Rarity; veiled: boolean; pos: Vec2; method?: 'walk' | 'gather' | 'tap' }   // uid: toasts' ▲ markers [W0 fix]
+| { type: 'currency'; phase: 'drop' | 'pickup' | 'convert'; gid: number; id: CurrencyId; amount: number; pos: Vec2 }
+    // piles (LootView.currency), magnet pickups ("+12 Grave Ash"), the ground-cap conversion (§4.8) [W0 fix]
 | { type: 'interact'; kind: InteractKind; phase: 'seal' | 'open' | 'reveal' | 'use'; id: number; pos: Vec2 }
 | { type: 'level'; entityId: EntityId; level: number }
 | { type: 'boss'; event: 'enter' | 'phase' | 'defeated'; phase: number; entityId: EntityId }   // Inc 3
@@ -288,7 +295,7 @@ exploring), `WaveCounter` hides in dungeon mode, `RunTelemetry.observe` switches
 `RunEndTracker` / `runRecord` lab-only, `offscreen.arrowsWanted` (dungeon: current-room foes only), `inLastStand`
 (reads `enemiesRemainingInWave − enemiesAlive`; the room director sets **both** fields every step, §6.8),
 `emptyIntent`, `input/intent.ts`, **`Game.ts clearEdges()`** (adds `pickupId = null` and `pickupNearest = false`, so
-one E press or label tap fires once per sampled intent, not on every catch-up step; `tests/app-loop-edges.test.ts`
+one pickup press (keyboard G, §4.10) or label tap fires once per sampled intent, not on every catch-up step; `tests/app-loop-edges.test.ts`
 asserts it with a 3-step frame), `autoplay.ts`, `FxDirector`, `routeFx`, `Haptics`. New lab-visible fields
 (`rank`) are not part of `tests/helpers/simHash.ts`, so lab hashes do not move; the golden test proves it.
 
@@ -342,7 +349,11 @@ veiled: boolean } | null`, called in `onDown` for a touch that becomes `'select'
 **`src/audio/Haptics.ts`** (F): `PressKind += 'bag' | 'loot'`; `'loot'` is a single tap (no timer-driven second
 pulse). The bag must also be avoided by everything that already avoids the controls: the camera's control keepouts
 (`render/camera.ts`, D), the HUD off-screen arrow track (`ui/hud/offscreen.ts`, E) and the target frame's
-`--hud-clear-r` shift (E); `input-bag-layout` and `render-camera-framing` cover it.
+`--hud-clear-r` shift (E); `input-bag-layout` and `render-camera-framing` cover it. **Visibility channel** [W0 fix]:
+`ControlLayout.bag` is always computed, so those consumers add it only while it is shown; the shell (F) calls
+`Renderer.setBagShown(on)` and `Hud.setBagShown(on)` with `ControlsView.bag != null` whenever that changes (W0 stubs
+store the flag). The lab never calls them, so its framing and arrows are unchanged (`render-camera-framing` asserts the
+lab framing with the bag hidden).
 
 **`src/ui/screens/Screen.ts`**: `ScreenId += 'chapel' | 'inventory' | 'forge' | 'stash' | 'journal' | 'floorMap'`.
 
@@ -366,10 +377,12 @@ type UiMetric =
   | { kind: 'navigation'; choice: NavigationLog };                         // logged apart from C7
 interface StorageUsage { keys: { key: string; chars: number }[]; totalChars: number; estimateBytes: number | null; quotaBytes: number | null }
 interface BakeProbeResult { rows: { label: string; res: number; medianMs: number; maxMs: number }[]; peakRtMB: number; capped: boolean }
+  // declared in app/contracts.ts (render produces it and may not import ui), re-exported here [W0 fix]
 interface InventoryActions {     // every op returns { ok: boolean; reason?: string }; the UI re-reads ProfileView
   equip(uid: string, slot?: EquipSlot): OpResult; unequip(slot: EquipSlot): OpResult;
   salvage(uids: readonly string[]): OpResult; markJunk(uid: string, on: boolean): OpResult;
   favourite(uid: string, on: boolean): OpResult; sort(): OpResult; takeRecovered(uid: string): OpResult;
+  markSeen(uids: readonly string[]): OpResult;   // sets flags.seen: clears the ember dot and the bag badge (§7.3) [W0 fix]
   enhance(uid: string): OpResult;                                                   // Inc 2
   socket(uid: string, glyph: GlyphId, index: number): OpResult; unsocket(uid: string, index: number): OpResult;
   seal(uid: string, verse: VerseId): OpResult;                                     // Inc 4
@@ -449,7 +462,11 @@ export interface FeatureView { enabled(id: FeatureId): boolean }   // 'on', or '
 - **Kill switch:** hiding a bad increment is a one-line commit setting its flag to `preview` (or `off`), not a
   revert. Hidden features keep their saves untouched; the profile loader never deletes data of a hidden feature.
 - Each increment ships its new modes as `preview` first if the lead judges them risky; a mode becomes `on` once
-  smoke and the lead's own device check (when available) pass.
+  smoke and the lead's own device check (when available) pass. Inc 1 [W0 fix]: `courtyard` is `preview` at the
+  contract tag (streams merge A → F; nothing half-built is reachable from the title) and the lead sets it `on` in the
+  integration commit after the spoils smoke pass; the smoke pass opts in through `hc.preview`.
+- Features that load side files from `public/` (`SIDE_FILE_FEATURES`: `manifestIcons`) are never enabled in the
+  single-file build (`__SINGLE_FILE__`), §11.1.
 - The service worker installs a new build and applies it at the **next launch** (ARCHITECTURE.md PWA).
   Every playtest instruction says: open the app once, close it from the app switcher, open it again, check the
   build id on the title screen.
@@ -1033,7 +1050,8 @@ export interface LootSink {
 export interface GroundItem { gid: number; item: ItemInstance; pos: Vec2; from: Vec2; landAt: number; roomId: number; hidden: boolean; state: 'ground' | 'gathering' | 'taken' }
 export interface GroundSnapshot { item: ItemInstance; x: number; y: number; roomId: number }
 export interface LootFilterRule { commonBelow: number; magicBelow: number }   // from Settings
-export interface LootView { readonly ground: readonly GroundItem[]; readonly version: number }
+export interface GroundCurrency { gid: number; id: CurrencyId; amount: number; pos: Vec2; from: Vec2; landAt: number; roomId: number }  // [W0 fix]
+export interface LootView { readonly ground: readonly GroundItem[]; readonly currency: readonly GroundCurrency[]; readonly version: number }
 
 export function installLoot(w: WorldLike, init: { ledger: LootLedger; ctx: LootContext; sink: LootSink; filter: LootFilterRule;
   gather: boolean; autoPickup: boolean; ground?: readonly GroundSnapshot[] }): void;   // absent = no-op world (the lab)
@@ -1184,7 +1202,7 @@ cannot be salvaged; equipped items must be unequipped first. Amounts use the acc
 | Currency magnet | Always, within 2.5 u |
 | Label tap | `Renderer.hitLoot(clientX, clientY)` in screen space: the label rect inflated to ≥ 44 pt tall, or a 56 pt circle around the item. Only touches that start **outside** the joystick zone (right 55 %). During a sealed encounter only items ≤ 3 u from the hero are hit-testable; outside encounters any item in the current room. `TouchController.onDown` calls `host.hitLoot` when the touch becomes `'select'` (so a veiled hit fires the reveal haptic inside the touch-down, §7.7); the tap commits on pointerup as every select does and sets `intent.pickupId`; the sim validates (exists, not hidden, same room, the encounter rule) |
 | Tap-through [M2 decision] | *Reason: the left 45 % starts the joystick.* Outside an encounter, a joystick touch that lifts within 200 ms having moved < 8 pt is re-emitted as a select tap for loot hit-testing only (never targeting). Smoke asserts both the tap-through and that a label tap in the zone during an encounter does nothing |
-| Keyboard `E`, gamepad (a free face button chosen by F, shown in How to Play) | `pickupNearest`: nearest visible item within 2.5 u |
+| Keyboard `G`, gamepad (a free face button chosen by F); both added to How to Play when they work | `pickupNearest`: nearest visible item within 2.5 u. [W0 lead ruling: *r2 said `E`, which is M1's Reaping Gale key (`input/keyboard.ts`); rebinding it would change the lab and break the desktop smoke check "Q / E / R cast abilities", so E stays and pickup takes the free `G`*] |
 | Bag full | The item stays; FX `bagFull`, toast "Bag full — open bag" (throttled 5 s), bag badge "!" |
 | Veiled items | Never gathered. Walk-over or tap reveals (§7.7) |
 
@@ -2216,7 +2234,10 @@ Navigation: 3:40 entered treasure branch after seeing the exit · 4:51 stairs: D
 - **`ManifestIcons`** (flag `manifestIcons`, only after the owner's yes, Q1): the 46 committed tier-I PNGs, moved by
   W0 to `public/icons/items/base/<NN>-<slug>.png` (so the Vite build copies them and the service worker precaches
   them; the contact sheet stays in `art/`), listed in `content/items/iconManifest.ts`. Any missing key, failed load,
-  named item crest, glyph and the single-file build (`dist-single` has no `public/`) fall back to procedural per key.
+  named item crest and glyph fall back to procedural per key. **The single-file build** [W0 fix: *r2 assumed
+  `dist-single` has no `public/`; Vite copies it, so `dist-single/icons/items/base/` exists*] never uses ManifestIcons:
+  `Features.enabled('manifestIcons')` is false when `__SINGLE_FILE__` is true, so the shared single HTML never depends
+  on side files and the app builds ProceduralIcons only.
 - **Display size:** the icon art box is **40 pt** everywhere in M2 (120 device px), so 128 px sources are never
   upscaled [M2 decision: *a 64 pt detail icon would upscale the 128 px art*]. Bag cells are 42 pt at a 44 pt pitch
   (art box + frame, §7.1). W0 writes the 40 pt display size into ART_DIRECTION §9 (which says 64 pt) (§15).
@@ -2368,3 +2389,4 @@ numeric ones against code.
 |---|---|---|
 | r1 | 2026-11-28 | First authoritative M2 spec. Synthesised from three judged plans: architecture-first base; loot-first grafts (fixed Descent areas, `EquipSlot`, loot/combat isolation test, pool gates, `hc.dev.` namespace, chamber model as default presentation and cut line); player-experience-first grafts (courtyard Inc 1, played-time anchors, bag control, screen-space label hits, combat label rules, gather-on-clear, haptic inside the tap, report v3 UX metrics, beat sheet, Vigil readability). Fixed every judge mustFix: stale HEAD and icon status (§0, §11.1, Q1); joystick-zone pickup (§4.10); device-evidence capture and the 2-minute guarantee (§1.3, §7.11, §9); first-session ability downgrade (§5.4); bake/swap baseline before the render decision (§6.1, §9); deploy flags and SW update note (§2.6); per-increment time budgets (M2_PLAN); one rename list with denylist and charset tests (§3.10); power cooldowns across world swaps (§3.8); Game.ts session extraction (§2.5); save-failure UX and the total-quota gate (§7.13, §8.6); seed and wall-time policy (§12.1); ROADMAP TF/pity change recorded (§15); the pacing contradiction resolved by an M2 activity profile and anchor rule before the floor recipe (§4.6, §4.12); M1 closure scheduled (M2_PLAN §1.6); the ITEM_DESIGN §9 filter (§4.11); invented rules written back (§15) |
 | r2 | 2026-11-28 | Spec review (50 gaps; every one verified against code and docs, all real; the scythe gap's premise corrected, see §3.2). **Loot pacing (C2):** Rare and Legendary gates read area level, not item level (Rare ≥ 4; Legendary ≥ 4, ≥ 20 min of play, Ossuary only); the Vigil's Rare multiplier × 2.5 and Descent-I Legendary × 3; Descent I's first-kill bonus has a Magic floor; empty slots compare against a starter baseline; the interesting-Rare anchor is built to pass `isInterestingRare`; the Legendary anchor fires on the next Ossuary elite/chest/secret/Vigil roll; pity waits for an area-eligible roll; every C2 time is `playSec`, `HeroDoc.firsts` tagged by mode, a courtyard-first sensitivity profile; P10/P50/P90 recomputed for both C2 rows by an editor Monte Carlo (§4.12) and the knob order put P10/P90 movers first (§4.13); `LEGENDARY_ANCHOR_MODE` fallback and C8 reworded only after Q2 (asked on Inc 1 day 1). **5-minute floor:** P50 ≤ 5:00 / P90 ≤ 6:30 pinned by dungeon.sim; R = 12–13; 5–6 encounters (second elite on floors 2–3 at 50 %); flat combat budget 5; a fixed role-allocation order with expected frequencies; antechamber counts as a regular room, the Vigil and secret do not; activity profile and kills re-derived. **Sessions:** 15- and 30-min shapes (§1.2). **C7:** decisions are item or Forge choices only; navigation logged apart; the harness proxy counts mixed-delta or competing upgrades only (§9, §4.13). **C9:** remote tester protocol with an unprompted free-text question, `againWithin2Min`, a pass rule; Q5 asks for testers on Inc 1 day 1. **UI:** thumb-column layouts with exact ranges for inventory and stash at both reference sizes (44 pt pitch; doll strip read-only; stash shows one grid at a time); reveal haptic as a single `'loot'` tap from `onDown`; ASCII `...` labels; bag control typed `CircleControl` and avoided by camera, arrows and target frame. **Contracts:** W0 stubs for `ProfileService`, `RoomStart`/`startCourtyard`/`startDungeonRoom`, `InteractableView`, item stats/estimate/interesting, UiCallbacks for probe, storage, metrics, ButtonKind/PressKind `'bag' \| 'loot'`, `LootContext.debugForce`, and every referenced type (§2.9); session interface with `intent`, `afterFrame(now, intervalMs, fx)`, `LaunchOpts` and session-owned telemetry; icon provider returns a bitmap to drawImage; `clearEdges`, `enemiesAlive`, `staticSolid` consumers. **Determinism and saves:** 64-bit uids from `hashString64(key + ':' + rollIndex)`; drop keys without the attempt; `ledger.rolledKeys` and `LootSink.knownUid` against re-rolls after a failed run write; run/attempt only in the ledger; death keeps killed spawns dead; loot and XP via `w.events.on` plus a step-6a sweep; frame-spread safe-point writes; reports written only off-play; tester profile key layout and a quota gate over every profile (≈ 1.79 M worst case); `ENCOUNTER_VERSION` apart from `contentHash`. **Render/perf:** Inc 1 chamber bake probe under a 32 MB cap, sparse-floor probe in Inc 2; tagged transition frames with a one-step stepper reset and a CSS fade; chamber RT budget 48 MB with LRU 2 → 1; icon warming sliced on menu/fade frames; audio stubs baked after `URGENT`. **Content:** absolute Vigil attack table with % of on-curve life and boss-data bounds; Vigil defeat presentation; ash-pit hazards (§6.13); glyph weights; floor names and whispers; floor map contents; The Listening Heart's socket; Mythic presented as out of reach (+ "Try a reveal" Mythic); journal denominator 136 with deferred banners/Forge visuals; tooltip example recomputed and marked illustrative; urn breaks on clear; fixed-amount ground-cap Ash; `phaseCarry`; roomMap bounds. **Docs:** §15 gains M1_COMBAT_SPEC and ART_DIRECTION rows and every omitted decision; `content-docparity` (Inc 2) covers GAME_BALANCE §8.1–8.3 and ITEM_DESIGN §5–§7 |
+| r2.1 | 2026-11-28 | W0 verification fixes (contracts only; no gameplay change): render → `content/**` allowed (icon manifest, painter data) and `BakeProbeResult` declared in `app/contracts.ts` (§2.1, §2.4); meta → `sim/loot/ledger.ts` and ui / persist → `meta/types.ts` constants allowed (§2.1); FxEvent `loot.uid`, FxEvent `currency`, `GroundCurrency` and `LootView.currency` (§2.3, §4.2); `InventoryActions.markSeen` (§2.4); the bag visibility channel `Renderer.setBagShown` / `Hud.setBagShown` (§2.4); keyboard pickup is `G` (§4.10); `courtyard` `preview` at the contract tag and side-file features off in the single-file build, whose `public/` copy is now recorded (§2.6, §11.1) |

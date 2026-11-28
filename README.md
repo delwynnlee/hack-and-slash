@@ -12,7 +12,7 @@ gamepad also work). Loot is the heart of the design. There is no monetisation.
 
 - The **Revenant**: a three-step Grave Cleave combo, Ruinous Leap, Reaping Gale, Earthsplitter,
   Grave Step dodge (with a perfect-dodge Riposte) and Ichor Flask.
-- **The Ashen Vigil**, a 10-wave combat lab at three power tiers (Hollow, Risen, Ascendant), with
+- **The combat laboratory**: 10 waves (wave 10: The Last Watch) at three power tiers (Hollow, Risen, Ascendant), with
   five enemy archetypes, elites and a training dummy.
 - A results screen, personal records, settings, and a performance soak plus a "Copy playtest
   report" tool for device testing.

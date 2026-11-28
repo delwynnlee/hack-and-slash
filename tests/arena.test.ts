@@ -390,16 +390,16 @@ describe('director', () => {
     expect(w.director.phase).toBe('intermission');
   });
 
-  it('honours startWave (wave 10: The Ashen Vigil with an elite captain)', () => {
+  it('honours startWave (wave 10: The Last Watch with an elite captain)', () => {
     const { w, fx } = newLab(10);
     expect(w.director.wave).toBe(9);
     runUntil(w, () => w.director.phase === 'fighting', 3.2);
     expect(w.director.wave).toBe(10);
-    expect(fxOfType(fx, 'announce').at(-1)!.text).toBe('The Ashen Vigil');
+    expect(fxOfType(fx, 'announce').at(-1)!.text).toBe('The Last Watch');
     runUntil(w, () => enemies(w).length === 10, 3);
     const captain = enemies(w).find((e) => e.vis.elite)!;
     expect(captain.ai!.defId).toBe('grave_knight');
-    expect(captain.name).toMatch(/^(Ironclad|Frenzied) Vigil Captain$/);
+    expect(captain.name).toMatch(/^(Ironclad|Frenzied) Watch Captain$/);
     expect(fxOfType(fx, 'announce').some((a) => a.style === 'elite' && a.text === captain.name)).toBe(true);
   });
 

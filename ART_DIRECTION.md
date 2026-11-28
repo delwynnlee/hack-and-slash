@@ -219,14 +219,15 @@ Use this pipeline when an asset cannot be a cut-out rig: large bosses, effects-h
 
 | Rule | Value |
 |---|---|
-| Source | **128 × 128 px PNG**, RGBA, sRGB, straight alpha. UI displays at 64 pt (2×) |
+| Source | **128 × 128 px PNG**, RGBA, sRGB, straight alpha. **M2: the UI displays icons at 40 pt** (the art box: 120 px at DPR 3), everywhere (bag cells, doll strip, tooltip, toasts), so the 128 px source is never upscaled; bag cells are 42 pt at a 44 pt pitch (art box + frame). The earlier 64 pt (2×) size is dropped (docs/M2_SPEC.md §11.1) |
 | Framing | The object fills 80–88 % of the canvas diagonal. Optical centre at (64, 66) |
 | Orientation | Weapons on the 45° diagonal, grip lower-left → tip upper-right. Armour in three-quarter front view facing left. Rings and amulets centred at 70 % size, slightly tilted |
 | Lighting | Key from upper-left (warm), rim from right (cool). Same as world assets |
-| Background | Fully transparent. No baked rarity frame, glow, beam, text, drop shadow or vignette (the UI adds the rarity frame) |
+| Background | Fully transparent. No baked rarity frame, glow, beam, text, drop shadow or vignette (the UI adds the rarity frame). **Rarity frames stay CSS** (shape + colour, §4.3); named items in M2 = base icon + a CSS crest |
 | Outline | Optional 1 px `rgba(6,5,6,0.9)` outer line, consistent within a family |
 | Consistency | One scale class per slot (two-handers largest, rings smallest), so icons compare at a glance |
 | Variants | Base tier I/II/III share a silhouette and escalate material: rust → steel → gilded/engraved |
+| M2 set | The 46 generated tier-I base icons (ASSET_MANIFEST `icons.items.base`, OpenRouter, logged) ship from `public/icons/items/base/` behind the `manifestIcons` flag (owner Q1 = yes); procedural Canvas2D icons remain the per-key fallback and the single-file build's only icons (`dist-single` does copy `public/`, but `Features.enabled('manifestIcons')` is false when `__SINGLE_FILE__` is true, so the shared single HTML never loads side files). Known issues: #14 Hunting Bow faint, #11 / #17 silhouettes close, #24 flame recoloured; no tier II/III |
 
 ## 10. Environment tiles and props
 
@@ -245,6 +246,10 @@ Use this pipeline when an asset cannot be a cut-out rig: large bosses, effects-h
 - Swing trails are ribbons in the weapon's colour.
 - **`reducedFlashes`**: no full-screen flashes; hit flash stays on the target only, ≤ 0.08 s.
 - Damage numbers: white for normal, larger gold for crits, red for damage to the player.
+- **Ground hazards (M2: the Vigil's ember lanes, the Ossuary's ash pits):** drawn in the **gameplay danger palette**
+  (§4.2) with hatched edges and ember motes, **never in the warm brazier / enemy-tell hue** (STATUS issue 9: warm tells
+  already share a hue with the braziers). Ash pits are always visible (their telegraph is permanent); ember lanes get a
+  1.2 s ground telegraph before they burn. `reducedFlashes` removes their pulses (docs/M2_SPEC.md §6.12, §6.13).
 
 ## 12. Prompt templates (image models)
 

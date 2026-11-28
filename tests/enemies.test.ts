@@ -146,7 +146,7 @@ describe('createEnemy', () => {
     expect(k.vis.elite).toBe(true);
     expect(k.vis.tint).toBe(ELITE_MODIFIERS.ironclad.tint);
     expect(k.vis.scale).toBeGreaterThan(1);
-    expect(k.xp).toBe(ENEMIES.grave_knight.xp * 3);
+    expect(k.xp).toBe(ENEMIES.grave_knight.xp * 4);
     const announce = fxOfType(w.drainFx(), 'announce');
     expect(announce).toEqual([{ type: 'announce', text: 'Ironclad Grave Knight', sub: ELITE_MODIFIERS.ironclad.description, style: 'elite' }]);
   });
@@ -190,10 +190,10 @@ describe('createEnemy', () => {
     expect(moreMultiplier(h.stats!, 'damage')).toBeCloseTo(2);
   });
 
-  it('titles keep the elite prefix (the Vigil captain)', () => {
+  it('titles keep the elite prefix (the Watch Captain)', () => {
     const w = makeWorld();
-    const c = createEnemy(w, 'grave_knight', { x: 5, y: 5 }, { elite: true, modifier: 'frenzied', title: 'Vigil Captain', visScale: 1.12 });
-    expect(c.name).toBe('Frenzied Vigil Captain');
+    const c = createEnemy(w, 'grave_knight', { x: 5, y: 5 }, { elite: true, modifier: 'frenzied', title: 'Watch Captain', visScale: 1.12 });
+    expect(c.name).toBe('Frenzied Watch Captain');
     expect(c.vis.scale).toBeCloseTo(1.15 * 1.12);
   });
 

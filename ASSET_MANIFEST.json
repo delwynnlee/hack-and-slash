@@ -1236,10 +1236,10 @@
     {
       "id": "icons.items.base",
       "family": "icons",
-      "status": "generated-not-integrated",
+      "status": "generated, integration in Inc 1 (labelled generated in STATUS)",
       "description": "46 tier-I base item icons (ITEM_DESIGN §3 families 1-46), 128x128 RGBA PNG, magenta-keyed (scripts/art/keyicon.py). Post-fixes: arbalest rotated 16 degrees before keying; Grave Lantern flame recoloured from reserved Necro green to a warm candle ramp (scripts/art/warmflame.py).",
       "source": [
-        "art/icons/items/base/"
+        "public/icons/items/base/"
       ],
       "generator": "microsoft/mai-image-2.7-flash via OpenRouter",
       "contactSheet": "art/icons/items/base/_contact.png",
@@ -1248,7 +1248,18 @@
         "11 Bone Knife and 17 Bone Wand silhouettes are close",
         "24 Grave Lantern flame recoloured in post",
         "tier II/III variants not generated (M2 uses tier I only)"
-      ]
+      ],
+      "integration": {
+        "decision": "Owner Q1 = yes (2026-11-28): the 46 generated icons are the M2 inventory icons, labelled as generated, with procedural art as the fallback.",
+        "movedOn": "2026-11-28",
+        "movedBy": "M2 W0 (contract step of Increment 1)",
+        "from": "art/icons/items/base/<NN>-<slug>.png (the contact sheet stays in art/)",
+        "to": "public/icons/items/base/<NN>-<slug>.png (copied by the Vite build, precached by the service worker; 0.71 MB for the 46 files, inside the 1.5 MB precache budget of SPEC §10)",
+        "flag": "FEATURES.manifestIcons = 'on' (src/app/features.ts); ProceduralIcons is the fallback for missing keys, failed loads, named-item crests and glyphs, and the only icon source in the single-file build (dist-single copies public/, but Features disables side-file features when __SINGLE_FILE__ is true)",
+        "runtime": "src/content/items/iconManifest.ts (stream D) maps icon keys base-01 … base-46 to these files",
+        "fileNames": "unchanged from generation (the slugs follow the ITEM_DESIGN names; #09 and #17 display as Ridged Mace and Knucklebone Wand per SPEC §3.10). generationLog output paths record where each file was first written.",
+        "statusNext": "becomes 'integrated' only when an increment ships them (SPEC §11.1)"
+      }
     }
   ]
 }

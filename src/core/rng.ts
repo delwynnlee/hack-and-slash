@@ -40,3 +40,63 @@ export function hashString(s: string): number {
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   return h >>> 0;
 }
+
+/** fmix32 finaliser of MurmurHash3 (full avalanche of a uint32). */
+function fmix32(h: number): number {
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+/**
+ * uint32 mix of any number of numeric parts (SPEC §2.7): the seed of a keyed stream, e.g.
+ * `new Rng(hash32(ledger.seed, ledger.run, hashString(ref.key), rollIndex))`.
+ *
+ * Order-sensitive (hash32(1, 2) ≠ hash32(2, 1)) and length-sensitive (hash32(0) ≠ hash32(0, 0)).
+ * Each part is reduced to uint32 first (`>>> 0`: non-integers truncate, negatives wrap), so pass
+ * integers. Pure, allocation-free, identical on every platform.
+ */
+export function hash32(...parts: number[]): number {
+  let h = 0x9747b28c ^ Math.imul(parts.length, 0x27d4eb2f);
+  for (let i = 0; i < parts.length; i++) {
+    let k = parts[i] >>> 0;
+    k = Math.imul(k, 0xcc9e2d51);
+    k = (k << 15) | (k >>> 17);
+    k = Math.imul(k, 0x1b873593);
+    h ^= k;
+    h = (h << 13) | (h >>> 19);
+    h = (Math.imul(h, 5) + 0xe6546b64) | 0;
+  }
+  return fmix32(h ^ parts.length);
+}
+
+/** Lane B of hashString64: murmur3-style mix of the UTF-16 code units (seed 0x9747b28c, fmix32). */
+function murmurString(s: string): number {
+  let h = 0x9747b28c;
+  for (let i = 0; i < s.length; i++) {
+    let k = s.charCodeAt(i);
+    k = Math.imul(k, 0xcc9e2d51);
+    k = (k << 15) | (k >>> 17);
+    k = Math.imul(k, 0x1b873593);
+    h ^= k;
+    h = (h << 13) | (h >>> 19);
+    h = (Math.imul(h, 5) + 0xe6546b64) | 0;
+  }
+  return fmix32(h ^ s.length);
+}
+
+const base36x7 = (v: number): string => (v >>> 0).toString(36).padStart(7, '0');
+
+/**
+ * ≈ 64-bit string hash as a fixed 14-character id (SPEC §2.3): two independent 32-bit lanes over the
+ * UTF-16 code units, lane A = FNV-1a (`hashString`), lane B = a murmur3-style mix (`Math.imul` by
+ * 0xcc9e2d51 / 0x1b873593, seed 0x9747b28c, fmix32 finaliser), each written as 7 base-36 digits,
+ * zero-padded (36^7 > 2^32, so the width is exact). Item uids:
+ * `hashString64(ref.key + ':' + rollIndex)` (§2.7). Only `[0-9a-z]` characters.
+ */
+export function hashString64(s: string): string {
+  return base36x7(hashString(s)) + base36x7(murmurString(s));
+}

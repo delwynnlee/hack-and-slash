@@ -1,9 +1,12 @@
 # Hollow Covenant: Status
 
-**Updated:** 2026-11-28, after four iPhone playtests and the fixes they led to (0.1.0-m1.4). M2 design started.
+**Updated:** 2026-11-28, M2 Increment 1 ("Courtyard Spoils") contract step W0 done on branch `m2-inc1` (not yet merged
+or deployed: the phone still runs 0.1.0-m1.4).
 **Milestone:** M1 Combat Laboratory, **In progress**. Its code is complete. Device and human
-evidence has started: three short Hollow sessions on the owner's iPhone (PLAYTEST_LOG.md).
-**Next milestone:** M2 First Treasure Hunt, Planned.
+evidence has started: four short Hollow sessions on the owner's iPhone (PLAYTEST_LOG.md). The M1 closure tasks ride
+along with every M2 owner playtest (docs/M2_PLAN.md §1.6).
+**Milestone:** M2 First Treasure Hunt, **In progress** — specified in docs/M2_SPEC.md (r2), planned in docs/M2_PLAN.md
+(5 increments; Increment 1 on the owner's phone 2026-12-02).
 
 ## How each claim was checked
 
@@ -12,7 +15,7 @@ Each line below says how it was checked. Nothing is marked done unless it was ch
 | Label | Meaning |
 |---|---|
 | **Implemented** | The code exists and runs. |
-| **Auto-tested** | Covered by Vitest unit or integration tests (76 files, 960 tests). |
+| **Auto-tested** | Covered by Vitest unit or integration tests (91 files plus 1 reserved and skipped, 1 038 tests after M2 W0; M1 ended at 76 files, 960 tests). |
 | **Simulated** | Measured by the headless balance harness (`npm run sim`: 64 seeds × 3 tiers × 3 bots). |
 | **Headless browser** | Exercised by `npm run smoke` (Playwright, headless Chromium, software WebGL) or by an automated critic. This is not a frame-rate or feel measurement. |
 | **Manually tested** | A person played it: the owner, 4 Hollow sessions of 50–95 s each, waves 1–5. No feel scores yet. |
@@ -54,8 +57,10 @@ Each line below says how it was checked. Nothing is marked done unless it was ch
 | Device playtest tooling: Copy playtest report, recent reports, performance soak, build id | Implemented · auto-tested · headless browser · **iPhone: Copy playtest report works** (3 reports pasted). Soak not yet run on the phone |
 | Backgrounding | iPhone: the run stayed paused through a 41-minute background; audio resumed within 2 s |
 | Balance harness (naive, reactive, skilled bots) | Implemented · it is itself the simulation evidence |
-| Loot, items, inventory, crafting, dungeons, classes 2–4, regions, bosses, endgame | **Planned** (M2–M6) |
-| Generated art, icons, music | **Planned.** No OpenRouter asset has been generated, and every visual is procedural. |
+| Loot, items, inventory, crafting, dungeons (M2) | **In progress.** W0 contracts and documented no-op stubs exist and are auto-tested (see "M2 progress"); no gameplay yet |
+| Classes 2–4, regions, endgame | **Planned** (M3–M6) |
+| Generated item icons | **Generated (OpenRouter, logged), integration in Inc 1, not yet shipped.** 46 tier-I base icons (ASSET_MANIFEST `icons.items.base`), moved to `public/icons/items/base/` in W0; shown behind flag `manifestIcons` (on, owner Q1 = yes) with procedural icons as the fallback. Known issues: #14 Hunting Bow faint, #11 / #17 silhouettes close, #24 flame recoloured, no tier II/III |
+| Other generated art, music | **Planned.** Every other visual and every sound is procedural. |
 
 ## M1 acceptance criteria
 
@@ -107,15 +112,50 @@ and logs them in PLAYTEST_LOG.md.
 
 ## External API (OpenRouter)
 
-- **Project spend: $0.00.** Only free metadata calls were made (listing models, checking credits).
-- **Account on 2026-11-27:** $10.00 credits and $2.627 used, so about $7.37 is available.
-  - Usage was $2.37 when the project began.
-  - The $0.26 difference is use outside this project.
-- **Budget:** US$10 proposed in ASSET_MANIFEST.json; **not yet approved**. No asset will be generated until it is approved.
+- **Budget: US$10, approved by the owner on 2026-11-28** ("Yea approve the budget"). More needs a new approval; M2 plans
+  no further spend (dungeon art, beams, labels, props, rig parts and the boss are procedural, docs/M2_SPEC.md §11.1).
+- **Project spend: $0.669377** (≈ $0.67 of $10), 60 logged generations in ASSET_MANIFEST.json `generationLog`: 7 for
+  the model comparison / style exploration and 53 icon generations, from which the 46 tier-I base item icons were kept
+  (microsoft/mai-image-2.7-flash, ≈ $0.0105 per image).
+- **Account:** tracked per generation in the manifest, not from the account total (the account also has use outside
+  this project; see ASSET_MANIFEST `budget.accountBalanceNote`).
 - **Credentials:** none are stored in the repo, the browser code or the logs.
+
+## M2 progress
+
+### Increment 1 "Courtyard Spoils" — W0 contract step (2026-11-28)
+
+| Area | Status |
+|---|---|
+| Sim contract (SPEC §2.3): 24 stat ids with pool / clamp rules, rarity / rank / area / room / interact types, `DungeonHudState`, pickup intent fields, FX `loot` (with the item uid) / `currency` / `interact` / `level`, 25 SFX ids, 9 GameEvents with proc participants, `hash32` / `hashString64` | Implemented · auto-tested (tests/w0-contracts.test.ts, content-ids) |
+| Step hooks 6a `updateLoot` / 7a `updateDungeon` | Implemented as **no-op stubs** · lab unchanged (tests/lab-golden.test.ts) |
+| Item, loot, dungeon, hero, meta, profile contracts | Types implemented; functions are **documented W0 stubs** (no gameplay): stat lines empty, no drops, no XP, `createHero` = the Hollow Revenant + hero fields, in-memory ProfileService stub. Each stub's documented default is pinned in a test file of the stream that replaces it (`item-w0-stubs`, `loot-w0-stubs`, `dungeon-w0-stubs`, `hero-w0-stubs`, `persist-w0-settings`, `ui-w0-callbacks`, `app-w0-features`, `input-w0-bag`, `audio-w0-stubs`) |
+| Day-2 fixtures (M2_PLAN §1.3): 12 hand-written sample items (every M2 rarity, two rings, two-handers, a veiled Legendary), a ProfileView built from them, courtyard HUD states | Implemented as **test fixtures** (not game content; ids are aligned with A's data when it lands) · shape auto-tested |
+| Session interface; lab run and soak moved out of Game.ts | Implemented · headless browser (smoke 63/63 including the soak pass, in the W0 verification run and again after the W0 fixes) · **no unit test yet** (`app-session` is stream F's) |
+| Feature flags + `hc.preview` opt-in (`courtyard` is `preview` at the contract tag and goes `on` at the Inc 1 integration; `manifestIcons` on, never in the single-file build); Settings keys (version 1, additive) with rules and (hidden) Loot fields | Implemented · auto-tested (incl. the real M1 save fixtures) |
+| Bag control in the layout (hidden and not hit-testable in the lab), `ButtonKind` / `PressKind` 'bag' and 'loot'; visibility channel `Renderer.setBagShown` / `Hud.setBagShown` | Layout implemented · auto-tested; the two `setBagShown` methods are **W0 stubs** (store the flag; D and E use it, F calls it) |
+| M2 SFX | **Stub recipes** (≈ 10 ms quiet ticks, baked after every M1 sound); real recipes are stream F's |
+| Lab wave 10 renamed "The Last Watch" / "Watch Captain"; enemy XP 3/6/7/7/10, elite × 4 | Implemented · auto-tested · lab golden hashes captured after both |
+| Guards: lab golden hashes, architecture boundaries (19-entry frozen allowlist; every relative import must resolve, so a `.js` spelling cannot hide an edge; `Math.random` scanned in every sim file), content ids (incl. the `hc.preview` key), content names (charset + denylist) | Auto-tested |
+| CI: `pages.yml` runs typecheck → `npm test` → build; a separate non-blocking smoke job with pinned Playwright 1.63.0 | Implemented · **not yet run on GitHub** |
+| Doc write-backs (SPEC §15): ROADMAP (C8 untouched, pending Q2), ITEM_DESIGN §10, GAME_BALANCE, M1_COMBAT_SPEC, ART_DIRECTION, MASTER_DESIGN, ARCHITECTURE (planned M2 behaviour labelled with its increment and stream); W0 verification fixes recorded as SPEC r2.1 / M2_PLAN r2.1 (keyboard pickup `G`, `markSeen`, currency FX, render → content rule) | Done |
+
+### Recorded M2 facts and decisions (SPEC §15)
+- **The Mythic is practically out of reach in M2:** Armour of the Last Martyr needs area 16 (Descent V floor 3 and its
+  Vigil); expected first drop ≈ 7–12 h of Descent V play [est]. The journal does not count it; Device tests → "Try a
+  reveal" (Inc 3) shows its beam and reveal.
+- **Journal banners and Forge visuals are deferred to M3**; the 7th stash tab at 50 % journal completion ships in Inc 4.
+- **The shield is not drawn on the Revenant rig in M2** (shields block passively).
+- **ROADMAP C8's wording is pending the owner's answer to Q2** (played-time first-Legendary anchor); the build ships
+  `'playedTime'` with `'firstKill'` as a one-line fallback.
+- Project-level vocabulary outside the M2 name list ("Hollow", "Covenant", "Poise", "Riposte", flask) is flagged here
+  for a later naming review (SPEC §3.10).
+- The lab's old names "The Ashen Vigil" / "Vigil Captain" now belong to the M2 boss.
 
 ## Next objective
 
-M2: the first treasure-hunt dungeon (ROADMAP.md M2). Inputs needed from the owner:
-- approval of the OpenRouter budget (icon set and style exploration);
-- iPhone playtest feedback on M1: feel scores, and a re-test of the 0.1.0-m1.3 build.
+M2 Increment 1 "Courtyard Spoils" (docs/M2_PLAN.md §2): streams A–F build on the W0 contracts (days 2–3), integration
+and the owner build on 2026-12-02. Inputs needed from the owner:
+- Q2 (played-time Legendary anchor), Q4 (testers' phones), Q5 (testers, dates, a 6.1" iPhone) — being asked by the lead;
+  Q1 = yes (generated icons) and Q3 (named items on tier-I bases) keep their answers / defaults;
+- iPhone playtest feedback on M1: feel scores, and a re-test of the 0.1.0-m1.4 build.

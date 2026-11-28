@@ -1,0 +1,50 @@
+{
+  "key": "hc.settings",
+  "version": 1,
+  "producedBy": "M1 persist code at 0034f65 (SaveStore v1 slots: settings, records, reports), generated once by the W0 lead",
+  "note": "Slot b (seq 2) is the newest record; slot a (seq 1) the previous one. `values` is what the M1 loader returns.",
+  "slots": {
+    "hc.settings.a": "HC|1|1|49b9d591|{\"version\":1,\"masterVolume\":0.65,\"sfxVolume\":0.9,\"ambienceVolume\":0.6,\"screenShake\":0.8,\"hitStop\":true,\"effects\":\"high\",\"damageNumbers\":true,\"reducedFlashes\":false,\"haptics\":true,\"leftHanded\":true,\"controlScale\":1,\"controlOpacity\":0.85,\"maxPixelRatio\":2,\"frameRateCap\":60,\"showFps\":false,\"aimAssist\":\"standard\",\"lastTier\":\"risen\"}",
+    "hc.settings.b": "HC|2|1|abcc3370|{\"version\":1,\"masterVolume\":0.55,\"sfxVolume\":0.7,\"ambienceVolume\":0.35,\"screenShake\":0.4,\"hitStop\":false,\"effects\":\"medium\",\"damageNumbers\":false,\"reducedFlashes\":true,\"haptics\":false,\"leftHanded\":true,\"controlScale\":1.15,\"controlOpacity\":0.6,\"maxPixelRatio\":3,\"frameRateCap\":120,\"showFps\":true,\"aimAssist\":\"strong\",\"lastTier\":\"risen\"}"
+  },
+  "values": {
+    "version": 1,
+    "masterVolume": 0.55,
+    "sfxVolume": 0.7,
+    "ambienceVolume": 0.35,
+    "screenShake": 0.4,
+    "hitStop": false,
+    "effects": "medium",
+    "damageNumbers": false,
+    "reducedFlashes": true,
+    "haptics": false,
+    "leftHanded": true,
+    "controlScale": 1.15,
+    "controlOpacity": 0.6,
+    "maxPixelRatio": 3,
+    "frameRateCap": 120,
+    "showFps": true,
+    "aimAssist": "strong",
+    "lastTier": "risen"
+  },
+  "previous": {
+    "version": 1,
+    "masterVolume": 0.65,
+    "sfxVolume": 0.9,
+    "ambienceVolume": 0.6,
+    "screenShake": 0.8,
+    "hitStop": true,
+    "effects": "high",
+    "damageNumbers": true,
+    "reducedFlashes": false,
+    "haptics": true,
+    "leftHanded": true,
+    "controlScale": 1,
+    "controlOpacity": 0.85,
+    "maxPixelRatio": 2,
+    "frameRateCap": 60,
+    "showFps": false,
+    "aimAssist": "standard",
+    "lastTier": "risen"
+  }
+}

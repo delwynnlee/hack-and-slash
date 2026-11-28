@@ -1,0 +1,181 @@
+{
+  "note": "Frozen content ids (SPEC \u00a78.3). Captured at the M2 W0 tag; refreshed by the lead at each integration, ADDITIONS ONLY (HC_IDS_OUT=<file> npx vitest run tests/content-ids.test.ts). Removing or renaming an id needs a save migration.",
+  "kinds": {
+    "statIds": {
+      "ordered": true,
+      "ids": [
+        "maxLife",
+        "lifeRegen",
+        "armor",
+        "blockChance",
+        "blockReduction",
+        "maxPoise",
+        "resFire",
+        "resCold",
+        "resLightning",
+        "resVoid",
+        "resPoison",
+        "damageTaken",
+        "maxResource",
+        "resourceRegen",
+        "rageOnHit",
+        "resourceGen",
+        "weaponMin",
+        "weaponMax",
+        "attackSpeed",
+        "castSpeed",
+        "critChance",
+        "critMulti",
+        "damage",
+        "physicalDamage",
+        "fireDamage",
+        "coldDamage",
+        "lightningDamage",
+        "voidDamage",
+        "poisonDamage",
+        "bloodDamage",
+        "meleeDamage",
+        "aoeDamage",
+        "dotDamage",
+        "damageVsStaggered",
+        "staggerPower",
+        "knockback",
+        "areaOfEffect",
+        "penPhysical",
+        "penElemental",
+        "cooldownRecovery",
+        "lifeOnHit",
+        "lifeOnKill",
+        "lifeSteal",
+        "potionEffect",
+        "moveSpeed",
+        "dodgeCharges",
+        "dodgeRecharge",
+        "treasureFind",
+        "addedFire",
+        "addedCold",
+        "addedLightning",
+        "addedVoid",
+        "addedPoison",
+        "addedBlood",
+        "damageVsElites",
+        "projectileSpeed",
+        "bleedChance",
+        "burnChance",
+        "poisonChance",
+        "chillChance",
+        "shockChance",
+        "statusDuration",
+        "thorns",
+        "resourceCostReduction",
+        "potionCharges",
+        "xpGain",
+        "summonDamage",
+        "summonLife",
+        "trapDamage",
+        "spellDamage",
+        "guardPierce",
+        "knockbackTaken"
+      ]
+    },
+    "damageTypes": {
+      "ordered": true,
+      "ids": [
+        "physical",
+        "fire",
+        "cold",
+        "lightning",
+        "void",
+        "poison",
+        "blood"
+      ]
+    },
+    "settingsKeys": {
+      "ordered": true,
+      "ids": [
+        "masterVolume",
+        "sfxVolume",
+        "ambienceVolume",
+        "screenShake",
+        "hitStop",
+        "effects",
+        "damageNumbers",
+        "reducedFlashes",
+        "haptics",
+        "leftHanded",
+        "controlScale",
+        "controlOpacity",
+        "maxPixelRatio",
+        "frameRateCap",
+        "showFps",
+        "aimAssist",
+        "lastTier",
+        "lootLabels",
+        "lootGather",
+        "autoPickup",
+        "lootHideCommonBelow",
+        "lootHideMagicBelow",
+        "lastMode"
+      ]
+    },
+    "storageKeys": {
+      "ordered": false,
+      "ids": [
+        "hc.settings",
+        "hc.records",
+        "hc.reports",
+        "hc.preview"
+      ]
+    },
+    "featureIds": {
+      "ordered": false,
+      "ids": [
+        "courtyard",
+        "ossuary",
+        "floorView",
+        "vigil",
+        "named",
+        "forge",
+        "stash",
+        "glyphs",
+        "journal",
+        "manifestIcons"
+      ]
+    },
+    "enemyDefs": {
+      "ordered": false,
+      "ids": [
+        "husk",
+        "grave_knight",
+        "ash_cultist",
+        "gorehound",
+        "bone_caller",
+        "training_dummy"
+      ]
+    },
+    "eliteModifiers": {
+      "ordered": false,
+      "ids": [
+        "ironclad",
+        "frenzied"
+      ]
+    },
+    "abilities": {
+      "ordered": false,
+      "ids": [
+        "grave_cleave",
+        "ruinous_leap",
+        "reaping_gale",
+        "earthsplitter"
+      ]
+    },
+    "powerTiers": {
+      "ordered": false,
+      "ids": [
+        "hollow",
+        "risen",
+        "ascendant"
+      ]
+    }
+  }
+}

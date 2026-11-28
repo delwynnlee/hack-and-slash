@@ -1,11 +1,20 @@
 /**
  * Validation rules for every user setting, shared by persistence (clamping on load) and the settings
  * screen (slider ranges, segmented options), so the two can never disagree.
+ *
+ * Compatibility rule (SPEC §8.3, ARCHITECTURE.md): additive Settings keys NEVER bump the SaveStore version
+ * (it stays 1). A new key gets a rule here and a default in DEFAULT_SETTINGS; `sanitizeSettings` fills it
+ * for an older slot and an older build drops it on read. A breaking change bumps the version to 2 with a
+ * migration.
  */
 import { DEFAULT_SETTINGS, type Settings } from '../app/contracts';
 import type { PowerTierId } from '../sim/types';
 
 export const POWER_TIER_IDS: readonly PowerTierId[] = ['hollow', 'risen', 'ascendant'];
+/** Title modes remembered in Settings.lastMode (M2). */
+export const MODE_IDS: readonly Settings['lastMode'][] = ['lab', 'courtyard', 'ossuary'];
+/** Loot-filter thresholds (item level; 0 = off, ITEM_DESIGN §9). */
+export const LOOT_FILTER_MAX = 20;
 
 export interface NumberRule { kind: 'number'; min: number; max: number; step: number }
 export interface BooleanRule { kind: 'boolean' }
@@ -36,6 +45,13 @@ export const SETTINGS_RULES: SettingsRules = {
   showFps: { kind: 'boolean' },
   aimAssist: { kind: 'enum', values: ['off', 'standard', 'strong'] },
   lastTier: { kind: 'enum', values: POWER_TIER_IDS },
+  // M2 (SPEC §2.4, §7.12): appended, so M1 keys keep their order in the stored JSON.
+  lootLabels: { kind: 'enum', values: ['standard', 'large'] },
+  lootGather: { kind: 'boolean' },
+  autoPickup: { kind: 'boolean' },
+  lootHideCommonBelow: { kind: 'number', min: 0, max: LOOT_FILTER_MAX, step: 1 },
+  lootHideMagicBelow: { kind: 'number', min: 0, max: LOOT_FILTER_MAX, step: 1 },
+  lastMode: { kind: 'enum', values: MODE_IDS },
 };
 
 export const SETTINGS_KEYS = Object.keys(SETTINGS_RULES) as SettingsKey[];

@@ -87,6 +87,14 @@ The six regions span about 14 h with area levels 1–45. Palettes give the key h
 | Soundscape | Wind over ash, distant crackle, single drum heartbeats (`amb_wind`, `amb_crackle`, `amb_drum`) |
 | Signature loot | The Last Bastion (Vigil), The Sanguine Pact and Pyre-Penitent's Grasp (Widow), Kindre and Vael glyphs |
 
+**As M2 builds it** (docs/M2_SPEC.md §6; the Vigil arrives in M2 Increment 3): the Ossuary of the Vigil is entered from
+the Chapel in five Descents (area 2–16); each expedition is 3 generated floors of 12–13 rooms (≈ 5 minutes each,
+exactly one trapdoor secret per floor) and ends at **The Ashen Vigil**, in a 2 × 2 chamber behind an antechamber:
+phase 1 (Shield Bash, Overhead Cleave, Vigil Sweep, a choir of husks from three alcoves), a breather at 50 % (three
+bell tolls, the six braziers rekindle, "The Vigil rekindles"), phase 2 (+15 % speed, a two-hit Cleave chain, ember
+lanes between opposite braziers, Ember Brand). Every heavy is telegraphed and none starts off-screen; dying resumes
+at the start of the current phase. The M1 laboratory's wave 10 was renamed **The Last Watch** so the boss owns the name.
+
 ### 5.2 The Weeping Cathedral (area 16–25, 1:50–4:00)
 
 | Aspect | Design |
@@ -98,7 +106,7 @@ The six regions span about 14 h with area levels 1–45. Palettes give the key h
 | Secrets | Silent bell chambers (ring 3 bells in order), confessional reliquaries |
 | Bosses | Mini-boss **The Choirless**: three singers sharing one life bar, each stagger silencing one voice. Boss **The Bellkeeper**: a giant chained to a great bell. Swings it as a flail; tolls create expanding shockwave rings you must dodge *through* |
 | Soundscape | Distant choir, dripping, the bell (`amb_bell`), reverberant footsteps |
-| Signature loot | Toll of the Last Vespers, Oath of the Thunder God (Bellkeeper), first Set anchor, Toloth and Shen glyphs |
+| Signature loot | Toll of the Last Vespers, Oath of the Storm-Sworn (Bellkeeper), first Set anchor, Toloth and Shen glyphs |
 
 ### 5.3 The Drowned Kingdom (area 25–31, 4:00–6:30)
 
@@ -150,7 +158,7 @@ The six regions span about 14 h with area levels 1–45. Palettes give the key h
 | Secrets | The kings' sarcophagi (one per Deathless King phase), the unwritten page (Mythic lore) |
 | Bosses | Mini-boss **The Usher of Hollows**: teleports the player between mirrored rooms. Boss **The Deathless King**: three phases (king, corpse, covenant), each unlocking one of the region's mechanics. The ending choice follows |
 | Soundscape | Heartbeat under the floor, reversed choirs, silence used as a weapon |
-| Signature loot | Heart of the Void, Armour of the Last Martyr (×3), Nihl, Tollan and Aureth glyphs |
+| Signature loot | The Listening Heart, Armour of the Last Martyr (×3), Nihl, Tollan and Aureth glyphs |
 
 ## 6. Classes
 
@@ -162,6 +170,10 @@ The six regions span about 14 h with area levels 1–45. Palettes give the key h
 ### 6.1 Revenant — melee, Rage, armour, life (fully specified)
 
 M1 abilities use the exact spec numbers. New abilities are proposals for M4 and still need harness validation.
+
+*M2 note (docs/M2_SPEC.md §5.4):* in M2 the hero has Grave Cleave, Ruinous Leap, Reaping Gale and Earthsplitter from
+Lv 1 — the owner uses all four in every lab run, so gating them would make his first M2 sessions a downgrade. The
+unlock levels below apply from M3, when passives and the campaign awakening exist.
 
 | # | Active (unlock Lv) | Aim / cost / CD | Base effect | Transformations (a / b / c) |
 |---|---|---|---|---|
@@ -286,6 +298,23 @@ There are no seasons, no ladders, no rotating vendors and no daily bounties. Eve
 - `pagehide` or `visibilitychange` saves and pauses immediately.
 - Boss fights resume at the phase start, never at full reset.
 - A phone call never costs progress.
+
+**M2 session shapes as built** (docs/M2_SPEC.md §1.2; all times are played time — menus, inventory, Chapel and pause
+excluded):
+
+| Length | M2 shape | Guarantees |
+|---|---|---|
+| 2 min | Courtyard Spoils packs 1–3, or one Ossuary chamber or two | ≥ 1 item drop and an equippable upgrade (the opening urn: a Magic for an empty or Common slot in the hero's first 5 runs); everything saved at every clear |
+| 5 min | One Ossuary floor (P50 ≤ 5:00, P90 ≤ 6:30) | Autosave after every room; resume to the same chamber within 2 s; ≥ 1 elite and ≥ 1 chest; an item / Forge decision candidate on ≥ 80 % of floors |
+| 15 min | Floors 1–2, then Rest at the Chapel → Forge | ≥ 2 elites; the Chapel opens with the Forge highlighted (Salvage is always available) |
+| 20 min | One expedition: 3 floors + The Ashen Vigil (from Increment 3) | A boss, a Forge decision, a likely Rare upgrade |
+| 30 min | An expedition + Forge + the start of the next | A checkpoint at every room clear; P(an interesting Rare by 30 min) ≥ 0.8 |
+| 60 min | About 3.5 expeditions | A Legendary-category window (first Legendary P50 ≈ 52 min [est]) |
+
+**M2 death rules** (docs/M2_SPEC.md §5.6): in the Ossuary the hero rises at the floor's entry chamber with full life
+and flasks; cleared rooms stay cleared; in the room of death the spawns killed before the death stay dead and only the
+living re-arm (so a death never buys a fresh roll); ground items stay; nothing picked up and no XP is lost. At the
+Vigil the fight resumes at the start of the current phase. In Courtyard Spoils a death ends the run (items and XP kept).
 
 ## 10. What we avoid
 

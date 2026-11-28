@@ -77,7 +77,7 @@ Issues filed: <P0–P3 ids>
 
 ## Log
 
-The three sessions below are the first on a physical iPhone. Each is the owner's in-game report,
+The four sessions below are the first on a physical iPhone. Each is the owner's in-game report,
 condensed: measured fields kept, the empty tester template dropped. The owner sent no feel scores
 yet; "Notes" are the lead's reading of the measured fields, not the tester's words unless quoted.
 

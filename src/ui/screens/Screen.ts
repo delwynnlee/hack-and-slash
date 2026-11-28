@@ -7,7 +7,12 @@ import { h, uid } from '../dom';
 // Shared menu styles must precede every screen stylesheet (screens import this module first).
 import '../styles/menus.css';
 
-export type ScreenId = 'title' | 'pause' | 'settings' | 'results' | 'howto' | 'report';
+/**
+ * Menu screens. M2 (SPEC §2.4): 'chapel' (Inc 2), 'inventory' (Inc 1), 'forge' (Inc 2), 'stash' (Inc 4),
+ * 'journal' (Inc 4), 'floorMap' (Inc 2); stream E builds each as a Screen subclass.
+ */
+export type ScreenId = 'title' | 'pause' | 'settings' | 'results' | 'howto' | 'report'
+  | 'chapel' | 'inventory' | 'forge' | 'stash' | 'journal' | 'floorMap';
 
 export abstract class Screen {
   readonly el: HTMLElement;

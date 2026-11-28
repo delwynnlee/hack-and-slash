@@ -34,8 +34,12 @@ import { RateLimiter } from './policy/rateLimiter';
 
 export type { HapticPattern } from './haptics/patterns';
 
-/** On-screen control kinds (mirrors input/types ButtonKind; audio does not depend on input). */
-export type PressKind = 'attack' | 'ability' | 'dodge' | 'potion' | 'pause';
+/**
+ * On-screen control kinds (mirrors input/types ButtonKind; audio does not depend on input). M2: 'bag' (the bag
+ * control, a UI click) and 'loot' (the reveal of a veiled item: ONE best-effort tap fired inside the touch-down,
+ * never a timer-driven second pulse, SPEC §7.7).
+ */
+export type PressKind = 'attack' | 'ability' | 'dodge' | 'potion' | 'pause' | 'bag' | 'loot';
 
 /** Haptic of a perfect dodge arming a Riposte (D2). */
 export const RIPOSTE_HAPTIC: HapticPattern = 'medium';
@@ -46,6 +50,8 @@ export const PRESS_MAX_PER_SECOND = 16;
 /** Single-pulse pattern per control (iOS plays every one as the same system tick). */
 const PRESS_PATTERN: Readonly<Record<PressKind, HapticPattern>> = {
   attack: 'light', ability: 'medium', dodge: 'medium', potion: 'light', pause: 'light',
+  // M2: single-pulse patterns only (see press()).
+  bag: 'light', loot: 'medium',
 };
 
 const defaultNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());

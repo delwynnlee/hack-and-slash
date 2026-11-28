@@ -194,7 +194,7 @@ export const HUSK: Def<SwarmerTuning> = {
   radius: 0.4,
   mass: 1,
   maxPoise: 35,
-  xp: 4,
+  xp: 3, // GAME_BALANCE §7 base XP (M2 W0; was 4). The lab never reads XP.
   tuning: {
     turnRate: 7,
     speedVariance: 0.15,
@@ -227,7 +227,7 @@ export const GRAVE_KNIGHT: Def<GuardianTuning> = {
   radius: 0.55,
   mass: 2.5,
   maxPoise: 90,
-  xp: 14,
+  xp: 10, // GAME_BALANCE §7 base XP (M2 W0; was 14). The lab never reads XP.
   guard: { halfAngle: deg(70), reduction: 0.8, active: true },
   tuning: {
     turnRate: 2.2,
@@ -271,7 +271,7 @@ export const ASH_CULTIST: Def<CasterTuning> = {
   radius: 0.4,
   mass: 1,
   maxPoise: 25,
-  xp: 9,
+  xp: 6, // GAME_BALANCE §7 base XP (M2 W0; was 9). The lab never reads XP.
   tuning: {
     turnRate: 6,
     preferredMin: 6,
@@ -317,7 +317,7 @@ export const GOREHOUND: Def<ChargerTuning> = {
   radius: 0.5,
   mass: 1.6,
   maxPoise: 40,
-  xp: 11,
+  xp: 7, // GAME_BALANCE §7 base XP (M2 W0; was 11). The lab never reads XP.
   tuning: {
     turnRate: 7,
     circleMin: 5,
@@ -359,7 +359,7 @@ export const BONE_CALLER: Def<SummonerTuning> = {
   radius: 0.4,
   mass: 1,
   maxPoise: 20,
-  xp: 12,
+  xp: 7, // GAME_BALANCE §7 base XP (M2 W0; was 12). The lab never reads XP.
   tuning: {
     turnRate: 5,
     keepDistance: 8,

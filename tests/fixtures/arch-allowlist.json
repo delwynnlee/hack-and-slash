@@ -1,0 +1,81 @@
+{
+  "note": "Frozen at the M2 W0 tag (m2-inc1-contracts): cross-layer imports that existed before M2 and are not covered by a rule in tests/arch-boundaries.test.ts. The list only shrinks; adding an entry is a lead change recorded in ARCHITECTURE.md.",
+  "entries": [
+    {
+      "from": "src/render/Renderer.ts",
+      "to": "src/input/math/layout.ts"
+    },
+    {
+      "from": "src/ui/UiManager.ts",
+      "to": "src/app/buildInfo.ts"
+    },
+    {
+      "from": "src/ui/UiManager.ts",
+      "to": "src/app/soak.ts"
+    },
+    {
+      "from": "src/ui/UiManager.ts",
+      "to": "src/persist/persistentStorage.ts"
+    },
+    {
+      "from": "src/ui/UiManager.ts",
+      "to": "src/persist/records.ts"
+    },
+    {
+      "from": "src/ui/UiManager.ts",
+      "to": "src/persist/reports.ts"
+    },
+    {
+      "from": "src/ui/UiManager.ts",
+      "to": "src/persist/storage.ts"
+    },
+    {
+      "from": "src/ui/UiManager.ts",
+      "to": "src/persist/settings.ts"
+    },
+    {
+      "from": "src/ui/UiManager.ts",
+      "to": "src/persist/settingsSchema.ts"
+    },
+    {
+      "from": "src/ui/hud/offscreen.ts",
+      "to": "src/input/math/layout.ts"
+    },
+    {
+      "from": "src/ui/overlays/InstallHint.ts",
+      "to": "src/persist/storage.ts"
+    },
+    {
+      "from": "src/ui/preview.ts",
+      "to": "src/input/InputManager.ts"
+    },
+    {
+      "from": "src/ui/preview.ts",
+      "to": "src/persist/records.ts"
+    },
+    {
+      "from": "src/ui/preview.ts",
+      "to": "src/persist/settings.ts"
+    },
+    {
+      "from": "src/ui/screens/ResultsScreen.ts",
+      "to": "src/persist/records.ts"
+    },
+    {
+      "from": "src/ui/screens/TitleScreen.ts",
+      "to": "src/persist/records.ts"
+    },
+    {
+      "from": "src/ui/screens/TitleScreen.ts",
+      "to": "src/app/buildInfo.ts"
+    },
+    {
+      "from": "src/ui/settings/DeviceTestsPanel.ts",
+      "to": "src/persist/reports.ts"
+    },
+    {
+      "from": "src/ui/settings/fields.ts",
+      "to": "src/persist/settingsSchema.ts"
+    }
+  ]
+}

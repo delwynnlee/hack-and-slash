@@ -60,6 +60,16 @@ const PARTICIPANT: { [K in keyof GameEvents]: (ev: GameEvents[K]) => Entity | nu
   cooldownCompleted: (ev) => ev.entity,
   dodged: (ev) => ev.entity,
   healed: (ev) => ev.target,
+  // M2 (SPEC §2.3). `null` = no participant: only `participant: 'any'` procs see these events.
+  strikeResolved: (ev) => ev.source,
+  potionDrunk: (ev) => ev.entity,
+  xpGained: (ev) => ev.entity,
+  levelUp: (ev) => ev.entity,
+  itemDropped: () => null,
+  itemPickedUp: (ev) => ev.entity,
+  roomEntered: (ev) => ev.entity,
+  roomCleared: () => null,
+  interacted: (ev) => ev.entity,
 };
 
 interface Budget { time: number; count: number }

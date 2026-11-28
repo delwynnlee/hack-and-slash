@@ -132,6 +132,8 @@ export class Renderer implements CameraView, FxConsumer {
   private readonly targetInfo: TargetInfo = { id: 0, x: 0, y: 0, z: 0, radius: 0.4, height: 1.8 };
   private readonly leadVel: Vec2 = { x: 0, y: 0 };
   private controlLayout: ControlLayout | null = null;
+  /** M2 W0 (SPEC §2.4, §7.3): the bag control is on screen (see setBagShown). */
+  private bagShown = false;
   private contextLost = false;
   private floorLost = false;
   private contextRestores = 0;
@@ -437,6 +439,19 @@ export class Renderer implements CameraView, FxConsumer {
     this.controlLayout = layout;
     this.applyControlZones();
   }
+
+  /**
+   * M2 (SPEC §2.4, §7.3): whether the bag control is on screen. `ControlLayout.bag` is always computed, so the
+   * camera keepouts must add it ONLY while this is true. The shell (F) calls it with `ControlsView.bag != null`
+   * whenever that changes; the lab never calls it, so its framing is unchanged (D's `render-camera-framing` test).
+   * W0 stub: stored only; D adds the bag keepout in `applyControlZones`.
+   */
+  setBagShown(shown: boolean): void {
+    this.bagShown = shown;
+  }
+
+  /** M2: last value given to setBagShown (false in the lab). */
+  get bagControlShown(): boolean { return this.bagShown; }
 
   private applyControlZones(): void {
     const cam = this.camera, l = this.controlLayout;

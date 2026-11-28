@@ -11,7 +11,7 @@ export interface WaveEntry {
   elite?: boolean;
   /** Replaces the base name (elites keep their modifier prefix). */
   title?: string;
-  /** Extra visual scale (the Vigil captain towers over his knights). */
+  /** Extra visual scale (the Watch Captain towers over his knights). */
   visScale?: number;
 }
 
@@ -69,14 +69,15 @@ export const LAB_WAVES: readonly WaveDef[] = [
     entries: [{ defId: 'husk', count: 6 }, { defId: 'grave_knight', count: 2 }, { defId: 'bone_caller', count: 2 }],
   },
   {
-    title: 'The Ashen Vigil',
+    // Renamed in M2 W0 (SPEC §3.10, §6.12): the Ossuary boss owns "The Ashen Vigil".
+    title: 'The Last Watch',
     flavour: 'Wave 10. The captain keeps his last watch. End it.',
     entries: [
       { defId: 'husk', count: 4 },
       { defId: 'gorehound', count: 2 },
       { defId: 'ash_cultist', count: 2 },
       { defId: 'bone_caller', count: 1 },
-      { defId: 'grave_knight', count: 1, elite: true, title: 'Vigil Captain', visScale: 1.12 },
+      { defId: 'grave_knight', count: 1, elite: true, title: 'Watch Captain', visScale: 1.12 },
     ],
   },
 ];

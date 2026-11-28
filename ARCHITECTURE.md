@@ -12,14 +12,15 @@
 | Lighting | Darkness render-texture with additive light sprites, multiplied over the scene | One extra full-screen pass; torches/braziers/spells light the scene; cheap on A-series GPUs. |
 | Controls/HUD | DOM overlay (pointer events, CSS safe-area insets) above the canvas | Robust multi-touch with pointer capture, crisp text in logical points, `env(safe-area-inset-*)` for Dynamic Island. |
 | Audio | WebAudio procedural synthesis | Original, license-free, tiny; unlocked on first gesture (iOS requirement). |
-| Persistence | Versioned JSON in localStorage, A/B slots + checksum, migrations; manual export/import | Survives updates; corruption-resistant. IndexedDB considered for M2 inventory size. |
+| Persistence | Versioned JSON in localStorage, A/B slots + checksum, migrations; manual export/import | Survives updates; corruption-resistant. **IndexedDB is not used in M2** (worst case ≈ 1.79 M chars fits WebKit's ≈ 2.5 M budget; the synchronous API fits the `pagehide` flush, which IndexedDB transactions do not reliably finish on iOS). Revisit when one doc > 512 K chars, the total > 2.0 M, or a measured save > 8 ms on the phone (docs/M2_SPEC.md §8.6). |
 
 ## Layers
 
 ```
 src/core      math, seeded RNG, typed event bus           (no deps)
 src/sim       simulation: World, entities, combat, AI…    (depends on core only — NEVER on render/input/audio/ui)
-src/content   data definitions (enemies, later items)     (depends on sim/types)
+src/content   data definitions (enemies; M2 items, loot, dungeons, classes)   (depends on sim TYPES)
+src/meta      M2: pure profile operations and documents (HeroDoc, AccountDoc, RunDoc, StashDoc, ProfileView)
 src/render    PixiJS renderer, camera, rigs, lighting, particles, telegraphs, floating text
 src/input     touch controls (DOM), keyboard+mouse, gamepad → InputIntent (world space)
 src/audio     procedural SFX, ambience, haptics
@@ -38,6 +39,38 @@ Allowed cross-layer imports of pure (DOM-free) modules:
 - `src/ui/Hud.ts` → `src/input/math/layout.ts` (`computeLayout`): the off-screen enemy arrows avoid the
   same controls.
 
+**M2 import rules** (docs/M2_SPEC.md §2.1; enforced on the real import graph by `tests/arch-boundaries.test.ts`):
+- `src/sim` imports only `src/core`, `src/sim` and `src/content` — never render / input / audio / ui / app / meta / persist; no
+  `Math.random()` in sim. Items enter the sim only through `HeroSpec` and leave it only through `LootSink`.
+- `src/content` imports sim **types** only (a `types.ts` file or a type-only import).
+- `src/meta` is pure: it may import `src/core`, `src/sim/items/**`, `src/sim/loot/types.ts`, `src/sim/loot/ledger.ts`
+  (`createLedger` for a new HeroDoc; the test keeps ledger.ts to core, content and sim `types.ts` imports, so it never
+  pulls in a World), `src/sim/hero/types.ts`, `src/sim/dungeon/types.ts` and `src/content/**`; never `sim/world`, render,
+  ui, input, audio, app or persist. So C's pure `meta/profile` creates HeroDocs itself. The hero sheet in `ProfileView`
+  comes from `heroSheet(level, equipped, areaLevel)` in `src/sim/items/estimate.ts` (pure, a sim → sim import), so meta
+  never imports `sim/hero/derive` or `sim/player`.
+- `src/persist` may import `src/app/contracts.ts` (Settings) and `src/meta/types.ts` (its types and its two constants
+  `BAG_SIZE` / `RECOVERED_MAX`; the test keeps that file to types, type-only imports and numeric constants), and, as
+  types only, `src/sim/items/types.ts` and `src/sim/types.ts`.
+- `src/ui` never imports `src/render` (icons arrive through the injected `ItemIconProvider`); it may import `src/sim/**`
+  (read-only accessors), `src/content/**`, `src/app/contracts.ts`, and `src/meta/types.ts` (types and the same two
+  constants, e.g. the bag grid's `BAG_SIZE`). **`ProfileView` is declared in `src/meta/types.ts`**; `src/app/profile`
+  builds it.
+- render may import `src/sim/**` (read-only accessors), `src/content/**` (pure data: `content/items/iconManifest.ts`
+  for ManifestIcons, per-family painter parameters for ProceduralIcons) and `src/app/contracts.ts` (also where
+  `BakeProbeResult` is declared, so D's `render/probe/bakeProbe.ts` needs no ui import); input / audio may import
+  `src/sim/types.ts` and `src/app/contracts.ts`; `src/app` and `src/*.ts` (the shell) may import anything.
+- Every relative import must resolve to a `.ts` file (TypeScript's Bundler rules, including `'./x.js'` → `x.ts`) or name
+  an asset (CSS, JSON, images …); the test fails otherwise, so no import escapes the rules by its spelling. The
+  `Math.random` check scans every file under `src/sim` (also `Math['random']` and `const { random } = Math`).
+- **Frozen allowlist:** the cross-layer imports that existed at the M2 W0 tag and break these rules are listed in
+  `tests/fixtures/arch-allowlist.json` (19 entries: `ui/UiManager` → `app/buildInfo`, `app/soak`, `persist/*`;
+  `ui/screens/TitleScreen` → `app/buildInfo`, `persist/records`; `ui/screens/ResultsScreen` → `persist/records`;
+  `ui/settings/*` → `persist/*`; `ui/overlays/InstallHint` → `persist/storage`; `ui/hud/offscreen` →
+  `input/math/layout`; `ui/preview` → `input/InputManager`, `persist/*`; `render/Renderer` → `input/math/layout`). The
+  test fails on any new one and on any listed entry that no longer exists, so the list only shrinks. **Adding an entry is
+  a lead change recorded here.**
+
 At run time the shell forwards the touch layer's real layout: `InputManager.onLayout` (every relayout:
 resize, orientation, control size, handedness) → `Renderer.setControlLayout` and `Hud.setControlLayout`.
 Both ignore a layout whose size does not match their viewport and fall back to `computeLayout` (renderer:
@@ -45,7 +78,12 @@ the iPhone 17 Pro reference insets; HUD: its measured safe-area insets).
 
 ## Contracts
 - **`src/sim/types.ts`** — the simulation contract (Entity, DamageSpec, ActionSpec, FxEvent, GameEvents, InputIntent, MapData…).
-- **`src/app/contracts.ts`** — presentation contracts (CameraView, ControlsView, Settings).
+- **`src/app/contracts.ts`** — presentation contracts (CameraView, ControlsView, Settings; M2: ItemIconProvider, FeatureId / FeatureView).
+- **M2 contract files** (created in the W0 step; after W0 a change to `src/sim/types.ts`, `src/app/contracts.ts`,
+  `src/sim/step.ts`, `src/input/types.ts`, `src/ui/types.ts`, `src/ui/screens/Screen.ts` or `src/app/session/types.ts`
+  is a written request to the lead, additive only): `src/sim/items/types.ts`, `src/sim/loot/types.ts`,
+  `src/sim/dungeon/types.ts`, `src/sim/hero/types.ts`, `src/meta/types.ts`, `src/app/profile/types.ts`,
+  `src/app/session/types.ts`, `src/ui/types.ts`. See "Milestone 2 architecture" below.
 - Each sim module's exported signatures were fixed up-front (see file headers); implementations may add exports but must not change existing signatures.
 - Additive optional fields since M1 integration (all consumers handle their absence):
   - `FxEvent` `'text'.entityId` (damage numbers anchor to the entity's head and DoT ticks merge), `'swing'.sweepDir` (1 = right→left, −1 = left→right on screen); `Telegraph.width` is the FULL width; `DirectorState.wave` is 0 before wave 1.
@@ -102,8 +140,12 @@ the iPhone 17 Pro reference insets; HUD: its measured safe-area insets).
 4. `updateProjectiles`
 5. `updatePhysics` (locomotion × modifiers, knockback decay, collision, separation)
 6. `updateStatuses` (DoT ticks) and `updateVitals` (regen, rage decay, poise recovery, flashes)
-7. `updateDirector` (waves, victory/defeat)
-8. time += dt, cleanup, spatial-hash rebuild
+6a. **M2** `updateLoot(w, intent)` (`src/sim/loot/runtime.ts`): the dead-source sweep (every registered loot source that is
+   dead and not yet rolled), then pickup, gather, magnet, landing — a no-op for worlds without `installLoot` (the lab)
+7. `updateDirector` (waves, victory/defeat) — the lab director; a no-op outside the lab
+7a. **M2** `updateDungeon(w, dt)` (`src/sim/dungeon/director.ts`): room director, interactables, exits; sets
+   `enemiesAlive` / `enemiesRemainingInWave` every step — a no-op unless `director.mode === 'dungeon'`
+8. time += dt, cleanup, spatial-hash rebuild (cleanup never removes a registered loot source before 6a swept it)
 
 The game loop accumulates real time and runs whole steps; while `world.hitstop > 0` it decrements hitstop by real time instead of stepping (input stays buffered). Gamepads are polled every rendered frame (`InputManager.pollDevices`) so presses during hit-stop are buffered too; touch, keyboard and mouse buffer from events. Rendering interpolates `prevPos → pos` and `prevZ → z`.
 
@@ -163,3 +205,118 @@ World units = tiles. Isometric projection (2:1): `sx = (x − y) · 32`, `sy = (
 
 ## Debug URL parameters
 `?noGovernor` (pin resolution), `?perf=1|0` (perf overlay; otherwise Settings → Show performance stats), `?startWave=N` (2–10: lab runs open on wave N and are not recorded; used by the smoke test), `?soak=1` (start a performance soak at boot; without a tap the wake lock request fails), `?soakMinutes=N` (0.1–120: soak length in minutes of played time, overrides the chosen length).
+
+## Milestone 2 architecture (contract-first step W0, 2026-11-28; docs/M2_SPEC.md §2)
+
+The contracts below exist at the W0 tag `m2-inc1-contracts`, mostly as documented stubs. Behaviour that is not built
+yet is marked with the SPEC section, the increment and the stream that lands it.
+
+### Three kinds of state
+| State | Lives in | Lifetime | Serialised |
+|---|---|---|---|
+| World | `src/sim` World + per-world WeakMap side tables | one chamber (chamber presentation) or one floor (floor view) | no: rebuilt from a checkpoint |
+| Run checkpoint (`RunDoc`) | `src/meta` + `src/persist/run.ts` | one expedition | yes, at safe points |
+| Profile (`HeroDoc`, `AccountDoc`, `StashDoc`) | `src/meta` + `src/persist` | forever | yes |
+
+### Read-only sim accessors
+Render and UI read M2 sim state only through accessors: `lootView(w)` (ground items, currency piles and a version,
+`sim/loot/runtime.ts`), `interactables(w)` (`sim/dungeon/director.ts`), `dungeonHud(w)` = `w.director.dungeon`
+(DungeonHudState, written by the room director every step). The shell saves `lootLedger(w)` at safe points. Toasts and
+FX use the FxEvents `loot` (with the item `uid`, so a toast can show the ProfileView ▲ / ▲▼ marker) and `currency`
+(`drop` / `pickup` / `convert`). At W0 these accessors are documented stubs (null / empty); A and B fill them in Inc 1.
+
+### Injected icon provider
+`ItemIconProvider` (`src/app/contracts.ts`) is implemented in `render/icons` (ProceduralIcons; ManifestIcons behind
+`manifestIcons`) and injected into the UI by the app (`UiManager.setItemIcons`). One cached bitmap per `keyOf(req)`;
+the UI gives every cell, the doll strip, the tooltip and each toast its own 120 × 120 px canvas and `drawImage()`s the
+shared bitmap into it (a DOM node can only be in one place, and `cloneNode()` does not copy canvas pixels); while
+`icon()` is null it draws the category silhouette and redraws on `onReady`. Painting is sliced by a frame budget (iOS
+has no idle callbacks). The 46 generated tier-I icons live in `public/icons/items/base/` (precached by the service
+worker); procedural icons are the fallback per key. ManifestIcons reads its key → PNG table from
+`src/content/items/iconManifest.ts` (D; render → content is allowed). **The single-file build copies `public/` too**
+(`dist-single/icons/items/base/` exists), but the shared single HTML must never depend on side files, so
+`Features.enabled('manifestIcons')` is false whenever `__SINGLE_FILE__` is true (`SIDE_FILE_FEATURES` in
+`src/app/features.ts`) and the app builds only ProceduralIcons there. (ProceduralIcons / ManifestIcons land in Inc 1,
+stream D.)
+
+### Bag control visibility (SPEC §2.4, §7.3)
+`ControlLayout.bag` is always computed (beside pause, mirrored) but is shown and hit-testable only while the shell's
+`ControlsView.bag` is non-null (never in the lab). Everything that avoids the controls learns it through one channel:
+the shell (F) calls `Renderer.setBagShown(on)` (camera keepouts, D) and `Hud.setBagShown(on)` (off-screen arrow track and
+the target frame's `--hud-clear-r`, E) with `ControlsView.bag != null` whenever that changes. Neither is ever called in
+the lab, so lab framing and arrows are unchanged; `render-camera-framing` (D), `input-bag-layout` (F) and
+`ui-hud-dungeon` (E) guard it. At W0 both methods only store the flag.
+
+### Sessions (`src/app/session/types.ts`)
+The shell (`Game.ts`) keeps the loop, input, pause, context loss, frame statistics, telemetry polling and screens and
+holds at most one `GameSession`; it implements `SessionHost` (`launchWorld(world, LaunchOpts)` returning the swap ms,
+`beginTelemetry` / `closeTelemetry` / `report`, `enterResults`, `quitToTitle`, `detach`, `ui`, `renderer`, `audio`, `stats`,
+`features`, `profile`, `now`). The M1 lab run and the soak were moved into `session/LabSession.ts` and
+`session/SoakSession.ts` with **no behaviour change** (the lab golden hashes and every M1 smoke pass, including the soak
+pass, prove it); new modes are new files (`CourtyardSession`, `ExpeditionSession`). Hooks run at the M1 points:
+`intent(w, sampled)` once per fixed step (the soak returns its bot's decision), `afterFrame(now, intervalMs, fx)` at the end
+of a played frame (the M1 run-end check), `afterStats(now, intervalMs)` after the frame statistics (the M1 soak clock).
+`LaunchOpts.clock`: `'reset'` (new run: fresh timing and frame stats), `'keep'` (soak loops: the frame clock is kept so the
+swap frame counts; telemetry re-attached with the swap time), `'transition'` (chamber swaps: the next frame runs one
+SIM_DT — no 0.25 s catch-up burst — and is **tagged and kept out of the frame statistics**; report v3 reports it in its own
+transition bucket). One rendered frame samples input once; catch-up steps see the held state with edges cleared
+(`src/app/intentEdges.ts`, incl. the M2 `pickupId` / `pickupNearest`).
+
+### Feature flags (`src/app/features.ts`)
+`FEATURES: Record<FeatureId, 'off' | 'preview' | 'on'>`, one line per feature (lead-owned values); a bad increment is
+hidden with a one-line commit to `'preview'` or `'off'`, never a revert, and hidden features keep their saves.
+Preview opt-ins live in localStorage `hc.preview` (a JSON array of ids, not a SaveStore; the key is frozen in
+`tests/fixtures/content-ids.json`) and are toggled in Settings → Device tests → Preview features, so they work in the
+installed Home Screen app. Inc 1: `courtyard` is `'preview'` at the contract tag (nothing half-built is reachable from
+the title while the streams merge; devices and the smoke spoils pass opt in) and becomes `'on'` in the integration
+commit after the spoils smoke pass; `manifestIcons` is `'on'` (owner Q1 = yes) except in the single-file build;
+everything else off.
+
+### Loot and XP: the sweep (SPEC §4.2; lands in Inc 1, stream A — at W0 step 6a calls a no-op `updateLoot`)
+The loot runtime subscribes `killed` with `w.events.on` (never `registerProc`, whose depth guard ignores proc kills and
+whose 64-per-step budget can saturate), and step 6a sweeps the per-world source registry every step, rolling every
+registered source that is dead and not yet rolled, because the EventBus silently drops emits nested ≥ 8 deep. XP is
+granted on the same two paths, once per source key per run (`ledger.rolledKeys`).
+
+### RNG streams, drop keys and item uids (docs/M2_SPEC.md §2.7)
+- `src/core/rng.ts`: `hash32(...parts)` (a uint32 mix for keyed stream seeds) and `hashString64(s)` (two independent 32-bit
+  lanes — FNV-1a and a murmur3-style mix — as 7 + 7 base-36 digits, ≈ 64 bits).
+- Planned seeding (SPEC §2.7; lands with streams A, B, C in Inc 1–2; `hash32` / `hashString64` exist since W0):
+  `world.rng` = `hash32(runSeed, descent, floor, roomId, visit, ledger.attempt)`; loot = `new Rng(hash32(ledger.seed,
+  ledger.run, hashString(ref.key), rollIndex))`; anchors `hash32(ledger.seed, 0xA7C4)` once at hero creation; floor
+  generation `hashString('oss:' + GEN_VERSION + …)`; the Forge stream is account state; uid = `hashString64(ref.key + ':'
+  + rollIndex)`.
+- Drop keys name a source once per run and never carry the death attempt (`'cy:<run>:p<pack>:e<spawn>'`,
+  `'o:<run>:d<d>:f<f>:r<room>:s<spawn>'`, `…:chest1`, `…:urn`, `…:vigil`, `…:secret`). Loot never draws `world.rng`, so
+  loot never shifts combat; new M2 code draws `world.rng` only when its stat or power is non-zero (the lab stays
+  bit-identical).
+
+### Saves (docs/M2_SPEC.md §8)
+Status at W0: the Settings additive rule and the frozen M1 slot strings exist; the new stores, write order, frame
+spreading, reconcile and the reports rule below are the **M2 target** (SPEC §8.1–8.4; land in Inc 1, stream C, except
+`hc.run.` in Inc 2 and `hc.stash` in Inc 4).
+- Stores (all `SaveStore`): `hc.settings` (v1), `hc.records` (v1), `hc.reports` (v1, ≤ 150 K per slot), `hc.account` (v1),
+  `hc.hero.<heroId>` (v1), `hc.run.<heroId>` (v1, Inc 2), `hc.stash` (v1, Inc 4). Tester profiles (Inc 4) prefix their four
+  docs with `hc.p<n>.`; the Owner profile keeps the unprefixed keys; `hc.settings`, `hc.records`, `hc.reports` are shared.
+  `hc.dev.` is the debug namespace. Non-SaveStore keys: `hc.preview`, `hc.ui.installHintDismissed`, `hc.swReloadAt`,
+  `hc.debug.noGovernor`.
+- **Settings additive rule:** additive Settings keys never bump the version (it stays 1): `sanitizeSettings` fills a
+  missing key from `DEFAULT_SETTINGS` and drops unknown keys, so an M1 build reading an M2 slot keeps every M1 value; a
+  breaking change bumps to 2 with a migration. The real M1 slot strings are frozen in `tests/fixtures/saves/m1/`.
+- **Write order** — destination before source (pickup → hero then run; salvage → account then hero; stash move → stash
+  then hero); a failed destination write rolls the change back in memory. **Safe points only** (room clear, transitions,
+  boss phase start, menu open / close, Chapel actions, `pagehide` / hidden). **Frame spreading:** a gameplay safe point never
+  writes in the frame that raised it; the writes run one document per frame from the next frame on (hero → run → account
+  → stash); transition safe points write inside the fade; `pagehide` / hidden flush every dirty doc synchronously.
+  M2 target for reports (SPEC §8.4; streams C and F, Inc 1): written only from the results screen, the pause menu,
+  hidden / pagehide and Copy, never during play. Today (M1 shell, unchanged by W0) a lab run's report is stored on the
+  first frame after the run ends, before the results screen opens.
+- `HeroDoc.ledger` is the only source of `run` / `attempt`; a RunDoc whose `run` differs is stale. `reconcileProfile` runs on
+  every load. Content ids are frozen by `tests/fixtures/content-ids.json` (additions only).
+
+### Doors and walls (SPEC §6.10; lands in Inc 2, streams B and D — only the `MapData.wallMask` field exists at W0)
+`MapData.wallMask` is the static wall layout (door tiles are floor); doors toggle `map.solid` only (physics, LOS and
+projectiles read it live). Every render read of walls goes through `staticSolid(map) = map.wallMask ?? map.solid`
+(`render/map/staticSolid.ts`), so a context-loss rebake during a sealed fight bakes the same floor; `invalidateRoutes(map)`
+clears the BFS cache on door changes.
+

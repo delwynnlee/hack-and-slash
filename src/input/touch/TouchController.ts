@@ -21,11 +21,11 @@ import { JOY_DEAD_ZONE, JOY_RADIUS, JOY_SATURATION, PAUSE_RELEASE_SLACK } from '
 import type { IntentAccumulator } from '../intent';
 import { cancelRadiusFor, classifyAbilityDrag, dragAimFraction, isSelectTap, type AbilityDragPhase } from '../math/gesture';
 import { createJoystick, joystickBegin, joystickEnd, joystickMove, type JoystickConfig } from '../math/joystick';
-import { hitTestControl, inRect, type ControlLayout } from '../math/layout';
+import { hitTestControl, inRect, WITHOUT_BAG, type ControlLayout } from '../math/layout';
 import { abilitySlotOf, type AimKind, type AimPreview, type ButtonKind, type ControlId } from '../types';
 import type { TouchLayer } from './TouchLayer';
 
-type Role = 'ignored' | 'joystick' | 'attack' | 'ability' | 'dodge' | 'potion' | 'pause' | 'select' | 'mouse';
+type Role = 'ignored' | 'joystick' | 'attack' | 'ability' | 'dodge' | 'potion' | 'pause' | 'bag' | 'select' | 'mouse';
 
 interface Track {
   id: number;
@@ -70,10 +70,24 @@ export interface TouchHost {
   buttonPressed(kind: ButtonKind): void;
   pauseRequested(): void;
   preview(p: AimPreview | null): void;
+  /**
+   * M2 (SPEC §7.3): true while the bag control is shown (ControlsView.bag non-null). Absent or false = the
+   * bag is hidden and NOT hit-testable (the lab: touches there behave exactly as in M1). Stream F wires it.
+   */
+  bagEnabled?(): boolean;
+  /** M2: the bag control was tapped (released on or near it). Stream F opens the inventory. */
+  bagRequested?(): void;
+  /**
+   * M2 (SPEC §4.10, §7.7): screen-space loot hit-test (`Renderer.hitLoot`), called in onDown for a touch that
+   * becomes 'select'. A hit on a veiled item lets the host fire the 'loot' haptic inside the touch-down.
+   * W0: declared, not yet called (stream F adds the call and the pickup intent).
+   */
+  hitLoot?(clientX: number, clientY: number): { gid: number; veiled: boolean } | null;
 }
 
 const CONTROL_KIND: Record<ControlId, Role> = {
   attack: 'attack', ability0: 'ability', ability1: 'ability', ability2: 'ability', dodge: 'dodge', potion: 'potion', pause: 'pause',
+  bag: 'bag',
 };
 
 export class TouchController {
@@ -81,7 +95,9 @@ export class TouchController {
   readonly abilityHeld: [boolean, boolean, boolean] = [false, false, false];
   private readonly tracks = new Map<number, Track>();
   private readonly pool: Track[] = [];
-  private readonly owners: Record<ControlId, number> = { attack: -1, ability0: -1, ability1: -1, ability2: -1, dodge: -1, potion: -1, pause: -1 };
+  private readonly owners: Record<ControlId, number> = { attack: -1, ability0: -1, ability1: -1, ability2: -1, dodge: -1, potion: -1, pause: -1, bag: -1 };
+  /** Hit-test filter: the bag only while the host shows it (M2). */
+  private readonly hitFilter = (id: ControlId): boolean => WITHOUT_BAG(id) || this.host.bagEnabled?.() === true;
   private joystickPointer = -1;
   private layout: ControlLayout | null = null;
   private offsetX = 0;
@@ -180,7 +196,7 @@ export class TouchController {
     let control: ControlId | null = null;
     if (isMouse) {
       if (e.button !== 0) return;
-      control = this.host.controlsVisible() ? hitTestControl(l, x, y) : null;
+      control = this.host.controlsVisible() ? hitTestControl(l, x, y, this.hitFilter) : null;
       if (!control) {
         if (this.host.mouseDown(e)) this.begin(e, x, y, 'mouse', null, -1);
         return;
@@ -188,7 +204,7 @@ export class TouchController {
     } else {
       e.preventDefault();
       this.host.touchActivity();
-      control = hitTestControl(l, x, y);
+      control = hitTestControl(l, x, y, this.hitFilter);
     }
 
     if (control) {
@@ -206,6 +222,7 @@ export class TouchController {
         case 'dodge': this.host.acc.pressDodge(); kind = 'dodge'; break;
         case 'potion': this.host.acc.pressPotion(); kind = 'potion'; break;
         case 'pause': break;
+        case 'bag': kind = 'bag'; break;
         default:
           if (this.host.slotAim(slot) === 'none') {
             this.host.acc.pressAbility(slot, null);
@@ -321,6 +338,7 @@ export class TouchController {
 
     let endPreview = false;
     let pause = false;
+    let bag = false;
     let mouseUp = false;
     switch (t.role) {
       case 'joystick':
@@ -343,6 +361,12 @@ export class TouchController {
           pause = Math.hypot(t.x - p.x, t.y - p.y) <= p.hit * PAUSE_RELEASE_SLACK;
         }
         break;
+      case 'bag':
+        if (commit && this.layout) {
+          const b = this.layout.bag;
+          bag = Math.hypot(t.x - b.x, t.y - b.y) <= b.hit * PAUSE_RELEASE_SLACK;
+        }
+        break;
       case 'select':
         if (commit && isSelectTap(t.maxTravel, timeStamp - t.startT)) {
           const w = this.host.screenToWorld(t.clientX, t.clientY);
@@ -363,6 +387,7 @@ export class TouchController {
       this.host.buttonPressed('pause');
       this.host.pauseRequested();
     }
+    if (bag) this.host.bagRequested?.();
   }
 
   private commitAbility(t: Track, aim: AimKind, l: ControlLayout): void {

@@ -15,6 +15,7 @@
  * private per-entity state, store it in `entity.data` under a namespaced key.
  */
 import type { Vec2 } from '../core/math';
+import type { CurrencyId } from './items/types';
 
 export type { Vec2 };
 export type EntityId = number;
@@ -87,6 +88,12 @@ export const STAT_IDS = [
   'lifeOnHit', 'lifeOnKill', 'lifeSteal', 'potionEffect',
   // mobility & utility
   'moveSpeed', 'dodgeCharges', 'dodgeRecharge', 'treasureFind',
+  // ── M2 (SPEC §2.3, ITEM_DESIGN §4.3): APPEND ONLY, never reorder (tests/content-ids.test.ts freezes
+  // the order). Pool / scalar / clamp rules in stats.ts; consumers arrive in Inc 2 (SPEC §3.6).
+  'addedFire', 'addedCold', 'addedLightning', 'addedVoid', 'addedPoison', 'addedBlood',
+  'damageVsElites', 'projectileSpeed', 'bleedChance', 'burnChance', 'poisonChance', 'chillChance', 'shockChance',
+  'statusDuration', 'thorns', 'resourceCostReduction', 'potionCharges', 'xpGain', 'summonDamage', 'summonLife',
+  'trapDamage', 'spellDamage', 'guardPierce', 'knockbackTaken',
 ] as const;
 export type StatId = (typeof STAT_IDS)[number];
 
@@ -173,7 +180,24 @@ export interface ActionInstance {
 // ───────────────────────────── Visual contract (sim → renderer) ─────────────────────────────
 export type RigId = 'revenant' | 'husk' | 'grave_knight' | 'ash_cultist' | 'gorehound' | 'bone_caller' | 'dummy';
 export type ProjectileVisual = 'firebolt' | 'bone_shard' | 'blood_orb' | 'spectral_blade';
-export type PropKind = 'pillar' | 'brazier' | 'gravestone' | 'rubble' | 'candles' | 'sarcophagus' | 'statue' | 'bones' | 'banner';
+export type PropKind = 'pillar' | 'brazier' | 'gravestone' | 'rubble' | 'candles' | 'sarcophagus' | 'statue' | 'bones' | 'banner'
+  /** M2 Ossuary décor (static only; SPEC §2.3, §6.3 template chars k f i). Painted by D from Inc 2. */
+  | 'bonepile' | 'coffins' | 'niche' | 'altar';
+
+// ───────────────────────────── M2 vocabulary (SPEC §2.3) ─────────────────────────────
+/** Item rarity, lowest first. 'set' is reserved (the Set check is disabled in M2, SPEC §4.1). */
+export type Rarity = 'common' | 'magic' | 'rare' | 'legendary' | 'set' | 'mythic';
+/** Enemy rank (`Entity.rank`; absent = 'normal'). Set inside createEnemy from EnemySpawnOptions.rank (SPEC §5.5). */
+export type EntityRank = 'normal' | 'elite' | 'boss';
+/** Map art theme: the M1 courtyard, or the M2 Ossuary (rock outer plan, SPEC §6.10). */
+export type MapTheme = 'ashen_crypt' | 'ossuary';
+/** Where a drop / world belongs (loot gates read it: Legendary and Mythic need 'ossuary', SPEC §4.3). */
+export type AreaId = 'courtyard' | 'ossuary';
+/** Role of a dungeon room (SPEC §6.2). 'courtyard' = the single Courtyard Spoils room (§6.11). */
+export type RoomRole = 'entry' | 'combat' | 'elite' | 'treasure' | 'transit' | 'font' | 'exit' | 'secret'
+  | 'antechamber' | 'boss' | 'courtyard';
+/** Interactable kinds of the room director (SPEC §6.8). Interactables are side-table records, not Entities. */
+export type InteractKind = 'door' | 'chest' | 'urn' | 'trapdoor' | 'ladder' | 'stairs' | 'font' | 'tablet' | 'gate';
 
 export interface EquipmentVisuals { weapon?: string; offhand?: string; helm?: string; chest?: string; aura?: string }
 
@@ -225,7 +249,13 @@ export type SfxId =
   | 'dodge' | 'potion' | 'player_hurt' | 'low_life' | 'stagger'
   | 'enemy_windup' | 'enemy_charge' | 'enemy_attack' | 'fire_cast' | 'fire_impact' | 'bone_raise'
   | 'death_husk' | 'death_bone' | 'death_heavy' | 'death_beast' | 'death_cultist'
-  | 'wave_start' | 'wave_clear' | 'defeat' | 'ui_click' | 'ui_back' | 'ui_open';
+  | 'wave_start' | 'wave_clear' | 'defeat' | 'ui_click' | 'ui_back' | 'ui_open'
+  // ── M2 (SPEC §2.3, §11.3): W0 ships ≈ 10 ms stub recipes (audio/synth/recipes/m2stubs.ts), baked after
+  // the M1 ids; stream F replaces them with real recipes (boot bake ≤ M1 + 25 %).
+  | 'loot_drop_common' | 'loot_drop_magic' | 'loot_drop_rare' | 'loot_drop_legendary' | 'loot_drop_mythic'
+  | 'loot_pickup' | 'loot_gather' | 'loot_reveal' | 'currency_pickup' | 'ui_bag_full' | 'ui_equip'
+  | 'chest_open' | 'urn_break' | 'door_seal' | 'door_open' | 'trapdoor_reveal' | 'stairs_descend' | 'font_drink'
+  | 'level_up' | 'boss_bell' | 'boss_phase' | 'forge_salvage' | 'forge_enhance' | 'forge_socket' | 'forge_seal';
 
 export type FxEvent =
   | { type: 'hit'; pos: Vec2; targetId: EntityId; sourceId: EntityId | null; amount: number; damageType: DamageType; crit: boolean; blocked: boolean; killed: boolean; heavy: boolean; dir: Vec2 }
@@ -241,12 +271,35 @@ export type FxEvent =
   | { type: 'heal'; entityId: EntityId; amount: number }
   | { type: 'trail'; entityId: EntityId; style: 'leap' | 'charge' | 'dodge'; on: boolean }
   | { type: 'haptic'; pattern: 'light' | 'medium' | 'heavy' }
-  | { type: 'announce'; text: string; sub?: string; style: 'wave' | 'victory' | 'defeat' | 'elite' | 'info' }
+  /**
+   * HUD banner. M2 styles (SPEC §2.3; hold times in ui/hud/announceQueue.ts HOLD_SEC): 'room' (room label
+   * change), 'floor' (floor name + whisper), 'level' (level up), 'loot' (reveal banner), 'boss' (Inc 3),
+   * 'secret' ("A hollow beneath the ash").
+   */
+  | { type: 'announce'; text: string; sub?: string; style: 'wave' | 'victory' | 'defeat' | 'elite' | 'info' | 'room' | 'floor' | 'level' | 'loot' | 'boss' | 'secret' }
   /**
    * Perfect dodge (M1 polish 2). 'ready': an enemy hit was negated by dodge i-frames and a riposte is armed;
    * 'spent': the riposte hit landed; 'expired': the window closed unused. `until` = world time the window ends.
    */
-  | { type: 'riposte'; entityId: EntityId; phase: 'ready' | 'spent' | 'expired'; pos: Vec2; until?: number };
+  | { type: 'riposte'; entityId: EntityId; phase: 'ready' | 'spent' | 'expired'; pos: Vec2; until?: number }
+  /**
+   * Ground loot (M2, SPEC §4.2, §7.6–7.7), emitted by the loot runtime (step 6a). `gid` = GroundItem.gid
+   * (per world); `uid` = the item's uid (pickup toasts look up ▲ / ▲▼ markers in ProfileView by it).
+   * 'drop': spawned at the corpse / chest ('pos' = landing spot); 'land': 0.35 s later;
+   * 'pickup': taken by the hero ('method'); 'gather': queued by gather-on-clear (one per item);
+   * 'reveal': a veiled item was revealed; 'bagFull': a pickup was refused (the item stays).
+   */
+  | { type: 'loot'; phase: 'drop' | 'land' | 'pickup' | 'gather' | 'reveal' | 'bagFull'; gid: number; uid: string; rarity: Rarity; veiled: boolean; pos: Vec2; method?: 'walk' | 'gather' | 'tap' }
+  /**
+   * Currency (M2, SPEC §4.8–4.10, §7.3), emitted by the loot runtime. `gid` = GroundCurrency.gid (LootView.currency).
+   * 'drop': a pile appeared; 'pickup': magnet / walk-over took it (toast "+12 Grave Ash", SFX currency_pickup);
+   * 'convert': the ground cap turned the oldest Common (`gid` = that GroundItem) into `amount` Grave Ash (toast).
+   */
+  | { type: 'currency'; phase: 'drop' | 'pickup' | 'convert'; gid: number; id: CurrencyId; amount: number; pos: Vec2 }
+  /** An interactable changed (SPEC §6.8): doors 'seal' / 'open', a chest or urn 'open', a trapdoor 'reveal', a font/stairs/ladder 'use'. */
+  | { type: 'interact'; kind: InteractKind; phase: 'seal' | 'open' | 'reveal' | 'use'; id: number; pos: Vec2 }
+  /** The hero reached `level` (SPEC §5.3): banner, sound, FX. */
+  | { type: 'level'; entityId: EntityId; level: number };
 
 // ───────────────────────────── Gameplay events (effect / proc system) ─────────────────────────────
 export interface GameEvents {
@@ -264,6 +317,25 @@ export interface GameEvents {
   cooldownCompleted: { entity: Entity; abilityId: string };
   dodged: { entity: Entity };
   healed: { target: Entity; amount: number; overheal: number };
+  // ── M2 (SPEC §2.3). Participants for procs are in procs.ts PARTICIPANT. ──
+  /** Once per swing / strike resolution, even with 0 hits (Legendary powers key on it, SPEC §3.8). */
+  strikeResolved: { source: Entity; abilityId: string; tags: Tag[]; pos: Vec2; hits: number };
+  /** A flask was drunk (`healed` = life restored). */
+  potionDrunk: { entity: Entity; healed: number };
+  /** XP granted to the hero (after area / level-gap scaling, SPEC §5.2). */
+  xpGained: { entity: Entity; amount: number };
+  /** The hero reached `level`. */
+  levelUp: { entity: Entity; level: number };
+  /** An item hit the ground (participant: none). */
+  itemDropped: { gid: number; uid: string; rarity: Rarity; pos: Vec2 };
+  /** The hero took an item into the bag. */
+  itemPickedUp: { entity: Entity; uid: string; rarity: Rarity; method: 'walk' | 'gather' | 'tap' };
+  /** The hero activated a room (SPEC §6.8). */
+  roomEntered: { entity: Entity; roomId: number };
+  /** A room's encounter was cleared (participant: none). */
+  roomCleared: { roomId: number };
+  /** The hero used an interactable. */
+  interacted: { entity: Entity; kind: InteractKind; id: number };
 }
 
 // ───────────────────────────── Entity ─────────────────────────────
@@ -298,6 +370,11 @@ export interface PlayerState {
   buffered: { kind: 'attack' | 'ability' | 'dodge'; slot: number; at: number; aim: Vec2 | null; aimPoint: Vec2 | null } | null;
   /** Run statistics. */
   stats: { kills: number; damageDealt: number; damageTaken: number; highestHit: number; potionsUsed: number; dodges: number };
+  /** M2 hero (SPEC §5.1): the profile hero's id. Absent in the lab (the HUD then shows the power tier). */
+  heroId?: string;
+  /** M2 hero: XP into the current level and the XP needed for the next (SPEC §5.2). Absent in the lab. */
+  xp?: number;
+  xpToNext?: number;
 }
 
 export interface AiState {
@@ -368,8 +445,13 @@ export interface Entity {
   player?: PlayerState;
   ai?: AiState;
   projectile?: ProjectileState;
-  /** Experience granted on death. */
+  /** Experience granted on death (base XP × elite multiplier; area scaling is applied when it is granted, SPEC §5.2). */
   xp: number;
+  /**
+   * M2 enemy rank (SPEC §5.5): set inside createEnemy from EnemySpawnOptions.rank; absent = 'normal'
+   * (every M1 lab entity). Not part of tests/helpers/simHash.ts, so lab hashes do not move.
+   */
+  rank?: EntityRank;
   /** Module-private state, namespaced by module (e.g. data['revenant.gale']). */
   data: Record<string, unknown>;
 }
@@ -386,7 +468,12 @@ export interface MapData {
   floor: Uint8Array;
   props: PropDef[];
   lights: LightDef[];
-  theme: 'ashen_crypt';
+  theme: MapTheme;
+  /**
+   * M2 (SPEC §6.10): the STATIC wall layout (door tiles are floor). Doors toggle `solid` only; every render
+   * read of walls goes through `staticSolid(map) = map.wallMask ?? map.solid`. Absent = `solid` is static.
+   */
+  wallMask?: Uint8Array;
   ambientColor: number;
   playerSpawn: Vec2;
   enemySpawns: Vec2[];
@@ -411,11 +498,21 @@ export interface InputIntent {
   potionPressed: boolean;
   /** Explicit target selection: world point tapped/clicked this frame. */
   selectAt: Vec2 | null;
+  /**
+   * M2 (SPEC §4.10): ground item tapped this sampled intent (`GroundItem.gid`), validated by the loot runtime
+   * (exists, not hidden, same room, encounter rule). Edge-triggered: cleared between catch-up steps.
+   */
+  pickupId: number | null;
+  /**
+   * M2: keyboard G / a gamepad face button chosen by F: take the nearest visible item within 2.5 u.
+   * Edge-triggered. (SPEC §4.10 lead ruling, W0: keyboard E stays Reaping Gale, so the lab is unchanged.)
+   */
+  pickupNearest: boolean;
 }
 export const emptyIntent = (): InputIntent => ({
   move: { x: 0, y: 0 }, aim: null, attackHeld: false, attackPressed: false,
   abilityPressed: [false, false, false], abilityHeld: [false, false, false], abilityAim: [null, null, null],
-  dodgePressed: false, potionPressed: false, selectAt: null,
+  dodgePressed: false, potionPressed: false, selectAt: null, pickupId: null, pickupNearest: false,
 });
 
 // ───────────────────────────── Content definitions ─────────────────────────────
@@ -474,8 +571,49 @@ export interface EnemyDef {
 export type PowerTierId = 'hollow' | 'risen' | 'ascendant';
 
 // ───────────────────────────── Mode / director ─────────────────────────────
+/**
+ * How a dungeon world is left (SPEC §2.3, §6.8). The room director SETS it; the shell (F's session) owns
+ * the transition and the checkpoint, then starts the next world.
+ */
+export type DungeonExit =
+  | { kind: 'door'; doorId: number; to: number } | { kind: 'stairs' } | { kind: 'trapdoor'; to: number }
+  | { kind: 'ladder'; to: number } | { kind: 'runEnd'; result: 'cleared' | 'victory' };
+
+/**
+ * Dungeon / courtyard HUD state (`world.director.dungeon`, read by `dungeonHud(w)`), written every step by
+ * the room director (sim/dungeon/director.ts `updateDungeon`, step 7a). Absent in the lab.
+ */
+export interface DungeonHudState {
+  areaId: AreaId;
+  /** 1..5 in the Ossuary; 0 in the courtyard. */
+  descent: number;
+  /** Courtyard: 1 / 1. */
+  floor: number;
+  floors: number;
+  roomId: number;
+  roomRole: RoomRole;
+  /** Courtyard: encounters cleared / 6 ("Ashen Courtyard · 3/6"). */
+  roomsCleared: number;
+  roomsTotal: number;
+  /** An encounter is active and its doors are sealed. */
+  sealed: boolean;
+  /** Foes left in the active encounter, queued arrivals included (mirrors enemiesRemainingInWave). */
+  remaining: number;
+  areaLevel: number;
+  /** Incremented at every safe point the director raises (room clear); the shell saves when it changes (SPEC §8.4). */
+  checkpointSeq: number;
+  /** Set by the director when the hero leaves; null while in the room. */
+  exit: DungeonExit | null;
+}
+
+/**
+ * Phase vocabulary (kept for every exhaustive switch): lab as before; in dungeon mode 'fighting' = an
+ * encounter is active, 'intermission' = exploring, 'victory' = expedition / run won, 'defeat' = the hero fell
+ * (courtyard: run over). 'intro' is lab-only.
+ */
 export interface DirectorState {
-  mode: 'lab';
+  /** 'lab' = the M1 laboratory director (sim/arena); 'dungeon' = the M2 room director (sim/dungeon). */
+  mode: 'lab' | 'dungeon';
   phase: 'intro' | 'intermission' | 'fighting' | 'victory' | 'defeat';
   /** 0 before the first wave starts; set to N when wave N begins (stays N through the following intermission). */
   wave: number;
@@ -487,6 +625,8 @@ export interface DirectorState {
   elapsed: number;
   /** Training dummy DPS meter (rolling 5 s window). */
   dummyDps: number;
+  /** M2: room-director HUD state; present only when mode = 'dungeon'. */
+  dungeon?: DungeonHudState;
 }
 
 /**

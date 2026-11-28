@@ -6,7 +6,10 @@
  *  - attack (84 pt) bottom-right; abilities 1-3 (62 pt) on an arc around it (left → up);
  *  - dodge (58 pt) on an outer arc between the left ability and the diagonal one;
  *  - potion (50 pt) isolated above the cluster near the edge: reachable, hard to brush by accident;
- *  - pause (≥ 44 pt hit target) in the top corner on the button side.
+ *  - pause (≥ 44 pt hit target) in the top corner on the button side;
+ *  - bag (M2, SPEC §7.3): the size of pause, PAUSE_MARGIN beside it on the inner side. Always computed;
+ *    shown and hit-testable only while the shell's ControlsView.bag is non-null (hidden in the lab), so
+ *    hit-testing callers pass an `include` filter (TouchController) and the lab stays unchanged.
  * Everything honours the safe-area insets (Dynamic Island, rounded corners, home indicator).
  * Left-handed = the right-handed layout computed with mirrored insets, then mirrored horizontally.
  * Controls shrink automatically on short or narrow viewports so nothing overlaps.
@@ -47,6 +50,8 @@ export interface ControlLayout {
   dodge: CircleControl;
   potion: CircleControl;
   pause: CircleControl;
+  /** M2 bag control (SPEC §2.4): same size as pause, beside it on the inner side; mirrored when left-handed. */
+  bag: CircleControl;
   joystick: JoystickLayout;
 }
 
@@ -129,6 +134,9 @@ function computeRightHanded(width: number, height: number, safe: Insets, s: numb
   const pauseHit = pauseHitRadius(s);
   const pause = circle(xr - PAUSE_MARGIN - pauseHit, safe.top + PAUSE_MARGIN + pauseHit, PAUSE_RADIUS * pauseScale(s), pauseHit);
   for (const c of [attack, ...abilities, dodge, potion, pause]) clampToSafe(c, width, height, safe);
+  // Bag: the same circle as pause, PAUSE_MARGIN from pause's hit circle towards the screen centre.
+  const bag = circle(pause.x - pause.hit - PAUSE_MARGIN - pause.hit, pause.y, pause.r, pause.hit);
+  clampToSafe(bag, width, height, safe);
 
   const jR = JOY_RADIUS * s;
   const inner = jR * (1 - JOY_EDGE_OVERLAP);
@@ -141,7 +149,7 @@ function computeRightHanded(width: number, height: number, safe: Insets, s: numb
     ghostY: Math.max(safe.top + jR, yb - jR - 24 * s),
     baseBounds: { x0: safe.left + inner, y0: safe.top + inner, x1: zoneX1, y1: yb - inner },
   };
-  return { width, height, scale: s, leftHanded: false, safe: { ...safe }, attack, abilities, dodge, potion, pause, joystick };
+  return { width, height, scale: s, leftHanded: false, safe: { ...safe }, attack, abilities, dodge, potion, pause, bag, joystick };
 }
 
 const mirrorCircle = (c: CircleControl, w: number): CircleControl => circle(w - c.x, c.y, c.r, c.hit);
@@ -161,6 +169,7 @@ export function mirrorLayout(l: ControlLayout): ControlLayout {
     dodge: mirrorCircle(l.dodge, w),
     potion: mirrorCircle(l.potion, w),
     pause: mirrorCircle(l.pause, w),
+    bag: mirrorCircle(l.bag, w),
     joystick: {
       zone: mirrorRect(l.joystick.zone, w),
       radius: l.joystick.radius,
@@ -182,8 +191,8 @@ export function computeLayout(input: LayoutInput): ControlLayout {
   return mirrorLayout(computeRightHanded(width, height, swapped, s));
 }
 
-/** Control ids in hit-test order. */
-export const CONTROL_IDS: readonly ControlId[] = ['pause', 'attack', 'ability0', 'ability1', 'ability2', 'dodge', 'potion'];
+/** Control ids in hit-test order ('bag' last: M2). */
+export const CONTROL_IDS: readonly ControlId[] = ['pause', 'attack', 'ability0', 'ability1', 'ability2', 'dodge', 'potion', 'bag'];
 
 export function controlCircle(l: ControlLayout, id: ControlId): CircleControl {
   switch (id) {
@@ -194,17 +203,25 @@ export function controlCircle(l: ControlLayout, id: ControlId): CircleControl {
     case 'dodge': return l.dodge;
     case 'potion': return l.potion;
     case 'pause': return l.pause;
+    case 'bag': return l.bag;
   }
 }
+
+/** Hit-test filter that includes every control. */
+export const ALL_CONTROLS = (_id: ControlId): boolean => true;
+/** Hit-test filter of the M1 controls (the bag is hidden): the default of TouchController while ControlsView.bag is null. */
+export const WITHOUT_BAG = (id: ControlId): boolean => id !== 'bag';
 
 /**
  * The control under (x, y), or null. Where generous hit areas overlap, the control whose centre is
  * relatively closest (distance / hit radius) wins, so adjacent buttons split the gap fairly.
+ * `include` skips controls that are not shown (M2: the bag while hidden; default: every control).
  */
-export function hitTestControl(l: ControlLayout, x: number, y: number): ControlId | null {
+export function hitTestControl(l: ControlLayout, x: number, y: number, include: (id: ControlId) => boolean = ALL_CONTROLS): ControlId | null {
   let best: ControlId | null = null;
   let bestQ = 1;
   for (const id of CONTROL_IDS) {
+    if (!include(id)) continue;
     const c = controlCircle(l, id);
     const q = Math.hypot(x - c.x, y - c.y) / c.hit;
     if (q <= bestQ) { bestQ = q; best = id; }

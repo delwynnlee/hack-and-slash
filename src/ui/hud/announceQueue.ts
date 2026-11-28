@@ -7,10 +7,19 @@
  * (victory / defeat) pre-empts: waiting banners are dropped and the visible one leaves at once, so
  * the outcome is read before the results screen (a burst of elite banners cannot bury it).
  */
-export type AnnounceStyle = 'wave' | 'victory' | 'defeat' | 'elite' | 'info';
+/**
+ * Banner styles. M2 (SPEC §2.3, §2.4): 'room' (room label change), 'floor' (floor name + whisper),
+ * 'level' (level up), 'loot' (reveal banner), 'boss' (Inc 3), 'secret' (trapdoor revealed). Until stream E
+ * styles `.hc-banner--<style>` for them, the new styles show with the base banner look.
+ */
+export type AnnounceStyle = 'wave' | 'victory' | 'defeat' | 'elite' | 'info' | 'room' | 'floor' | 'level' | 'loot' | 'boss' | 'secret';
 export interface Announcement { text: string; sub?: string; style: AnnounceStyle }
 
-export const HOLD_SEC: Readonly<Record<AnnounceStyle, number>> = { wave: 2.4, elite: 2.2, info: 2.0, victory: 4.0, defeat: 4.0 };
+export const HOLD_SEC: Readonly<Record<AnnounceStyle, number>> = {
+  wave: 2.4, elite: 2.2, info: 2.0, victory: 4.0, defeat: 4.0,
+  // M2 (SPEC §2.4)
+  room: 1.2, floor: 2.0, level: 1.6, loot: 2.0, boss: 2.5, secret: 1.6,
+};
 /** Hold used when more banners are waiting. */
 export const HURRY_HOLD_SEC = 1.3;
 /** Time the leave transition needs before the next banner may enter. */

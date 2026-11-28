@@ -44,34 +44,46 @@
  *    screen wake lock keeps the display on, a pill shows time and fps, and the soak report (thermal
  *    verdict, 60 fps check) opens at the end. Soak runs never touch the lab records.
  *  - Riposte (perfect dodge): its FxEvents arm the attack button's gold glow (riposteGlow.ts).
+ *
+ * Sessions (M2, SPEC §2.5): the shell holds at most one GameSession (src/app/session/types.ts). The lab run
+ * (session/LabSession.ts) and the soak (session/SoakSession.ts) were moved out of this file in M2 W0 with no
+ * behaviour change; the shell implements SessionHost (launchWorld, telemetry, results / title) and calls the
+ * session's hooks at the M1 points: `intent` per fixed step, `afterFrame` at the end of a played frame (the M1
+ * run-end check), `afterStats` after the frame statistics (the M1 soak clock). New modes are new session files.
  */
 import { AudioEngine } from '../audio/AudioEngine';
 import { Haptics } from '../audio/Haptics';
 import { combatIntensity } from '../audio/policy/intensity';
 import { InputManager } from '../input/InputManager';
-import { loadRecords, recordRun } from '../persist/records';
+import { loadRecords } from '../persist/records';
 import { describeSettingsLoad, loadSettings } from '../persist/settings';
 import { Renderer } from '../render/Renderer';
 import { spawnNearPlayer } from '../sim/arena';
 import { SIM_DT, stepWorld } from '../sim/step';
 import { saveReportEntry } from '../persist/reports';
-import type { InputIntent, PowerTierId } from '../sim/types';
+import type { PowerTierId } from '../sim/types';
 import type { World } from '../sim/world';
-import { UiManager, type ReportView, type UiCallbacks } from '../ui/UiManager';
-import { AutoplayBot } from './autoplay';
+import { m2CallbackStubs } from '../ui/callbackStubs';
+import { UiManager, type UiCallbacks } from '../ui/UiManager';
 import { buildId } from './buildInfo';
 import type { Settings } from './contracts';
 import { ControlsViewBuilder } from './controlsView';
+import { Features } from './features';
+import { FrameIntent } from './intentEdges';
 import { FixedStepper, FramePacer } from './loop';
 import { FrameStats, type FrameSummary } from './perf';
 import { onEveryGesture, watchPageLifecycle } from './platform';
 import { GlDrawCounter, jsHeapBytes, PerfOverlay, perfFromQuery, type PerfSample } from './perfOverlay';
+import type { ProfileService } from './profile/types';
 import { RiposteGlow } from './riposteGlow';
-import { createBackdropWorld, createLabWorld, randomSeed, RunEndTracker, runRecord, runSummary, startWaveFromQuery } from './run';
-import { ScreenWakeLock, shortenIntro, SOAK_RESTART_MS, SOAK_WAVE, SoakClock, soakFromQuery, type SoakQuery } from './soak';
+import { createBackdropWorld, startWaveFromQuery } from './run';
+import { LabSession } from './session/LabSession';
+import { SoakSession } from './session/SoakSession';
+import type { GameSession, LaunchOpts, SessionHost, TelemetryEnd, TelemetryMeta } from './session/types';
+import { soakFromQuery, type SoakQuery } from './soak';
 import { readDeviceInfo } from './telemetry/device';
-import { clock, fpsCheck, formatReport, reportTitle, thermalVerdict } from './telemetry/report';
-import { RunTelemetry, type RunKind, type TelemetryReport } from './telemetry/RunTelemetry';
+import { formatReport, reportTitle } from './telemetry/report';
+import { RunTelemetry, type TelemetryReport } from './telemetry/RunTelemetry';
 import type { ButtonKind } from '../input/types';
 
 export type GameMode = 'title' | 'playing' | 'paused' | 'results';
@@ -81,8 +93,6 @@ export interface GameRoots { game: HTMLElement; controls: HTMLElement; hud: HTML
 
 /** Longest real frame that is simulated (s); longer stalls are dropped, not replayed. */
 const MAX_FRAME = 0.25;
-/** Delay between the victory / defeat banner and the results screen (ms). */
-const RESULTS_DELAY_MS = 1750;
 /** Render rate of the animated backdrop behind the title and results screens. */
 const MENU_FPS = 30;
 /** Redraw rate of the frozen frame behind the pause menu (keeps it correct across resizes). */
@@ -91,35 +101,6 @@ const PAUSED_FPS = 4;
 const SLOW_POLL_MS = 1000;
 /** Runs shorter than this (ms of play) are not kept in the recent reports unless they ended. */
 const REPORT_MIN_PLAY_MS = 15_000;
-/** Soak pill refresh interval (ms). */
-const SOAK_HUD_MS = 250;
-
-/** A running performance soak. */
-interface SoakSession {
-  readonly clock: SoakClock;
-  readonly bot: AutoplayBot;
-  readonly wake: ScreenWakeLock;
-  /** rAF time at which the next loop starts (-1 = none pending). */
-  restartAt: number;
-  hudAt: number;
-  /** Wake-lock retries made from a tap after a refused request (capped at WAKE_RETRIES). */
-  wakeRetries: number;
-}
-
-/** A URL-started soak retries a refused wake lock on at most this many taps. */
-const WAKE_RETRIES = 3;
-
-/** Clear the edge-triggered fields of an intent that has already been simulated once. */
-function clearEdges(intent: InputIntent): void {
-  intent.attackPressed = false;
-  intent.dodgePressed = false;
-  intent.potionPressed = false;
-  intent.selectAt = null;
-  for (let i = 0; i < 3; i++) {
-    intent.abilityPressed[i] = false;
-    intent.abilityAim[i] = null;
-  }
-}
 
 export class Game {
   readonly renderer: Renderer;
@@ -137,12 +118,10 @@ export class Game {
   private readonly pacer = new FramePacer();
   private readonly stats = new FrameStats(600);
   private readonly controls = new ControlsViewBuilder();
-  private intent: InputIntent | null = null;
+  private readonly frameIntent = new FrameIntent();
   private lastFrameAt = -1;
   private menuDrawnAt = Number.NEGATIVE_INFINITY;
   private lastAlpha = 1;
-  private readonly runEnd = new RunEndTracker(RESULTS_DELAY_MS);
-  private runNewRecord = false;
   private raf = 0;
   private readonly disposers: (() => void)[] = [];
   private readonly perfOverlay: PerfOverlay;
@@ -160,8 +139,15 @@ export class Game {
   private slowPollAt = Number.NEGATIVE_INFINITY;
   private lastContextRestores = 0;
   private readonly riposteGlow = new RiposteGlow();
-  private soak: SoakSession | null = null;
+  /** The running mode (lab run, soak; M2 courtyard / expedition). Null on the title, results and report screens. */
+  private session: GameSession | null = null;
   private readonly soakQuery: SoakQuery;
+  /** M2 feature flags with this device's preview opt-ins (SPEC §2.6). */
+  private readonly features = new Features();
+  /** M2 profile (stream C's ProfileService); null until wired (the lab and the soak never use one). */
+  private readonly profile: ProfileService | null = null;
+  /** The next rendered frame follows a 'transition' swap: it is kept out of the frame statistics (SPEC §2.5). */
+  private transitionFrame = false;
 
   /** Create the renderer (async GPU init), then every other module, and show the title screen. */
   static async create(roots: GameRoots, win: Window = window): Promise<Game> {
@@ -255,7 +241,7 @@ export class Game {
   get runTelemetry(): RunTelemetry | null { return this.telemetry; }
 
   /** True while a performance soak runs (also while it is paused). */
-  get soakActive(): boolean { return this.soak !== null; }
+  get soakActive(): boolean { return this.session instanceof SoakSession; }
 
   /** The current run's playtest report as Markdown (null before the first run). Also stores it. */
   reportText(): string | null {
@@ -263,8 +249,9 @@ export class Game {
   }
 
   destroy(): void {
-    this.soak?.wake.release();
-    this.soak = null;
+    const s = this.session;
+    this.session = null;
+    if (s instanceof SoakSession) s.dispose();
     this.telemetry?.detach();
     this.drawCounter.detach();
     this.win.cancelAnimationFrame(this.raf);
@@ -281,7 +268,20 @@ export class Game {
   // ───────────────────────── run lifecycle ─────────────────────────
 
   private startRun(tier: PowerTierId): void {
-    if (this.soak) this.endSoakSession();
+    this.beginSession(new LabSession({ tier, ...(this.debugStartWave !== undefined ? { startWave: this.debugStartWave } : {}) }));
+  }
+
+  /**
+   * Start `session` (M1 order): end the running one ('abandoned') and close any open recorder, unlock audio,
+   * bake what is left (inside the screen transition rather than as stalls during the fight), reset the perf
+   * overlay, then the session launches its world and begins its telemetry; finally play, ambience, input.
+   */
+  private beginSession(session: GameSession): void {
+    const prev = this.session;
+    if (prev) {
+      this.session = null;
+      prev.end('abandoned');
+    }
     this.closeTelemetry('abandoned');
     this.audio.unlock();
     // Normally a no-op: bakes started at boot. A player who starts within the first seconds pays the
@@ -289,35 +289,44 @@ export class Game {
     this.perfOverlay.runStartBakeMs = this.audio.prepareForRun();
     this.audio.setBakePace('play');
     this.perfOverlay.reset();
-    this.tier = tier;
-    const seed = randomSeed();
-    this.launchWorld(createLabWorld(tier, seed, this.debugStartWave));
-    this.stats.clear();
-    this.runNewRecord = false;
-    this.beginTelemetry('run', tier, seed, this.debugStartWave);
+    this.tier = session instanceof LabSession ? session.tier : 'ascendant';
+    this.session = session;
+    session.start(this.host);
     this.modeValue = 'playing';
     this.audio.startAmbience();
     this.syncInput();
   }
 
-  /** Show `world` as the running world with fresh timing state. */
-  private launchWorld(world: World): void {
+  /**
+   * Show `world` as the running world (SessionHost.launchWorld). 'reset': fresh timing and frame statistics;
+   * 'keep': the frame clock is kept so the swap frame counts (soak loops) and the open recorder is re-attached
+   * with the swap time; 'transition': fresh timing (the next frame runs one SIM_DT), the next frame is kept out
+   * of the frame statistics, and the recorder is re-attached.
+   */
+  private launchWorld(world: World, opts: LaunchOpts): number {
+    const t0 = opts.startedAt ?? performance.now();
+    const lastFrameAt = this.lastFrameAt;
     this.world = world;
     this.renderer.setAimPreview(null);
     this.renderer.setWorld(world);
     this.stepper.reset();
-    this.runEnd.reset();
     this.riposteGlow.reset();
     this.lastFrameAt = -1;
     this.lastAlpha = 1;
+    this.ui.hud.reset();
+    if (opts.clock === 'keep') this.lastFrameAt = lastFrameAt;
+    else if (opts.clock === 'reset') this.stats.clear();
+    else this.transitionFrame = true;
+    const swapMs = performance.now() - t0;
+    if (opts.clock !== 'reset') this.telemetry?.attach(world, swapMs);
+    return swapMs;
   }
 
   private pause(reason = 'menu'): void {
     if (this.modeValue !== 'playing') return;
     this.modeValue = 'paused';
     this.telemetry?.mark('pause', reason);
-    if (this.soak) {
-      this.ui.soak.setPaused(true);
+    if (this.session?.pause(reason) === 'pill') {
       this.syncInput();
       return;
     }
@@ -333,15 +342,16 @@ export class Game {
     this.modeValue = 'playing';
     this.lastFrameAt = -1;
     this.telemetry?.mark('resume');
-    if (this.soak) {
-      this.ui.soak.setPaused(false);
-      this.soak.wake.request();
-    }
+    this.session?.resume();
     this.syncInput();
   }
 
   private quitToTitle(): void {
-    if (this.soak) this.endSoakSession();
+    const s = this.session;
+    if (s) {
+      this.session = null;
+      s.end('abandoned');
+    }
     if (this.telemetry && !this.telemetry.finished) this.closeTelemetry('abandoned');
     this.world = null;
     this.modeValue = 'title';
@@ -352,49 +362,65 @@ export class Game {
     this.syncInput();
   }
 
-  /** The run just ended: persist it at once (the results screen follows after the banner). */
-  private recordFinishedRun(world: World): void {
-    const t = this.telemetry;
-    if (t && !t.finished) {
-      t.observe(world);
-      this.closeTelemetry(world.director.phase === 'victory' ? 'victory' : 'defeat');
-    }
-    if (this.debugStartWave !== undefined) return; // debug runs that skipped waves are not records
-    const update = recordRun(runRecord(world, this.tier));
-    this.runNewRecord = update.newRecord;
-    this.ui.setRecords(update.records);
+  /** The shell's side of the session contract (SPEC §2.5). */
+  private readonly host: SessionHost = this.makeHost();
+
+  private makeHost(): SessionHost {
+    const game = this; // the getters below read live shell state
+    return {
+      launchWorld: (world, opts) => this.launchWorld(world, opts),
+      beginTelemetry: (meta) => this.beginTelemetry(meta),
+      closeTelemetry: (status) => this.closeTelemetry(status),
+      get telemetry() { return game.telemetry; },
+      report: () => this.currentReport(),
+      enterResults: () => {
+        this.modeValue = 'results';
+        this.syncInput();
+      },
+      quitToTitle: () => this.quitToTitle(),
+      detach: (session) => { if (this.session === session) this.session = null; },
+      get ui() { return game.ui; },
+      get renderer() { return game.renderer; },
+      get audio() { return game.audio; },
+      get stats() { return game.stats; },
+      get features() { return game.features; },
+      get profile() { return game.profile; },
+      now: () => performance.now(),
+    };
   }
 
   // ───────────────────────── telemetry / reports ─────────────────────────
 
-  private beginTelemetry(kind: RunKind, tier: PowerTierId, seed: number, startWave: number | undefined, soakPlannedMs?: number): void {
-    const world = this.world;
-    if (!world) return;
+  private beginTelemetry(m: TelemetryMeta): RunTelemetry {
     const startedAt = Date.now();
     const t = new RunTelemetry({
-      kind,
-      id: `${kind}-${startedAt.toString(36)}-${(seed >>> 0).toString(16)}`,
-      tier,
-      seed,
+      kind: m.kind,
+      id: `${m.kind}-${startedAt.toString(36)}-${(m.seed >>> 0).toString(16)}`,
+      tier: m.tier,
+      seed: m.seed,
       build: buildId(),
       startedAt,
-      ...(startWave !== undefined ? { startWave } : {}),
+      ...(m.startWave !== undefined ? { startWave: m.startWave } : {}),
       settings: { ...this.settings },
       settingsSource: describeSettingsLoad(),
       device: readDeviceInfo(this.win),
-      ...(soakPlannedMs !== undefined ? { soakPlannedMs } : {}),
+      ...(m.soakPlannedMs !== undefined ? { soakPlannedMs: m.soakPlannedMs } : {}),
+      ...(m.heroId !== undefined ? { heroId: m.heroId } : {}),
+      ...(m.debugDrops ? { debugDrops: true } : {}),
     });
-    t.attach(world);
+    const world = this.world;
+    if (world) t.attach(world);
     t.audioState(this.audio.contextState);
     const ds = this.renderer.debugStats();
     t.governor(ds.resolutionScale, ds.governor, ds.governorUndone);
     this.lastContextRestores = ds.contextRestores;
     this.slowPollAt = Number.NEGATIVE_INFINITY;
     this.telemetry = t;
+    return t;
   }
 
   /** Finish the current telemetry (if still open) with `status` and store its report. */
-  private closeTelemetry(status: 'victory' | 'defeat' | 'abandoned' | 'completed' | 'stopped'): void {
+  private closeTelemetry(status: TelemetryEnd): void {
     const t = this.telemetry;
     if (!t || t.finished) return;
     t.finish(status);
@@ -419,7 +445,7 @@ export class Game {
     const r = this.currentReport();
     if (!r) return null;
     try {
-      saveReportEntry({ id: t.meta.id, kind: t.meta.kind, title: r.title, savedAt: Date.now(), text: r.text });
+      saveReportEntry({ id: t.meta.id, kind: t.meta.kind === 'soak' ? 'soak' : 'run', title: r.title, savedAt: Date.now(), text: r.text });
     } catch (err) {
       console.warn('[hc] could not store the playtest report', err);
     }
@@ -449,111 +475,13 @@ export class Game {
    */
   startSoak(minutes: number): void {
     const planned = (this.soakQuery.minutes ?? minutes) * 60_000;
-    if (this.soak) this.endSoakSession();
-    this.closeTelemetry('abandoned');
-    this.audio.unlock();
-    const wake = new ScreenWakeLock(this.win.navigator);
-    this.soak = { clock: new SoakClock(planned), bot: new AutoplayBot(), wake, restartAt: -1, hudAt: Number.NEGATIVE_INFINITY, wakeRetries: 0 };
-    wake.onChange = (state) => this.telemetry?.mark('wakeLock', state);
-    this.perfOverlay.runStartBakeMs = this.audio.prepareForRun();
-    this.audio.setBakePace('play');
-    this.perfOverlay.reset();
-    this.tier = 'ascendant';
-    const seed = randomSeed();
-    this.launchWorld(this.soakWorld(seed));
-    this.stats.clear();
-    this.beginTelemetry('soak', 'ascendant', seed, SOAK_WAVE, planned);
-    this.telemetry?.mark('wakeLock', wake.supported ? 'requested' : 'unsupported');
-    wake.request();
-    this.ui.beginSoak();
-    this.modeValue = 'playing';
-    this.audio.startAmbience();
-    this.syncInput();
+    this.beginSession(new SoakSession(planned, this.win.navigator));
   }
 
   /** Stop the soak now and show its report (soak pill Stop). */
   stopSoak(): void {
-    if (this.soak) this.finishSoak('stopped');
-  }
-
-  /** Per gameplay frame of a soak: clock, pill, next loop. */
-  private soakFrame(s: SoakSession, intervalMs: number, now: number): void {
-    if (s.clock.advance(intervalMs)) {
-      this.finishSoak('completed');
-      return;
-    }
-    if (now - s.hudAt >= SOAK_HUD_MS) {
-      s.hudAt = now;
-      this.ui.soak.update(
-        `${clock(s.clock.playedMs / 1000)} / ${clock(s.clock.plannedMs / 1000)}`,
-        `${this.stats.fps.toFixed(1)} fps`,
-        `loop ${(this.telemetry?.loops ?? 0) + 1}`,
-      );
-    }
-    if (s.restartAt >= 0 && now >= s.restartAt) this.nextSoakLoop(s);
-  }
-
-  /**
-   * Wave 10 cleared or lost: a fresh world (new seed) after the banner. The swap runs inside a frame;
-   * its cost is timed (timeline + report) and the frame clock is kept, so the next frame's interval
-   * includes the swap and the soak's frame stats, long-frame counters and clock all see it.
-   */
-  private nextSoakLoop(s: SoakSession): void {
-    const t0 = performance.now();
-    const lastFrameAt = this.lastFrameAt;
-    s.restartAt = -1;
-    s.bot.reset();
-    const world = this.soakWorld(randomSeed());
-    this.launchWorld(world);
-    this.ui.hud.reset();
-    this.lastFrameAt = lastFrameAt;
-    this.telemetry?.attach(world, performance.now() - t0);
-  }
-
-  /** The Ascendant on wave 10 with a short intro (soak loops). */
-  private soakWorld(seed: number): World {
-    const world = createLabWorld('ascendant', seed, SOAK_WAVE);
-    shortenIntro(world.director);
-    return world;
-  }
-
-  private finishSoak(status: 'completed' | 'stopped'): void {
-    if (!this.soak) return;
-    this.endSoakSession();
-    this.closeTelemetry(status);
-    const r = this.currentReport();
-    this.modeValue = 'results';
-    this.syncInput();
-    if (!r) return this.quitToTitle();
-    const v = thermalVerdict(r.report.thermal);
-    const fps = fpsCheck(r.report.frames);
-    const tone = v.level === 'STABLE' ? 'good' : v.level === 'THROTTLED' ? 'bad' : 'warn';
-    const view: ReportView = {
-      eyebrow: `Performance soak · ${status}`,
-      title: r.title,
-      text: r.text,
-      summary: [
-        { label: 'Thermal', value: v.text, tone },
-        { label: '60 fps', value: fps.text, tone: fps.pass ? 'good' : 'bad' },
-        { label: 'Played', value: `${clock(r.report.frames.playedSec)} · ${r.report.loops} loops (${r.report.loopsCleared} cleared, ${r.report.loopsDied} deaths)` },
-      ],
-    };
-    this.ui.endSoak(view);
-  }
-
-  /** Leave soak mode (wake lock off, pill hidden); the telemetry stays for the report. */
-  private endSoakSession(): void {
-    const s = this.soak;
-    if (!s) return;
-    this.soak = null;
-    s.wake.release();
-    this.ui.soak.hide();
-  }
-
-  private showResults(world: World): void {
-    this.ui.showResults(runSummary(world, this.tier, this.runNewRecord));
-    this.modeValue = 'results';
-    this.syncInput();
+    const s = this.session;
+    if (s instanceof SoakSession) s.finish('stopped');
   }
 
   /**
@@ -593,6 +521,10 @@ export class Game {
   };
 
   private readonly callbacks: UiCallbacks = {
+    // M2 callbacks are documented no-ops until stream F wires them (ui/callbackStubs.ts).
+    ...m2CallbackStubs(),
+    getPreviewFeatures: () => this.features.rows(),
+    setPreviewFeature: (id, on) => { this.features.setPreview(id, on); },
     onStart: (tier) => this.startRun(tier),
     onResume: () => this.resume(),
     onRestart: () => this.startRun(this.tier),
@@ -615,15 +547,9 @@ export class Game {
   private readonly unlockAudio = (e?: Event): void => {
     this.audio.unlock();
     // A soak started from the URL (?soak=1) had no gesture, so its wake lock request was refused:
-    // retry inside the soak's next taps (pointerup carries user activation for touch; touchend of the
-    // same tap is skipped so one tap is one retry).
-    const soak = this.soak;
-    if (soak && this.modeValue === 'playing' && soak.wake.state.startsWith('failed') && soak.wakeRetries < WAKE_RETRIES
-      && (e?.type === 'pointerup' || e?.type === 'keydown')) {
-      soak.wakeRetries++;
-      this.telemetry?.mark('wakeLock', `retry ${soak.wakeRetries} on tap`);
-      soak.wake.request();
-    }
+    // retry inside the soak's next taps (SoakSession.retryWakeOnGesture).
+    const s = this.session;
+    if (s instanceof SoakSession && this.modeValue === 'playing') s.retryWakeOnGesture(e);
   };
 
   private onHidden(): void {
@@ -634,6 +560,7 @@ export class Game {
     this.lastFrameAt = -1;
     // The OS may kill a backgrounded app: keep the report of the run so far.
     this.storeReport(false);
+    this.session?.onHidden();
   }
 
   private onShown(): void {
@@ -663,14 +590,18 @@ export class Game {
     const realDt = Math.min(MAX_FRAME, Math.max(0, intervalMs / 1000));
     const world = this.world;
     if (this.modeValue === 'playing' && world) {
+      // A frame right after a 'transition' swap is not a gameplay frame statistic (SPEC §2.5; stream F
+      // reports it in report v3's transition bucket).
+      const transition = this.transitionFrame;
+      this.transitionFrame = false;
       const t0 = performance.now();
-      this.playFrame(world, realDt, now);
+      this.playFrame(world, realDt, now, intervalMs);
       const work = performance.now() - t0;
-      this.stats.record(intervalMs, work, this.stepper.stepsThisFrame);
+      if (!transition) this.stats.record(intervalMs, work, this.stepper.stepsThisFrame);
       if (!this.drawCounter.attached) this.drawCounter.attach(this.gameRoot.querySelector('canvas'));
       const draws = this.drawCounter.attached ? this.drawCounter.take() : -1;
       const t = this.telemetry;
-      if (t && !t.finished) t.frame(intervalMs, this.lastSimMs, draws, work);
+      if (t && !t.finished && !transition) t.frame(intervalMs, this.lastSimMs, draws, work);
       if (this.perfOverlay.shown) {
         const ps = this.perfSample;
         ps.now = now;
@@ -682,8 +613,8 @@ export class Game {
         ps.draws = draws < 0 ? 0 : draws;
         this.perfOverlay.frame(ps);
       }
-      const soak = this.soak;
-      if (soak && this.modeValue === 'playing') this.soakFrame(soak, intervalMs, now);
+      const s = this.session;
+      if (s && s.afterStats && this.modeValue === 'playing' && s.afterStats(now, intervalMs) === 'end' && this.session === s) this.session = null;
     } else {
       this.menuFrame(now);
       this.drawCounter.take();
@@ -692,8 +623,8 @@ export class Game {
     this.pollTelemetry(now);
   };
 
-  private playFrame(w: World, realDt: number, now: number): void {
-    this.intent = null;
+  private playFrame(w: World, realDt: number, now: number, intervalMs: number): void {
+    this.frameIntent.beginFrame();
     // Gamepads are polled every frame (also frames with no sim step), so edges are never missed.
     this.input.pollDevices();
     // Start on a pad may have opened the pause menu just now: leave this frame unstepped.
@@ -727,29 +658,21 @@ export class Game {
     this.ui.hud.setFps(this.stats.fps);
     if (t && !t.finished) t.observe(w);
 
-    const end = this.runEnd.update(w.director, now);
-    const soak = this.soak;
-    if (soak) {
-      // Soak loops are never recorded and never show results: wave 10 restarts after the banner.
-      if (end === 'record') {
-        t?.endLoop(w);
-        soak.restartAt = now + SOAK_RESTART_MS;
-      }
-      return;
-    }
-    if (end === 'record') this.recordFinishedRun(w);
-    else if (end === 'results') this.showResults(w);
+    // Run end (lab: record on the first over-frame, results after the banner; soak: next loop).
+    const s = this.session;
+    if (s && s.afterFrame(now, intervalMs, fx) === 'end' && this.session === s) this.session = null;
   }
 
-  /** One fixed simulation step with this frame's input (a soak's bot decides every step itself). */
+  /** One fixed simulation step with this frame's input (a session may decide each step itself: the soak bot). */
   private readonly stepOnce = (): void => {
     const w = this.world;
     if (!w) return;
-    if (this.intent === null) this.intent = this.input.sample();
-    else clearEdges(this.intent);
-    const soak = this.soak;
-    stepWorld(w, soak ? soak.bot.decide(w) : this.intent, SIM_DT);
+    const intent = this.frameIntent.next(this.sampleInput);
+    const s = this.session;
+    stepWorld(w, s && s.intent ? s.intent(w, intent) : intent, SIM_DT);
   };
+
+  private readonly sampleInput = () => this.input.sample();
 
   /**
    * Title / results: the arena (or the finished run) keeps its fire, fog and embers alive at

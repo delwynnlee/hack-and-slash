@@ -62,6 +62,8 @@ export class Hud implements FxConsumer {
   private frameDirty = true;
   /** The touch layer's own layout (Game forwards InputManager.onLayout); null = compute one here. */
   private controlLayout: ControlLayout | null = null;
+  /** M2 W0 (SPEC §2.4, §7.3): the bag control is on screen (see setBagShown). */
+  private bagShown = false;
   private controlScale = 1;
   private leftHanded = false;
   private readonly arrows: EdgeArrow[] = [];
@@ -178,6 +180,21 @@ export class Hud implements FxConsumer {
     this.controlLayout = layout;
     this.frameDirty = true;
   }
+
+  /**
+   * M2 (SPEC §2.4, §7.3): whether the bag control is on screen. `ControlLayout.bag` is always computed, so the
+   * off-screen arrow track and the target frame's `--hud-clear-r` must avoid it ONLY while this is true. The
+   * shell (F) calls it with `ControlsView.bag != null` whenever that changes; the lab never calls it, so its
+   * arrows and target frame are unchanged. W0 stub: stored only; E adds the bag to `edgeFrame` and the clearance.
+   */
+  setBagShown(shown: boolean): void {
+    if (shown === this.bagShown) return;
+    this.bagShown = shown;
+    this.frameDirty = true;
+  }
+
+  /** M2: last value given to setBagShown (false in the lab). */
+  get bagControlShown(): boolean { return this.bagShown; }
 
   /** Arrows toward off-screen enemies while the wave is down to its last few (D6). */
   private updateEdgeArrows(world: WorldLike): void {

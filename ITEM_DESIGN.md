@@ -4,7 +4,8 @@ Loot is the heart of the game. This document defines what items are, how they ro
 
 - Drop rates, Treasure Find and bad-luck protection live in GAME_BALANCE.md §8.
 - Stat ids refer to `STAT_IDS` in `src/sim/types.ts`.
-- A **†** marks a stat that does not exist yet. These stats are proposed as an additive contract extension for M2 (§4.3).
+- A **†** marks one of the 24 stats of §4.3. They were added to `STAT_IDS` in the M2 W0 step (2026-11-28); their consumers arrive in M2 Increment 2 (docs/M2_SPEC.md §3.6).
+- **Milestone 2 overrides** (every rule docs/M2_SPEC.md decided because this file was silent or contradictory) are collected in **§10** and win over the text above for M2. The single M2 name list (§10.1) is already applied to the tables below.
 
 Every item power ships with a Vitest test (AGENTS.md). Powers are implemented as `ProcDef`s (`src/sim/procs.ts`) or stat modifiers. Each power below states its internal cooldown (ICD) and recursion guard.
 
@@ -75,6 +76,10 @@ interface NamedItemDef {
   setId?: string; lore: string; sources: Source[]; minIlvl: number; milestone: number;
 }
 
+// M2: the implemented contract is src/sim/items/types.ts (docs/M2_SPEC.md §3.1). Differences from this sketch:
+// the equipment slot type is `EquipSlot` (persist/save's `SlotId` is the A/B save slot); implicits are NOT
+// stored in the item (derived from BaseDef × baseTier, §10.2); `PowerSpec.cooldowns` allows several cooldowns
+// per power; `condition: 'ruined'` and `lost` are reserved for M3 (Restore).
 interface ItemInstance {
   uid: string; defVersion: number;                       // save-stable id + content version for migrations
   baseId: string; baseTier: 1 | 2 | 3; namedId?: string; rarity: Rarity;
@@ -116,15 +121,15 @@ Abbreviations: AS = attack speed, CS = cast speed, CC = crit chance, CM = crit m
 
 | # | Family (I / II / III) | Cat. | Grain | Base | Implicit (+) | Drawback (−) | Sockets | Feel |
 |---|---|---|---|---|---|---|---|---|
-| 1 | Rusted / Gravesteel / Oathbound Greatsword | 2H | iron | f 1.00, s .25, AS 1.00 | areaOfEffect +8 % | staggerPower −5 % | 3/4/5 | Balanced sweeps (r 2.3, 75°), the reference |
+| 1 | Rusted / Gravesteel / Oathbound Greatsword | 2H | iron | f 1.00, s .25, AS 1.00 | areaOfEffect +8 % | staggerPower −5 % | 3/4/5 | Balanced sweeps (r 2.3, 75° half-angle), the reference |
 | 2 | Notched / Reaver's / Headsman's Great Axe | 2H | iron | f 1.05, s .35, AS 0.95 | CM +0.20, bleed chance† +10 % | AS ×0.95 | 3/4/5 | Wide variance, bloody crits, heavier recovery |
 | 3 | Grave / Penitent's / Covenant Maul | 2H | iron | f 1.18, s .20, AS 0.85 | staggerPower +30 %, knockback +25 % | AS ×0.85, areaOfEffect −10 % | 3/4/5 | Overhead arcs, +15 ms hit-stop, slams feel enormous |
 | 4 | Watch / Sepulchre / Throne Halberd | 2H | ashwood | f 0.98, s .30, AS 1.00 | areaOfEffect +12 % (reach) | CC −2 % | 3/4/5 | Long thrust-sweeps (r +0.4), keeps knights at bay |
-| 5 | Harvest / Ossuary / Reaping Scythe | 2H | bone | f 0.92, s .30, AS 1.05 | lifeOnKill +4, dotDamage +8 % | maxPoise −10 % | 3/4/5 | 110° arc, pull-through swings |
+| 5 | Harvest / Ossuary / Reaping Scythe | 2H | bone | f 0.92, s .30, AS 1.05 | lifeOnKill +4, dotDamage +8 % | maxPoise −10 % | 3/4/5 | 110° half-angle arc (a 220° sweep), pull-through swings |
 | 6 | Hunter's / Moonblade / Eclipse Glaive | 2H | ashwood | f 0.95, s .25, AS 1.10 | MS +4 % | staggerPower −15 % | 3/4/5 | Spinning cuts, mobile |
 | 7 | Arming Sword / Knight's Sword / Covenant Blade | 1H | iron | f .62, s .20, AS 1.15 | CC +2 % | staggerPower −10 % | 2/2/3 | Quick, precise thrust-cuts |
 | 8 | Hatchet / Bearded Axe / Executioner's Axe | 1H | iron | f .66, s .35, AS 1.10 | bleed chance† +10 % | CC −1.5 % | 2/2/3 | Chopping, uneven damage |
-| 9 | Flanged Mace / Iron Morningstar / Saint's Mace | 1H | iron | f .70, s .15, AS 1.00 | staggerPower +20 % | CM −0.10 | 2/2/3 | Dull, reliable, breaks poise |
+| 9 | Ridged Mace / Iron Morningstar / Saint's Mace | 1H | iron | f .70, s .15, AS 1.00 | staggerPower +20 % | CM −0.10 | 2/2/3 | Dull, reliable, breaks poise |
 | 10 | Chain / Penance / Thousand-Link Flail | 1H | iron | f .72, s .40, AS 0.95 | guardPierce† 30 % (ignores 30 % of a frontal guard's reduction) | CM −0.10 | 2/2/3 | Wraps around shields |
 | 11 | Bone Knife / Stiletto / Whisper Dagger | 1H | bone | f .48, s .20, AS 1.35 | CC +4 % | staggerPower −20 % | 1/2/2 | Fastest; rewards positioning |
 | 12 | Reaping Sickle / Grave Sickle / Ossuary Hook | 1H | bone | f .55, s .25, AS 1.20 | summonDamage† +10 % | armour −10 % | 1/2/2 | Hooked slashes |
@@ -132,7 +137,7 @@ Abbreviations: AS = attack speed, CS = cast speed, CC = crit chance, CM = crit m
 | 14 | Hunting Bow / Yew Warbow / Covenant Longbow | 2H ranged | ashwood | f .85, s .30, AS 1.10 | projectileSpeed† +15 % | MS −15 % while attacking | 2/3/4 | Draw-and-loose, 9 u range |
 | 15 | Arbalest / Siege Crossbow / Iron Saint's Arbalest | 2H ranged | iron | f 1.05, s .15, AS 0.80 | penPhysical +8 %, knockback +30 % | AS ×0.80 | 2/3/4 | Heavy bolts, pierce 1 |
 | 16 | Ashwood / Pilgrim's / Covenant Staff | 2H caster | ashwood | f .70, s .20, AS 1.00 | CS +10 %, maxResource +15 | armour −15 % | 3/4/5 | Two-handed casting, staff slams |
-| 17 | Bone / Ember / Saint's Wand | 1H caster | bone | f .45, s .20, AS 1.20 | CS +8 %, projectileSpeed† +10 % | maxPoise −10 % | 1/2/2 | Flick casts |
+| 17 | Knucklebone / Ember / Saint's Wand | 1H caster | bone | f .45, s .20, AS 1.20 | CS +8 %, projectileSpeed† +10 % | maxPoise −10 % | 1/2/2 | Flick casts |
 | 18 | Iron / Choir / Throne Scepter | 1H caster | iron | f .55, s .20, AS 1.00 | resourceRegen +1/s, penElemental +4 % | CS −4 % | 2/2/3 | Liturgical gestures, weighty |
 
 ### Off-hands
@@ -210,9 +215,9 @@ Weights are H (heavy), M (medium), L (light) and C (caster).
 
 | # | Family | P/S | Stat | Slots | T5 · T4 · T3 · T2 · T1 | Wt | Group |
 |---|---|---|---|---|---|---|---|
-| 1 | Honed | P | physicalDamage % | W1 W2 Gl Am Ri | 6–10 · 11–17 · 18–26 · 27–37 · 38–50 | 1000 | — |
-| 2 | Cruel | P | weapon damage % (local) | W1 W2 | 15–25 · 26–40 · 41–60 · 61–85 · 86–115 | 900 | — |
-| 3 | Jagged | P | weaponMin/Max flat (local; W2 × 1.6) | W1 W2 | 1–3 · 3–7 · 6–14 · 10–22 · 15–33 | 900 | — |
+| 1 | Whetted | P | physicalDamage % | W1 W2 Gl Am Ri | 6–10 · 11–17 · 18–26 · 27–37 · 38–50 | 1000 | — |
+| 2 | Grave-forged | P | weapon damage % (local) | W1 W2 | 15–25 · 26–40 · 41–60 · 61–85 · 86–115 | 900 | — |
+| 3 | Sawtoothed | P | weaponMin/Max flat (local; W2 × 1.6) | W1 W2 | 1–3 · 3–7 · 6–14 · 10–22 · 15–33 | 900 | — |
 | 4 | Smouldering | P | addedFire† (W2 × 1.6) | W1 W2 Gl Ri | 1–3 · 3–7 · 7–14 · 14–24 · 24–38 | 600 | ADDED |
 | 5 | Rimebound | P | addedCold† | W1 W2 Gl Ri | 1–3 · 3–7 · 7–14 · 14–24 · 24–38 | 600 | ADDED |
 | 6 | Galvanic | P | addedLightning† | W1 W2 Gl Ri | 1–5 · 2–11 · 3–22 · 5–38 · 7–58 | 600 | ADDED |
@@ -225,12 +230,12 @@ Weights are H (heavy), M (medium), L (light) and C (caster).
 | 13 | Abyssal | P | voidDamage % | W1 W2 Fo Am Ri | 8–12 · 13–20 · 21–30 · 31–42 · 43–56 | 500 | — |
 | 14 | Virulent | P | poisonDamage % | W1 W2 Fo Am Ri | 8–12 · 13–20 · 21–30 · 31–42 · 43–56 | 500 | — |
 | 15 | Exsanguinating | P | bloodDamage % | W1 W2 Fo Am Ri | 8–12 · 13–20 · 21–30 · 31–42 · 43–56 | 500 | — |
-| 16 | Brutal | P | meleeDamage % | W1 W2 Gl Am | 6–10 · 11–16 · 17–24 · 25–33 · 34–44 | 800 | — |
+| 16 | Mauling | P | meleeDamage % | W1 W2 Gl Am | 6–10 · 11–16 · 17–24 · 25–33 · 34–44 | 800 | — |
 | 17 | Sweeping | P | aoeDamage % | W2 He Am | 6–10 · 11–16 · 17–24 · 25–33 · 34–44 | 600 | — |
 | 18 | Festering | P | dotDamage % | W1 W2 Gl Am | 8–12 · 13–20 · 21–30 · 31–42 · 43–55 | 600 | — |
 | 19 | Executioner's | P | damageVsStaggered % | W1 W2 He Gl | 10–15 · 16–24 · 25–35 · 36–48 · 49–62 | 500 | — |
-| 20 | Ruinous | P | damage % | Am Ri | 4–6 · 7–9 · 10–13 · 14–17 · 18–22 | 400 | — |
-| 21 | Kingslayer's | P | damageVsElites† % (elites and bosses) | W1 W2 Am | 6–9 · 10–14 · 15–20 · 21–27 · 28–35 | 300 | — |
+| 20 | Dire | P | damage % | Am Ri | 4–6 · 7–9 · 10–13 · 14–17 · 18–22 | 400 | — |
+| 21 | Crownbreaker's | P | damageVsElites† % (elites and bosses) | W1 W2 Am | 6–9 · 10–14 · 15–20 · 21–27 · 28–35 | 300 | — |
 | 22 | of the Flurry | S | attackSpeed % (local on weapons) | W1 W2 Gl Am Ri | 3–5 · 6–8 · 9–11 · 12–14 · 15–18 | 800 | — |
 | 23 | of Litanies | S | castSpeed % | W1 W2 Fo Gl Am Ri | 4–6 · 7–10 · 11–14 · 15–18 · 19–23 | 700 | — |
 | 24 | of the Keen Eye | S | critChance + | W1 W2 He Gl Am Ri | 1–1.5 · 1.6–2.5 · 2.6–3.5 · 3.6–4.5 · 4.6–6.0 % | 800 | — |
@@ -248,17 +253,17 @@ Weights are H (heavy), M (medium), L (light) and C (caster).
 | 36 | of Rime | S | chillChance† | W1 W2 Fo | 4–6 · 7–9 · 10–13 · 14–17 · 18–22 % | 500 | STATUS |
 | 37 | of Static | S | shockChance† | W1 W2 Fo | 4–6 · 7–9 · 10–13 · 14–17 · 18–22 % | 500 | STATUS |
 | 38 | of Lingering | S | statusDuration† % | He Gl Am | 6–9 · 10–14 · 15–20 · 21–27 · 28–35 | 400 | — |
-| 39 | Sturdy | P | maxLife flat (Ch/Sh × 1.4) | He Ch Gl Bo Be Sh Am Ri | 6–12 · 13–28 · 29–55 · 56–90 · 91–130 | 1000 | — |
+| 39 | Hale | P | maxLife flat (Ch/Sh × 1.4) | He Ch Gl Bo Be Sh Am Ri | 6–12 · 13–28 · 29–55 · 56–90 · 91–130 | 1000 | — |
 | 40 | Iron-bound | P | armor flat (local; Ch × 1.5) | He Ch Gl Bo Be Sh | 6–15 · 16–40 · 41–90 · 91–150 · 151–220 | 900 | — |
 | 41 | Reinforced | P | armor % (local) | He Ch Gl Bo Sh | 15–25 · 26–40 · 41–60 · 61–80 · 81–100 | 700 | — |
 | 42 | Unbowed | P | maxPoise flat | He Ch Bo Be Sh | 4–8 · 9–14 · 15–22 · 23–32 · 33–45 | 500 | — |
 | 43 | Steadfast | P | blockReduction + | Sh | 4–6 · 7–9 · 10–12 · 13–16 · 17–20 % | 500 | — |
-| 44 | Hallowed | P | damageTaken − | Ch Sh Am | 1–2 · 2–3 · 3–4 · 4–5 · 5–6 % | 150 | — |
+| 44 | Shriven | P | damageTaken − | Ch Sh Am | 1–2 · 2–3 · 3–4 · 4–5 · 5–6 % | 150 | — |
 | 45 | Thorned | P | thorns† (flat to melee attackers) | He Ch Sh | 2–5 · 6–14 · 15–30 · 31–55 · 56–85 | 300 | — |
 | 46 | of the Undying | S | maxLife % | Ch Be Sh Am | 3–4 · 5–6 · 7–8 · 9–10 · 11–13 | 600 | — |
 | 47 | of Renewal | S | lifeRegen /s | He Ch Be Am Ri | .5–1 · 1.1–2.5 · 2.6–5 · 5.1–8 · 8.1–12 | 700 | — |
 | 48 | of the Bulwark | S | blockChance + | Sh | 3–4 · 5–6 · 7–8 · 9–10 · 11–13 % | 600 | — |
-| 49 | of the Furnace | S | resFire | He Ch Gl Bo Be Sh Am Ri | 6–10 · 11–16 · 17–24 · 25–32 · 33–40 % | 800 | — |
+| 49 | of Cinderward | S | resFire | He Ch Gl Bo Be Sh Am Ri | 6–10 · 11–16 · 17–24 · 25–32 · 33–40 % | 800 | — |
 | 50 | of Winter | S | resCold | He Ch Gl Bo Be Sh Am Ri | 6–10 · 11–16 · 17–24 · 25–32 · 33–40 % | 800 | — |
 | 51 | of the Grounded | S | resLightning | He Ch Gl Bo Be Sh Am Ri | 6–10 · 11–16 · 17–24 · 25–32 · 33–40 % | 800 | — |
 | 52 | of the Veil | S | resVoid | He Ch Gl Bo Be Sh Am Ri | 6–10 · 11–16 · 17–24 · 25–32 · 33–40 % | 500 | — |
@@ -277,7 +282,7 @@ Weights are H (heavy), M (medium), L (light) and C (caster).
 | 65 | Fleet | P | moveSpeed % (Am at weight 100) | Bo Am | 3–4 · 5–6 · 7–8 · 9–10 · 11–13 | 800 | MOBILITY |
 | 66 | of the Second Step | S | dodgeCharges +1 (ilvl ≥ 24) | Bo | — · — · +1 · +1 · +1 | 60 | MOBILITY |
 | 67 | of the Restless | S | dodgeRecharge − % | Bo Gl Be | 4–6 · 7–9 · 10–12 · 13–15 · 16–18 | 500 | — |
-| 68 | of Fortune | S | treasureFind % | He Gl Bo Am Ri | 5–8 · 9–13 · 14–19 · 20–26 · 27–35 | 500 | TF |
+| 68 | of Gleaning | S | treasureFind % | He Gl Bo Am Ri | 5–8 · 9–13 · 14–19 · 20–26 · 27–35 | 500 | TF |
 | 69 | Gilded | P | treasureFind % | Am Ri | 4–6 · 7–10 · 11–15 · 16–21 · 22–28 | 300 | TF |
 | 70 | of Remembrance | S | xpGain† % (not rolled at ilvl ≥ 55) | He Am | 3–4 · 5–6 · 7–8 · 9–10 · 11–12 | 300 | — |
 | 71 | Necrotic | P | summonDamage† % (Gravebinder) | W1 W2 Fo He Am | 8–12 · 13–20 · 21–30 · 31–42 · 43–55 | 500 | CLASS |
@@ -285,14 +290,15 @@ Weights are H (heavy), M (medium), L (light) and C (caster).
 | 73 | Snaring | P | trapDamage† % (Nightstalker) | W1 W2 Gl Am | 8–12 · 13–20 · 21–30 · 31–42 · 43–55 | 500 | CLASS |
 | 74 | Arcane-threaded | P | spellDamage† % (Arcanist) | W1 W2 Fo He Am | 8–12 · 13–20 · 21–30 · 31–42 · 43–55 | 500 | CLASS |
 
-### 4.3 Proposed stat additions (M2 contract request)
+### 4.3 Stat additions (added in M2 W0)
 
-Additive to `STAT_IDS`; no existing id changes:
+Appended to `STAT_IDS` on 2026-11-28 (never reordered; `tests/content-ids.test.ts` freezes the order); no existing id changes. Pool / scalar rules and clamps are in GAME_BALANCE.md §1, consumers in docs/M2_SPEC.md §3.6:
 
 `addedFire, addedCold, addedLightning, addedVoid, addedPoison, addedBlood, damageVsElites, projectileSpeed, bleedChance, burnChance, poisonChance, chillChance, shockChance, statusDuration, thorns, resourceCostReduction, potionCharges, xpGain, summonDamage, summonLife, trapDamage, spellDamage, guardPierce, knockbackTaken`.
 
-- Added damage is attack-only and multiplied by the skill coefficient, like weapon damage.
-- Status-chance stats apply on hit, with the default status magnitude of the skill.
+- Added damage is attack-only and multiplied by the skill coefficient, like weapon damage (M2 roll semantics: §10.2).
+- Status-chance stats apply on hit, with the default status magnitude of the skill. Grave Cleave has none, so M2 sets them (§10.2).
+- Caps (M2): `resourceCostReduction` ≤ 0.8, `potionCharges` 0–3 (whole charges).
 
 ---
 
@@ -403,7 +409,7 @@ Safety rules shared by every power (GAME_BALANCE.md §2 Procs):
 
 ### 8.1 Legendaries (14)
 
-**Oath of the Thunder God**
+**Oath of the Storm-Sworn**
 - **Base:** Penitent's Maul (#3).
 - **Tag:** build-enabling (lightning Revenant). M2.
 - **Power:** Every `slam` hit calls down Thunder at the impact point:
@@ -447,7 +453,7 @@ Safety rules shared by every power (GAME_BALANCE.md §2 Procs):
 - **Lore:** *"The crown was heavy. The knife was light."*
 - **Source:** World drop, area 15+. ×4 from The Drowned Monarch.
 
-**Heart of the Void**
+**The Listening Heart**
 - **Base:** Silver Reliquary (#44).
 - **Tag:** build-enabling (void). M2.
 - **Power:**
@@ -562,7 +568,7 @@ Each Mythic has 4 fixed affix families at T1, has 0 Marks, and can be Rekindled 
   - Your next ability consumes all Martyrdom. It deals **+1 % more damage per 1 % max life consumed** (max +100 %), and the consumed Martyrdom is never taken.
   - *Last Rite:* once per [120–90] s, lethal damage instead leaves you at 1 life with 2 s of invulnerability and full Martyrdom.
 - **Safety:** The Martyrdom drain is unscaled `dot` at depth 1, so it never counts as damage taken for deferral. Last Rite uses the item's own cooldown.
-- **Fixed affixes:** Sturdy, Iron-bound, of the Undying, Unbowed.
+- **Fixed affixes:** Hale, Iron-bound, of the Undying, Unbowed.
 - **Lore:** *"She took every blow meant for the city, and kept them."*
 - **Source:** Mythic drop, area 35+. ×3 from The Deathless King.
 
@@ -586,7 +592,7 @@ Each Mythic has 4 fixed affix families at T1, has 0 Marks, and can be Rekindled 
   - Enemies within 12 u are frozen (stun) for 1.0 s; bosses for 0.5 s.
   - Damage you deal to frozen enemies is withheld, then lands as a single hit when time resumes, **+100 % more**.
 - **Safety:** The released hit cannot crit again, counts as one hit at depth 1, and cannot trigger the Second.
-- **Fixed affixes:** of the Flurry, of Slaughter, Ruinous, of the Restless.
+- **Fixed affixes:** of the Flurry, of Slaughter, Dire, of the Restless.
 - **Lore:** *"Between one heartbeat and the next, a second no one wrote down."*
 - **Source:** Mythic drop, area 45+. ×3 in the Abyss, depth 20+.
 
@@ -621,3 +627,121 @@ Lore: *"Every hunter owes the forest. The forest collects."*
 - **Shared stash:** account-wide, 6 tabs × 48 slots. Search by stat, tag or affix family. The wallet and glyph pouch do not use slots.
 - **Discovery journal** (per account): bases seen, affix families with the best tier seen, glyphs, Verses (silhouettes until found), named items (silhouette plus source hint), bestiary and bosses. Rewards are cosmetic: banners, Forge visuals and a stash tab at 50 % completion. The journal never grants power.
 - **Reliquary Echo** (endgame): any discovered named item can be re-forged as a fresh random-roll copy for Hunt Marks plus Tears. This is the deterministic route to a specific item (MASTER_DESIGN.md §8).
+
+---
+
+## 10. Milestone 2 overrides (written back from docs/M2_SPEC.md, 2026-11-28)
+
+These rules were decided by the M2 spec because this document was silent or contradictory. They win for M2;
+the numeric ones are checked against code by `tests/content-docparity.test.ts` from Increment 2.
+
+### 10.1 Names (one list, fixed before content is authored; SPEC §3.10)
+
+| Kind | Old name | M2 name | Reason |
+|---|---|---|---|
+| Affix 1 | Honed | **Whetted** | resembles a PoE mod tier |
+| Affix 2 | Cruel | **Grave-forged** | D2/PoE prefix |
+| Affix 3 | Jagged | **Sawtoothed** | D2 prefix |
+| Affix 16 | Brutal | **Mauling** | D2 prefix |
+| Affix 20 | Ruinous | **Dire** | clashes with Ruinous Leap |
+| Affix 21 | Kingslayer's | **Crownbreaker's** | D2 runeword |
+| Affix 39 | Sturdy | **Hale** | D2 prefix |
+| Affix 44 | Hallowed | **Shriven** | clashes with the Hallowed rim (Enhance +10) |
+| Affix 49 | of the Furnace | **of Cinderward** | PoE suffix tier |
+| Affix 68 | of Fortune | **of Gleaning** | D2 magic-find suffix |
+| Legendary | Oath of the Thunder God | **Oath of the Storm-Sworn** | echoes a D2 unique (lore unchanged) |
+| Legendary | Heart of the Void | **The Listening Heart** (from its own lore) | echoes a D2 runeword (lore unchanged) |
+| Base #17 (tier I) | Bone Wand | **Knucklebone Wand** | exact D2 base |
+| Base #9 (tier I) | Flanged Mace | **Ridged Mace** | exact D2 base |
+
+Generic historical nouns stay (Arbalest, Hatchet, Pavise, Buckler, Glaive, Circlet, Vambraces). Tier II/III names
+are not displayed in M2 and are reviewed before M3. `tests/content-names.test.ts` enforces the bitmap-font
+charset, a lead-maintained denylist (the old names above that resemble external games, plus well-known item and
+rune names; the internal-clash rows Ruinous and Hallowed are renamed but not denylisted) and uniqueness.
+
+### 10.2 Items and rolling
+
+- **Implicits are derived, not stored:** `ItemInstance` keeps rolled values only (affixes, power rolls); implicits
+  and drawbacks come from `BaseDef × baseTier`, so balance patches reach existing items.
+- **Hand rules:** every item is equippable by the Revenant (class lean never restricts use). A two-hander (`w2`,
+  `w2ranged`, `w2caster`) blocks the off-hand: equipping one moves the off-hand item to the bag, and a full bag
+  refuses the equip with the reason. A one-hander allows a shield or focus (orb, quiver, lantern); no dual
+  wielding. Ranged and caster weapons are swung by Grave Cleave as "haft" implements with their own numbers.
+  Shields block passively through `blockChance` / `blockReduction`; the Revenant rig does not draw a shield in M2.
+  The weapon slot is never empty (swap, never unequip or salvage the equipped weapon).
+- **Slot drop weights:** weapon 16, offhand 6, helm 10, chest 10, gloves 9, boots 9, belt 8, amulet 8, ring 16.
+  Within a slot: family `dropWeight` (1) × 1.5 for Revenant-lean families 1–4, 20, 21, 25, 29, × 0.5 for
+  off-lean weapon categories (`w1caster`, `w2caster`, `w2ranged`).
+- **WeaponFeel** (`arcDeg` is the cleave cone **half-angle**; the M1 greatsword is 75°):
+
+| Families | reach | arcDeg (half-angle) | staggerMult | swing | hitstopMs | moveMult |
+|---|---|---|---|---|---|---|
+| 1 Greatsword (reference, = M1) | 2.3 | 75 | 1.00 | sweep | 0 | 0.25 |
+| 2 Great Axe | 2.3 | 70 | 1.05 | sweep | 5 | 0.25 |
+| 3 Maul | 2.1 | 65 | 1.00 | overhead | 15 | 0.20 |
+| 4 Halberd | 2.7 | 60 | 1.00 | thrust | 0 | 0.25 |
+| 5 Scythe | 2.4 | 110 (a 220° sweep) | 0.90 | sweep | 0 | 0.25 |
+| 6 Glaive | 2.5 | 90 | 1.00 | spin | 0 | 0.45 |
+| 7–10, 12, 13 one-handers | 1.9 | 60 | 1.00 | thrust (7), sweep (8, 10, 12, 13), overhead (9) | 0 | 0.35 |
+| 11 Bone Knife | 1.7 | 50 | 1.00 | thrust | 0 | 0.40 |
+| 14–18 ranged and caster ("haft") | 1.8 | 70 | 0.80 | sweep | 0 | 0.30 |
+
+  Step 3 (Sundering Slam) uses radius `2.0 × reach / 2.3`, centred `1.2 × reach / 2.3` ahead; the AS drawbacks are
+  already in the AS column and are not applied twice. Feel lands in M2 Increment 2.
+- **Required level** = `max(base.reqLevel[tier − 1], itemLevel − 3, 1)`. Every M2 drop is base tier I.
+- **Magic tier bias:** the highest unlocked tier gets × 2 weight for Magic items; a Magic never exceeds the
+  item-level unlock (resolves "tier +1 bias (up to T1)" vs "tiers unlock at item level").
+- **Range families:** families 3 (flat weapon damage) and 4–9 (added damage) roll one value v inside the tier
+  (× slotMult, W2 × 1.6). Family 3 adds `round(v/2)` to weapon min and `v` to weapon max (local; "Adds 2–4 weapon
+  damage"). Families 4–9 add `lerp(v/2, v, t) × skill coefficient` per attack hit, where t is the weapon roll's own
+  fraction (no extra RNG draw; "Adds 3–7 fire damage to attacks").
+- **Magic potency:** rolled value × 1.3, rounded to `step`; its tooltip range is the tier range × 1.3.
+- **Default status magnitudes for Grave Cleave** (it has none of its own): Bleed 3 s at 20 %/s of the hit, Burn
+  3 s at 15 %/s, Poison 3 s at 10 %/s per stack. A status chance draws `world.rng` only when it is > 0.
+- **Caps:** `resourceCostReduction` ≤ 0.8; `potionCharges` 0–3 (whole charges, `potionMax = 3 + n`).
+- **Powers** may have several cooldowns (`PowerSpec.cooldowns`: Reliquary Helm, Last Bastion); item-power cooldowns
+  are kept per hero (keyed by item uid) and survive world swaps, unequip / re-equip and resume.
+- **Affix count:** Common 0; Magic 1 (55 %) or 2 (45 %), ≤ 1 prefix and ≤ 1 suffix; Rare 4; **Legendary 2 random
+  affixes** (not 2–3) and **0 sockets**, except The Listening Heart, whose Tin Locket base always has 1 socket (the
+  base's defining property wins over the rarity rule); Mythic: its 4 fixed families and **1 socket**.
+- **Sockets:** Common max with 55 %, else uniform 0…max−1; Magic uniform 0…max−1; Rare uniform 0…max(0, max−2).
+
+### 10.3 Named items in M2 (owner question Q3, default yes)
+
+- Every named item rolls on the **tier-I base of its family** (base stats at `i = clamp(ilvl, 1, 19)`), power,
+  rolls, tag and lore unchanged; `designBaseTier` is kept for M3 Ascend.
+- **Area gate** `minArea = clamp(round(0.6 × doc gate), 1, 15)`; all Legendaries are also gated by
+  `legendaryMinArea` 4, ≥ 20 min of play and the Ossuary (GAME_BALANCE.md §8.2).
+- **The Mythic** (Armour of the Last Martyr) is eligible at area ≥ 16 only; its fixed affixes roll at the highest
+  tier unlocked by item level (T4 at ilvl ≥ 12), not T1. It is practically out of reach in M2 (≈ 7–12 h of
+  Descent V play [est]) and the journal does not count it.
+- Boss sources that do not exist in M2 are inert; the Vigil keeps The Last Bastion × 4.
+
+### 10.4 Currencies, Forge, glyphs and Verses (§5–§7)
+
+- **Secret reliquary chest:** 2 item rolls with a Magic floor (not 3 with a Rare floor).
+- **Martyr's Tears:** 2 on the hero's **first Vigil kill only** (not per Descent); no M2 sink (wallet line "kept for
+  rites not yet known").
+- **Salvaging a sealed item destroys its glyphs** (the confirmation says "The sealed glyphs are lost"). Unseal is M3.
+- **Glyph slot classes:** weapon slots → weapon; helm, chest, gloves, boots, belt and shield → armour; amulet, rings
+  and foci → jewellery.
+- **Glyph type weights** when a source drops a glyph: Vael 1.5, Kindre 1.5 (the Ashen Marches' signature glyphs),
+  Morrah 1, Haemra 1, Anvar 1; × 2 for a glyph required by a Verse recorded in the journal. TF never changes them.
+- **Essentials:** the first Common two-hander rolled on floor ≥ 2 of Descent I by a hero who owns no 2-socket iron
+  two-hander is forced to iron (families 1–3) with 2 sockets (the §8.4 #6 "3 sockets" fits no M2 Verse).
+- **Verse 2** "guarding or blocking" means **blocking** in M2 (the Revenant has no guard); **Verse 3** "any melee
+  weapon" excludes the caster categories.
+- Seal (Forge): Common or Magic; glyph set matches (order free); grain and category match; sockets = glyphs = 2;
+  30 Ash + 2 Embers; two-press confirm "Sealing cannot be undone in this version".
+
+### 10.5 Inventory, stash, journal (§9)
+
+- **Loot filter as implemented:** Commons with `itemLevel < Settings.lootHideCommonBelow` and Magics with
+  `itemLevel < Settings.lootHideMagicBelow` are hidden (no beam, label, gather or walk-over pickup); a max-socket
+  Common is never hidden. Base-tier thresholds are inert in M2 (all tier I). The filter and its two Settings
+  steppers ship together (Increment 1).
+- **Journal completion denominator in M2 = 136:** 46 bases + 61 affix families (66 "of the Second Step" needs
+  ilvl ≥ 24 and is shown as "arrives in a later build") + 5 glyphs + 4 Verses + 14 Legendaries + 6 bestiary entries;
+  the Mythic is a bonus entry outside the count. The 7th stash tab at 50 % ships in M2 (Inc 4); **banners and Forge
+  visuals are deferred to M3**.
+- **Stash:** 6 tabs × 48, one grid visible at a time (thumb-column layout). A tester profile's stash is 1 tab.

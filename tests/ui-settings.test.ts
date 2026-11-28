@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/app/contracts';
 import { sanitizeSettings, SETTINGS_KEYS, SETTINGS_RULES } from '../src/persist/settingsSchema';
-import { choiceIndex, SETTINGS_GROUPS, type ChoiceField } from '../src/ui/settings/fields';
+import { choiceIndex, HIDDEN_SETTINGS_KEYS, LOOT_SETTINGS_GROUP, SETTINGS_GROUPS, type ChoiceField } from '../src/ui/settings/fields';
 
-const fields = SETTINGS_GROUPS.flatMap((g) => g.fields);
+// M2 W0: the Loot group is defined but not yet shown (it ships with the loot filter, SPEC §4.11), and
+// lastMode has no field; both still count towards "every Settings field exactly once".
+const fields = [...SETTINGS_GROUPS, LOOT_SETTINGS_GROUP].flatMap((g) => g.fields);
 
 describe('settings screen fields', () => {
   it('shows every Settings field exactly once', () => {
-    const keys = fields.map((f) => f.key).sort();
+    const keys = [...fields.map((f) => f.key), ...HIDDEN_SETTINGS_KEYS].sort();
     expect(keys).toEqual([...SETTINGS_KEYS].sort());
     expect(new Set(keys).size).toBe(keys.length);
   });

@@ -4,6 +4,7 @@
  * System serif stack only: the PWA must work offline and may not load web fonts.
  */
 import { BitmapFont } from 'pixi.js';
+import { FONT_CHAR_RANGES } from './charset';
 
 export const FONT_NUMBERS = 'hc-numbers';
 export const FONT_LABEL = 'hc-label';
@@ -23,7 +24,7 @@ let installed = false;
 export function installFonts(resolution: number): void {
   if (installed) return;
   installed = true;
-  const chars = [['a', 'z'], ['A', 'Z'], ['0', '9'], ' .,:;!?+-%/()\'"&'];
+  const chars = FONT_CHAR_RANGES.map((r) => (typeof r === 'string' ? r : [r[0], r[1]]));
   BitmapFont.install({
     name: FONT_NUMBERS,
     chars,

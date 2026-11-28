@@ -1,0 +1,128 @@
+/**
+ * M2 W0 contracts, LEAD part (M2_PLAN §2.4, §2.5): the lead-owned pure helpers (`hash32`, `hashString64`), the
+ * stat-id contract (24 ids, pools and clamps, SPEC §2.3), the lead-owned FEATURES values and the test helpers in
+ * tests/helpers/** that every stream builds on. Nothing here pins a stream's stub.
+ *
+ * Each stream's W0 stub expectations live in a file under that stream's OWN test globs, so replacing a stub
+ * means editing only your own file (M2_PLAN §1.9): A tests/item-w0-stubs.test.ts and tests/loot-w0-stubs.test.ts;
+ * B tests/dungeon-w0-stubs.test.ts; C tests/hero-w0-stubs.test.ts and tests/persist-w0-settings.test.ts;
+ * E tests/ui-w0-callbacks.test.ts; F tests/app-w0-features.test.ts, tests/input-w0-bag.test.ts and
+ * tests/audio-w0-stubs.test.ts. When you replace a stub, move or delete its expectation there.
+ */
+import { describe, expect, it } from 'vitest';
+import { FEATURE_IDS, FEATURES } from '../src/app/features';
+import { clearEdges } from '../src/app/intentEdges';
+import { hash32, hashString, hashString64 } from '../src/core/rng';
+import { dungeonHud } from '../src/sim/dungeon/director';
+import type { ItemInstance } from '../src/sim/items/types';
+import { Stats } from '../src/sim/stats';
+import { emptyIntent, type StatModifier } from '../src/sim/types';
+import { makeDungeonWorld } from './helpers/dungeonWorld';
+import { FakeLootSink } from './helpers/fakeLootSink';
+import { FaultyStorage, QuotaError } from './helpers/faultyStorage';
+import { driveFrame, edgesOf } from './helpers/frameDriver';
+
+/** A minimal valid item for the helper tests (no dependency on any stream's stub or fixture). */
+const plainItem = (uid: string): ItemInstance => ({
+  uid, defVersion: 1, baseId: 'greatsword', baseTier: 1, rarity: 'common', itemLevel: 1, requiredLevel: 1, affixes: [],
+  sockets: { max: 0, glyphs: [], bored: false }, enhance: 0, marks: { left: 0, max: 0 }, condition: 'sound', veiled: false,
+  acquired: { at: 0, playSec: 0, source: 'debug', areaId: 'courtyard', areaLevel: 1, heroLevel: 1 },
+  flags: { favourite: false, junk: false, seen: true },
+});
+
+describe('core/rng: hash32 and hashString64 (SPEC §2.3, §2.7)', () => {
+  it('hash32 is a deterministic, order- and length-sensitive uint32', () => {
+    expect(hash32(1, 2, 3)).toBe(hash32(1, 2, 3));
+    expect(hash32(1, 2)).not.toBe(hash32(2, 1));
+    expect(hash32(0)).not.toBe(hash32(0, 0));
+    for (const v of [hash32(), hash32(0xffffffff, -1, 3.7), hash32(12345, hashString('cy:3:p2:e4'), 0)]) {
+      expect(Number.isInteger(v) && v >= 0 && v <= 0xffffffff).toBe(true);
+    }
+  });
+
+  it('hashString64: 14 base-36 chars, lane A = FNV-1a, no collisions over 200 000 drop keys', () => {
+    const u = hashString64('o:7:d1:f2:r9:chest1:1');
+    expect(u).toMatch(/^[0-9a-z]{14}$/);
+    expect(u.slice(0, 7)).toBe(hashString('o:7:d1:f2:r9:chest1:1').toString(36).padStart(7, '0'));
+    const seen = new Set<string>();
+    for (let run = 0; run < 100; run++) for (let s = 0; s < 1000; s++) for (let r = 0; r < 2; r++) seen.add(hashString64(`cy:${run}:p${s % 7}:e${s}:${r}`));
+    expect(seen.size).toBe(200_000);
+  });
+});
+
+describe('sim/stats: the 24 M2 stat ids (SPEC §2.3)', () => {
+  it('defaults, pools and clamps', () => {
+    const s = new Stats();
+    expect(s.get('knockbackTaken')).toBe(1);
+    expect(s.get('addedFire')).toBe(0);
+    const mods: StatModifier[] = [
+      { stat: 'bleedChance', kind: 'flat', value: 1.7, source: 't' },
+      { stat: 'resourceCostReduction', kind: 'flat', value: 0.95, source: 't' },
+      { stat: 'potionCharges', kind: 'flat', value: 5.6, source: 't' },
+      { stat: 'knockbackTaken', kind: 'flat', value: -3, source: 't' },
+      { stat: 'damageVsElites', kind: 'increased', value: 0.2, source: 't' },
+    ];
+    for (const m of mods) s.addModifier(m);
+    expect(s.get('bleedChance')).toBe(1);
+    expect(s.get('resourceCostReduction')).toBe(0.8);
+    expect(s.get('potionCharges')).toBe(3);
+    expect(s.get('knockbackTaken')).toBe(0);
+    expect(s.get('damageVsElites')).toBeCloseTo(0.2); // a pool: base + flat + increased
+    s.removeBySource('t');
+    s.addModifier({ stat: 'potionCharges', kind: 'flat', value: 1.9, source: 't' });
+    expect(s.get('potionCharges')).toBe(1);
+  });
+});
+
+describe('FEATURES values (lead-owned, M2_PLAN §2.2, SPEC §2.6)', () => {
+  it('contract tag: courtyard preview (on at the Inc 1 integration), manifestIcons on (Q1 = yes), the rest off', () => {
+    expect(FEATURES.courtyard).toBe('preview');
+    expect(FEATURES.manifestIcons).toBe('on');
+    for (const id of FEATURE_IDS) if (id !== 'courtyard' && id !== 'manifestIcons') expect(FEATURES[id], id).toBe('off');
+  });
+});
+
+describe('test helpers (tests/helpers/**, lead)', () => {
+  it('clearEdges clears the M2 pickup edges; the frame driver samples once per frame', () => {
+    const i = emptyIntent();
+    i.pickupId = 7; i.pickupNearest = true; i.attackPressed = true;
+    clearEdges(i);
+    expect([i.pickupId, i.pickupNearest, i.attackPressed]).toEqual([null, false, false]);
+    const seen: ReturnType<typeof edgesOf>[] = [];
+    const samples = driveFrame(3, () => ({ ...emptyIntent(), pickupNearest: true, pickupId: 4, dodgePressed: true }), (intent) => seen.push(edgesOf(intent)));
+    expect(samples).toBe(1);
+    expect(seen.map((e) => [e.pickupId, e.pickupNearest, e.dodge])).toEqual([[4, true, true], [null, false, false], [null, false, false]]);
+  });
+
+  it('FaultyStorage refuses writes after k writes, by key and over quota', () => {
+    const s = new FaultyStorage({ failAfterWrites: 1 });
+    s.setItem('a', '1');
+    expect(() => s.setItem('b', '2')).toThrow(QuotaError);
+    expect(s.writtenKeys()).toEqual(['a']);
+    const q = new FaultyStorage({ quotaChars: 10, failKeys: /^hc\.run\./ });
+    expect(() => q.setItem('hc.run.h', 'x')).toThrow(QuotaError);
+    q.setItem('k', '12345');
+    expect(() => q.setItem('k2', '12345')).toThrow(QuotaError);
+    expect(q.totalChars()).toBe(6);
+  });
+
+  it('FakeLootSink honours its capacity and logs every call', () => {
+    const sink = new FakeLootSink(1);
+    const item = plainItem('u1');
+    expect(sink.tryTakeItem(item)).toBe(true);
+    expect(sink.tryTakeItem(plainItem('u2'))).toBe(false);
+    sink.addCurrency('ash', 2);
+    expect(sink.knownUid(item.uid)).toBe(true);
+    expect(sink.calls.map((c) => c.op)).toEqual(['take', 'take', 'currency', 'known']);
+    expect(sink.wallet.ash).toBe(2);
+  });
+
+  it('makeDungeonWorld: a courtyard world in dungeon mode with the hero (SPEC §6.11 guarantees only)', () => {
+    const { w, hero, room } = makeDungeonWorld({ areaLevel: 3, heroLevel: 4 });
+    expect(w.director.mode).toBe('dungeon');
+    expect(dungeonHud(w)).toMatchObject({ areaId: 'courtyard', areaLevel: 3, roomRole: 'courtyard' });
+    expect(hero?.player?.level).toBe(4);
+    expect(w.player()).toBe(hero);
+    expect(room.role).toBe('courtyard');
+  });
+});
