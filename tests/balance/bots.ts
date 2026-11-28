@@ -21,11 +21,16 @@
  *
  * Bots read only what the screen shows (positions, telegraph decals, projectiles, the HUD's
  * cooldowns / charges / Rage / life / riposte glow). They hold per-run state, so create one per run.
+ *
+ * M2: `withRoomNav(bot)` adds room navigation (walk to an unopened chest, optionally to ground loot, when no
+ * foe lives) for dungeon and courtyard runs (`runCourtyard` in runner.ts). The lab bots are unchanged.
  */
 import type { Vec2 } from '../../src/core/math';
 import { angleDiff } from '../../src/core/math';
 import { Rng } from '../../src/core/rng';
 import { isStaggered } from '../../src/sim/damage';
+import { interactables } from '../../src/sim/dungeon/director';
+import { lootView } from '../../src/sim/loot/runtime';
 import { steerToward } from '../../src/sim/physics';
 import { riposteArmed } from '../../src/sim/player/riposte';
 import { isStunned } from '../../src/sim/status';
@@ -459,4 +464,56 @@ export function makeBot(name: BotName, seed = 1): Bot {
     case 'reactive': return reactiveBot(seed);
     case 'duelist': return duelistBot(seed);
   }
+}
+
+// ───────────────────────────── room navigation (M2) ─────────────────────────────
+
+/** Options of `withRoomNav`. */
+export interface RoomNavOptions {
+  /** Also walk onto visible, landed ground items (walk-over pickup) once no chest is waiting. Default false. */
+  loot?: boolean;
+  /** Stop this close to a chest (it opens within 1.2 u, SPEC §6.8). Default 0.6. */
+  chestReach?: number;
+}
+
+/**
+ * Room navigation for dungeon / courtyard runs (M2 Inc 1, stream B; used by C's curve.sim and A's loot.sim
+ * through requests to B): wraps any bot. Every step the wrapped bot decides first (its state stays consistent);
+ * while no foe lives, the wrapper replaces its movement with a walk to the nearest unopened chest ('idle'
+ * interactable, `interactables(w)`), then, with `loot`, to the nearest visible landed ground item
+ * (`lootView(w)`). Reads only what the screen shows. Inc 2 adds doors and stairs.
+ */
+export function withRoomNav(bot: Bot, opts: RoomNavOptions = {}): Bot {
+  const reach = opts.chestReach ?? 0.6;
+  return {
+    name: bot.name,
+    intent(w: World): InputIntent {
+      const i = bot.intent(w);
+      const p = w.player();
+      if (!p || !p.alive || livingEnemies(w).length > 0) return i;
+      let goal: Vec2 | null = null;
+      let bd = Infinity;
+      for (const it of interactables(w)) {
+        if (it.kind !== 'chest' || it.state !== 'idle') continue;
+        const d = dist(p.pos, it.pos);
+        if (d < bd) { bd = d; goal = it.pos; }
+      }
+      if (goal && bd <= reach) goal = null;
+      if (!goal && opts.loot) {
+        const view = lootView(w);
+        if (view) {
+          for (const g of view.ground) {
+            if (g.state !== 'ground' || g.hidden || w.time < g.landAt) continue;
+            const d = dist(p.pos, g.pos);
+            if (d < bd) { bd = d; goal = g.pos; }
+          }
+        }
+      }
+      if (goal) {
+        i.move = steer(w, p, goal);
+        i.attackHeld = false;
+      }
+      return i;
+    },
+  };
 }

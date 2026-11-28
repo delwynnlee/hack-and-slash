@@ -1,7 +1,8 @@
 /**
- * W0 stub expectations of stream B's room director (M2_PLAN §2.4; SPEC §2.9, §6.8), plus the shape of the shared
- * HUD fixture tests/fixtures/dungeonHud.ts. Seeded by the lead at W0; OWNER: stream B. When the director becomes
- * real, replace the stub tests with `dungeon-courtyard` (keep "a lab world is untouched": the lab never runs it).
+ * Contract checks of stream B's room director that outlive the W0 stubs (M2_PLAN §2.4; SPEC §2.9, §6.8), plus the
+ * shape of the shared HUD fixture tests/fixtures/dungeonHud.ts. Seeded by the lead at W0; OWNER: stream B. The
+ * director is real since Inc 1 (behaviour: tests/dungeon-courtyard.test.ts); what stays here is "a lab world is
+ * untouched" (the lab never runs the room director) and the fixture shape E's HUD tests rely on.
  */
 import { describe, expect, it } from 'vitest';
 import { createArenaMap, startLab } from '../src/sim/arena';
@@ -10,7 +11,7 @@ import { World } from '../src/sim/world';
 import { courtyardHud, courtyardHud3of6, courtyardHudBetween, courtyardHudCleared } from './fixtures/dungeonHud';
 import { worldHash } from './helpers/simHash';
 
-describe('sim/dungeon/director W0 stubs (B)', () => {
+describe('sim/dungeon/director in a lab world (B)', () => {
   it('updateDungeon changes nothing in a lab world; no interactables; no HUD state', () => {
     const w = new World(createArenaMap(), 3);
     startLab(w, { tier: 'hollow', seed: 3 });

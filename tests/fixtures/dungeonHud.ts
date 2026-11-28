@@ -6,6 +6,8 @@
  * Semantics follow the DungeonHudState JSDoc in src/sim/types.ts: in the courtyard `roomsCleared / roomsTotal` are
  * encounters cleared / 6 (the label's "3/6"), `sealed` = an encounter is active, `remaining` = its foes left
  * including queued arrivals, `checkpointSeq` = one per clear. Every function returns a fresh object.
+ * Since Inc 1 the 3/6-sealed and cleared states are checked against the real room director
+ * (tests/dungeon-courtyard.test.ts "the encounter sequence"): same keys, same semantics.
  */
 import type { DungeonHudState } from '../../src/sim/types';
 

@@ -1,48 +1,176 @@
 /**
- * Loot runtime (SPEC §4.2). Owner after W0: stream A.
+ * Loot runtime (SPEC §4.2). Owner: stream A. A world becomes a loot world through `installLoot`; every other
+ * world (the M1 laboratory) is a no-op world: `updateLoot` costs one WeakMap lookup and changes nothing.
  *
- * W0 STUB: every function is a no-op (or returns null), so step 6a (`updateLoot`) costs one call and the M1
- * laboratory — which never calls `installLoot` — is unchanged. Signatures are final:
- *
- *  - `installLoot(w, init)`: makes `w` a loot world (per-world WeakMap side table; subscribes `killed` via
- *    `w.events.on`). A world without it is a no-op world (the lab).
- *  - `registerLootSource(e, ref)`: B calls it at spawn for every enemy that may drop (never summons / dummies).
- *    Takes no world: the runtime keeps the registration on the entity's side table and finds it from `w`.
- *  - `dropFrom(w, ref)`: chests, urns, the boss script.
- *  - `updateLoot(w, intent)`: step 6a — the dead-source sweep, then pickup, gather, magnet, landing.
- *  - `lootView(w)` / `lootLedger(w)`: read-only accessors (render, UI) / the shell saves the ledger at safe points.
+ *  1. Register: `registerLootSource(e, ref)` (B, at spawn; never summons, choir adds or dummies) records the ref
+ *     in an entity side table; step 6a adopts registered entities of the world into its registry (≤ 30).
+ *  2. Kill: `w.events.on('killed', …)` rolls a registered, unrolled target at once (never registerProc, whose
+ *     depth guard and 64-per-step budget can drop kills). The listener is not the authority: step 6a SWEEPS the
+ *     registry every step and rolls every registered source that is dead and not yet rolled, so a `killed` emit
+ *     dropped by the EventBus (nesting ≥ 8) still drops exactly once. XP is granted on the same two paths (C's
+ *     `grantXp`, amount `killXp`), with the same rule: a key already in `ledger.rolledKeys` drops nothing and
+ *     grants no XP.
+ *  3. Roll: `rollDrops` (pure, keyed streams); items whose uid the sink already knows are dropped ("suppressed
+ *     duplicate", counted in `lootStats`). `debugForce` applies to the next rolled source only.
+ *  4. Ground / 5. Pickup: ground.ts, pickup.ts. Order inside step 6a: adopt, sweep, landing, pickup (gather, tap,
+ *     nearest, walk-over), currency magnet.
+ * The runtime owns a COPY of the ledger it was given; the shell saves `lootLedger(w)` at safe points.
+ * Loot never draws `world.rng`, so combat is identical with and without the runtime (loot-combat-isolation).
  */
+import { grantXp } from '../hero/xp';
 import type { Entity, InputIntent, WorldLike } from '../types';
-import type { DropRef, LootInit, LootLedger, LootView } from './types';
+import { emptyRollReport, rollDrops } from './drops';
+import { refilter, restoreGround, snapshotGround, spawnDrops } from './ground';
+import { heroEquipped, heroLoadout, killXp } from './hero';
+import { cloneLedger } from './ledger';
+import { collectAll, updateLanding, updatePickup } from './pickup';
+import { REGISTRY, WORLDS, emptyLootStats } from './state';
+import type { LootState, LootStats } from './state';
+import type { Drop, DropRef, GroundSnapshot, LootFilterRule, LootInit, LootLedger, LootRollCtx, LootView } from './types';
 
-/** Make `w` a loot world (W0 stub: no-op). */
+export { HERO_EQUIPPED_KEY, killXp } from './hero';
+export type { LootStats } from './state';
+
+/** Make `w` a loot world (replaces an earlier installation of the same world). */
 export function installLoot(w: WorldLike, init: LootInit): void {
-  void w; void init;
+  const old = WORLDS.get(w);
+  if (old) for (const u of old.unsubscribe) u();
+  const st: LootState = {
+    w, ledger: cloneLedger(init.ledger), ctx: { ...init.ctx }, sink: init.sink,
+    filter: { commonBelow: init.filter.commonBelow, magicBelow: init.filter.magicBelow },
+    gather: init.gather, autoPickup: init.autoPickup, debugForce: init.ctx.debugForce,
+    sources: new Set(), rolled: new WeakSet(),
+    view: { ground: [], currency: [], version: 0 },
+    nextGid: 1, landed: new WeakSet(), droppedAt: new Map(),
+    gatherPending: [], gatherQueue: [], gatherStep: 0, lastBagFullAt: -Infinity,
+    stats: emptyLootStats(emptyRollReport()), unsubscribe: [],
+  };
+  delete st.ctx.debugForce;
+  WORLDS.set(w, st);
+  st.unsubscribe.push(w.events.on('killed', ({ target }) => {
+    const ref = REGISTRY.get(target);
+    if (ref && !st.rolled.has(target)) rollSource(st, target, ref);
+  }));
+  st.unsubscribe.push(w.events.on('roomCleared', ({ roomId }) => {
+    if (st.gather) st.gatherPending.push(roomId);
+  }));
+  if (init.ground && init.ground.length > 0) restoreGround(st, init.ground);
 }
 
-/** Register a spawned enemy as a drop source (W0 stub: no-op). */
+/** Register a spawned enemy as a drop source (B calls it at spawn; the key names the source once per run). */
 export function registerLootSource(e: Entity, ref: DropRef): void {
-  void e; void ref;
+  REGISTRY.set(e, { kind: ref.kind, key: ref.key, pos: { x: ref.pos.x, y: ref.pos.y }, roomId: ref.roomId, ...(ref.descent !== undefined ? { descent: ref.descent } : {}) });
 }
 
-/** Roll and scatter the drops of a chest / urn / boss (W0 stub: no-op). */
+/** The roll context of this instant (live hero values, SPEC §4.2). */
+function rollCtx(st: LootState): LootRollCtx {
+  const w = st.w;
+  const hero = w.player();
+  const ctx: LootRollCtx = {
+    ...st.ctx,
+    playSec: st.ctx.playSecAtWorldStart + w.time,
+    heroLevel: hero?.player?.level ?? 1,
+    tf: hero?.stats?.get('treasureFind') ?? 0,
+    loadout: hero ? heroLoadout(hero) : heroLoadout({ data: {} } as Entity),
+  };
+  const eq = hero ? heroEquipped(hero) : undefined;
+  if (eq) ctx.equipped = eq;
+  if (st.debugForce) { ctx.debugForce = st.debugForce; st.debugForce = undefined; }
+  return ctx;
+}
+
+function roll(st: LootState, ref: DropRef, origin: { x: number; y: number }): boolean {
+  if (st.ledger.rolledKeys.includes(ref.key)) { st.stats.skippedKeys++; return false; }
+  const out: Drop[] = [];
+  rollDrops(ref, rollCtx(st), st.ledger, out, { report: st.stats.roll });
+  spawnDrops(st, out, origin, ref.roomId, ref.key, ref.kind);
+  return true;
+}
+
+function rollSource(st: LootState, e: Entity, ref: DropRef): void {
+  st.rolled.add(e);
+  st.sources.delete(e);
+  if (!roll(st, ref, e.pos)) return;
+  const hero = st.w.player();
+  if (!hero) return;
+  const amount = killXp(e.xp, hero.player?.level ?? 1, st.ctx.areaLevel);
+  if (amount > 0) {
+    st.stats.xp += amount;
+    grantXp(st.w, hero, amount);
+  }
+}
+
+/** Roll and scatter the drops of a chest / urn / boss script source at `ref.pos` (no XP). */
 export function dropFrom(w: WorldLike, ref: DropRef): void {
-  void w; void ref;
+  const st = WORLDS.get(w);
+  if (!st) return;
+  roll(st, ref, ref.pos);
 }
 
-/** Step 6a (sim/step.ts). W0 stub: no-op for every world. */
+/** Step 6a (sim/step.ts): adopt, sweep, landing, pickup, magnet. A no-op for worlds without installLoot. */
 export function updateLoot(w: WorldLike, intent: InputIntent): void {
-  void w; void intent;
+  const st = WORLDS.get(w);
+  if (!st) return;
+  for (const e of w.entities) {
+    if (!st.sources.has(e) && !st.rolled.has(e) && REGISTRY.has(e)) st.sources.add(e);
+  }
+  for (const e of st.sources) {
+    if (!e.alive) { const ref = REGISTRY.get(e); if (ref) rollSource(st, e, ref); else st.sources.delete(e); }
+  }
+  updateLanding(st);
+  updatePickup(st, w, intent);
 }
 
-/** Ground loot (items and currency piles) of a loot world, or null (the lab, and every world in the W0 stub). */
+/** Ground loot (items and currency piles) of a loot world, or null (the lab). */
 export function lootView(w: WorldLike): LootView | null {
-  void w;
-  return null;
+  return WORLDS.get(w)?.view ?? null;
 }
 
-/** The ledger of a loot world (advanced by its rolls), or null (the lab, and every world in the W0 stub). */
+/** The (advanced) ledger of a loot world, or null (the lab). The shell saves it at safe points. */
 export function lootLedger(w: WorldLike): LootLedger | null {
-  void w;
-  return null;
+  return WORLDS.get(w)?.ledger ?? null;
+}
+
+// ───────────────────────────── A additions for the integrator (additive; SPEC §4.8, §4.11, §9) ─────────────────────────────
+
+/** Counters for report v3's Loot section, or null (the lab). */
+export function lootStats(w: WorldLike): Readonly<LootStats> | null {
+  return WORLDS.get(w)?.stats ?? null;
+}
+
+/** Apply new filter steppers mid-run (Settings → Loot); hidden flags are recomputed at once. */
+export function setLootFilter(w: WorldLike, rule: LootFilterRule): void {
+  const st = WORLDS.get(w);
+  if (!st) return;
+  st.filter = { commonBelow: rule.commonBelow, magicBelow: rule.magicBelow };
+  refilter(st);
+}
+
+/** Apply the gather / walk-over toggles mid-run (Settings → Loot). */
+export function setLootOptions(w: WorldLike, o: { gather?: boolean; autoPickup?: boolean }): void {
+  const st = WORLDS.get(w);
+  if (!st) return;
+  if (o.gather !== undefined) st.gather = o.gather;
+  if (o.autoPickup !== undefined) st.autoPickup = o.autoPickup;
+}
+
+/** Courtyard run end (SPEC §4.8): gather every live item into the bag while space remains, then lose the rest. */
+export function collectGround(w: WorldLike): { taken: number; lost: number; currency: number } {
+  const st = WORLDS.get(w);
+  return st ? collectAll(st) : { taken: 0, lost: 0, currency: 0 };
+}
+
+/** Unpicked items as RunDoc snapshots (Inc 2 resume): Rare+ first, ≤ 16 per room, ≤ 40 in all. */
+export function groundSnapshots(w: WorldLike): GroundSnapshot[] {
+  const st = WORLDS.get(w);
+  return st ? snapshotGround(st) : [];
+}
+
+/** Visible Rare+ items still on the ground ("Leave it?" prompt, report "Rare+ left"). */
+export function rarePlusLeft(w: WorldLike): number {
+  const st = WORLDS.get(w);
+  if (!st) return 0;
+  let n = 0;
+  for (const g of st.view.ground) if (g.state !== 'taken' && !g.hidden && (g.item.rarity === 'rare' || g.item.rarity === 'legendary' || g.item.rarity === 'mythic')) n++;
+  return n;
 }

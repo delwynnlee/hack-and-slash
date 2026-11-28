@@ -73,6 +73,12 @@ export interface LootRollCtx extends LootContext {
   /** Read from the hero entity at roll time (level-ups and equips mid-world count). */
   heroLevel: number; tf: number;
   loadout: LoadoutSummary;
+  /**
+   * The hero's equipped items at roll time (A, additive): the interesting-Rare anchor estimates gains against
+   * them and the opening urn picks an empty-or-Common slot. Absent = derive from `loadout.slotsEmpty` (the
+   * runtime fills it from the hero entity, see runtime.ts `HERO_EQUIPPED_KEY`).
+   */
+  equipped?: Readonly<Partial<Record<EquipSlot, ItemInstance>>>;
 }
 
 /**

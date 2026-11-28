@@ -10,6 +10,8 @@
  *    0.6 s of invulnerability; both shortened by the lab's tier delivery, e.g. 0.45 s / 0.3 s at
  *    Ascendant) and emits a 'spawn' fx; 'portal'/'summon' emit only the fx.
  *    Every new enemy also waits a short spawn grace before its first decision.
+ *  - M2 (SPEC §5.5): `areaLevel` applies area scaling (source 'area') before the elite package, `rank` sets
+ *    `entity.rank`; both absent in the lab, which therefore builds exactly the M1 enemies.
  */
 import type { Vec2 } from '../../core/math';
 import { ENEMIES } from '../../content/enemies';
@@ -19,7 +21,7 @@ import { Stats } from '../stats';
 import type { ActionSpec, Entity, EntityId, EntityRank, StatId, WorldLike } from '../types';
 import { makeEntity } from '../world';
 import { deliveryRiseSeconds } from '../arena/state';
-import { ELITE_MODIFIERS, ELITE_SCALE, ELITE_XP_MULT, applyElite, applyScale, rollEliteModifier } from './elites';
+import { ELITE_MODIFIERS, ELITE_SCALE, ELITE_XP_MULT, applyAreaLevel, applyElite, applyScale, rollEliteModifier } from './elites';
 import type { EliteModifierId } from './elites';
 import { ensureEnemyHooks } from './hooks';
 import { ELITE_MODIFIER_KEY, SUMMONER_KEY, tuningOf } from './kit';
@@ -52,13 +54,23 @@ export interface EnemySpawnOptions {
   /** Emit an 'announce' fx for elites (default true). */
   announce?: boolean;
   /**
-   * M2 area level (SPEC §5.5): stream B applies `applyAreaLevel(stats, areaLevel)` INSIDE createEnemy, before
-   * `maxLife` is copied into `health`, then the elite package. Absent = M1 behaviour (the lab never passes it).
-   * W0: accepted and ignored.
+   * M2 area level (SPEC §5.5): `applyAreaLevel(stats, areaLevel)` runs INSIDE createEnemy before the elite
+   * package and before `maxLife` is copied into `health`; the level is kept in `data[AREA_LEVEL_KEY]` and a
+   * Bone Caller's summons inherit it (through `summonerId`) when they pass none. Absent = M1 behaviour (the lab
+   * never passes it, so lab enemies are unchanged). Draws no RNG.
    */
   areaLevel?: number;
-  /** M2 rank (SPEC §5.5): stream B sets `entity.rank` from it. Absent = M1 behaviour. W0: accepted and ignored. */
+  /** M2 rank (SPEC §5.5): copied into `entity.rank` after the area and elite modifiers. Absent = M1 behaviour (no rank field). */
   rank?: EntityRank;
+}
+
+/** entity.data key: the area level an enemy was scaled to (absent in the lab). */
+export const AREA_LEVEL_KEY = 'enemies.areaLevel';
+
+/** The area level `e` was created at (createEnemy's `areaLevel`), or undefined (lab enemies). */
+export function enemyAreaLevel(e: Entity | undefined): number | undefined {
+  const v = e?.data[AREA_LEVEL_KEY];
+  return typeof v === 'number' ? v : undefined;
 }
 
 export const RISE_ACTION_ID = 'enemy.rise';
@@ -94,6 +106,10 @@ export function createEnemy(w: WorldLike, defId: string, pos: Vec2, opts?: Enemy
   };
   for (const k of Object.keys(def.resists) as (keyof typeof def.resists)[]) base[k] = def.resists[k];
   const stats = new Stats(base);
+
+  // M2 area scaling first (SPEC §5.5), then the elite package; summons inherit their caller's area level.
+  const areaLevel = o.areaLevel ?? (o.summonerId !== undefined ? enemyAreaLevel(w.get(o.summonerId)) : undefined);
+  if (areaLevel !== undefined && !isDummy) applyAreaLevel(stats, areaLevel);
 
   let modifier: EliteModifierId | null = null;
   if (elite) {
@@ -141,6 +157,8 @@ export function createEnemy(w: WorldLike, defId: string, pos: Vec2, opts?: Enemy
   });
   if (modifier) e.data[ELITE_MODIFIER_KEY] = modifier;
   if (o.summonerId !== undefined) e.data[SUMMONER_KEY] = o.summonerId;
+  if (areaLevel !== undefined && !isDummy) e.data[AREA_LEVEL_KEY] = areaLevel;
+  if (o.rank !== undefined) e.rank = o.rank;
   w.spawn(e);
 
   const at = { x: e.pos.x, y: e.pos.y };

@@ -32,7 +32,8 @@ export type SlotCode = 'W1' | 'W2' | 'Sh' | 'Fo' | 'He' | 'Ch' | 'Gl' | 'Bo' | '
 /** Material grain (icon palette, Verse requirements). */
 export type Grain = 'iron' | 'bone' | 'ashwood' | 'hide' | 'cloth' | 'relic';
 export type ClassId = 'revenant' | 'arcanist' | 'nightstalker' | 'gravebinder';
-export type ItemTag = 'build-enabling' | 'build-enhancing' | 'universal';
+/** Named-item tag (ITEM_DESIGN §8); 'build-defining' is the Mythic's (SPEC §3.7 table). */
+export type ItemTag = 'build-enabling' | 'build-enhancing' | 'universal' | 'build-defining';
 /** Base tier I (item level 1–19), II (20–39), III (40–60). Every M2 drop is tier I (SPEC §3.2). */
 export type BaseTier = 1 | 2 | 3;
 /** Affix tier; T5 is the lowest (ilvl 1), T1 the highest (ilvl 48). M2 rolls T5 and T4 only. */

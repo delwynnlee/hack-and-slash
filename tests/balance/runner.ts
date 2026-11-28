@@ -4,17 +4,23 @@
  * the controlled time-to-kill and DPS scenarios — at the fixed 60 Hz step. Hit-stop is a real-time
  * pause in the game loop (it does not advance sim time), so it is skipped here and every time is
  * simulation time.
+ *
+ * M2 Inc 1: `runCourtyard` runs Courtyard Spoils (createHero → startCourtyard → stepWorld) with a bot wrapped in
+ * `withRoomNav`; the lab runners are unchanged.
  */
 import { createArenaMap, startLab } from '../../src/sim/arena';
+import { courtyardArea } from '../../src/sim/dungeon/courtyard';
+import { startCourtyard } from '../../src/sim/dungeon/director';
 import { LAST_COMBAT_KEY } from '../../src/sim/combat';
 import { GRACE_KEY, createEnemy } from '../../src/sim/enemies/factory';
 import type { EliteModifierId } from '../../src/sim/enemies/elites';
+import { createHero } from '../../src/sim/hero/create';
 import { createPlayer } from '../../src/sim/player';
 import { SIM_DT, stepWorld } from '../../src/sim/step';
 import { emptyIntent } from '../../src/sim/types';
 import type { Entity, InputIntent, PowerTierId } from '../../src/sim/types';
 import { World, emptyMap } from '../../src/sim/world';
-import { makeBot } from './bots';
+import { makeBot, withRoomNav } from './bots';
 import type { BotName } from './bots';
 
 export const TIERS: readonly PowerTierId[] = ['hollow', 'risen', 'ascendant'];
@@ -274,4 +280,84 @@ export function measureSimCost(steps = 10000, seed = 1): { meanMs: number; peakE
     if (w.entities.length > peak) peak = w.entities.length;
   }
   return { meanMs: (performance.now() - t0) / steps, peakEntities: peak };
+}
+
+// ───────────────────────────── Courtyard Spoils runs (M2 Inc 1, stream B) ─────────────────────────────
+
+export interface CourtyardRunOptions {
+  /** Hero level (default 1); the area defaults to `courtyardArea(heroLevel)`. */
+  heroLevel?: number;
+  areaLevel?: number;
+  /** Ledger run number for the drop keys (default 1). */
+  run?: number;
+  /** Abort after this much sim time (default 600 s). */
+  maxSeconds?: number;
+  /** Pin the hero's life (sequencing and pacing probes: the run cannot be lost). */
+  immortal?: boolean;
+  /** Walk onto ground loot when calm (withRoomNav `loot`). */
+  pickLoot?: boolean;
+  /** Called once after startCourtyard (install the loot runtime, subscribe to world.events here). */
+  onStart?(w: World): void;
+  /** Called after every step. */
+  onStep?(w: World): void;
+}
+
+export interface CourtyardRunResult {
+  bot: BotName; seed: number; heroLevel: number; areaLevel: number;
+  /** The run-end exit was reached (all six encounters and the reliquary). */
+  cleared: boolean;
+  defeated: boolean;
+  timedOut: boolean;
+  encountersCleared: number;
+  /** Sim seconds at each encounter clear. */
+  clearAt: number[];
+  /** Sim second the reliquary opened (null if it never did). */
+  chestOpenedAt: number | null;
+  /** Sim second the run-end exit was set. */
+  endAt: number | null;
+  kills: number;
+  /** Final `dungeon.checkpointSeq`. */
+  checkpointSeq: number;
+  damageTaken: number;
+  potions: number;
+}
+
+/**
+ * One Courtyard Spoils run (SPEC §6.11) of `botName` (wrapped in `withRoomNav`) with run seed = world seed =
+ * `seed`, through the real entry points: `createHero` → `startCourtyard` → `stepWorld` at 60 Hz. The lab
+ * director never runs. Hit-stop is skipped (a real-time pause in the game loop).
+ */
+export function runCourtyard(botName: BotName, seed: number, opts: CourtyardRunOptions = {}): CourtyardRunResult {
+  const heroLevel = opts.heroLevel ?? 1;
+  const areaLevel = opts.areaLevel ?? courtyardArea(heroLevel);
+  const w = new World(createArenaMap(), seed);
+  const sp = w.map.playerSpawn;
+  const hero = createHero(w, { x: sp.x, y: sp.y }, { heroId: 'bot-hero', level: heroLevel, xp: 0, equipped: {}, carry: null });
+  startCourtyard(w, { runSeed: seed, run: opts.run ?? 1, heroLevel, areaLevel });
+  const bot = withRoomNav(makeBot(botName, seed), { loot: !!opts.pickLoot });
+  opts.onStart?.(w);
+  const clearAt: number[] = [];
+  let chestOpenedAt: number | null = null;
+  w.events.on('roomCleared', () => { clearAt.push(w.time); });
+  w.events.on('interacted', (ev) => { if (ev.kind === 'chest' && chestOpenedAt === null) chestOpenedAt = w.time; });
+  const maxSteps = Math.round((opts.maxSeconds ?? 600) / SIM_DT);
+  let endAt: number | null = null;
+  for (let n = 0; n < maxSteps; n++) {
+    if (opts.immortal && hero.health) hero.health.hp = hero.health.max;
+    stepWorld(w, bot.intent(w), SIM_DT);
+    w.drainFx();
+    w.hitstop = 0;
+    opts.onStep?.(w);
+    const hud = w.director.dungeon;
+    if (hud?.exit && endAt === null) { endAt = w.time; break; }
+    if (w.director.phase === 'defeat') break;
+  }
+  const st = hero.player!;
+  return {
+    bot: botName, seed, heroLevel, areaLevel,
+    cleared: endAt !== null, defeated: w.director.phase === 'defeat', timedOut: endAt === null && w.director.phase !== 'defeat',
+    encountersCleared: w.director.dungeon?.roomsCleared ?? 0, clearAt, chestOpenedAt, endAt,
+    kills: st.stats.kills, checkpointSeq: w.director.dungeon?.checkpointSeq ?? 0,
+    damageTaken: st.stats.damageTaken, potions: st.stats.potionsUsed,
+  };
 }

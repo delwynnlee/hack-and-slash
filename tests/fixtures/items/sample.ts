@@ -9,10 +9,11 @@
  * a favourite, unseen items, items above a Lv 6 hero's level, and a socketed Rare.
  *
  * Values follow SPEC §3.3–3.4 (display units; Magic values already × 1.3; marks Magic 6 / Rare 3 / Legendary 2;
- * required level max(1, ilvl − 3); Rare sockets 0…max − 2). Ids use the W0 slug style (`'greatsword'`, snake_case
- * families) and SPEC §3.10 names ("Grave-forged", "of Cinderward", "Hale", "of Gleaning"); A aligns `baseId`,
- * `family`, `namedId` and `powerRolls` keys with `src/content/items/**` when its data lands. They are fixtures,
- * not content: nothing in src reads this file.
+ * required level max(1, ilvl − 3); Rare sockets 0…max − 2). `baseId`, `family`, `namedId` and `powerRolls` keys
+ * are the real content ids of `src/content/items/{bases,affixes,named}.ts` (aligned by stream A, Inc 1 day 2;
+ * families that lower a stat — of the Restless, Shriven — store negative values, so display = effect), and
+ * tests/item-fixtures.test.ts checks every item against the roll rules (families, tiers, ranges, sockets). They
+ * are fixtures, not content: nothing in src reads this file.
  *
  * Use `sampleItems()` / `sampleItem(name)` for fresh copies (tests may mutate them); `SAMPLE` is deep-frozen.
  */
@@ -94,7 +95,7 @@ const ITEMS = {
   /** Gravewalker's Treads on #39 Soft Treads, still VEILED (a ground item: label "Veiled relic", ember beam). */
   veiledTreads: item({
     uid: 'sample00000011', baseId: 'soft_treads', namedId: 'gravewalkers_treads', rarity: 'legendary', itemLevel: 6, veiled: true, seen: false,
-    affixes: [{ family: 'fleet', tier: 5, value: 4 }, { family: 'of_the_restless', tier: 5, value: 5 }], powerRolls: { more: 62 },
+    affixes: [{ family: 'fleet', tier: 5, value: 4 }, { family: 'of_the_restless', tier: 5, value: -5 }], powerRolls: { more: 62 },
     source: 'kill', areaId: 'ossuary', areaLevel: 5, heroLevel: 6, playSec: 3650, descent: 1, floor: 2,
   }),
   /** Armour of the Last Martyr on #29 Scrap Plate: the Mythic (4 fixed T4 affixes, 1 socket), from Device tests (debug). */
