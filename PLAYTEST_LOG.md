@@ -81,6 +81,35 @@ The three sessions below are the first on a physical iPhone. Each is the owner's
 condensed: measured fields kept, the empty tester template dropped. The owner sent no feel scores
 yet; "Notes" are the lead's reading of the measured fields, not the tester's words unless quoted.
 
+### 2026-11-28 16:22 — owner — The Hollow · in progress (wave 5/10, paused) — build ee2352e · 2026-11-28 08:20 UTC (report v2)
+**Run** game time 1:20 · 22 kills · 1210 damage dealt · 82 taken · highest hit 41 · 0 flasks · 12 dodges · ripostes 1 (0 landed, 1 expired) · near misses 1 early / 0 late
+**Device / settings** as below (Home Screen app, viewport 874×402), effects **medium**
+
+| window | frames | fps | p50 ms | p95 ms | p99 ms | max ms | >25 ms | >50 ms | sim p95 ms | cpu p95 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| whole run | 4765 | 56.5 | 17.1 | 29.1 | 31.1 | 110.0 | 278 | 2 | 1.01 | 3.01 |
+| 0:00–1:00 | 3399 | 56.6 | 17.1 | 27.1 | 31.1 | 110.0 | 185 | 2 | 1.01 | 3.01 |
+| 1:00–2:00 (partial) | 1366 | 56.0 | 17.1 | 30.1 | 31.1 | 43.0 | 93 | 0 | 1.00 | 3.01 |
+
+cpu max 19 ms · display callbacks 59.8/s · draw calls p95 17 · hitch 110 ms at 0:00 (cpu 1 ms, first frame) · governor: 0:02 ×1.00 → ×0.85 · 0:08 → ×0.70 · 0:16 → ×0.85 (undo) · 0:22 → ×1.00 · 0:24 → ×0.85, kept.
+
+| wave | clear s | last 3 foes s | damage taken | dodges | ripostes (landed) |
+|---:|---:|---:|---:|---:|---|
+| 1 | 12.8 | 12.8 | 31 | 1 | 0 (0) |
+| 2 | 12.3 | 0.5 | 10 | 5 | 0 (0) |
+| 3 | 10.1 | 2.3 | 26 | 1 | 0 (0) |
+| 4 | 12.1 | 7.9 | 0 | 4 | 0 (0) |
+| 5 | 15.3 | 12.0 | 15 | 1 | 1 (0) |
+
+Hits taken: husk claw 6 (62, 6/6) · ember bolt 1 (12, 1/1) · Gorehound bite 1 (5, 1/1) · burn 4 (4).
+**Tester:** asked to continue to Milestone 2. No complaint about the shaded half this time (the rotation fix shipped in this build).
+**Notes (lead):** report v2 found the stutter's cause. The display called back 59.8 times a second but
+the game rendered 56.5: the frame pacer skipped about 3.3 callbacks a second (≈ 280 over the run),
+and each skip is a 33 ms frame — 278 frames over 25 ms. The game's own CPU work is 3 ms p95, so it
+was never load. Fixed in 0.1.0-m1.4 (the pacer only skips on displays faster than the cap). The
+governor's undo worked once, but it ended at ×0.85: the level above was measured only in the noisy
+windows that triggered the steps (selection bias; noted in STATUS).
+
 ### 2026-11-28 16:00 — owner — The Hollow · in progress (wave 5/10, paused) — build c5c35d2 · 2026-11-28 03:16 UTC
 **Run** game time 1:22 · 22 kills · 1238 damage dealt · 146 taken · highest hit 43 · 0 flasks · 17 dodges · ripostes 2 (2 landed) · near misses 2 early / 1 late
 **Device** iPhone (screen 402×874, DPR 3 → iPhone 16 Pro / 17 Pro class; model not stated) · iOS as UA "18.7" (frozen; real version not stated) · Home Screen app · viewport 874×402 · service worker controlling

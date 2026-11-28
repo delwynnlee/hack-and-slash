@@ -4,6 +4,22 @@ All notable changes to Hollow Covenant. Dates are build dates; "headless" means 
 Chromium with software WebGL, not on an iPhone. Nothing listed here has been tested on a physical
 iPhone yet unless it says so.
 
+## [0.1.0-m1.4] — 2026-11-28 — Stutter fix
+
+### Fixed
+- **Stutter on the iPhone (about 3 dropped frames a second).** Report v2 showed the display calling
+  back 59.8 times a second while the game rendered only 56.5. The 60 fps cap skipped any callback
+  arriving less than 13.3 ms after the last rendered frame; on a 60 Hz display that happened every
+  time Safari delivered one callback late and the next on time, and each skip became a 33 ms frame
+  (278 of 4 765 frames). The pacer now measures the display's callback interval (median of the last
+  15) and only skips callbacks when the display is faster than the cap (a 120 Hz display under a
+  60 fps cap), with half a callback of jitter tolerance. A test replaying the iPhone's pattern
+  skips nothing (the old rule failed it); a jittery 120 Hz display still renders 57–63 fps with no
+  gap over 25 ms.
+
+### Verification
+- `tsc` clean; 960/960 tests; build OK; smoke: see STATUS.md. Not yet re-checked on the iPhone.
+
 ## [0.1.0-m1.3] — 2026-11-28 — Fixes from the first iPhone playtests
 
 The first three sessions on a physical iPhone (PLAYTEST_LOG.md) found these. Checked headless (typecheck,

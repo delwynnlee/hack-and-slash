@@ -94,11 +94,57 @@ describe('FixedStepper', () => {
 });
 
 describe('FramePacer', () => {
-  it('60 fps cap on a 120 Hz display renders every other frame', () => {
+  it('60 fps cap on a 120 Hz display renders every other frame (after a short rate warm-up)', () => {
     const p = new FramePacer();
     const rendered: boolean[] = [];
-    for (let i = 0; i < 8; i++) rendered.push(p.shouldRender(i * (1000 / 120), 60));
-    expect(rendered).toEqual([true, false, true, false, true, false, true, false]);
+    for (let i = 0; i < 24; i++) rendered.push(p.shouldRender(i * (1000 / 120), 60));
+    const steady = rendered.slice(8);
+    expect(steady.filter(Boolean).length).toBe(8);
+    for (let i = 1; i < steady.length; i++) expect(steady[i]).not.toBe(steady[i - 1]);
+  });
+
+  it('60 fps cap on a jittery 120 Hz display keeps ~60 fps with no gap over 25 ms', () => {
+    const p = new FramePacer();
+    let t = 0, last = -1, rendered = 0, worst = 0;
+    for (let i = 0; i < 1200; i++) {
+      t += 1000 / 120 + ((i * 7919) % 5) - 2; // ±2 ms jitter, deterministic
+      if (p.shouldRender(t, 60)) {
+        if (last >= 0 && i > 20) worst = Math.max(worst, t - last);
+        last = t;
+        rendered++;
+      }
+    }
+    expect(rendered / (t / 1000)).toBeGreaterThan(57);
+    expect(rendered / (t / 1000)).toBeLessThan(63);
+    expect(worst).toBeLessThan(25);
+  });
+
+  it('iPhone 2026-11-28: a 60 Hz display with late-then-on-time callbacks never skips (old rule skipped ~5 %)', () => {
+    const p = new FramePacer();
+    // Safari-like: whole-ms timestamps; every 18th callback arrives 4-5 ms late and the next on time,
+    // so its interval is 21-22 ms and the following one 12 ms (under the old 13.3 ms threshold).
+    let vsync = 0, skipped = 0, n = 0;
+    for (let i = 0; i < 3600; i++) {
+      vsync += 1000 / 60;
+      const late = i % 18 === 0 ? 4 + (i % 2) : 0;
+      if (!p.shouldRender(Math.round(vsync + late), 60)) skipped++;
+      n++;
+    }
+    expect(n).toBe(3600);
+    expect(skipped).toBe(0);
+    expect(p.skipped).toBe(0);
+    expect(p.callbackInterval()).toBeCloseTo(16.7, 0);
+  });
+
+  it('a 120 fps cap renders every callback; a pause gap does not disturb the rate estimate', () => {
+    const p = new FramePacer();
+    for (let i = 0; i < 30; i++) expect(p.shouldRender(i * (1000 / 120), 120)).toBe(true);
+    const q = new FramePacer();
+    let t = 0;
+    for (let i = 0; i < 30; i++) { t += 1000 / 60; q.shouldRender(t, 60); }
+    t += 5000; // backgrounded
+    expect(q.shouldRender(t, 60)).toBe(true);
+    expect(q.callbackInterval()).toBeCloseTo(16.67, 1);
   });
 
   it('60 fps cap on a jittery 60 Hz display skips nothing', () => {

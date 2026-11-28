@@ -1,6 +1,6 @@
 # Hollow Covenant: Status
 
-**Updated:** 2026-11-28, after the first iPhone playtests and the fixes they led to (0.1.0-m1.3).
+**Updated:** 2026-11-28, after four iPhone playtests and the fixes they led to (0.1.0-m1.4). M2 design started.
 **Milestone:** M1 Combat Laboratory, **In progress**. Its code is complete. Device and human
 evidence has started: three short Hollow sessions on the owner's iPhone (PLAYTEST_LOG.md).
 **Next milestone:** M2 First Treasure Hunt, Planned.
@@ -12,10 +12,10 @@ Each line below says how it was checked. Nothing is marked done unless it was ch
 | Label | Meaning |
 |---|---|
 | **Implemented** | The code exists and runs. |
-| **Auto-tested** | Covered by Vitest unit or integration tests (76 files, 957 tests). |
+| **Auto-tested** | Covered by Vitest unit or integration tests (76 files, 960 tests). |
 | **Simulated** | Measured by the headless balance harness (`npm run sim`: 64 seeds × 3 tiers × 3 bots). |
 | **Headless browser** | Exercised by `npm run smoke` (Playwright, headless Chromium, software WebGL) or by an automated critic. This is not a frame-rate or feel measurement. |
-| **Manually tested** | A person played it: the owner, 3 Hollow sessions of 50–95 s each, waves 1–5. No feel scores yet. |
+| **Manually tested** | A person played it: the owner, 4 Hollow sessions of 50–95 s each, waves 1–5. No feel scores yet. |
 | **iPhone** | On the owner's physical iPhone (402×874 pt screen, DPR 3; model and iOS not stated), Home Screen app, build c5c35d2. The 0.1.0-m1.3 fixes have **not** been re-checked there yet. |
 | **Planned** | Not built. |
 
@@ -76,11 +76,13 @@ and logs them in PLAYTEST_LOG.md.
 
 ## Known issues, most important first
 
-1. **Stutter on the iPhone (P2, open).** About 60 fps on average, but 5–6 % of frames take over
-   25 ms (about 3 dropped frames a second) plus a rare 300 ms freeze. It is the same at Medium
-   effects as at High and at ×0.70 resolution as at ×1.0, and the simulation costs 1 ms, so it is not
-   pixel, effects or simulation cost. Report v2 (CPU time per frame, display callback rate, hitch
-   timeline) should show whether it is the game's own CPU work or the 60 fps cap on a 120 Hz screen.
+1. **Stutter on the iPhone: cause found and fixed in 0.1.0-m1.4, not yet re-checked on the phone.**
+   Report v2 showed 59.8 display callbacks a second but 56.5 rendered frames: the 60 fps cap skipped
+   about 3 callbacks a second on a 60 Hz display, each a 33 ms frame. The game's own CPU work is
+   3 ms p95. Remaining: a ~110 ms hitch on the first frame of a run.
+1b. **Resolution governor selection bias (P3).** The level above a step is measured only in the noisy
+   windows that triggered the step, so an undo can still end one level down (session 4 ended at
+   ×0.85). With the pacer fixed there should be far fewer misses to trigger it; revisit with data.
 2. **Device and human evidence is still thin.** Criteria 2, 6, 8, 9 and 10 need more: feel scores,
    the other two tiers, the soaks, offline launch. Haptics, audio and thermal behaviour unreported.
 3. **Hollow wave 4 can be harsh by hand:** one Grave Knight Overhead Cleave took 45 % of life (session
