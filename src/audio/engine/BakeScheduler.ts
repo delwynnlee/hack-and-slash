@@ -27,10 +27,15 @@ export class BakeScheduler {
   private jobs: BakeJob[] = [];
   private scheduled = false;
   private paused = false;
+  /** M2 report v3 (SPEC §9 "Audio"): milliseconds of baking work done so far (slices and flushes). */
+  private busy = 0;
 
   constructor(private readonly opts: BakeSchedulerOptions) {}
 
   get pending(): number { return this.jobs.length; }
+
+  /** Total milliseconds spent running jobs (background slices plus synchronous flushes). */
+  get busyMs(): number { return this.busy; }
 
   has(key: string): boolean {
     for (const j of this.jobs) if (j.key === key) return true;
@@ -45,6 +50,7 @@ export class BakeScheduler {
   /** Complete every queued job for `key` synchronously. Returns true if any job ran. */
   flush(key: string): boolean {
     let ran = false;
+    const t0 = this.opts.now();
     for (let i = 0; i < this.jobs.length; ) {
       const job = this.jobs[i];
       if (job.key !== key) { i++; continue; }
@@ -52,16 +58,20 @@ export class BakeScheduler {
       this.jobs.splice(i, 1);
       ran = true;
     }
+    if (ran) this.busy += Math.max(0, this.opts.now() - t0);
     return ran;
   }
 
   /** Complete every queued job synchronously. */
   flushAll(): void {
+    if (this.jobs.length === 0) return;
+    const t0 = this.opts.now();
     while (this.jobs.length > 0) {
       const job = this.jobs[0];
       while (!job.step()) { /* finish this job now */ }
       this.jobs.shift();
     }
+    this.busy += Math.max(0, this.opts.now() - t0);
   }
 
   pause(): void { this.paused = true; }
@@ -85,11 +95,14 @@ export class BakeScheduler {
     this.scheduled = false;
     if (this.paused) return;
     const t0 = this.opts.now();
+    let t = t0;
     while (this.jobs.length > 0) {
       const job = this.jobs[0];
       if (job.step()) this.jobs.shift();
-      if (this.opts.now() - t0 >= this.opts.budgetMs) break;
+      t = this.opts.now();
+      if (t - t0 >= this.opts.budgetMs) break;
     }
+    this.busy += Math.max(0, t - t0);
     this.kick();
   };
 }

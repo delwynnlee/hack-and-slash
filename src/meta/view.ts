@@ -1,0 +1,145 @@
+/**
+ * The immutable ProfileView the UI reads (SPEC §2.4, §7.4; C). Pure: built from the documents plus the save
+ * state; `compare` / `markers` are computed lazily and cached by (loadoutVersion, uid, slot) in a
+ * `CompareCache` the service keeps across views, so re-reading the view after every action costs nothing for
+ * the items already compared (≤ 0.1 ms per new compare).
+ *
+ *  - Hero card: level, XP and XP to next (content/classes/revenant.ts curve), Strike / Toughness / life / armour
+ *    from `heroSheet` (sim/items/estimate.ts) at the view's area level.
+ *  - Compare (bag and recovered items; equipped items → null): the slot asked for, else the item's slot (a ring:
+ *    the weaker ring); `replaces` = what leaves the doll (a two-hander: weapon + off-hand); deltas from
+ *    `compareDeltas` (an empty slot against its starter baseline); verdict 'upgrade' = one axis ≥ +3 % and
+ *    neither ≤ −3 %, 'mixed' = one ≥ +3 % and one ≤ −3 %, 'downgrade' = one ≤ −3 % and none ≥ +3 %, else 'same';
+ *    `blocked` = A's planEquip refusal text ("Requires Lv 6", "Bag full", …) or null.
+ *  - Markers: compare ▲ / ▲▼ (bag and recovered only), unseen = !flags.seen, levelUnmet = requiredLevel > level,
+ *    junk, favourite.
+ */
+import { xpToNextLevel } from '../content/classes/revenant';
+import { EQUIP_SLOTS, displacedBy, equipSlotsFor, isTwoHandedItem, planEquip, refusalText } from '../sim/items/equip';
+import { heroSheet } from '../sim/items/estimate';
+import { INTERESTING_GAIN, compareBefore, compareDeltas, compareSlot, compareVerdict } from '../sim/items/interesting';
+import type { EquipSlot, ItemInstance } from '../sim/items/types';
+import { bagFree, locateItem } from './profile';
+import type { AccountDoc, CellMarkers, CompareModel, HeroDoc, ProfileView, SaveHealth } from './types';
+import { visibleGlyphs, visibleWallet } from './wallet';
+
+/** Compare / marker cache shared by successive views (cleared when the loadout version changes). */
+export class CompareCache {
+  private version = -1;
+  private readonly compares = new Map<string, CompareModel | null>();
+  /** Per-slot "before" estimates and the weaker ring of this loadout (shared by every compare of the version). */
+  readonly before = new Map<EquipSlot, { strike: number; toughness: number }>();
+  weakerRing: EquipSlot | null = null;
+  /** Drop everything when `loadoutVersion` moved on. */
+  sync(loadoutVersion: number): void {
+    if (loadoutVersion !== this.version) {
+      this.version = loadoutVersion;
+      this.compares.clear();
+      this.before.clear();
+      this.weakerRing = null;
+    }
+  }
+  get(key: string): CompareModel | null | undefined { return this.compares.get(key); }
+  set(key: string, v: CompareModel | null): void { this.compares.set(key, v); }
+  get size(): number { return this.compares.size; }
+}
+
+export interface ViewInput {
+  hero: Readonly<HeroDoc>;
+  account: Readonly<AccountDoc>;
+  saveHealth: SaveHealth;
+  isDebug: boolean;
+  /** Changes whenever the equipped items or the level change (and with anything a compare depends on). */
+  loadoutVersion: number;
+  /** Area level of the estimates (the courtyard area of the hero's level outside a run). */
+  areaLevel: number;
+  cache?: CompareCache;
+}
+
+/** Verdict of a compare (SPEC §7.4 markers). */
+export function verdictOf(strike: number, toughness: number, threshold = INTERESTING_GAIN): CompareModel['verdict'] {
+  return compareVerdict(strike, toughness, threshold);
+}
+
+/**
+ * The compare of one bag / recovered item (null for equipped or unknown uids). `cache` (optional) shares the
+ * per-slot "before" estimates and the weaker ring across the compares of one loadout version.
+ */
+export function compareItem(hero: Readonly<HeroDoc>, uid: string, slot: EquipSlot | undefined, areaLevel: number, cache?: CompareCache): CompareModel | null {
+  const loc = locateItem(hero, uid);
+  if (!loc || loc.where === 'equipped') return null;
+  const item = loc.item;
+  const ctx = { level: hero.level, equipped: hero.equipped, areaLevel };
+  const slots = equipSlotsFor(item);
+  let target: EquipSlot | null;
+  if (slot && slots.includes(slot)) target = slot;
+  else if (slots.length > 1 && cache) target = cache.weakerRing ??= compareSlot(item, ctx);
+  else target = compareSlot(item, ctx);
+  if (!target) {
+    return { uid, slot: slot ?? 'weapon', replaces: [], strikeDelta: 0, toughnessDelta: 0, verdict: 'same', unequips: null, blocked: 'Unknown item' };
+  }
+  const plan = planEquip(hero.equipped, item, { heroLevel: hero.level, bagFree: bagFree(hero), fromBag: loc.where === 'bag', slot: target });
+  let before = cache?.before.get(target);
+  if (!before) { before = compareBefore(target, ctx); cache?.before.set(target, before); }
+  const d = compareDeltas(item, target, ctx, before);
+  const unequips = target === 'weapon' && isTwoHandedItem(item) && hero.equipped.offhand ? hero.equipped.offhand : null;
+  return {
+    uid, slot: target,
+    replaces: displacedBy(hero.equipped, item, target),
+    strikeDelta: d.strike, toughnessDelta: d.toughness,
+    verdict: verdictOf(d.strike, d.toughness),
+    unequips,
+    blocked: plan.ok ? null : refusalText(plan),
+  };
+}
+
+/** Build the view (see module doc). */
+export function buildProfileView(input: ViewInput): ProfileView {
+  const { hero, account, areaLevel } = input;
+  const cache = input.cache ?? new CompareCache();
+  cache.sync(input.loadoutVersion);
+  const sheet = heroSheet(hero.level, hero.equipped, areaLevel);
+  const equipped: Partial<Record<EquipSlot, ItemInstance>> = {};
+  for (const s of EQUIP_SLOTS) { const it = hero.equipped[s]; if (it) equipped[s] = it; }
+  const compare = (uid: string, slot?: EquipSlot): CompareModel | null => {
+    const key = `${uid}|${slot ?? ''}`;
+    const hit = cache.get(key);
+    if (hit !== undefined) return hit;
+    const c = compareItem(hero, uid, slot, areaLevel, cache);
+    cache.set(key, c);
+    return c;
+  };
+  const markers = (uid: string): CellMarkers | null => {
+    const loc = locateItem(hero, uid);
+    if (!loc) return null;
+    const it = loc.item;
+    const c = loc.where === 'equipped' ? null : compare(uid);
+    return {
+      compare: c?.verdict === 'upgrade' ? 'upgrade' : c?.verdict === 'mixed' ? 'mixed' : null,
+      unseen: !it.flags.seen,
+      levelUnmet: it.requiredLevel > hero.level,
+      junk: it.flags.junk,
+      favourite: it.flags.favourite,
+    };
+  };
+  const view: ProfileView = {
+    heroId: hero.heroId,
+    hero: {
+      level: hero.level, xp: hero.xp, xpToNext: xpToNextLevel(hero.level),
+      strike: sheet.strike, toughness: sheet.toughness, life: sheet.life, armour: sheet.armour,
+    },
+    equipped: Object.freeze(equipped),
+    bag: Object.freeze(hero.bag.slice()),
+    recovered: Object.freeze(hero.recovered.slice()),
+    wallet: Object.freeze(visibleWallet(account, hero)),
+    glyphs: Object.freeze(visibleGlyphs(account, hero)),
+    stash: null,
+    journal: null,
+    saveHealth: input.saveHealth,
+    loadoutVersion: input.loadoutVersion,
+    isDebug: input.isDebug,
+    compare,
+    markers,
+  };
+  return Object.freeze(view);
+}

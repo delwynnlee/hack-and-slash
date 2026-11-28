@@ -5,7 +5,8 @@
  *    walkable tiles; else the origin. Items are fully rolled at drop time (the beam shows the rarity at once);
  *    Legendary-class items are veiled. Landing 0.35 s later (FX 'land'); nothing is picked up before it lands.
  *  - Filter (ITEM_DESIGN §9): Commons below `commonBelow` and Magics below `magicBelow` item level are hidden (no
- *    beam, no label, not gathered, not walked over, not tappable); a max-socket Common is never hidden
+ *    beam, no label, no 'drop' / 'land' FX, not gathered, not walked over, not tappable, not collected at run end;
+ *    GameEvent `itemDropped` still fires for telemetry); a max-socket Common is never hidden
  *    (a base whose maximum is 0 has no "max-socket" Commons).
  *  - Cap: ≤ 24 live items per chamber world; beyond it the oldest Common becomes a fixed 2 Grave Ash through
  *    `sink.addCurrency('ash', 2)` with FX `currency/convert` (no RNG: the sim has no Forge stream).
@@ -86,7 +87,8 @@ export function spawnDrops(st: LootState, drops: readonly Drop[], origin: Vec2, 
       st.view.ground.push(g);
       st.droppedAt.set(g.gid, w.time);
       placed.push(g);
-      w.emitFx({ type: 'loot', phase: 'drop', gid: g.gid, uid: g.item.uid, rarity: g.item.rarity, veiled: g.item.veiled, pos: { x: pos.x, y: pos.y } });
+      // A filtered item has no beam, no label and no drop feedback (SPEC §4.11): no FX; the event still counts it.
+      if (!g.hidden) w.emitFx({ type: 'loot', phase: 'drop', gid: g.gid, uid: g.item.uid, rarity: g.item.rarity, veiled: g.item.veiled, pos: { x: pos.x, y: pos.y } });
       w.events.emit('itemDropped', { gid: g.gid, uid: g.item.uid, rarity: g.item.rarity, pos: { x: pos.x, y: pos.y } });
     } else if (d.kind === 'currency') {
       if (d.id === 'ash') ss.ash += d.amount; else if (d.id === 'embers') ss.embers += d.amount; else ss.tears += d.amount;

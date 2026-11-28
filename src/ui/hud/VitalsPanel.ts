@@ -1,6 +1,10 @@
 /**
  * Top-left HUD cluster: level seal, tier name, life bar (crimson fill, lagging damage trail, barrier
  * overlay, numbers), Rage bar (dark ember, glows when full) and the player's own status icons.
+ *
+ * M2 (SPEC §7.3): a profile hero (PlayerState.heroId set) shows "Revenant" instead of the tier and a 3 pt XP bar
+ * beneath the bars (xp / xpToNext); the level seal pulses for LEVEL_PULSE_SEC on level-up (`pulseLevel`).
+ * The lab (no heroId / xp) is unchanged.
  */
 import type { Entity } from '../../sim/types';
 import { tierInfo } from '../tiers';
@@ -9,6 +13,8 @@ import { ClassSlot, IntSlot, ScaleSlot, TextSlot } from './slots';
 import { StatusRow } from './StatusRow';
 
 const LOW_LIFE = 0.3;
+/** Seconds the level seal pulses after a level-up. */
+export const LEVEL_PULSE_SEC = 1.6;
 
 export class VitalsPanel {
   readonly el: HTMLElement;
@@ -30,6 +36,10 @@ export class VitalsPanel {
   private readonly shielded: ClassSlot;
   private readonly hasRage: ClassSlot;
   private readonly statuses: StatusRow;
+  private readonly xpFill: ScaleSlot;
+  private readonly hasXp: ClassSlot;
+  private readonly pulsing: ClassSlot;
+  private pulseLeft = 0;
   private primed = false;
 
   constructor(doc: Document) {
@@ -42,7 +52,8 @@ export class VitalsPanel {
   <i class="hc-bar__trail"></i><i class="hc-bar__fill"></i><i class="hc-bar__barrier"></i><i class="hc-bar__gloss"></i>
   <span class="hc-bar__text"><span class="hc-life-now"></span><span class="hc-bar__sep">/</span><span class="hc-life-max"></span></span>
 </div>
-<div class="hc-bar hc-bar--rage" role="img" aria-label="Rage"><i class="hc-bar__fill"></i><i class="hc-bar__gloss"></i></div>`;
+<div class="hc-bar hc-bar--rage" role="img" aria-label="Rage"><i class="hc-bar__fill"></i><i class="hc-bar__gloss"></i></div>
+<div class="hc-bar hc-bar--xp" role="img" aria-label="Experience"><i class="hc-bar__fill"></i></div>`;
     this.el = el;
     const q = <T extends HTMLElement>(sel: string): T => el.querySelector(sel) as T;
     this.lifeFill = new ScaleSlot(q('.hc-bar--life .hc-bar__fill'));
@@ -57,6 +68,9 @@ export class VitalsPanel {
     this.low = new ClassSlot(el, 'is-low');
     this.shielded = new ClassSlot(q('.hc-bar--life'), 'is-shielded');
     this.hasRage = new ClassSlot(el, 'has-rage');
+    this.xpFill = new ScaleSlot(q('.hc-bar--xp .hc-bar__fill'));
+    this.hasXp = new ClassSlot(el, 'has-xp');
+    this.pulsing = new ClassSlot(q('.hc-seal'), 'is-pulse');
     this.statuses = new StatusRow(doc, 5, 'hc-statuses--player');
     el.appendChild(this.statuses.el);
   }
@@ -94,13 +108,29 @@ export class VitalsPanel {
     const p = player.player;
     if (p) {
       this.level.set(p.level);
-      this.tier.set(tierInfo(p.powerTier).name);
+      this.tier.set(p.heroId ? 'Revenant' : tierInfo(p.powerTier).name);
+      const xp = p.xp, next = p.xpToNext;
+      const hero = xp !== undefined && next !== undefined;
+      this.hasXp.set(hero);
+      if (hero) this.xpFill.set(next > 0 ? Math.max(0, Math.min(1, xp / next)) : 1);
+    }
+    if (this.pulseLeft > 0) {
+      this.pulseLeft -= dt;
+      this.pulsing.set(this.pulseLeft > 0);
     }
     this.statuses.update(player.statuses);
+  }
+
+  /** Level-up: pulse the seal (SPEC §7.3). */
+  pulseLevel(): void {
+    this.pulseLeft = LEVEL_PULSE_SEC;
+    this.pulsing.set(true);
   }
 
   /** Forget the trail (new run / new player entity). */
   reset(): void {
     this.primed = false;
+    this.pulseLeft = 0;
+    this.pulsing.set(false);
   }
 }

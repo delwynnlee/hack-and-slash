@@ -72,3 +72,10 @@ export const PAD_ACTIVITY_THRESHOLD = 0.5;
 // ── Presentation ──
 /** Minimum interval between continuous (sweep / fill) DOM writes of the controls, in ms. */
 export const CONTROLS_THROTTLE_MS = 33;
+
+/**
+ * M2 tap-through (SPEC §4.10): outside an encounter, a joystick touch that lifts within TAP_THROUGH_MS having
+ * moved < TAP_THROUGH_MAX_PT is re-emitted as a select tap for loot hit-testing only (never targeting).
+ */
+export const TAP_THROUGH_MS = 200;
+export const TAP_THROUGH_MAX_PT = 8;

@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/rng';
 import { LEGENDARY_ANCHOR_WINDOW_SEC, RARE_ANCHOR_WINDOW_SEC, USEFUL_FAMILIES } from '../src/content/loot/rules';
+import { isInterestingRare } from '../src/sim/items/interesting';
 import { legendaryAnchorDue, pickAnchorLegendary } from '../src/sim/loot/anchors';
 import { pityMultiplier } from '../src/sim/loot/cascade';
 import { emptyRollReport, rollDrops } from '../src/sim/loot/drops';
@@ -173,8 +174,11 @@ describe('first-interesting-Rare anchor', () => {
     expect(it0.affixes).toHaveLength(4);
     expect(report.anchorRare).toBe(1);
     expect(l.anchorFired.rare).toBe(true);
-    // C's estimator is still the W0 stub (no gain, never interesting): the fallback is reported, not hidden.
-    expect(report.anchorFallbacks).toBe(1);
+    // A fallback is reported exactly when no construction passed C's isInterestingRare (the W0 stub never passes;
+    // the real estimator should pass on attempt k ≤ 7), never hidden.
+    const c2 = ctx({ floor: 2, playSec: 900, areaLevel: 3 });
+    const passed = isInterestingRare(it0, { level: c2.heroLevel, equipped: c2.equipped ?? {}, areaLevel: c2.areaLevel });
+    expect(report.anchorFallbacks).toBe(passed ? 0 : 1);
     const more: Drop[] = [];
     for (let k = 0; k < 20; k++) rollDrops(ref('elite'), ctx({ floor: 3, playSec: 2000, areaLevel: 3 }), l, more, { report });
     expect(report.anchorRare).toBe(1);

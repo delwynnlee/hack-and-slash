@@ -102,17 +102,28 @@ export interface FramingZones {
   leftHanded: boolean;
 }
 
-/** Zones of a computed touch layout: every button plus the resting joystick with its knob at full travel. */
-export function framingZonesFromLayout(l: ControlLayout, hudBottom = HUD_BAND_BOTTOM): FramingZones {
+/**
+ * Zones of a computed touch layout: every button plus the resting joystick with its knob at full travel.
+ * `withBag` (M2, SPEC §2.4 / §7.3): add the bag control, merged with pause into one hull (it sits beside pause).
+ * `ControlLayout.bag` is always computed, so callers pass true only while the bag is SHOWN (Renderer.setBagShown);
+ * the lab never shows it, so its zones (and framing) are exactly M1's.
+ */
+export function framingZonesFromLayout(l: ControlLayout, hudBottom = HUD_BAND_BOTTOM, withBag = false): FramingZones {
   const circles: FramingCircle[] = [l.attack, ...l.abilities, l.dodge, l.potion].map((c) => ({ x: c.x, y: c.y, r: c.r + CONTROL_PAD, group: 'cluster' }));
   circles.push({ x: l.pause.x, y: l.pause.y, r: l.pause.r + CONTROL_PAD, group: 'pause' });
   circles.push({ x: l.joystick.ghostX, y: l.joystick.ghostY, r: l.joystick.radius + l.joystick.knobRadius + CONTROL_PAD, group: 'joystick' });
+  if (withBag) circles.push({ x: l.bag.x, y: l.bag.y, r: l.bag.r + CONTROL_PAD, group: 'pause' });
   return { width: l.width, height: l.height, hudBottom, circles, leftHanded: l.leftHanded };
 }
 
-/** Zones for a viewport when the real layout is not known: REFERENCE_INSETS, the given scale and hand. */
-export function defaultFramingZones(width: number, height: number, controlScale = 1, leftHanded = false): FramingZones {
-  return framingZonesFromLayout(computeLayout({ width, height, safe: { ...REFERENCE_INSETS }, controlScale, leftHanded }));
+/** The touch layout at REFERENCE_INSETS (previews and tests that have no input layer; render never imports input elsewhere). */
+export function referenceLayout(width: number, height: number, controlScale = 1, leftHanded = false): ControlLayout {
+  return computeLayout({ width, height, safe: { ...REFERENCE_INSETS }, controlScale, leftHanded });
+}
+
+/** Zones for a viewport when the real layout is not known: REFERENCE_INSETS, the given scale and hand (and the bag while shown). */
+export function defaultFramingZones(width: number, height: number, controlScale = 1, leftHanded = false, withBag = false): FramingZones {
+  return framingZonesFromLayout(computeLayout({ width, height, safe: { ...REFERENCE_INSETS }, controlScale, leftHanded }), HUD_BAND_BOTTOM, withBag);
 }
 
 function clampRange(v: number, lo: number, hi: number): number {

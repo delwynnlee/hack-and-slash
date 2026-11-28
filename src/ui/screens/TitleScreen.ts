@@ -3,6 +3,10 @@
  * "Enter the Laboratory" action, Settings / How to Play, the power-tier selector (with personal
  * records per tier) and the build id (git hash + build time, also in Settings and every playtest
  * report). The install hint is mounted here by the UiManager.
+ *
+ * M2 (SPEC §1.1, §7.2): the **Courtyard Spoils** card (`.hc-title__spoils`) above the laboratory button, shown only
+ * while the `courtyard` feature is enabled on this device (SPEC §2.6), with a hero chip (Lv, XP bar, bag n/40) once
+ * a hero exists. The laboratory card (`.hc-title__enter`, `.hc-tier[data-tier]`) is unchanged.
  */
 import type { LabRecords } from '../../persist/records';
 import type { PowerTierId } from '../../sim/types';
@@ -16,6 +20,8 @@ import '../styles/title.css';
 
 export interface TitleActions {
   enter(tier: PowerTierId): void;
+  /** M2: Courtyard Spoils. */
+  courtyard?(): void;
   settings(): void;
   howTo(): void;
   tierChanged(tier: PowerTierId): void;
@@ -23,11 +29,26 @@ export interface TitleActions {
 
 interface TierCard { id: PowerTierId; el: HTMLButtonElement; record: HTMLElement }
 
+/** What the Courtyard Spoils card shows (UiManager builds it from the features and the ProfileView). */
+export interface CourtyardCardState {
+  enabled: boolean;
+  /** null = no hero yet ("A hero rises on your first run"). */
+  hero: { level: number; xp: number; xpToNext: number; bag: number; bagSize: number } | null;
+  /** Settings.lastMode === 'courtyard': the card is the focused primary. */
+  highlight: boolean;
+}
+
 export class TitleScreen extends Screen {
   readonly footer: HTMLElement;
   private readonly enterBtn: HTMLButtonElement;
+  private readonly spoilsBtn: HTMLButtonElement;
+  private readonly chip: HTMLElement;
+  private readonly chipLv: HTMLElement;
+  private readonly chipXp: HTMLElement;
+  private readonly chipBag: HTMLElement;
   private readonly cards: TierCard[] = [];
   private tier: PowerTierId;
+  private courtyard: CourtyardCardState = { enabled: false, hero: null, highlight: false };
 
   constructor(private readonly actions: TitleActions, initialTier: PowerTierId) {
     super('title', 'Hollow Covenant');
@@ -44,7 +65,22 @@ export class TitleScreen extends Screen {
     ]);
 
     this.enterBtn = button('hc-btn hc-btn--primary hc-title__enter', 'Enter the Laboratory', () => this.actions.enter(this.tier));
+    this.chipLv = h('span', { class: 'hc-herochip__lv' });
+    this.chipXp = h('i', { class: 'hc-herochip__fill' });
+    this.chipBag = h('span', { class: 'hc-herochip__bag' });
+    this.chip = h('span', { class: 'hc-herochip' }, [
+      this.chipLv,
+      h('span', { class: 'hc-herochip__xp', 'aria-hidden': 'true' }, [this.chipXp]),
+      this.chipBag,
+    ]);
+    this.spoilsBtn = button('hc-btn hc-btn--primary hc-title__spoils', '', () => this.actions.courtyard?.(), { hidden: true });
+    this.spoilsBtn.replaceChildren(
+      h('span', { class: 'hc-title__spoils-name', text: 'Courtyard Spoils' }),
+      h('span', { class: 'hc-title__spoils-sub', text: 'A short loot run in the courtyard' }),
+      this.chip,
+    );
     const actionsEl = h('div', { class: 'hc-title__actions' }, [
+      this.spoilsBtn,
       this.enterBtn,
       h('div', { class: 'hc-title__row' }, [
         button('hc-btn', 'Settings', () => this.actions.settings()),
@@ -117,13 +153,38 @@ export class TitleScreen extends Screen {
     }
   }
 
+  /** M2: show / hide and fill the Courtyard Spoils card. */
+  setCourtyard(state: CourtyardCardState): void {
+    this.courtyard = state;
+    this.spoilsBtn.hidden = !state.enabled;
+    this.el.classList.toggle('has-spoils', state.enabled);
+    this.spoilsBtn.classList.toggle('is-last', state.enabled && state.highlight);
+    const hero = state.hero;
+    if (!hero) {
+      this.chipLv.textContent = 'A hero rises on your first run';
+      this.chipBag.textContent = '';
+      this.chipXp.style.transform = 'scaleX(0)';
+      this.chip.classList.add('is-new');
+      return;
+    }
+    this.chip.classList.remove('is-new');
+    this.chipLv.textContent = `Revenant · Lv ${hero.level}`;
+    const f = hero.xpToNext > 0 ? Math.max(0, Math.min(1, hero.xp / hero.xpToNext)) : 1;
+    this.chipXp.style.transform = `scaleX(${f.toFixed(3)})`;
+    this.chipBag.textContent = `Bag ${hero.bag}/${hero.bagSize}`;
+  }
+
+  get courtyardShown(): boolean { return this.courtyard.enabled; }
+
   /** Focus the selected tier card (after "Change tier" on the results screen). */
   focusTiers(): void {
     const card = this.cards.find((c) => c.id === this.tier);
     card?.el.focus({ preventScroll: true });
   }
 
-  initialFocus(): HTMLElement | null { return this.enterBtn; }
+  initialFocus(): HTMLElement | null {
+    return this.courtyard.enabled && this.courtyard.highlight ? this.spoilsBtn : this.enterBtn;
+  }
 
   back(): void {
     /* The title is the root screen: Escape does nothing here. */

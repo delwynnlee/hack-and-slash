@@ -33,6 +33,7 @@ export function updateLanding(st: LootState): void {
   for (const g of st.view.ground) {
     if (g.state === 'taken' || st.landed.has(g) || w.time < g.landAt) continue;
     st.landed.add(g);
+    if (g.hidden) continue; // filtered: no landing feedback (SPEC §4.11)
     w.emitFx({ type: 'loot', phase: 'land', gid: g.gid, uid: g.item.uid, rarity: g.item.rarity, veiled: g.item.veiled, pos: { x: g.pos.x, y: g.pos.y } });
   }
   for (const c of st.view.currency) if (!st.landed.has(c) && w.time >= c.landAt) st.landed.add(c);
@@ -61,7 +62,7 @@ export function takeItem(st: LootState, hero: Entity, g: GroundItem, method: Pic
   const pos = { x: g.pos.x, y: g.pos.y };
   if (wasVeiled) {
     st.stats.reveals++;
-    w.emitFx({ type: 'loot', phase: 'reveal', gid: g.gid, uid: item.uid, rarity: item.rarity, veiled: true, pos });
+    w.emitFx({ type: 'loot', phase: 'reveal', gid: g.gid, uid: item.uid, rarity: item.rarity, veiled: true, pos, method });
   }
   if (method === 'gather') w.emitFx({ type: 'loot', phase: 'gather', gid: g.gid, uid: item.uid, rarity: item.rarity, veiled: false, pos });
   w.emitFx({ type: 'loot', phase: 'pickup', gid: g.gid, uid: item.uid, rarity: item.rarity, veiled: false, pos, method });
@@ -95,11 +96,15 @@ export function compact(st: LootState): void {
 
 /** Queue the gather of a cleared room (called from the roomCleared listener's pending list, at step 6a). */
 function queueGather(st: LootState, roomId: number): void {
+  let queued = 0;
   for (const g of st.view.ground) {
     if (g.roomId !== roomId || g.state !== 'ground' || g.hidden || g.item.veiled) continue;
     g.state = 'gathering';
     st.gatherQueue.push(g);
+    queued++;
   }
+  // 'gathering' items lose their label: bump the view so render re-lays labels at once (integration, D request 4).
+  if (queued > 0) st.view.version++;
   st.gatherStep = 0;
 }
 

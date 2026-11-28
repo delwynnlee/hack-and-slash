@@ -73,8 +73,9 @@ export function isOffscreen(p: Pt, width: number, height: number, margin = OFFSC
  * Track and avoid-zones for a viewport. With a control layout, the joystick rest position and every
  * button (hit radius) are avoided; without one (keyboard / gamepad) only the top band applies.
  * `banner`: a banner is showing, so the track's top edge moves below the banner band.
+ * `bag` (M2, SPEC §7.3): the bag control is shown, so it is avoided too (the lab never passes it).
  */
-export function edgeFrame(width: number, height: number, safe: Insets, layout: ControlLayout | null, banner = false): EdgeFrame {
+export function edgeFrame(width: number, height: number, safe: Insets, layout: ControlLayout | null, banner = false, bag = false): EdgeFrame {
   const top = Math.max(safe.top, banner ? height * ARROW_TOP_BAND : ARROW_TOP_HUD) + ARROW_EDGE_PAD;
   const track: Box = {
     x0: safe.left + ARROW_EDGE_PAD,
@@ -86,6 +87,7 @@ export function edgeFrame(width: number, height: number, safe: Insets, layout: C
   if (layout) {
     const c = ARROW_CLEARANCE;
     for (const b of [layout.attack, ...layout.abilities, layout.dodge, layout.potion, layout.pause]) avoid.push({ x: b.x, y: b.y, r: b.hit + c });
+    if (bag) avoid.push({ x: layout.bag.x, y: layout.bag.y, r: layout.bag.hit + c });
     const j = layout.joystick;
     avoid.push({ x: j.ghostX, y: j.ghostY, r: j.radius + j.knobRadius + c });
   }

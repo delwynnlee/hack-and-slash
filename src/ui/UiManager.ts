@@ -18,9 +18,27 @@
  * Input: every menu control is a real <button> / <input>; arrow keys and gamepads move focus
  * spatially, Escape / B go back (MenuNavigator). The first user-activating input anywhere calls
  * onFirstGesture once (FirstGesture; on touch that is the finger lift, see gesture.ts).
+ *
+ * M2 (SPEC §7; stream E). Shell (F) entry points, all additive:
+ *   ui.setFeatures(features)          the FeatureView: the title shows Courtyard Spoils while `courtyard` is enabled
+ *   ui.setItemIcons(provider)         render/icons provider; the UI paints its own canvases from it (IconHub)
+ *   ui.showInventory('bag')           the bag control's press (inside the tap); the shell pauses the sim. The pause
+ *                                     menu's Inventory opens it itself and then calls onOpenInventory. Closing (✕ /
+ *                                     Escape) returns to where it came from, THEN calls onCloseInventory: the shell
+ *                                     resumes only if !ui.isMenuOpen() (closing back into the pause menu keeps it paused)
+ *   ui.setSaveHealth(h)               "Not saved" seals (HUD, inventory) and disabled irreversible actions (§7.13)
+ *   ui.setPlaySecSource(fn)           playSec stamped on C7 decision metrics
+ *   ui.setRunKind('courtyard')        only if the shell starts a courtyard run itself (the title / Again set it)
+ * Title → Courtyard Spoils and results → Again call onEnterCourtyard (menus already hidden); results → Rest and
+ * Title call onQuit; pause → Abandon (armed) calls onAbandonExpedition (the shell ends the run like onQuit); the
+ * results prompt calls onResultsPrompt once per results screen; inventory taps / decisions go to onUiMetric.
  */
 import { buildLabel } from '../app/buildInfo';
-import type { ItemIconProvider, Settings } from '../app/contracts';
+import type { FeatureView, ItemIconProvider, Settings } from '../app/contracts';
+import type { ProfileView, SaveHealth } from '../meta/types';
+import { BAG_SIZE } from '../meta/types';
+import { itemTitle } from '../sim/items/describe';
+import type { ItemInstance } from '../sim/items/types';
 import { DEFAULT_SETTINGS } from '../app/contracts';
 import { soakFromQuery } from '../app/soak';
 import { requestPersistentStorage } from '../persist/persistentStorage';
@@ -34,11 +52,14 @@ import { copyText, flashLabel } from './clipboard';
 import { h } from './dom';
 import { FirstGesture } from './gesture';
 import { Hud } from './Hud';
+import { bagCount, locate } from './items/grid';
+import { IconHub } from './items/icons';
 import { MenuNavigator } from './nav/MenuNavigator';
 import { InstallHint } from './overlays/InstallHint';
 import { RotateOverlay } from './overlays/RotateOverlay';
 import { SoakOverlay } from './overlays/SoakOverlay';
 import { HowToScreen } from './screens/HowToScreen';
+import { InventoryScreen, type InventoryVia } from './screens/InventoryScreen';
 import { PauseScreen } from './screens/PauseScreen';
 import { ReportScreen, type ReportView } from './screens/ReportScreen';
 import { ResultsScreen } from './screens/ResultsScreen';
@@ -90,6 +111,16 @@ export class UiManager {
   private bootDismissed = false;
   /** M2 item icons (SPEC §2.4, §11.1), injected by the app; null until then (cells draw category silhouettes). */
   private icons: ItemIconProvider | null = null;
+  /** Paints every UI icon canvas from the provider in frame slices (never inside an open). */
+  readonly iconHub: IconHub;
+  private readonly inventory: InventoryScreen;
+  /** What the running (or last) run is: decides the pause menu's mode. */
+  private runKind: 'lab' | 'courtyard' = 'lab';
+  /** Where the inventory returns to on close. */
+  private inventoryFrom: 'pause' | 'game' | 'other' = 'game';
+  private inventoryReturn: Screen | null = null;
+  private features: FeatureView | null = null;
+  private playSecSource: (() => number) | null = null;
 
   private readonly onPointerDown = (): void => {
     this.keyboardMode = false;
@@ -105,12 +136,15 @@ export class UiManager {
     this.value = sanitizeSettings(settings);
     this.hud = new Hud(hudRoot, this.value);
     this.hud.setVisible(false);
+    this.iconHub = new IconHub(this.win);
+    this.hud.setToastLookup((uid) => this.toastInfo(uid));
 
     this.title = new TitleScreen({
       enter: (tier) => this.start(tier),
       settings: () => this.openSettings('title'),
       howTo: () => this.openHowTo('title'),
       tierChanged: (tier) => this.change({ lastTier: tier }, true),
+      courtyard: () => this.enterCourtyard(),
     }, this.value.lastTier);
     this.pause = new PauseScreen({
       resume: () => this.resume(),
@@ -120,15 +154,23 @@ export class UiManager {
       quit: () => this.quit(),
       spawn: (id, elite) => this.callbacks.onSpawn(id, elite),
       copyReport: (btn) => this.copyReport(btn, 'pause'),
+      inventory: () => this.openInventoryFromPause(),
+      abandon: () => this.abandon(),
     });
     this.devTests = new DeviceTestsPanel({
       startSoak: (minutes) => this.callbacks.onStartSoak?.(minutes),
       viewReport: (entry, failed) => this.viewStoredReport(entry, failed),
+      bakeProbe: () => this.callbacks.onBakeProbe(),
+      previewFeatures: () => this.callbacks.getPreviewFeatures(),
+      setPreviewFeature: (id, on) => { this.callbacks.setPreviewFeature(id, on); this.refreshTitle(); },
+      storageUsage: () => this.callbacks.getStorageUsage(),
+      deleteOldReports: (keep) => this.callbacks.deleteOldReports(keep),
     }, this.win);
     this.settingsScreen = new SettingsScreen({
       change: (patch, commit) => this.change(patch, commit),
       restoreDefaults: () => this.restoreDefaults(),
       back: () => this.open(this.screens[this.returnFromSettings] ?? this.title),
+      heroLevel: () => this.profileView()?.hero.level ?? null,
     }, this.value, [{
       label: 'Device tests',
       el: this.devTests.el,
@@ -144,7 +186,21 @@ export class UiManager {
       },
       title: () => this.leaveRun(),
       copyReport: (btn) => this.copyReport(btn, 'results'),
-    });
+      again: () => this.enterCourtyard(),
+      rest: () => this.leaveRun(),
+      prompt: (a) => this.callbacks.onResultsPrompt(a),
+      resolveItem: (uid) => this.findItem(uid),
+      leftHanded: () => this.value.leftHanded,
+    }, this.iconHub);
+    this.inventory = new InventoryScreen({
+      view: () => this.profileView(),
+      actions: this.callbacks.inventory,
+      close: () => this.closeInventory(),
+      metric: (ev) => this.callbacks.onUiMetric(ev),
+      playSec: () => this.playSecSource?.() ?? -1,
+      icons: this.iconHub,
+      leftHanded: () => this.value.leftHanded,
+    }, this.win);
     this.report = new ReportScreen({ back: () => this.reportBack() }, this.win);
     this.soak = new SoakOverlay({
       stop: () => this.callbacks.onStopSoak?.(),
@@ -152,6 +208,7 @@ export class UiManager {
     });
     this.screens = {
       title: this.title, pause: this.pause, settings: this.settingsScreen, howto: this.howTo, results: this.results, report: this.report,
+      inventory: this.inventory,
     };
 
     this.installHint = new InstallHint(this.win);
@@ -159,7 +216,7 @@ export class UiManager {
     this.rotate = new RotateOverlay(this.win, (visible) => this.callbacks.onRotateOverlay?.(visible));
 
     this.el = h('div', { class: 'hc-ui' }, [
-      this.soak.el, this.title.el, this.pause.el, this.settingsScreen.el, this.howTo.el, this.results.el, this.report.el, this.rotate.el,
+      this.soak.el, this.title.el, this.pause.el, this.settingsScreen.el, this.howTo.el, this.results.el, this.report.el, this.inventory.el, this.rotate.el,
     ]);
     root.appendChild(this.el);
 
@@ -183,18 +240,65 @@ export class UiManager {
    */
   setItemIcons(provider: ItemIconProvider | null): void {
     this.icons = provider;
+    this.iconHub.setProvider(provider);
   }
 
   get itemIcons(): ItemIconProvider | null { return this.icons; }
 
+  /** M2: the app's FeatureView (title cards follow it; SPEC §2.6). */
+  setFeatures(features: FeatureView | null): void {
+    this.features = features;
+    this.refreshTitle();
+  }
+
+  /** M2: playSec for decision metrics (report v3 C7 log). */
+  setPlaySecSource(fn: (() => number) | null): void {
+    this.playSecSource = fn;
+  }
+
+  /** M2: what the current run is (the title and Again set it; the shell only needs this for its own starts). */
+  setRunKind(kind: 'lab' | 'courtyard'): void {
+    this.runKind = kind;
+  }
+
+  get currentRunKind(): 'lab' | 'courtyard' { return this.runKind; }
+
+  /** M2 (SPEC §7.13): the profile's save health ("Not saved" seals; irreversible actions disabled while failing). */
+  setSaveHealth(h: SaveHealth): void {
+    this.hud.setSaveHealth(h);
+    if (this.current === this.inventory) this.inventory.refresh();
+  }
+
+  /**
+   * M2: open the inventory (the bag control's press, inside the tap). The newest unseen Magic+ item is preselected
+   * when `via` is 'bag'. Returns to the screen that was open (or gameplay) on close; see the module doc.
+   */
+  showInventory(via: InventoryVia = 'bag'): void {
+    const from = this.current;
+    this.inventoryFrom = from === this.pause ? 'pause' : from === null ? 'game' : 'other';
+    this.inventoryReturn = from && from !== this.inventory ? from : null;
+    this.inventory.prepare(via);
+    this.hud.setVisible(false);
+    this.open(this.inventory);
+    this.callbacks.onUiMetric({ kind: 'inventoryOpen', via, at: this.nowMs() });
+  }
+
+  /** M2: the inventory's last open duration in ms (report v3 "first open"). */
+  get inventoryOpenMs(): number { return this.inventory.lastOpenMs; }
+
+  get inventoryOpen(): boolean { return this.current === this.inventory; }
+
   showTitle(): void {
     this.hud.setVisible(false);
     this.soak.hide();
+    this.refreshTitle();
     this.open(this.title);
   }
 
   showPause(): void {
     this.hud.setVisible(true);
+    this.pause.setMode(this.runKind === 'lab' ? 'lab' : 'dungeon');
+    this.pause.el.classList.toggle('is-lh', this.value.leftHanded);
     this.open(this.pause);
   }
 
@@ -263,6 +367,8 @@ export class UiManager {
 
   destroy(): void {
     this.flushSave();
+    this.iconHub.dispose();
+    this.inventory.destroy();
     if (this.notifyRaf) this.win.cancelAnimationFrame(this.notifyRaf);
     this.nav.destroy();
     this.gesture.dispose();
@@ -366,6 +472,9 @@ export class UiManager {
 
   private start(tier: PowerTierId): void {
     if (tier !== this.value.lastTier) this.change({ lastTier: tier }, true);
+    // The title highlight remembers the mode only when there is a choice (the courtyard card is shown).
+    if (this.title.courtyardShown && this.value.lastMode !== 'lab') this.change({ lastMode: 'lab' }, true);
+    this.runKind = 'lab';
     if (!this.persistRequested) {
       this.persistRequested = true;
       void requestPersistentStorage();
@@ -388,6 +497,89 @@ export class UiManager {
 
   private quit(): void {
     this.leaveRun();
+  }
+
+  // ───────── M2 flows ─────────
+
+  /** Title → Courtyard Spoils, results → Again. */
+  private enterCourtyard(): void {
+    if (this.value.lastMode !== 'courtyard') this.change({ lastMode: 'courtyard' }, true);
+    if (!this.persistRequested) {
+      this.persistRequested = true;
+      void requestPersistentStorage();
+    }
+    this.runKind = 'courtyard';
+    this.hud.reset();
+    this.hideMenus();
+    this.callbacks.onEnterCourtyard();
+  }
+
+  /** Pause → Abandon (armed): the shell ends the run; back to the title. */
+  private abandon(): void {
+    this.callbacks.onAbandonExpedition();
+    this.hud.reset();
+    this.showTitle();
+  }
+
+  private openInventoryFromPause(): void {
+    this.showInventory('pause');
+    this.callbacks.onOpenInventory();
+  }
+
+  private closeInventory(): void {
+    if (this.current !== this.inventory) return;
+    if (this.inventoryFrom === 'pause') this.open(this.pause);
+    else if (this.inventoryFrom === 'other' && this.inventoryReturn) this.open(this.inventoryReturn);
+    else this.hideMenus();
+    if (this.current === this.pause || this.current === null) this.hud.setVisible(true);
+    this.inventoryReturn = null;
+    this.callbacks.onCloseInventory();
+  }
+
+  /** Title card state from the features and the profile (no hero: the card invites a first run). */
+  private refreshTitle(): void {
+    const enabled = this.courtyardEnabled();
+    const v = enabled ? this.profileView() : null;
+    this.title.setCourtyard({
+      enabled,
+      hero: v ? { level: v.hero.level, xp: v.hero.xp, xpToNext: v.hero.xpToNext, bag: bagCount(v), bagSize: BAG_SIZE } : null,
+      highlight: this.value.lastMode === 'courtyard',
+    });
+  }
+
+  private courtyardEnabled(): boolean {
+    if (this.features) return this.features.enabled('courtyard');
+    try {
+      return this.callbacks.getPreviewFeatures().some((r) => r.id === 'courtyard' && r.enabled);
+    } catch {
+      return false;
+    }
+  }
+
+  private profileView(): ProfileView | null {
+    try {
+      return this.callbacks.getProfileView();
+    } catch {
+      return null;
+    }
+  }
+
+  private findItem(uid: string): ItemInstance | null {
+    const v = this.profileView();
+    return v ? locate(v, uid)?.item ?? null : null;
+  }
+
+  /** Pickup toast words: the item's title and its compare marker. */
+  private toastInfo(uid: string): { name: string; mark: '' | '▲' | '▲▼' } | null {
+    const v = this.profileView();
+    const loc = v ? locate(v, uid) : null;
+    if (!v || !loc) return null;
+    const m = v.markers(uid);
+    return { name: itemTitle(loc.item), mark: m?.compare === 'upgrade' ? '▲' : m?.compare === 'mixed' ? '▲▼' : '' };
+  }
+
+  private nowMs(): number {
+    return typeof performance !== 'undefined' ? performance.now() : Date.now();
   }
 
   /** Abandon the run (pause Quit, results Title / Change tier) and show the title. */

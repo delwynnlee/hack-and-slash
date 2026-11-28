@@ -3,6 +3,9 @@
  * the Sandbox panel that summons any enemy defined in src/content/enemies.ts (read at runtime, so
  * new definitions appear without UI changes) with an Elite toggle. Restart and Quit need a second
  * press to confirm. Copy puts the running run's report (so far) on the clipboard.
+ *
+ * M2 (SPEC §7.2), mode 'dungeon' (Courtyard Spoils, expeditions): Resume · Inventory · Settings | How to Play ·
+ * Copy playtest report · Abandon (armed). Restart, Quit and the Sandbox are hidden. The lab mode is unchanged.
  */
 import { ENEMIES } from '../../content/enemies';
 import type { EnemyBehaviour } from '../../sim/types';
@@ -21,7 +24,13 @@ export interface PauseActions {
   spawn(defId: string, elite: boolean): void;
   /** Copy the current run's playtest report (called inside the tap; `btn` shows the feedback). */
   copyReport(btn: HTMLButtonElement): void;
+  /** M2 dungeon mode: open the inventory. */
+  inventory?(): void;
+  /** M2 dungeon mode: Abandon (armed). */
+  abandon?(): void;
 }
+
+export type PauseMode = 'lab' | 'dungeon';
 
 const ROLE_NAMES: Readonly<Record<EnemyBehaviour, string>> = {
   swarmer: 'Swarmer',
@@ -45,6 +54,11 @@ export class PauseScreen extends Screen {
   private readonly elite: Switch;
   private enemyKey = '';
   private summoned = 0;
+  private modeValue: PauseMode = 'lab';
+  private readonly labOnly: HTMLElement[] = [];
+  private readonly dungeonOnly: HTMLElement[] = [];
+  private readonly inventoryBtn: HTMLButtonElement;
+  private readonly sandboxEl: HTMLElement;
 
   constructor(private readonly actions: PauseActions) {
     super('pause', 'Paused');
@@ -56,6 +70,11 @@ export class PauseScreen extends Screen {
     const quit = h('button', { type: 'button', class: 'hc-btn' });
     this.armed.push(makeArmed(restart, 'Restart run', 'Confirm restart', () => this.actions.restart()));
     this.armed.push(makeArmed(quit, 'Quit to title', 'Confirm quit', () => this.actions.quit()));
+    this.inventoryBtn = button('hc-btn hc-pause__inventory', 'Inventory', () => this.actions.inventory?.(), { hidden: true });
+    const abandon = h('button', { type: 'button', class: 'hc-btn hc-pause__abandon', hidden: true });
+    this.armed.push(makeArmed(abandon, 'Abandon run', 'Confirm abandon', () => this.actions.abandon?.()));
+    this.labOnly.push(restart, quit);
+    this.dungeonOnly.push(this.inventoryBtn, abandon);
 
     const menu = h('div', { class: 'hc-panel hc-grain hc-pause__menu' }, [
       h('h2', { class: 'hc-h2 hc-pause__title', id: this.titleId, text: 'Paused' }),
@@ -63,12 +82,14 @@ export class PauseScreen extends Screen {
       h('div', { class: 'hc-stack' }, [
         this.resumeBtn,
         restart,
+        this.inventoryBtn,
         h('div', { class: 'hc-pause__row' }, [
           button('hc-btn', 'Settings', () => this.actions.settings()),
           button('hc-btn', 'How to Play', () => this.actions.howTo()),
         ]),
         this.copyBtn,
         quit,
+        abandon,
       ]),
     ]);
 
@@ -93,9 +114,24 @@ export class PauseScreen extends Screen {
       this.log,
     ]);
 
+    this.sandboxEl = sandbox;
     this.el.appendChild(h('div', { class: 'hc-pause' }, [menu, sandbox]));
     this.refreshEnemies();
   }
+
+  /** 'lab' (M1, unchanged) or 'dungeon' (M2: Inventory and Abandon; no Restart, Quit or Sandbox). */
+  setMode(mode: PauseMode): void {
+    if (mode === this.modeValue) return;
+    this.modeValue = mode;
+    const dungeon = mode === 'dungeon';
+    for (const el of this.labOnly) el.hidden = dungeon;
+    for (const el of this.dungeonOnly) el.hidden = !dungeon;
+    this.sandboxEl.hidden = dungeon;
+    this.el.classList.toggle('is-dungeon', dungeon);
+    for (const a of this.armed) a.disarm();
+  }
+
+  get mode(): PauseMode { return this.modeValue; }
 
   /** Rebuild the enemy buttons if the content set changed (definitions are read at runtime). */
   refreshEnemies(): void {

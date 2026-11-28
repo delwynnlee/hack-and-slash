@@ -1,0 +1,409 @@
+/**
+ * Report v3 collector for the M2 modes (SPEC §9; stream F). DOM-free and allocation-light: `observe` and
+ * `handleFx` run every rendered frame of a courtyard run (no allocation in steady state); UI metrics, pickups,
+ * decisions and the prompt arrive when they happen. A RunTelemetry of kind 'courtyard' / 'expedition' owns one
+ * (`RunTelemetry.m2`); the lab and the soak never have one, so their reports are exactly M1's.
+ *
+ * Live values that only exist outside the recorder (the loot runtime's counters, the profile's save
+ * statistics, the renderer's bake statistics, the audio bake) are read through `M2Sources` at report time.
+ *
+ * Definitions (SPEC §9):
+ *  - rooms: in the courtyard one row per encounter (start = the director entering 'fighting', clear = the HUD's
+ *    `roomsCleared` incrementing), with kills, damage taken and flasks (deltas of the hero's run stats) and the
+ *    items dropped during it by rarity;
+ *  - pickups by method: walk / gather / tap (label tap) / tap-through (a joystick tap re-emitted for loot, SPEC
+ *    §4.10) / nearest (keyboard G, gamepad) / run end (the courtyard's automatic gather, §4.8);
+ *  - taps bag→equip: inventory pointer-downs from the bag press (or, for an inventory opened from the pause
+ *    menu, from the first selection) to the Equip that succeeded, the Equip tap included; the bag press itself
+ *    is not counted, so "bag + Equip" with the preselected upgrade is 1 and "bag, select, Equip" is 2;
+ *  - dead taps: inventory pointer-downs inside the thumb column that hit no control (E reports them as
+ *    `target: null`; the read-only far side is never reported);
+ *  - decisions: E's C7 decision metrics (SPEC §9 r2 definition), ≤ 20 lines; navigation ≤ 20 lines.
+ */
+import type { ProfileSaveStats } from '../profile/types';
+import type { BakeProbeResult } from '../contracts';
+import type { DecisionLog, NavigationLog, PromptAnswer, StorageUsage, UiMetric } from '../../ui/types';
+import type { FxEvent, Rarity } from '../../sim/types';
+import type { LootStats } from '../../sim/loot/state';
+
+/** Lines kept per log (SPEC §9). */
+export const MAX_DECISIONS = 20;
+export const MAX_NAVIGATION = 20;
+const MAX_ROOMS = 64;
+
+export type DropTally = Record<'common' | 'magic' | 'rare' | 'legendary', number>;
+
+export interface RoomLog {
+  /** 1-based encounter / room index. */
+  index: number;
+  label: string;
+  result: 'open' | 'cleared' | 'died' | 'abandoned';
+  /** Sim seconds from the encounter start to its clear. */
+  clearSec: number | null;
+  kills: number;
+  damageTaken: number;
+  flasks: number;
+  drops: DropTally;
+}
+
+/** Render statistics the renderer reports (render/Renderer BakeStats, structurally). */
+export interface M2RenderStats {
+  bakes: number; lastMs: number; maxMs: number; recentMs: readonly number[]; residentRtMB: number; lruDrops: number;
+}
+
+/** Live values read at report time. Every member is optional; a missing one prints "n/a". */
+export interface M2Sources {
+  loot?(): Readonly<LootStats> | null;
+  saves?(): ProfileSaveStats | null;
+  storage?(): StorageUsage | null;
+  render?(): M2RenderStats | null;
+  /** Audio bake work so far (ms; null = unknown) and the run prelude's prepareForRun (ms). */
+  audio?(): { bakeMs: number | null; pendingBakes: number; prepareMs: number | null };
+  /** The hero's level and XP now. */
+  hero?(): { level: number; xp: number; xpToNext: number } | null;
+  /** Visible Rare+ items still on the ground. */
+  rarePlusLeft?(): number;
+  /** Seconds of play (`playSec`) now (firsts, decision times). */
+  playSec?(): number;
+  /** The hero's lifetime C2 firsts (HeroDoc.firsts via ProfileService.firsts), read when the report is built. */
+  heroFirsts?(): Readonly<Partial<Record<HeroFirstKey, { sec: number; mode: 'courtyard' | 'ossuary' }>>> | null;
+}
+
+/** Keys of HeroDoc.firsts (SPEC §8.2). */
+export type HeroFirstKey = 'magic' | 'rare' | 'interestingRare' | 'legendary';
+
+export interface M2Report {
+  mode: 'courtyard' | 'expedition';
+  areaLevel: number;
+  heroLevelStart: number;
+  hero: { level: number; xp: number; xpToNext: number } | null;
+  debugDrops: boolean;
+  rooms: RoomLog[];
+  /** Items dropped this run by rarity (FX 'loot' drop). */
+  drops: DropTally;
+  loot: {
+    bySource: { source: string; rolls: number; items: DropTally & { mythic: number }; ash: number; embers: number }[];
+    suppressedDuplicates: number; skippedKeys: number; filtered: number; bagFull: number; converted: number;
+    xp: number; anchorFallbacks: number; debugForced: number;
+  } | null;
+  pickups: {
+    walk: number; gather: number; tap: number; tapThrough: number; nearest: number; runEnd: number; reveals: number;
+    dropToPickupP50: number | null; rarePlusLeft: number | null; currency: { ash: number; embers: number; tears: number };
+  };
+  /** First pickup of each rarity this run (playSec, or sim seconds when playSec is unknown). */
+  firsts: Partial<Record<'magic' | 'rare' | 'legendary', number>>;
+  /** The hero's lifetime firsts (HeroDoc.firsts; null when the source is absent). */
+  heroFirsts: Partial<Record<HeroFirstKey, { sec: number; mode: 'courtyard' | 'ossuary' }>> | null;
+  levelsGained: number;
+  inventory: {
+    opens: number; viaBag: number; viaPause: number; firstOpenMs: number | null; openSec: number; viewed: number; equips: number;
+    tapsToEquip: number[]; tapsP50: number | null; tapsMax: number | null; deadTaps: number; salvaged: number; salvageAsh: number;
+  };
+  decisions: DecisionLog[];
+  droppedDecisions: number;
+  navigation: NavigationLog[];
+  droppedNavigation: number;
+  saves: (ProfileSaveStats & { storageChars: number | null; estimateBytes: number | null; quotaBytes: number | null }) | null;
+  render: (M2RenderStats & { swapMaxMs: number | null; bakeP50: number | null }) | null;
+  audio: { bakeMs: number | null; pendingBakes: number; prepareMs: number | null } | null;
+  prompt: PromptAnswer | null;
+  probe: BakeProbeResult | null;
+}
+
+const zeroTally = (): DropTally => ({ common: 0, magic: 0, rare: 0, legendary: 0 });
+const r1 = (v: number): number => Math.round(v * 10) / 10;
+
+/** Median of a list (null when empty). */
+export function median(xs: readonly number[]): number | null {
+  if (xs.length === 0) return null;
+  const s = xs.slice().sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+function tallyKey(r: Rarity): keyof DropTally {
+  return r === 'magic' ? 'magic' : r === 'rare' ? 'rare' : r === 'common' ? 'common' : 'legendary';
+}
+
+/** The hero's run statistics (PlayerState.stats), structurally. */
+interface StatsLike { kills: number; damageTaken: number; potionsUsed: number }
+/** What observe() reads from a world (World satisfies it). */
+export interface M2World {
+  time: number;
+  director: { phase: string; wave: number; dungeon?: { roomsCleared: number; roomsTotal: number } };
+  player(): { player?: { stats: StatsLike } } | undefined;
+}
+
+export class M2Telemetry {
+  private sources: M2Sources = {};
+  private readonly rooms: RoomLog[] = [];
+  private room: RoomLog | null = null;
+  private roomStartT = 0;
+  private readonly roomBase = { kills: 0, damageTaken: 0, flasks: 0 };
+  private cleared = 0;
+  private lastPhase = '';
+  private readonly drops = zeroTally();
+  private readonly pick = { walk: 0, gather: 0, tap: 0, tapThrough: 0, reveals: 0 };
+  private readonly currency = { ash: 0, embers: 0, tears: 0 };
+  private readonly throughGids = new Set<number>();
+  private readonly firsts: Partial<Record<'magic' | 'rare' | 'legendary', number>> = {};
+  private levels = 0;
+  private time = 0;
+  // inventory
+  private opens = 0;
+  private viaBag = 0;
+  private viaPause = 0;
+  private firstOpenMs: number | null = null;
+  private openAt = -1;
+  private openMs = 0;
+  private viewed = 0;
+  private equips = 0;
+  /** Taps since the bag press (or the first selection), -1 = not counting. */
+  private tapCount = -1;
+  private countFromSelection = false;
+  private pendingEquipTaps = -1;
+  private readonly tapsToEquip: number[] = [];
+  private deadTaps = 0;
+  private salvaged = 0;
+  private salvageAsh = 0;
+  private readonly decisions: DecisionLog[] = [];
+  private droppedDecisions = 0;
+  private readonly navigation: NavigationLog[] = [];
+  private droppedNavigation = 0;
+  private swapMax = -1;
+  private prompt: PromptAnswer | null = null;
+  private probe: BakeProbeResult | null = null;
+
+  constructor(
+    readonly mode: 'courtyard' | 'expedition',
+    readonly areaLevel: number,
+    readonly heroLevelStart: number,
+    readonly debugDrops: boolean,
+    /** Room labels by 1-based index (courtyard: the encounter motifs). */
+    private readonly label: (index: number) => string = (i) => `encounter ${i}`,
+  ) {}
+
+  setSources(s: M2Sources): void { this.sources = s; }
+
+  // ───────────── per frame ─────────────
+
+  /** Per rendered gameplay frame: encounter starts and clears (no allocation except when a room opens). */
+  observe(w: M2World): void {
+    this.time = w.time;
+    const d = w.director;
+    const hud = d.dungeon;
+    const stats = w.player()?.player?.stats;
+    if (hud && hud.roomsCleared > this.cleared) {
+      this.cleared = hud.roomsCleared;
+      this.closeRoom(stats, 'cleared');
+    }
+    if (d.phase === 'fighting' && this.lastPhase !== 'fighting' && !this.room && this.rooms.length < MAX_ROOMS) {
+      const index = this.rooms.length + 1;
+      this.room = { index, label: this.label(index), result: 'open', clearSec: null, kills: 0, damageTaken: 0, flasks: 0, drops: zeroTally() };
+      this.rooms.push(this.room);
+      this.roomStartT = w.time;
+      this.roomBase.kills = stats?.kills ?? 0;
+      this.roomBase.damageTaken = stats?.damageTaken ?? 0;
+      this.roomBase.flasks = stats?.potionsUsed ?? 0;
+    }
+    if (d.phase === 'defeat' && this.room) this.closeRoom(stats, 'died');
+    this.lastPhase = d.phase;
+  }
+
+  /** The run ended or was abandoned: an open room is closed. */
+  finish(w: M2World): void {
+    if (this.room) this.closeRoom(w.player()?.player?.stats, w.director.phase === 'defeat' ? 'died' : 'abandoned');
+  }
+
+  private closeRoom(stats: StatsLike | undefined, result: RoomLog['result']): void {
+    const r = this.room;
+    if (!r) return;
+    r.result = result;
+    if (result === 'cleared') r.clearSec = r1(Math.max(0, this.time - this.roomStartT));
+    r.kills = (stats?.kills ?? 0) - this.roomBase.kills;
+    r.damageTaken = Math.round((stats?.damageTaken ?? 0) - this.roomBase.damageTaken);
+    r.flasks = (stats?.potionsUsed ?? 0) - this.roomBase.flasks;
+    this.room = null;
+  }
+
+  /** FX of one frame: drops by rarity, pickups by method, reveals, currency, level-ups. */
+  handleFx(events: readonly FxEvent[], playerId: number): void {
+    for (let i = 0; i < events.length; i++) {
+      const e = events[i];
+      if (e.type === 'loot') {
+        if (e.phase === 'drop') {
+          const k = tallyKey(e.rarity);
+          this.drops[k]++;
+          if (this.room) this.room.drops[k]++;
+        } else if (e.phase === 'pickup') {
+          const m = e.method ?? 'walk';
+          if (this.throughGids.delete(e.gid)) this.pick.tapThrough++;
+          else if (m === 'tap') this.pick.tap++;
+          else if (m === 'gather') this.pick.gather++;
+          else this.pick.walk++;
+          this.noteFirst(e.rarity);
+        } else if (e.phase === 'gather') {
+          // 'gather' = an item flies to the bag (the pickup itself is counted by its 'pickup' event).
+        } else if (e.phase === 'reveal') this.pick.reveals++;
+      } else if (e.type === 'currency' && e.phase === 'pickup') {
+        this.currency[e.id] += e.amount;
+      } else if (e.type === 'level' && e.entityId === playerId) {
+        this.levels++;
+      }
+    }
+  }
+
+  private noteFirst(r: Rarity): void {
+    const k = r === 'magic' ? 'magic' : r === 'rare' ? 'rare' : r === 'legendary' || r === 'mythic' || r === 'set' ? 'legendary' : null;
+    if (!k || this.firsts[k] !== undefined) return;
+    const sec = this.sources.playSec?.() ?? this.time;
+    this.firsts[k] = r1(sec);
+  }
+
+  /** The input layer committed a loot tap (`how` 'through' = a tap-through, matched to its pickup by gid). */
+  lootTap(how: 'label' | 'through' | 'mouse', gid: number): void {
+    if (how === 'through') this.throughGids.add(gid);
+  }
+
+  noteSwap(ms: number): void {
+    if (Number.isFinite(ms) && ms >= 0) this.swapMax = Math.max(this.swapMax, ms);
+  }
+
+  // ───────────── UI metrics (SPEC §9) ─────────────
+
+  uiMetric(ev: UiMetric): void {
+    switch (ev.kind) {
+      case 'inventoryOpen':
+        this.opens++;
+        if (ev.via === 'bag') this.viaBag++;
+        else if (ev.via === 'pause') this.viaPause++;
+        this.openAt = ev.at;
+        this.tapCount = ev.via === 'bag' ? 0 : -1;
+        this.countFromSelection = ev.via !== 'bag';
+        this.pendingEquipTaps = -1;
+        break;
+      case 'tap': {
+        if (ev.screen !== 'inventory') break;
+        if (ev.target === null) {
+          this.deadTaps++;
+          if (this.tapCount >= 0) this.tapCount++;
+          break;
+        }
+        const target = ev.target.replace(/:disabled$/, '');
+        if (target === 'cell') {
+          this.viewed++;
+          if (this.tapCount < 0 && this.countFromSelection) this.tapCount = 0;
+        }
+        if (this.tapCount >= 0) this.tapCount++;
+        if ((target === 'equip' || target === 'ring1' || target === 'ring2') && !ev.target.endsWith(':disabled')) this.pendingEquipTaps = this.tapCount;
+        break;
+      }
+      case 'decision':
+        if (this.decisions.length < MAX_DECISIONS) this.decisions.push({ ...ev.decision });
+        else this.droppedDecisions++;
+        break;
+      case 'navigation':
+        if (this.navigation.length < MAX_NAVIGATION) this.navigation.push({ ...ev.choice });
+        else this.droppedNavigation++;
+        break;
+    }
+  }
+
+  /** The inventory's first open took `ms` (E's InventoryScreen.lastOpenMs; only the first one is kept). */
+  inventoryOpened(ms: number): void {
+    if (this.firstOpenMs === null && Number.isFinite(ms) && ms >= 0) this.firstOpenMs = r1(ms);
+  }
+
+  /** The inventory closed at `at` (performance.now ms): its open time counts. */
+  inventoryClosed(at: number): void {
+    if (this.openAt >= 0 && at >= this.openAt) this.openMs += at - this.openAt;
+    this.openAt = -1;
+    this.tapCount = -1;
+  }
+
+  /** An equip succeeded (the shell's wrapped InventoryActions.equip). */
+  equipped(): void {
+    this.equips++;
+    if (this.pendingEquipTaps > 0) this.tapsToEquip.push(this.pendingEquipTaps);
+    this.pendingEquipTaps = -1;
+    // The next equip of the same visit counts from its own selection.
+    this.tapCount = -1;
+    this.countFromSelection = true;
+  }
+
+  /** A salvage succeeded: `items` salvaged for `ash` Grave Ash. */
+  salvagedItems(items: number, ash: number): void {
+    this.salvaged += Math.max(0, items);
+    this.salvageAsh += Math.max(0, ash);
+  }
+
+  setPrompt(a: PromptAnswer): void { this.prompt = { ...a }; }
+  setProbe(p: BakeProbeResult | null): void { this.probe = p; }
+
+  // ───────────── report ─────────────
+
+  report(): M2Report {
+    const s = this.sources;
+    const ls = s.loot?.() ?? null;
+    const taps = this.tapsToEquip.slice();
+    const saves = s.saves?.() ?? null;
+    const storage = s.storage?.() ?? null;
+    const render = s.render?.() ?? null;
+    const audio = s.audio?.() ?? null;
+    let loot: M2Report['loot'] = null;
+    if (ls) {
+      loot = {
+        bySource: Object.entries(ls.bySource).map(([source, b]) => ({
+          source, rolls: b.sources,
+          items: { common: b.items.common, magic: b.items.magic, rare: b.items.rare, legendary: b.items.legendary + b.items.set, mythic: b.items.mythic },
+          ash: b.ash, embers: b.embers,
+        })),
+        suppressedDuplicates: ls.suppressedDuplicates, skippedKeys: ls.skippedKeys, filtered: ls.filtered, bagFull: ls.bagFull,
+        converted: ls.converted, xp: Math.round(ls.xp * 10) / 10, anchorFallbacks: ls.roll.anchorFallbacks, debugForced: ls.roll.debugForced,
+      };
+    }
+    const d2p = ls ? median(ls.dropToPickupSec) : null;
+    return {
+      mode: this.mode,
+      areaLevel: this.areaLevel,
+      heroLevelStart: this.heroLevelStart,
+      hero: s.hero?.() ?? null,
+      debugDrops: this.debugDrops,
+      rooms: this.rooms.map((r) => ({ ...r, drops: { ...r.drops } })),
+      drops: { ...this.drops },
+      loot,
+      pickups: {
+        // The loot runtime's counters are authoritative; FX counts are the fallback. Tap-throughs are the taps
+        // whose gid the input layer reported as a joystick tap-through.
+        walk: ls ? ls.pickups.walk : this.pick.walk,
+        gather: ls ? ls.pickups.gather : this.pick.gather,
+        tap: Math.max(0, (ls ? ls.pickups.tap : this.pick.tap + this.pick.tapThrough) - this.pick.tapThrough),
+        tapThrough: this.pick.tapThrough,
+        nearest: ls ? ls.pickups.nearest : 0,
+        reveals: ls ? ls.reveals : this.pick.reveals,
+        runEnd: ls ? ls.pickups.runEnd : 0,
+        dropToPickupP50: d2p === null ? null : r1(d2p),
+        rarePlusLeft: s.rarePlusLeft ? s.rarePlusLeft() : null,
+        currency: { ...this.currency },
+      },
+      firsts: { ...this.firsts },
+      heroFirsts: s.heroFirsts ? { ...(s.heroFirsts() ?? {}) } : null,
+      levelsGained: this.levels,
+      inventory: {
+        opens: this.opens, viaBag: this.viaBag, viaPause: this.viaPause, firstOpenMs: this.firstOpenMs,
+        openSec: r1(this.openMs / 1000), viewed: this.viewed, equips: this.equips,
+        tapsToEquip: taps, tapsP50: median(taps), tapsMax: taps.length ? Math.max(...taps) : null, deadTaps: this.deadTaps,
+        salvaged: this.salvaged, salvageAsh: this.salvageAsh,
+      },
+      decisions: this.decisions.map((x) => ({ ...x })),
+      droppedDecisions: this.droppedDecisions,
+      navigation: this.navigation.map((x) => ({ ...x })),
+      droppedNavigation: this.droppedNavigation,
+      saves: saves ? { ...saves, storageChars: storage ? storage.totalChars : null, estimateBytes: storage ? storage.estimateBytes : null, quotaBytes: storage ? storage.quotaBytes : null } : null,
+      render: render ? { ...render, recentMs: render.recentMs.slice(), swapMaxMs: this.swapMax >= 0 ? r1(this.swapMax) : null, bakeP50: median(render.recentMs) } : null,
+      audio,
+      prompt: this.prompt ? { ...this.prompt } : null,
+      probe: this.probe,
+    };
+  }
+}

@@ -75,8 +75,8 @@ describe('sim/stats: the 24 M2 stat ids (SPEC §2.3)', () => {
 });
 
 describe('FEATURES values (lead-owned, M2_PLAN §2.2, SPEC §2.6)', () => {
-  it('contract tag: courtyard preview (on at the Inc 1 integration), manifestIcons on (Q1 = yes), the rest off', () => {
-    expect(FEATURES.courtyard).toBe('preview');
+  it('Inc 1 integration: courtyard on (after the spoils smoke pass, ruling r2.1), manifestIcons on (Q1 = yes), the rest off', () => {
+    expect(FEATURES.courtyard).toBe('on');
     expect(FEATURES.manifestIcons).toBe('on');
     for (const id of FEATURE_IDS) if (id !== 'courtyard' && id !== 'manifestIcons') expect(FEATURES[id], id).toBe('off');
   });

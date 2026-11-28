@@ -53,6 +53,20 @@ export class InputManager {
    * camera keeps the Revenant clear of these zones and the HUD's edge arrows avoid them.
    */
   onLayout: ((layout: ControlLayout) => void) | null = null;
+  /**
+   * M2 (SPEC §7.3, §7.4): open the inventory — the bag control's tap (on release), keyboard I or gamepad Back.
+   * Only while the bag control is shown (ControlsView.bag non-null); never in the lab.
+   */
+  onBag: (() => void) | null = null;
+  /**
+   * M2 (SPEC §4.10): screen-space loot hit-test (the shell wires `Renderer.hitLoot`). Called inside the
+   * touch-down of a select touch, so a veiled hit's 'loot' haptic plays inside the gesture.
+   */
+  lootHitTest: ((clientX: number, clientY: number) => { gid: number; veiled: boolean } | null) | null = null;
+  /** M2: tap-through is allowed now (the shell: a loot world outside an encounter). */
+  tapThroughAllowed: (() => boolean) | null = null;
+  /** M2: a loot pickup tap was committed (telemetry: pickups by method). */
+  onLootTap: ((how: 'label' | 'through' | 'mouse', gid: number) => void) | null = null;
 
   private readonly win: Window;
   private readonly doc: Document;
@@ -91,7 +105,7 @@ export class InputManager {
     this.schemeValue = initialScheme(this.win);
     this.layer = new TouchLayer(root);
     this.presenter = new ControlsPresenter({
-      attack: this.layer.attack, abilities: this.layer.abilities, dodge: this.layer.dodge, potion: this.layer.potion,
+      attack: this.layer.attack, abilities: this.layer.abilities, dodge: this.layer.dodge, potion: this.layer.potion, bag: this.layer.bag,
     });
     this.touch = new TouchController(this.layer.el, this.layer, this.touchHost, this.requestFrame);
     this.kbm = new KeyboardMouse(this.win, {
@@ -138,6 +152,10 @@ export class InputManager {
 
   /** The device family used last. */
   get scheme(): InputScheme { return this.schemeValue; }
+  /** M2: the bag control is shown (and hit-testable). */
+  get bagShown(): boolean { return this.presenter.bagShown; }
+  /** M2: the bag control's view (badge text, smoke tests). */
+  get bagButton(): { readonly el: HTMLElement; readonly bagBadgeText: string; readonly isShown: boolean } { return this.layer.bag; }
   get enabled(): boolean { return this.enabledFlag; }
   /** The game layer element (for z-ordering by the shell). */
   get element(): HTMLElement { return this.layer.el; }
@@ -242,6 +260,10 @@ export class InputManager {
     this.layer.destroy();
     this.onAimPreview = this.onPause = this.onButton = null;
     this.onLayout = null;
+    this.onBag = null;
+    this.lootHitTest = null;
+    this.tapThroughAllowed = null;
+    this.onLootTap = null;
   }
 
   // ───────────────────────── internals ─────────────────────────
@@ -296,7 +318,9 @@ export class InputManager {
     }
     if (f.dodgePressed) this.acc.pressDodge();
     if (f.potionPressed) this.acc.pressPotion();
+    if (f.pickupPressed) this.acc.pickupNearest();
     if (f.pausePressed) this.onPause?.();
+    else if (f.bagPressed && this.presenter.bagShown) this.onBag?.();
     return true;
   }
 
@@ -359,6 +383,8 @@ export class InputManager {
       case 'dodge': this.acc.pressDodge(); break;
       case 'potion': this.acc.pressPotion(); break;
       case 'pause': this.onPause?.(); break;
+      case 'pickup': this.acc.pickupNearest(); break;
+      case 'inventory': if (this.presenter.bagShown) this.onBag?.(); break;
     }
   };
 
@@ -414,6 +440,12 @@ export class InputManager {
     buttonPressed: (kind) => this.emitButton(kind),
     pauseRequested: () => this.onPause?.(),
     preview: (p) => this.onAimPreview?.(p),
+    // M2 (SPEC §4.10, §7.3)
+    bagEnabled: () => this.presenter.bagShown,
+    bagRequested: () => this.onBag?.(),
+    hitLoot: (x, y) => (this.lootHitTest ? this.lootHitTest(x, y) : null),
+    tapThroughEnabled: () => this.tapThroughAllowed?.() === true,
+    lootTapped: (how, gid) => this.onLootTap?.(how, gid),
   };
 }
 

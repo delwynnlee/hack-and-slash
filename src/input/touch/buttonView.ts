@@ -8,7 +8,7 @@
  */
 import { glyphMarkup } from './glyphs';
 
-export type ButtonVariant = 'attack' | 'ability' | 'dodge' | 'potion' | 'pause';
+export type ButtonVariant = 'attack' | 'ability' | 'dodge' | 'potion' | 'pause' | 'bag';
 
 /** Boolean visual states, each mapped to one `is-*` class. */
 export const ButtonFlag = { Pressed: 1, Unusable: 2, Dim: 4, Empty: 8, Full: 16, Riposte: 32 } as const;
@@ -29,7 +29,7 @@ const PULSE_FRAMES: Keyframe[] = [
 ];
 const PULSE_TIMING: KeyframeAnimationOptions = { duration: 480, easing: 'cubic-bezier(.2,.7,.3,1)' };
 
-const RIM_STROKE: Record<ButtonVariant, string> = { attack: 'rage', dodge: 'gold', potion: 'blood', ability: '', pause: '' };
+const RIM_STROKE: Record<ButtonVariant, string> = { attack: 'rage', dodge: 'gold', potion: 'blood', ability: '', pause: '', bag: '' };
 
 function skeleton(p: string, v: ButtonVariant): string {
   const rim = RIM_STROKE[v]
@@ -52,6 +52,7 @@ function skeleton(p: string, v: ButtonVariant): string {
   ${v === 'ability' ? '<div class="hc-ctl__tint"></div><span class="hc-ctl__label"></span>' : ''}
 </div>
 ${v === 'potion' ? '<span class="hc-ctl__badge"></span>' : ''}
+${v === 'bag' ? '<span class="hc-ctl__badge hc-ctl__badge--bag" hidden></span><span class="hc-ctl__dot" hidden></span>' : ''}
 <div class="hc-ctl__pulse"></div>`;
 }
 
@@ -80,6 +81,11 @@ export class ButtonView {
   private px = Number.NaN;
   private py = Number.NaN;
   private pr = Number.NaN;
+  // M2 bag control state (variant 'bag' only)
+  private readonly dot: HTMLSpanElement | null;
+  private shown = true;
+  private bagText = '';
+  private bagRarity: string | null = null;
 
   constructor(doc: Document, prefix: string, variant: ButtonVariant) {
     this.variant = variant;
@@ -95,8 +101,40 @@ export class ButtonView {
     this.pips = el.querySelector('.hc-pips');
     this.label = el.querySelector('.hc-ctl__label');
     this.badge = el.querySelector('.hc-ctl__badge');
+    this.dot = el.querySelector('.hc-ctl__dot');
     this.pulseEl = el.querySelector('.hc-ctl__pulse') as HTMLDivElement;
   }
+
+  /** Show or hide the control entirely (M2: the bag is hidden in the lab). */
+  setShown(on: boolean): void {
+    if (on === this.shown) return;
+    this.shown = on;
+    this.el.classList.toggle('is-hidden', !on);
+  }
+
+  get isShown(): boolean { return this.shown; }
+
+  /**
+   * M2 bag control (variant 'bag'): badge text ('' hides it: no unseen Magic+ item; '!' = bag full; else the
+   * unseen Magic+ count) and the best unseen rarity's dot (null hides it). Diffed like every setter.
+   */
+  setBagState(text: string, rarity: string | null): void {
+    if (this.badge && text !== this.bagText) {
+      this.bagText = text;
+      this.badge.textContent = text;
+      this.badge.hidden = text === '';
+      this.badge.classList.toggle('is-full', text === '!');
+    }
+    if (this.dot && rarity !== this.bagRarity) {
+      this.bagRarity = rarity;
+      this.dot.hidden = rarity === null;
+      if (rarity) this.dot.dataset.rarity = rarity;
+      else delete this.dot.dataset.rarity;
+    }
+  }
+
+  /** Current bag badge text (tests, smoke). */
+  get bagBadgeText(): string { return this.bagText; }
 
   /** Position the control: centre (x, y) and visual radius r, in layer points. */
   place(x: number, y: number, r: number): void {

@@ -3,10 +3,11 @@
  * Bone-white shapes with gold accents and a near-black outline so they read on the dark iron disks.
  *
  * Glyph ids: grave_cleave (greatsword), ruinous_leap (descending arc + crack), reaping_gale (spiral of
- * blades), earthsplitter (fissure), dodge, potion (flask), pause. Unknown ids get a neutral rune.
+ * blades), earthsplitter (fissure), dodge, potion (flask), pause, bag (M2: a strapped satchel). Unknown ids get a
+ * neutral rune.
  * `p` is the per-instance id prefix of the shared gradients (see defsMarkup).
  */
-export type GlyphId = 'grave_cleave' | 'ruinous_leap' | 'reaping_gale' | 'earthsplitter' | 'dodge' | 'potion' | 'pause';
+export type GlyphId = 'grave_cleave' | 'ruinous_leap' | 'reaping_gale' | 'earthsplitter' | 'dodge' | 'potion' | 'pause' | 'bag';
 
 const OUTLINE = '#0b0a0c';
 
@@ -61,6 +62,14 @@ const pause = (p: string): string => `
 <rect x="-14" y="-18" width="9.5" height="36" rx="2.4" fill="url(#${p}bone)" stroke="${OUTLINE}" stroke-width="1.6"/>
 <rect x="4.5" y="-18" width="9.5" height="36" rx="2.4" fill="url(#${p}bone)" stroke="${OUTLINE}" stroke-width="1.6"/>`;
 
+/** M2 bag control: a leather satchel with a gold buckle (original procedural art, same style as pause). */
+const bag = (p: string): string => `
+<path d="M-9 -17 C-9 -27 9 -27 9 -17" fill="none" stroke="url(#${p}bone)" stroke-width="3.4" stroke-linecap="round"/>
+<path d="M-21 -13 L21 -13 L24 20 C24 25 20 27 16 27 L-16 27 C-20 27 -24 25 -24 20 Z" fill="#5a3f2a" stroke="${OUTLINE}" stroke-width="2" stroke-linejoin="round"/>
+<path d="M-21 -13 L21 -13 L22 0 C10 6 -10 6 -22 0 Z" fill="url(#${p}bone)" stroke="${OUTLINE}" stroke-width="1.6" stroke-linejoin="round"/>
+<rect x="-5" y="-2" width="10" height="10" rx="1.6" fill="url(#${p}gold)" stroke="${OUTLINE}" stroke-width="1.4"/>
+<path d="M-17 13 L17 13" stroke="rgba(20,14,10,0.6)" stroke-width="1.6" stroke-linecap="round"/>`;
+
 const rune = (p: string): string => `
 <path d="M0 -28 L20 0 L0 28 L-20 0 Z" fill="none" stroke="url(#${p}bone)" stroke-width="3" stroke-linejoin="round"/>
 <path d="M0 -16 L0 16 M-8 -4 L8 4" stroke="url(#${p}gold)" stroke-width="2.6" stroke-linecap="round"/>`;
@@ -73,6 +82,7 @@ const GLYPHS: Record<GlyphId, (p: string) => string> = {
   dodge,
   potion,
   pause,
+  bag,
 };
 
 export function isGlyphId(id: string): id is GlyphId {

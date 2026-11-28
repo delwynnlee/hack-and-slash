@@ -10,9 +10,9 @@
  *    malformed values are ignored; storage failures degrade to "no opt-ins" (persist/storage never throws).
  *
  * Inc 1 values (M2_PLAN §2.2, owner decision Q1 = yes on 2026-11-28):
- *  - `courtyard` is 'preview' at the contract tag `m2-inc1-contracts` (SPEC §2.6, M2_PLAN §1.1 #7: nothing
- *    half-built is reachable from the title while the streams merge; devices and the smoke spoils pass opt in
- *    through `hc.preview`). The lead flips it to 'on' in the Inc 1 integration commit, after the spoils smoke pass.
+ *  - `courtyard` was 'preview' at the contract tag `m2-inc1-contracts` (SPEC §2.6, M2_PLAN §1.1 #7: nothing
+ *    half-built is reachable from the title while the streams merge; devices and the smoke spoils pass opted in
+ *    through `hc.preview`). It is 'on' since the Inc 1 integration, after the spoils smoke pass (lead ruling r2.1).
  *  - `manifestIcons` 'on' (the 46 generated tier-I base icons; ProceduralIcons stays the per-key fallback and
  *    rarity frames are CSS). Never enabled in the single-file build (`__SINGLE_FILE__`, `SIDE_FILE_FEATURES`):
  *    dist-single does contain public/, but the shared single HTML must not depend on side files (SPEC §11.1).
@@ -28,7 +28,7 @@ export const FEATURE_IDS: readonly FeatureId[] = ['courtyard', 'ossuary', 'floor
 
 /** Lead-owned values (one line per feature; a bad increment is hidden by editing one line). */
 export const FEATURES: Readonly<Record<FeatureId, FeatureState>> = {
-  courtyard: 'preview', // Inc 1: Courtyard Spoils (title card .hc-title__spoils); 'on' at the Inc 1 integration
+  courtyard: 'on', // Inc 1: Courtyard Spoils (title card .hc-title__spoils); 'on' since the Inc 1 integration
   ossuary: 'off', // Inc 2: Descend into the Ossuary + Chapel
   floorView: 'off', // Inc 2 preview: floor presentation, behind the device gate (SPEC §6.1)
   vigil: 'off', // Inc 3: The Ashen Vigil

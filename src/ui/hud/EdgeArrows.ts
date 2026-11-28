@@ -8,7 +8,7 @@ import { OFFSCREEN_MAX_REMAINING } from './offscreen';
 
 const SVG = '<svg viewBox="-10 -10 20 20" aria-hidden="true"><path d="M-6 -7 L8 0 L-6 7 L-2.5 0 Z"/></svg>';
 
-interface Slot { el: HTMLElement; on: boolean; x: number; y: number; a: number; elite: boolean }
+interface Slot { el: HTMLElement; on: boolean; x: number; y: number; a: number; elite: boolean; rarity: string }
 
 export class EdgeArrows {
   readonly el: HTMLElement;
@@ -24,13 +24,16 @@ export class EdgeArrows {
       a.className = 'hc-edge__arrow';
       a.innerHTML = SVG;
       el.appendChild(a);
-      this.slots.push({ el: a, on: false, x: NaN, y: NaN, a: NaN, elite: false });
+      this.slots.push({ el: a, on: false, x: NaN, y: NaN, a: NaN, elite: false, rarity: '' });
     }
     this.el = el;
   }
 
-  /** Show these arrows (extra slots hide). `isElite(id)` colours elite arrows gold. */
-  update(arrows: readonly EdgeArrow[], isElite: (id: number) => boolean): void {
+  /**
+   * Show these arrows (extra slots hide). `isElite(id)` colours elite arrows gold; `rarityOf(id)` (M2: ground loot
+   * arrows after a clear) colours an arrow in its item's rarity colour.
+   */
+  update(arrows: readonly EdgeArrow[], isElite: (id: number) => boolean, rarityOf?: (id: number) => string | null): void {
     const n = Math.min(arrows.length, this.slots.length);
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i];
@@ -48,6 +51,12 @@ export class EdgeArrows {
       }
       const elite = isElite(a.id);
       if (elite !== s.elite) { s.elite = elite; s.el.classList.toggle('is-elite', elite); }
+      const rarity = rarityOf ? rarityOf(a.id) ?? '' : '';
+      if (rarity !== s.rarity) {
+        s.rarity = rarity;
+        if (rarity) s.el.dataset.r = rarity; else delete s.el.dataset.r;
+        s.el.classList.toggle('is-loot', rarity !== '');
+      }
     }
     this.shown = n;
   }

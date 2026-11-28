@@ -10,6 +10,7 @@
  *   - Sundering Slam and Ruinous Leap landings leave a glowing crack web (ImpactMarks) over the dark
  *     crack decal, plus shock and dust rings;
  *   - additive flashes near the player are capped (Emitters.guard, flashCap.ts);
+ *   - M2 level up (FxEvent 'level'): a gold light column (Pillars), ring, motes and light;
  *   - riposte (FxEvent 'riposte'): 'ready' → gold rim + aura on the Revenant (EntityLayer), a gold ring
  *     and motes, and the sim's "Riposte" info text drawn large and gold (our own only if the sim sent
  *     none); 'spent' → a gold slash accent across the riposte's crit hit(s); 'expired' → the gold
@@ -25,6 +26,7 @@ import type { LightBuffer } from '../lighting/Lighting';
 import type { DamageNumbers, TextKind } from './DamageNumbers';
 import type { Emitters } from './Emitters';
 import type { ImpactMarks } from './ImpactMarks';
+import type { Pillars } from './Pillars';
 import type { SwingTrails } from './SwingTrails';
 
 interface TLight { x: number; y: number; r: number; c: number; a: number; life: number; max: number }
@@ -40,6 +42,8 @@ export const STRUCK_WINDOW = 0.15;
 /** Riposte window length assumed when 'ready' carries no `until`. */
 const RIPOSTE_DEFAULT_SEC = 1.2;
 const RIPOSTE_GOLD = 0xffc83a;
+/** Level-up column / ring colour (seal gold). */
+const LEVEL_GOLD = 0xf0c060;
 const RIPOSTE_TEXT = /^riposte!?$/i;
 
 /** True when a sim 'text' event is the riposte call-out (styled gold instead of plain info). */
@@ -82,7 +86,11 @@ export class FxDirector {
     private readonly entities: EntityLayer,
     private readonly camera: Camera,
     private readonly marks: ImpactMarks | null = null,
+    private readonly pillars: Pillars | null = null,
   ) {}
+
+  /** Settings.reducedFlashes (M2 level-up FX: no bloom flash when set). */
+  reducedFlashes = false;
 
   private light(x: number, y: number, r: number, c: number, a: number, life: number): void {
     if (this.tlights.length >= this.maxLights) this.tlights.shift();
@@ -147,9 +155,27 @@ export class FxDirector {
           break;
         }
         case 'trail': this.entities.setTrail(ev.entityId, ev.style, ev.on); break;
-        default: break; // sfx, haptic, announce are handled by audio / UI.
+        case 'level': this.levelUp(ev, world); break;
+        default: break; // sfx, haptic, announce are handled by audio / UI; loot / currency / interact by LootLayer and InteractableLayer.
       }
     }
+  }
+
+  /**
+   * M2 level up (SPEC §5.3, §7.7: banner and sound elsewhere, full heal in the sim): a gold light column on the
+   * hero, a ground ring, rising motes and a warm light; a bloom flash unless `reducedFlashes`.
+   */
+  private levelUp(ev: Extract<FxEvent, { type: 'level' }>, world: World | null): void {
+    const e = world?.get(ev.entityId);
+    if (!e) return;
+    const v = this.entities.view(e.id);
+    const x = v ? v.wx : e.pos.x, y = v ? v.wy : e.pos.y;
+    this.pillars?.spawn(x, y, 3.4, 20, LEVEL_GOLD, 1.25);
+    this.emit.shockwave(x, y, 2.4, LEVEL_GOLD, 0.65, true, false);
+    this.emit.motes(x, y, 0.2, 28, LEVEL_GOLD, 0.8, 2.4);
+    this.emit.embers(x, y, 0.4, 10, 0.6, 0xffd08a, 2.2);
+    this.light(x, y, 4.2, 0xffd890, 0.95, 1.1);
+    if (!this.reducedFlashes) this.emit.flash(x, y, 1.1, 3, 0xffe2a0, 0.3, 0.7);
   }
 
   /**

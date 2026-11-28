@@ -12,8 +12,17 @@
 import type { SfxId } from '../../../sim/types';
 import { PRIORITY, RATE_LO, sound, type Recipe, type SoundDef } from '../types';
 
-/** The 25 M2 sound ids that still use a stub recipe. */
+/**
+ * The M2 sound ids that still use a stub recipe (Inc 1: the 15 loot / urn / chest / equip / level / salvage ids
+ * have real recipes in recipes/{loot,dungeon,forge}.ts; these 10 arrive with Inc 2–4).
+ */
 export const M2_STUB_IDS = [
+  'door_seal', 'door_open', 'trapdoor_reveal', 'stairs_descend', 'font_drink',
+  'boss_bell', 'boss_phase', 'forge_enhance', 'forge_socket', 'forge_seal',
+] as const satisfies readonly SfxId[];
+
+/** Every M2 sound id (W0's 25, SPEC §2.3), stubbed or real: all are baked after every M1 sound. */
+export const M2_SFX_IDS = [
   'loot_drop_common', 'loot_drop_magic', 'loot_drop_rare', 'loot_drop_legendary', 'loot_drop_mythic',
   'loot_pickup', 'loot_gather', 'loot_reveal', 'currency_pickup', 'ui_bag_full', 'ui_equip',
   'chest_open', 'urn_break', 'door_seal', 'door_open', 'trapdoor_reveal', 'stairs_descend', 'font_drink',

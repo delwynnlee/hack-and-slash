@@ -267,10 +267,9 @@ transition bucket). One rendered frame samples input once; catch-up steps see th
 hidden with a one-line commit to `'preview'` or `'off'`, never a revert, and hidden features keep their saves.
 Preview opt-ins live in localStorage `hc.preview` (a JSON array of ids, not a SaveStore; the key is frozen in
 `tests/fixtures/content-ids.json`) and are toggled in Settings → Device tests → Preview features, so they work in the
-installed Home Screen app. Inc 1: `courtyard` is `'preview'` at the contract tag (nothing half-built is reachable from
-the title while the streams merge; devices and the smoke spoils pass opt in) and becomes `'on'` in the integration
-commit after the spoils smoke pass; `manifestIcons` is `'on'` (owner Q1 = yes) except in the single-file build;
-everything else off.
+installed Home Screen app. Inc 1: `courtyard` was `'preview'` at the contract tag (nothing half-built reachable from
+the title while the streams merged) and is `'on'` since the Inc 1 integration, after the spoils smoke pass (ruling
+r2.1); `manifestIcons` is `'on'` (owner Q1 = yes) except in the single-file build; everything else off.
 
 ### Loot and XP: the sweep (SPEC §4.2; lands in Inc 1, stream A — at W0 step 6a calls a no-op `updateLoot`)
 The loot runtime subscribes `killed` with `w.events.on` (never `registerProc`, whose depth guard ignores proc kills and
@@ -292,9 +291,16 @@ granted on the same two paths, once per source key per run (`ledger.rolledKeys`)
   bit-identical).
 
 ### Saves (docs/M2_SPEC.md §8)
-Status at W0: the Settings additive rule and the frozen M1 slot strings exist; the new stores, write order, frame
-spreading, reconcile and the reports rule below are the **M2 target** (SPEC §8.1–8.4; land in Inc 1, stream C, except
-`hc.run.` in Inc 2 and `hc.stash` in Inc 4).
+Status since the Inc 1 integration: `hc.account` and `hc.hero.<heroId>` (C: `persist/account.ts`, `persist/hero.ts`,
+`app/profile/ProfileService.ts`), the SaveStore write-path cache, frame-spread safe points, reconcile, the quota guard
+and the reports cap are implemented and auto-tested (persist-*, reconcile); `hc.run.` lands in Inc 2 and `hc.stash` in
+Inc 4. Exactly-once currency (`meta/wallet.ts`): world pickups go into the hero's open `CurrencyBatch`
+(`HeroDoc.unbanked`, written with the ledger whose `rolledKeys` produced them); a successful hero write seals the batch;
+the next account write banks every sealed batch (`wallet += amounts`, `AccountDoc.banked[heroId] = seq`) and the hero
+then drops banked batches; reconcile banks any stored batch the stored account has not seen. Without that pair the
+hero-then-account write order would lose or double currency on a crash between the two writes. A NEW hero is written account-first (the account names
+the hero id, then the hero doc), and a load keeps the account's hero id when its document is missing (otherwise the hero
+document would be orphaned). Both `hc.account` and the `hc.hero.` prefix are frozen in `tests/fixtures/content-ids.json`.
 - Stores (all `SaveStore`): `hc.settings` (v1), `hc.records` (v1), `hc.reports` (v1, ≤ 150 K per slot), `hc.account` (v1),
   `hc.hero.<heroId>` (v1), `hc.run.<heroId>` (v1, Inc 2), `hc.stash` (v1, Inc 4). Tester profiles (Inc 4) prefix their four
   docs with `hc.p<n>.`; the Owner profile keeps the unprefixed keys; `hc.settings`, `hc.records`, `hc.reports` are shared.
@@ -320,3 +326,33 @@ projectiles read it live). Every render read of walls goes through `staticSolid(
 (`render/map/staticSolid.ts`), so a context-loss rebake during a sealed fight bakes the same floor; `invalidateRoutes(map)`
 clears the BFS cache on door changes.
 
+
+## Milestone 2 Increment 1 integration (2026-11-28)
+
+What the integration wired or changed beyond the streams' own reports (additive only; no lead-owned contract file —
+`sim/types.ts`, `app/contracts.ts`, `sim/step.ts`, `input/types.ts`, `ui/types.ts`, `ui/screens/Screen.ts` — needed a change):
+- **Opening urn, first 5 runs (SPEC §1.3):** `rollDrops` now builds the urn item with `buildUrnItem`
+  (`sim/loot/drops.ts`): the ordinary floored roll is kept when it already compares as ▲ against the hero's loadout at
+  roll time (C's `compareDeltas`, empty slots against their starter baseline), otherwise up to 12 keyed constructions
+  (`hash32(seed, run, hashString(key), rollIndex, URN_BUILD_SALT + k)`, one useful prefix + one useful suffix on an
+  empty-or-Common slot) are tried, with a margin (best axis ≥ +4 %, worst > −1.5 %) so a level-up before the compare keeps
+  the ▲. The plain floored roll alone compared as ▲ only about a third of the time. `RollReport.urnRebuilt` /
+  `urnFallbacks` count it (optional fields). Tested in `tests/loot-urn-upgrade.test.ts`.
+- **One ▲ rule:** `compareVerdict(strike, toughness)` lives in `sim/items/interesting.ts`; `meta/view.ts verdictOf`
+  delegates to it, and the urn check uses it too.
+- **ProfileService.firsts?()** (optional member, `app/profile/types.ts`): the hero's lifetime C2 firsts
+  (`HeroDoc.firsts`); report v3 prints them as the SPEC §9 line `firsts (play time, mode): …` above the per-run line
+  (`M2Sources.heroFirsts`, `M2Report.heroFirsts`).
+- **ProfileService optional members** (C, recorded here per SPEC §2.9): `attachWorld`, `syncLedger`, `pump`,
+  `onVisible`, `saveStats`, `storageUsage`, `firsts`, and `beginRun(mode, areaLevel?)`. The W0 in-memory stub
+  (`stubProfile.ts`) is deleted; the shell uses `createProfileService` only.
+- **FxEvent `loot` 'reveal'** now carries `method` (the field already existed), so a tap reveal's haptic fires once
+  (in the touch-down) and the frame loop's best-effort pulse skips it.
+- **LootView.version** bumps when a room's items are queued for gather, so the label layout drops them at once.
+- **Template legend (SPEC §6.3):** bones `u`, candles `v` (`sim/dungeon/template.ts PROP_LEGEND`); `a`–`d` stay the spawn
+  groups.
+- **Test heroes** (`tests/helpers/dungeonWorld.ts`, `tests/balance/runner.ts`) wear the starter Rusted Greatsword (the
+  weapon slot is never empty); C's weaponless 9–15 fallback in `heroStatSheet` stays for specs without a weapon.
+- **Frozen ids:** `tests/fixtures/content-ids.json` refreshed (additions only): bases, affixes, named items, loot
+  sources, courtyard motifs and encounters, and the storage keys `hc.account` / `hc.hero.<id>`.
+- **Flag:** `FEATURES.courtyard = 'on'`; the spoils smoke pass no longer opts in through `hc.preview`.

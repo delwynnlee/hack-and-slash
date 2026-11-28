@@ -9,7 +9,8 @@
  *  3. Per item (rollIndex 0, 1 …; stream hash32(seed, run, hashString(key), rollIndex)): debugForce (first item
  *     only), then the Legendary anchor, the Rare anchor and the hard pity, else the cascade (with the pity ramp);
  *     then the source floor (secret / Vigil: Magic; opening urn: Magic for the hero's first 5 runs, for a slot
- *     that is empty or holds a Common; the Vigil bonus: Magic- / Rare-or-better); then `rollItem`.
+ *     that is empty or holds a Common, rebuilt on keyed streams until it compares as ▲ — `buildUrnItem`; the
+ *     Vigil bonus: Magic- / Rare-or-better); then `rollItem`.
  *     Every item roll increments `rollsSinceLegendary`; a Legendary or Mythic resets it (and counts).
  *  4. Currency (stream hash32(seed, run, hashString(key), CURRENCY_STREAM)); the Vigil's Tears on the hero's first
  *     Vigil kill. Glyphs: Inc 4.
@@ -20,11 +21,17 @@ import { Rng, hash32, hashString, hashString64 } from '../../core/rng';
 import { ACTIVE_POOL } from '../../content/items/pools';
 import { ITEM_LEVEL_CAP } from '../../content/items/rules';
 import {
-  DISCOVERY_WEIGHT, EQUIP_SLOTS_OF, ROLLED_KEYS_MAX, VIGIL_BONUS_FLOOR, VIGIL_BONUS_FLOOR_D1, VIGIL_FIRST_KILL_TEARS,
+  DISCOVERY_WEIGHT, EQUIP_SLOTS_OF, ROLLED_KEYS_MAX, URN_BUILD_SALT, URN_UPGRADE_ATTEMPTS, URN_UPGRADE_GAIN,
+  URN_UPGRADE_MAX_LOSS, USEFUL_FAMILIES, VIGIL_BONUS_FLOOR, VIGIL_BONUS_FLOOR_D1, VIGIL_FIRST_KILL_TEARS,
 } from '../../content/loot/rules';
+import { familyWeight } from '../items/affixes';
 import { allNamed } from '../items/catalog';
-import { droppableBases, rollItem } from '../items/roll';
-import type { BaseSlot, EquipSlot, LootPoolId, NamedItemDef, Rarity } from '../items/types';
+import { eligibleFamilies } from '../items/eligibility';
+import { isTwoHandedItem } from '../items/equip';
+import { compareDeltas, compareSlot } from '../items/interesting';
+import { droppableBases, rollBase, rollItem } from '../items/roll';
+import type { RollRequest } from '../items/roll';
+import type { BaseSlot, EquipSlot, ItemInstance, LootPoolId, NamedItemDef, Rarity } from '../items/types';
 import { buildAnchorRare, hardPityDue, legendaryAnchorDue, pickAnchorLegendary, rareAnchorDue } from './anchors';
 import { applyFloor, namedPool, rarityChances, rollRarity } from './cascade';
 import type { CascadeOpts } from './cascade';
@@ -40,10 +47,12 @@ export interface RollReport {
   rolls: number;
   byRarity: Record<Rarity, number>;
   anchorRare: number; anchorLegendary: number; anchorFallbacks: number; pityForced: number; debugForced: number;
+  /** First-runs urn items rebuilt so they compare as ▲ (SPEC §1.3), and rebuilds where no attempt passed. */
+  urnRebuilt?: number; urnFallbacks?: number;
 }
 export const emptyRollReport = (): RollReport => ({
   rolls: 0, byRarity: { common: 0, magic: 0, rare: 0, legendary: 0, set: 0, mythic: 0 },
-  anchorRare: 0, anchorLegendary: 0, anchorFallbacks: 0, pityForced: 0, debugForced: 0,
+  anchorRare: 0, anchorLegendary: 0, anchorFallbacks: 0, pityForced: 0, debugForced: 0, urnRebuilt: 0, urnFallbacks: 0,
 });
 
 export interface RollDropsOpts extends CascadeOpts {
@@ -78,6 +87,52 @@ export function urnSlots(ctx: Pick<LootRollCtx, 'loadout'>, pool: LootPoolId): B
     if (eqs.some(open) && droppableBases(pool, [bs]).length > 0) out.push(bs);
   }
   return out.length > 0 ? out : undefined;
+}
+
+/**
+ * Score of a first-runs urn item against the hero's loadout at roll time (SPEC §1.3, the ProfileView compare
+ * rule: an empty slot against its starter baseline, rings against the weaker ring). `ok` = it would show ▲ with a
+ * margin (content/loot/rules.ts URN_UPGRADE_*). Pure.
+ */
+export function urnUpgradeScore(item: ItemInstance, ctx: Pick<LootRollCtx, 'heroLevel' | 'areaLevel' | 'equipped'>): { ok: boolean; score: number } {
+  const hero = { level: ctx.heroLevel, equipped: ctx.equipped ?? {}, areaLevel: ctx.areaLevel };
+  if (item.requiredLevel > hero.level) return { ok: false, score: -Infinity };
+  const slot = compareSlot(item, hero);
+  if (!slot) return { ok: false, score: -Infinity };
+  if (slot === 'offhand' && hero.equipped.weapon && isTwoHandedItem(hero.equipped.weapon)) return { ok: false, score: -Infinity };
+  const d = compareDeltas(item, slot, hero);
+  const up = Math.max(d.strike, d.toughness), down = Math.min(d.strike, d.toughness);
+  return { ok: up >= URN_UPGRADE_GAIN && down > -URN_UPGRADE_MAX_LOSS, score: up + Math.min(0, down) * 2 };
+}
+
+/**
+ * The first-runs urn item (SPEC §1.3): the ordinary floored roll when it already compares as ▲, else up to
+ * URN_UPGRADE_ATTEMPTS constructions on keyed streams (one useful prefix + one useful suffix on a base of an
+ * empty-or-Common slot); none passing → the best-scoring attempt (`fallback`). Never draws world.rng.
+ */
+export function buildUrnItem(
+  rng: Rng, req: Omit<RollRequest, 'rarity'> & { rarity: Rarity }, ctx: LootRollCtx, ledger: LootLedger, keyHash: number,
+  rollIndex: number, pool: LootPoolId,
+): { item: ItemInstance; rebuilt: boolean; fallback: boolean } {
+  const first = rollItem(rng, req);
+  const s0 = urnUpgradeScore(first, ctx);
+  if (s0.ok) return { item: first, rebuilt: false, fallback: false };
+  let best = first, bestScore = s0.score;
+  for (let k = 1; k <= URN_UPGRADE_ATTEMPTS; k++) {
+    const r = new Rng(hash32(ledger.seed, ledger.run, keyHash, rollIndex, URN_BUILD_SALT + k));
+    const base = rollBase(r, pool, req.slots, ctx.classId);
+    const useful = eligibleFamilies(base, { itemLevel: req.itemLevel, classId: ctx.classId, pool }).filter((f) => USEFUL_FAMILIES.includes(f.id));
+    const picks: string[] = [];
+    for (const kind of ['prefix', 'suffix'] as const) {
+      const c = useful.filter((f) => f.kind === kind);
+      if (c.length > 0) picks.push(r.weighted(c, (f) => familyWeight(f, base.slotCode)).id);
+    }
+    const item = rollItem(r, { ...req, baseId: base.id, affixFamilies: picks });
+    const sc = urnUpgradeScore(item, ctx);
+    if (sc.ok) return { item, rebuilt: true, fallback: false };
+    if (sc.score > bestScore) { best = item; bestScore = sc.score; }
+  }
+  return { item: best, rebuilt: best !== first, fallback: true };
 }
 
 /** The pure roll of one source (see module doc). */
@@ -117,6 +172,7 @@ export function rollDrops(ref: DropRef, ctx: LootRollCtx, ledger: LootLedger, ou
     let named: NamedItemDef | null = null;
     let forcedItem = null as ReturnType<typeof buildAnchorRare> | null;
     let slots: BaseSlot[] | undefined;
+    let urnUpgrade = false;
 
     if (i === 0 && debug) {
       // ?forceDrop: this rarity, gates ignored (named items from the whole catalogue).
@@ -146,14 +202,20 @@ export function rollDrops(ref: DropRef, ctx: LootRollCtx, ledger: LootLedger, ou
         named = pickNamed(rng, namedPool(rarity, ctx.areaLevel, opts), ref, ledger.namedFound);
       }
       const isBonus = bonusFloor !== null && i === count - 1;
-      const urnUpgrade = ref.kind === 'urn' && ctx.firstRuns && !!src.firstRunsFloor;
+      urnUpgrade = ref.kind === 'urn' && ctx.firstRuns && !!src.firstRunsFloor && !named;
       const floor = isBonus ? bonusFloor : urnUpgrade ? src.firstRunsFloor ?? null : src.floor;
       rarity = applyFloor(rarity, floor);
       // The first-runs urn item goes to a slot that is empty or holds a Common, so its compare shows ▲.
       if (urnUpgrade) slots = urnSlots(ctx, pool);
     }
 
-    const item = forcedItem ? forcedItem.item : rollItem(rng, { ...req, rarity, ...(named ? { namedId: named.id } : {}), ...(slots ? { slots } : {}) });
+    let item: ItemInstance;
+    if (forcedItem) item = forcedItem.item;
+    else if (urnUpgrade) {
+      const u = buildUrnItem(rng, { ...req, rarity, ...(slots ? { slots } : {}) }, ctx, ledger, keyHash, i, pool);
+      item = u.item;
+      if (report) { if (u.rebuilt) report.urnRebuilt = (report.urnRebuilt ?? 0) + 1; if (u.fallback) report.urnFallbacks = (report.urnFallbacks ?? 0) + 1; }
+    } else item = rollItem(rng, { ...req, rarity, ...(named ? { namedId: named.id } : {}), ...(slots ? { slots } : {}) });
     if (i === 0 && debug) item.acquired.source = 'debug';
 
     if (item.rarity === 'legendary' || item.rarity === 'mythic') {

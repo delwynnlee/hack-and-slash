@@ -27,11 +27,12 @@ export class TouchScreen {
 
   isDown(id) { return this.active.has(id); }
 
-  send(type, points) {
+  send(type, points, timestamp) {
     const touchPoints = points.map((p) => ({ id: p.id, x: p.x, y: p.y, radiusX: 11, radiusY: 11, force: 1 }));
     this.pending++;
+    const params = timestamp === undefined ? { type, touchPoints } : { type, touchPoints, timestamp };
     this.queue = this.queue
-      .then(() => this.cdp.send('Input.dispatchTouchEvent', { type, touchPoints }))
+      .then(() => this.cdp.send('Input.dispatchTouchEvent', params))
       .catch((err) => { this.errors.push(String(err)); })
       .finally(() => { this.pending--; });
     return this.queue;
@@ -69,6 +70,19 @@ export class TouchScreen {
   tap(id, x, y) {
     this.down(id, x, y);
     return this.up(id);
+  }
+
+  /**
+   * A quick tap whose down and up carry explicit event timestamps `holdMs` apart (CDP `timestamp`), so a
+   * gesture rule on the tap's duration (a 400 ms select tap, a 200 ms tap-through) sees a finger's real
+   * duration rather than the software-rendered page's acknowledgement delay between the two commands.
+   */
+  quickTap(id, x, y, holdMs = 80) {
+    const t0 = Date.now() / 1000;
+    this.active.set(id, { id, x, y });
+    this.send('touchStart', [...this.active.values()], t0);
+    this.active.delete(id);
+    return this.send('touchEnd', [{ id, x, y }], t0 + holdMs / 1000);
   }
 
   /**

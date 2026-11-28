@@ -9,6 +9,7 @@ import { courtyardRoom, startCourtyard } from '../../src/sim/dungeon/director';
 import type { RoomInstance } from '../../src/sim/dungeon/types';
 import { createHero } from '../../src/sim/hero/create';
 import type { HeroSpec } from '../../src/sim/hero/types';
+import { starterWeapon } from '../../src/sim/items/roll';
 import type { Entity, MapData } from '../../src/sim/types';
 import { World } from '../../src/sim/world';
 
@@ -36,7 +37,9 @@ export function makeDungeonWorld(opts: DungeonWorldOptions = {}): DungeonWorld {
   const heroLevel = opts.heroLevel ?? 1;
   let hero: Entity | null = null;
   if (opts.hero !== false) {
-    const spec: HeroSpec = { heroId: 'hero-test', level: heroLevel, xp: 0, equipped: {}, carry: null, ...opts.heroSpec };
+    // The weapon slot is never empty (SPEC §3.2): the default hero wears the starter Rusted Greatsword (integration,
+    // A request 1 / C request 6). Pass `heroSpec.equipped` to override.
+    const spec: HeroSpec = { heroId: 'hero-test', level: heroLevel, xp: 0, equipped: { weapon: starterWeapon('hero-test:w0') }, carry: null, ...opts.heroSpec };
     hero = createHero(w, { x: map.playerSpawn.x, y: map.playerSpawn.y }, spec);
   }
   startCourtyard(w, { runSeed: opts.seed ?? 1, run: opts.run ?? 1, heroLevel, areaLevel: opts.areaLevel ?? 2 });

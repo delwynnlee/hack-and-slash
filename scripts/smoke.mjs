@@ -6,7 +6,7 @@
  *   npm run smoke -- --build          rebuild dist/ first
  *   npm run smoke -- --url <base>     test an already running server instead (e.g. the dev server)
  *   npm run smoke -- --headed         show the browser
- *   npm run smoke -- --only staged,soak   run only these passes (mobile, staged, soak, rotate, desktop; development aid)
+ *   npm run smoke -- --only staged,soak   run only these passes (mobile, staged, soak, rotate, desktop, spoils; development aid)
  *
  * Every page is opened with `?noGovernor` (the renderer's adaptive-resolution governor would otherwise
  * step the resolution down under software WebGL and make screenshots blurry and runs incomparable).
@@ -38,6 +38,12 @@
  *      through the pause menu does not attack; then sandbox-summoned elites overwhelm an idle
  *      Revenant → defeat → results screen and persisted records.
  *
+ *   3. M2 "spoils" (SPEC §12.5 #1, scripts/smoke/spoils.mjs): Courtyard Spoils with `?devSave=1&courtyardSeed=7&
+ *      forceDrop=rare` on the iPhone touch context — the bag control (clear of the arc at scales 0.8 / 1.0 / 1.3), a
+ *      forced Rare's beam and label, the in-zone encounter tap that does nothing, the opening urn Magic within 60 s,
+ *      the loot filter, a tap-through, a label tap, bag → Equip in ≤ 2 taps, stats changed, report v3, and a reload
+ *      that keeps the equipped item.
+ *
  * Screenshots: test-results/smoke/*.png. Frame-time statistics (rAF deltas and the shell's own
  * per-frame CPU work) are printed; headless Chromium renders WebGL in software (SwiftShader), so
  * frame intervals are far slower than on a phone GPU — the CPU work numbers are the useful part.
@@ -51,6 +57,7 @@ import { darkFraction, decodePng, meanLuminance } from './smoke/png.mjs';
 import { fxSettled, installRecorders, layoutRects, rafRecording, releaseFreeze, snapshot, wantMoments } from './smoke/probe.mjs';
 import { ensureBuild, loadPlaywright, startPreview } from './smoke/server.mjs';
 import { TouchScreen } from './smoke/touch.mjs';
+import { spoilsPass } from './smoke/spoils.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'test-results', 'smoke');
@@ -921,12 +928,13 @@ async function main() {
   const errors = [];
   let summary = null;
   try {
-    const only = (option('--only') ?? 'mobile,staged,soak,rotate,desktop').split(',');
+    const only = (option('--only') ?? 'mobile,staged,soak,rotate,desktop,spoils').split(',');
     if (only.includes('mobile')) summary = await mobilePass(browser, url, errors);
     if (only.includes('staged')) await stagedPass(browser, url, errors);
     if (only.includes('soak')) await soakPass(browser, url, errors);
     if (only.includes('rotate')) await rotatePass(browser, url, errors);
     if (only.includes('desktop')) await desktopPass(browser, url, errors);
+    if (only.includes('spoils')) await spoilsPass(browser, url, errors, { check, shot, withQuery, MOBILE, collectErrors, openTitle, waitMode });
   } catch (err) {
     check('smoke run completed without exceptions', false, String(err && err.stack ? err.stack : err));
   } finally {

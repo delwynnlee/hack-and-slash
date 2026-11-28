@@ -1,0 +1,308 @@
+/**
+ * Sessions (SPEC §2.5, §6.11, §8.4, §8.7; stream F). DOM-free: every session runs against a fake SessionHost and
+ * real worlds.
+ *
+ *  - CourtyardSession on C's real ProfileService (in-memory storage): the run starts the ledger's next run,
+ *    builds the hero from the profile and an arena world with the room director and the loot runtime; encounter
+ *    clears are frame-spread safe points; a full bot run ends on the director's run end, gathers what is left,
+ *    flushes the profile and shows the courtyard results (spoils, area, run id); a defeat ends the same way;
+ *    played time reaches the profile; a mid-run equip re-applies the hero's loadout; the bag view follows the
+ *    profile; the loot settings apply mid-run; `?forceDrop` drops the forced rarity on the first kill.
+ *  - The soak extraction (W0, M1 behaviour): the bot plays every step, pause shows only the pill, loops swap
+ *    with `clock: 'keep'`, and the planned time ends on the soak report.
+ *  - Debug URL parameters (debugQuery.ts).
+ */
+import { describe, expect, it } from 'vitest';
+import { debugFromQuery } from '../src/app/debugQuery';
+import { DEFAULT_SETTINGS, type Settings } from '../src/app/contracts';
+import { createProfileService } from '../src/app/profile/ProfileService';
+import { bagViewOf, bestFind, CourtyardSession } from '../src/app/session/CourtyardSession';
+import { RESULTS_DELAY_MS } from '../src/app/session/LabSession';
+import { SoakSession } from '../src/app/session/SoakSession';
+import type { GameSession, LaunchOpts, SessionHost, TelemetryEnd, TelemetryMeta } from '../src/app/session/types';
+import { RunTelemetry } from '../src/app/telemetry/RunTelemetry';
+import { MemoryStorage } from '../src/persist/storage';
+import { dungeonHud } from '../src/sim/dungeon/director';
+import { lootStats, lootView } from '../src/sim/loot/runtime';
+import { SIM_DT, stepWorld } from '../src/sim/step';
+import { emptyIntent, type FxEvent } from '../src/sim/types';
+import type { World } from '../src/sim/world';
+import type { RunSummary } from '../src/ui/types';
+import { skilledBot, withRoomNav } from './balance/bots';
+
+interface FakeHost extends SessionHost {
+  launches: LaunchOpts[];
+  results: RunSummary[];
+  closed: TelemetryEnd[];
+  soakPill: boolean[];
+  soakEnded: number;
+  detached: GameSession[];
+  mode: string;
+}
+
+function fakeHost(profileOn: boolean, profile: ReturnType<typeof createProfileService> | null): FakeHost {
+  let telemetry: RunTelemetry | null = null;
+  let world: World | null = null;
+  const h: FakeHost = {
+    launches: [], results: [], closed: [], soakPill: [], soakEnded: 0, detached: [], mode: 'playing',
+    launchWorld: (w: World, opts: LaunchOpts) => { world = w; h.launches.push(opts); if (opts.clock !== 'reset') telemetry?.attach(w, 1); return 1; },
+    beginTelemetry: (m: TelemetryMeta) => {
+      telemetry = new RunTelemetry({
+        kind: m.kind, id: `${m.kind}-test`, tier: m.tier, seed: m.seed, build: 'test', startedAt: 0, settings: { ...DEFAULT_SETTINGS },
+        device: { userAgent: 'test', platform: 'test', touchPoints: 0, standalone: false, orientation: 'landscape', dpr: 1, screen: '1x1', viewport: '1x1', cores: 1 } as never,
+        ...(m.debugDrops ? { debugDrops: true } : {}),
+      }, { now: () => 0 });
+      if (world) telemetry.attach(world);
+      return telemetry;
+    },
+    closeTelemetry: (s: TelemetryEnd) => { h.closed.push(s); if (telemetry && !telemetry.finished) telemetry.finish(s); },
+    get telemetry() { return telemetry; },
+    report: () => (telemetry ? { report: telemetry.report(), title: 't', text: 'x' } : null),
+    enterResults: () => { h.mode = 'results'; },
+    quitToTitle: () => { h.mode = 'title'; },
+    detach: (s: GameSession) => { h.detached.push(s); },
+    ui: {
+      showResults: (s: RunSummary) => { h.results.push(s); },
+      soak: { setPaused: (p: boolean) => { h.soakPill.push(p); }, update: () => undefined, hide: () => undefined },
+      beginSoak: () => undefined,
+      endSoak: () => { h.soakEnded++; },
+    } as never,
+    renderer: { bakeStats: () => ({ bakes: 1, lastMs: 12, maxMs: 12, recentMs: [12], residentRtMB: 4, chunks: { full: 1, far: 0 }, lruDrops: 0, drawCalls: 10 }) } as never,
+    audio: { bakeBusyMs: 100, pendingBakes: 0 } as never,
+    stats: { fps: 60 } as never,
+    features: { enabled: () => true },
+    get profile() { return profileOn ? profile : null; },
+    now: () => 0,
+  };
+  return h;
+}
+
+const settings = (over: Partial<Settings> = {}): Settings => ({ ...DEFAULT_SETTINGS, ...over });
+
+/** Step a session's world `seconds` of sim time with `intent`, calling afterFrame every 4 steps (≈ 15 fps). */
+function play(s: CourtyardSession, host: FakeHost, seconds: number, opts: { immortal?: boolean; bot?: ReturnType<typeof withRoomNav>; until?: () => boolean } = {}): number {
+  const w = s.world;
+  let now = 0;
+  let fx: FxEvent[] = [];
+  const steps = Math.round(seconds / SIM_DT);
+  for (let i = 0; i < steps; i++) {
+    const hero = w.player();
+    if (opts.immortal && hero?.health) hero.health.hp = hero.health.max;
+    stepWorld(w, opts.bot ? opts.bot.intent(w) : emptyIntent(), SIM_DT);
+    if (i % 4 === 3) {
+      now += 4 * SIM_DT * 1000;
+      fx = w.drainFx();
+      host.telemetry?.handleFx(fx, w.playerId);
+      host.telemetry?.observe(w);
+      if (s.afterFrame(now, 66, fx) === 'end') return now;
+    }
+    if (opts.until?.()) return now;
+  }
+  return now;
+}
+
+function newCourtyard(over: Partial<ConstructorParameters<typeof CourtyardSession>[0]> = {}, storage = new MemoryStorage()) {
+  const profile = createProfileService({ mode: 'normal', storage, now: () => 1_700_000_000_000, clock: () => 0, seed: () => 12345 });
+  profile.load();
+  const s = new CourtyardSession({ profile, settings: settings(), runSeed: 7, debugDrops: false, ...over });
+  const host = fakeHost(true, profile);
+  return { profile, s, host, storage };
+}
+
+describe('CourtyardSession (SPEC §6.11)', () => {
+  it('starts the next run: hero from the profile, arena world in dungeon mode, loot installed, the run-start write', () => {
+    const { profile, s, host, storage } = newCourtyard();
+    expect(s.info.run).toBe(1);
+    expect(s.areaLevel).toBe(2); // Lv 1 → area clamp(0, 2, 4) = 2
+    s.start(host);
+    const w = s.world;
+    expect(w.director.mode).toBe('dungeon');
+    expect(dungeonHud(w)?.areaId).toBe('courtyard');
+    expect(w.player()?.player?.heroId).toBe(profile.view().heroId);
+    expect(lootView(w)).not.toBeNull();
+    expect(host.launches).toEqual([{ clock: 'reset', reason: 'courtyard run' }]);
+    expect(host.telemetry?.meta.kind).toBe('courtyard');
+    expect(host.telemetry?.m2).not.toBeNull();
+    // The run-start write reached storage (the account and the hero).
+    const id = profile.view().heroId;
+    const has = (k: string): boolean => storage.getItem(`${k}.a`) !== null || storage.getItem(`${k}.b`) !== null;
+    expect(has(`hc.hero.${id}`)).toBe(true);
+    expect(has('hc.account')).toBe(true);
+    // A second run advances the run counter.
+    const s2 = new CourtyardSession({ profile, settings: settings(), runSeed: 7, debugDrops: false });
+    expect(s2.info.run).toBe(2);
+  });
+
+  it('a full bot run: clears are safe points, the run end gathers, flushes and shows the courtyard results', () => {
+    const { profile, s, host } = newCourtyard();
+    s.start(host);
+    const playBefore = profile.playSec();
+    const bot = withRoomNav(skilledBot(3), { loot: true });
+    let checkpoints = 0;
+    let last = 0;
+    play(s, host, 240, {
+      immortal: true, bot,
+      until: () => {
+        const seq = dungeonHud(s.world)?.checkpointSeq ?? 0;
+        if (seq > last) { checkpoints++; last = seq; }
+        return host.results.length > 0;
+      },
+    });
+    expect(checkpoints).toBe(6);
+    expect(host.results).toHaveLength(1);
+    const r = host.results[0];
+    expect(r.kind).toBe('courtyard');
+    expect(r.outcome).toBe('victory');
+    expect(r.wave).toBe(6);
+    expect(r.areaLevel).toBe(2);
+    expect(r.runId).toBe('courtyard-test');
+    expect(r.spoils).toBeDefined();
+    // The urn guarantees at least one item, and the first-runs urn is a Magic upgrade (SPEC §1.3).
+    expect(r.spoils!.items.length).toBeGreaterThanOrEqual(1);
+    expect(r.spoils!.items.some((i) => i.rarity === 'magic')).toBe(true);
+    expect(r.spoils!.bestFindUid).not.toBeNull();
+    expect(r.spoils!.xp).toBeGreaterThan(0);
+    expect(host.closed).toEqual(['victory']);
+    expect(host.mode).toBe('results');
+    // Played time reached the profile; nothing is left dirty (the runEnd flush) and the ground is empty.
+    expect(profile.playSec()).toBeGreaterThan(playBefore + 60);
+    expect(profile.saveStats().failures).toBe(0);
+    expect(lootView(s.world)?.ground.filter((g) => g.state !== 'taken' && !g.hidden).length).toBe(0);
+    // Report v3 sections exist.
+    const rep = host.telemetry!.report();
+    expect(rep.m2?.rooms.filter((x) => x.result === 'cleared')).toHaveLength(6);
+    expect(rep.m2?.loot?.bySource.some((b) => b.source === 'urn')).toBe(true);
+  }, 30_000);
+
+  it('a defeat ends the run with the defeat results after the banner', () => {
+    const { s, host } = newCourtyard();
+    s.start(host);
+    play(s, host, 6);
+    const hero = s.world.player();
+    expect(hero).toBeDefined();
+    if (hero?.health) hero.health.hp = 0;
+    hero!.alive = false;
+    stepWorld(s.world, emptyIntent(), SIM_DT);
+    expect(s.world.director.phase).toBe('defeat');
+    expect(s.afterFrame(10_000, 16, [])).toBe('continue');
+    expect(s.afterFrame(10_000 + RESULTS_DELAY_MS - 1, 16, [])).toBe('continue');
+    expect(s.afterFrame(10_000 + RESULTS_DELAY_MS + 1, 16, [])).toBe('end');
+    expect(host.results[0].outcome).toBe('defeat');
+    expect(host.closed).toEqual(['defeat']);
+  });
+
+  it('?forceDrop=rare: the first kill drops a Rare; the report flags debug drops', () => {
+    const { s, host } = newCourtyard({ debugForce: 'rare', debugDrops: true });
+    s.start(host);
+    const bot = withRoomNav(skilledBot(1));
+    play(s, host, 60, { immortal: true, bot, until: () => (lootStats(s.world)?.roll.debugForced ?? 0) > 0 });
+    const ls = lootStats(s.world);
+    expect(ls?.roll.debugForced).toBe(1);
+    expect(ls?.roll.byRarity.rare).toBeGreaterThanOrEqual(1);
+    expect(host.telemetry?.meta.debugDrops).toBe(true);
+  }, 30_000);
+
+  it('mid-run equip re-applies the hero loadout; the bag view follows the profile; loot settings apply mid-run', () => {
+    const { profile, s, host } = newCourtyard({ debugForce: 'rare', debugDrops: true });
+    s.start(host);
+    const bot = withRoomNav(skilledBot(2), { loot: true });
+    play(s, host, 120, { immortal: true, bot, until: () => profile.view().bag.some((it) => it && it.rarity === 'rare') });
+    const v = profile.view();
+    const rare = v.bag.find((it) => it && it.rarity === 'rare');
+    expect(rare).toBeTruthy();
+    const bag = s.bagView();
+    expect(bag.badge).toBeGreaterThanOrEqual(1);
+    expect(bag.rarity === 'rare' || bag.rarity === 'magic').toBe(true);
+    const hero = s.world.player()!;
+    const before = JSON.stringify(Object.keys((hero.data['hero.equipped'] as object) ?? {}).sort());
+    const r = profile.actions.equip(rare!.uid);
+    if (r.ok) {
+      s.inventoryChanged(true);
+      const eq = hero.data['hero.equipped'] as Record<string, { uid: string }>;
+      expect(Object.values(eq).some((it) => it.uid === rare!.uid)).toBe(true);
+    } else {
+      // An unequippable Rare (level requirement): the loadout stays as it was.
+      expect(JSON.stringify(Object.keys((hero.data['hero.equipped'] as object) ?? {}).sort())).toBe(before);
+    }
+    profile.actions.markSeen(profile.view().bag.filter((it) => it).map((it) => it!.uid));
+    s.inventoryChanged(false);
+    expect(s.bagView().badge).toBe(0);
+    s.applySettings(settings({ lootHideCommonBelow: 20, lootGather: false, autoPickup: false }));
+  }, 30_000);
+
+  it('end(abandoned) closes the recorder, flushes and detaches; pause shows the menu', () => {
+    const { s, host } = newCourtyard();
+    s.start(host);
+    expect(s.pause('menu')).toBe('menu');
+    play(s, host, 2);
+    s.end('abandoned');
+    s.end('abandoned');
+    expect(host.closed).toEqual(['abandoned']);
+    expect(host.detached).toEqual([s]);
+    expect(s.summary()?.kind).toBe('courtyard');
+  });
+
+  it('tap-through is allowed only outside an encounter', () => {
+    const { s, host } = newCourtyard();
+    s.start(host);
+    expect(s.tapThroughAllowed()).toBe(true); // the 3 s intro
+    play(s, host, 4, { until: () => s.world.director.phase === 'fighting' });
+    expect(s.world.director.phase).toBe('fighting');
+    expect(s.tapThroughAllowed()).toBe(false);
+  });
+});
+
+describe('courtyard helpers', () => {
+  it('bagViewOf: unseen Magic+ count, best unseen rarity, full', () => {
+    const it = (rarity: 'common' | 'magic' | 'rare', seen: boolean) => ({ uid: `${rarity}${seen}`, rarity, itemLevel: 1, flags: { seen, junk: false, favourite: false } });
+    const view = (bag: unknown[]) => ({ bag }) as never;
+    expect(bagViewOf(null)).toEqual({ badge: 0, rarity: null, full: false });
+    expect(bagViewOf(view([it('common', false), it('magic', false), it('rare', true), null]))).toEqual({ badge: 1, rarity: 'magic', full: false });
+    expect(bagViewOf(view([it('rare', false), it('magic', false)]))).toEqual({ badge: 2, rarity: 'rare', full: true });
+  });
+
+  it('bestFind: rarity first, then a clear upgrade, then item level', () => {
+    const it = (uid: string, rarity: 'common' | 'magic' | 'rare', itemLevel: number) => ({ uid, rarity, itemLevel }) as never;
+    expect(bestFind([], () => false)).toBeNull();
+    expect(bestFind([it('a', 'magic', 3), it('b', 'rare', 1)], () => false)).toBe('b');
+    expect(bestFind([it('a', 'magic', 3), it('b', 'magic', 2)], (u) => u === 'b')).toBe('b');
+    expect(bestFind([it('a', 'magic', 3), it('b', 'magic', 4)], () => false)).toBe('b');
+  });
+});
+
+describe('debug URL parameters (SPEC §8.7)', () => {
+  it('debug parameters select the in-memory hero; ?devSave=1 the hc.dev. namespace; forced drops flag the report', () => {
+    expect(debugFromQuery('')).toEqual({ mode: 'normal', debugDrops: false });
+    expect(debugFromQuery('?noGovernor')).toEqual({ mode: 'normal', debugDrops: false });
+    expect(debugFromQuery('?forceDrop=rare')).toEqual({ mode: 'debug', forceDrop: 'rare', debugDrops: true });
+    expect(debugFromQuery('?devSave=1&courtyardSeed=7&forceDrop=rare')).toEqual({ mode: 'devSave', forceDrop: 'rare', courtyardSeed: 7, debugDrops: true });
+    expect(debugFromQuery('?devSave=1')).toEqual({ mode: 'devSave', debugDrops: false });
+    expect(debugFromQuery('?heroLevel=5')).toEqual({ mode: 'debug', heroLevel: 5, debugDrops: true });
+    expect(debugFromQuery('?heroLevel=99').heroLevel).toBe(20);
+    expect(debugFromQuery('?forceDrop=banana').forceDrop).toBeUndefined();
+    expect(debugFromQuery('?dungeonSeed=3').mode).toBe('debug');
+  });
+});
+
+describe('SoakSession (the W0 extraction, M1 behaviour)', () => {
+  it('the bot plays every step, pause shows only the pill, finishing shows the soak report', () => {
+    const host = fakeHost(false, null);
+    const s = new SoakSession(1000, undefined);
+    s.start(host);
+    expect(host.launches[0]).toEqual({ clock: 'reset', reason: 'soak' });
+    expect(host.telemetry?.meta.kind).toBe('soak');
+    expect(host.profile).toBeNull();
+    const i = s.intent(s.world, emptyIntent());
+    expect(i).not.toBeNull();
+    expect(s.pause('menu')).toBe('pill');
+    s.resume();
+    expect(host.soakPill).toEqual([true, false]);
+    expect(s.summary()).toBeNull();
+    // 1 s of planned play: the clock runs out on the frames' intervals.
+    expect(s.afterStats(0, 600)).toBe('continue');
+    expect(s.afterStats(600, 600)).toBe('end');
+    expect(host.closed).toEqual(['completed']);
+    expect(host.soakEnded).toBe(1);
+    s.dispose();
+  });
+});

@@ -2,7 +2,8 @@
  * Gamepad source (pure polling logic, unit-tested in tests/input-gamepad.test.ts with fake pads).
  *
  * Standard mapping: left stick move, right stick aim, A attack (hold), X / Y / B abilities 1-3,
- * RB dodge, LB potion, Start pause. All connected pads are merged (buttons OR-ed, the most deflected
+ * RB dodge, LB potion, Start pause; M2 (SPEC §4.10): D-pad down picks up the nearest item and Back / Select opens
+ * the inventory (every face button is taken by M1, so the pickup uses the D-pad). All connected pads are merged (buttons OR-ed, the most deflected
  * stick wins). Edges are detected against the previous poll; after `reset()` the first poll only
  * records state, so a button still held when a menu closes does not fire — and its held level is
  * masked too until it is released once (the A that confirmed "Resume" must not start a hold-attack,
@@ -13,11 +14,11 @@
 import { PAD_ACTIVITY_THRESHOLD, PAD_AIM_THRESHOLD, PAD_STICK_DEAD_ZONE } from './constants';
 import { responseCurve, stickVector } from './math/joystick';
 
-export const PAD_BUTTON = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, START: 9 } as const;
+export const PAD_BUTTON = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, BACK: 8, START: 9, DPAD_DOWN: 13 } as const;
 
 /** Button index for ability slots 1-3. */
 const ABILITY_BUTTONS: readonly [number, number, number] = [PAD_BUTTON.X, PAD_BUTTON.Y, PAD_BUTTON.B];
-const WATCHED = [PAD_BUTTON.A, PAD_BUTTON.B, PAD_BUTTON.X, PAD_BUTTON.Y, PAD_BUTTON.LB, PAD_BUTTON.RB, PAD_BUTTON.START];
+const WATCHED = [PAD_BUTTON.A, PAD_BUTTON.B, PAD_BUTTON.X, PAD_BUTTON.Y, PAD_BUTTON.LB, PAD_BUTTON.RB, PAD_BUTTON.START, PAD_BUTTON.BACK, PAD_BUTTON.DPAD_DOWN];
 const STICK_SATURATION = 0.95;
 
 /** Minimal structural view of the Gamepad API (lets tests pass plain objects). */
@@ -44,6 +45,9 @@ export interface PadFrame {
   dodgePressed: boolean;
   potionPressed: boolean;
   pausePressed: boolean;
+  /** M2: D-pad down (pick up the nearest item) and Back / Select (inventory). */
+  pickupPressed: boolean;
+  bagPressed: boolean;
   /** The player touched the pad during this poll (button edge or strong stick deflection). */
   activity: boolean;
 }
@@ -52,7 +56,7 @@ function emptyFrame(): PadFrame {
   return {
     connected: false, moveX: 0, moveY: 0, aimX: 0, aimY: 0, aimMag: 0, attackHeld: false,
     abilityHeld: [false, false, false], attackPressed: false, abilityPressed: [false, false, false],
-    dodgePressed: false, potionPressed: false, pausePressed: false, activity: false,
+    dodgePressed: false, potionPressed: false, pausePressed: false, pickupPressed: false, bagPressed: false, activity: false,
   };
 }
 
@@ -131,6 +135,8 @@ export class GamepadReader {
     f.dodgePressed = this.edge(PAD_BUTTON.RB);
     f.potionPressed = this.edge(PAD_BUTTON.LB);
     f.pausePressed = this.edge(PAD_BUTTON.START);
+    f.pickupPressed = this.edge(PAD_BUTTON.DPAD_DOWN);
+    f.bagPressed = this.edge(PAD_BUTTON.BACK);
 
     let anyEdge = false;
     for (const b of WATCHED) if (this.edge(b)) { anyEdge = true; break; }

@@ -1,0 +1,249 @@
+/**
+ * Dev-only preview data for ui-preview.html (never imported by the game; src/ui/preview.ts uses it).
+ *
+ * An in-memory hero whose items are rolled by A's real `rollItem`, with compares from C's real Strike / Toughness
+ * estimate (`sim/items/interesting.ts`) and equip rules from A's `sim/items/equip.ts`, so the inventory can be
+ * driven end to end in the browser before C's ProfileService is wired. The view building and the actions below are
+ * a PREVIEW STAND-IN for C's ProfileService (meta/view.ts, meta/inventory.ts); salvage amounts are placeholders.
+ *
+ * `PreviewIcons` loads the generated tier-I PNGs listed in content/items/iconManifest.ts (content is pure data,
+ * ui may read it); the game itself uses render/icons (ProceduralIcons / ManifestIcons), injected by the shell.
+ */
+import type { ItemIconProvider, ItemIconRequest } from '../app/contracts';
+import { ITEM_ICON_FILES } from '../content/items/iconManifest';
+import { Rng, hash32, hashString64 } from '../core/rng';
+import type { CellMarkers, CompareModel, ProfileView, SaveHealth } from '../meta/types';
+import { BAG_SIZE } from '../meta/types';
+import { baseDef } from '../sim/items/catalog';
+import { itemTitle } from '../sim/items/describe';
+import { applyEquip, displacedBy, equipSlotsFor, isTwoHandedItem, planEquip, planUnequip, refusalText } from '../sim/items/equip';
+import { heroSheet } from '../sim/items/estimate';
+import { compareDeltas, compareSlot } from '../sim/items/interesting';
+import { droppableBases, rollItem, starterWeapon } from '../sim/items/roll';
+import type { EquipSlot, ItemInstance, Rarity } from '../sim/items/types';
+import type { InventoryActions, OpResult, SpoilsSummary } from './types';
+import { groupOf, rarityRank } from './items/grid';
+
+export interface PreviewProfileOptions {
+  level: number;
+  /** Items in the bag (0..40). */
+  bag: number;
+  saveHealth?: SaveHealth;
+  recovered?: number;
+  seed?: number;
+}
+
+export interface PreviewProfile {
+  view(): ProfileView;
+  readonly actions: InventoryActions;
+  /** A courtyard run's spoils built from the newest bag items. */
+  spoils(): SpoilsSummary;
+}
+
+const RARITIES: readonly Rarity[] = ['common', 'magic', 'common', 'rare', 'magic', 'common'];
+
+function roll(seed: number, k: number, rarity: Rarity, ilvl: number, baseId: string, at: number): ItemInstance {
+  return rollItem(new Rng(hash32(seed, k)), {
+    uid: hashString64(`preview:${seed}:${k}`), rarity, itemLevel: ilvl, source: k % 7 === 0 ? 'elite' : 'kill',
+    areaId: 'courtyard', areaLevel: 3, heroLevel: 5, playSec: 40 + 37 * k, baseId,
+  });
+}
+
+export function previewProfile(o: PreviewProfileOptions): PreviewProfile {
+  const seed = o.seed ?? 0x51a7e;
+  let level = o.level;
+  const bases = droppableBases('inc1');
+  const baseOf = (slot: string): string => bases.find((b) => b.slot === slot)?.id ?? bases[0].id;
+  const t0 = Date.UTC(2026, 10, 28, 12, 0, 0);
+  const equipped: Partial<Record<EquipSlot, ItemInstance>> = {
+    weapon: { ...roll(seed, 900, 'magic', 4, baseOf('weapon'), t0), flags: { favourite: false, junk: false, seen: true } },
+    helm: { ...roll(seed, 901, 'common', 3, baseOf('helm'), t0), flags: { favourite: false, junk: false, seen: true } },
+    ring1: { ...roll(seed, 902, 'magic', 4, baseOf('ring'), t0), flags: { favourite: false, junk: false, seen: true } },
+  };
+  let bag: (ItemInstance | null)[] = new Array<ItemInstance | null>(BAG_SIZE).fill(null);
+  for (let k = 0; k < Math.min(BAG_SIZE, o.bag); k++) {
+    const b = bases[(k * 7 + 3) % bases.length];
+    const ilvl = 1 + ((k * 5) % 10);
+    const it = roll(seed, k, RARITIES[k % RARITIES.length], ilvl, b.id, t0 + k * 1000);
+    bag[k] = {
+      ...it, acquired: { ...it.acquired, at: t0 + k * 1000 },
+      flags: { favourite: k === 4, junk: k === 2 || k === 8, seen: k < Math.max(0, o.bag - 5) },
+    };
+  }
+  if (o.bag > 0) bag[o.bag > 1 ? 1 : 0] = { ...starterWeapon(hashString64(`preview:start:${seed}`)), flags: { favourite: false, junk: false, seen: true } };
+  let recovered: ItemInstance[] = [];
+  for (let k = 0; k < (o.recovered ?? 0); k++) recovered.push(roll(seed, 500 + k, 'magic', 5, bases[k % bases.length].id, t0));
+  const wallet = { ash: 47, embers: 2, tears: 0 };
+  let version = 1;
+  let saveHealth: SaveHealth = o.saveHealth ?? 'ok';
+  const area = (): number => Math.max(2, Math.min(4, level - 1));
+  const free = (): number => bag.filter((c) => c === null).length;
+  const ctx = () => ({ level, equipped, areaLevel: area() });
+
+  const compare = (uid: string, slot?: EquipSlot): CompareModel | null => {
+    const item = bag.find((c) => c?.uid === uid) ?? recovered.find((c) => c.uid === uid) ?? null;
+    if (!item) return null;
+    const slots = equipSlotsFor(item);
+    const target = slot && slots.includes(slot) ? slot : compareSlot(item, ctx());
+    if (!target) return null;
+    const plan = planEquip(equipped, item, { heroLevel: level, bagFree: free(), fromBag: true, slot: target });
+    const d = compareDeltas(item, target, ctx());
+    const up = Math.max(d.strike, d.toughness) >= 0.03, down = Math.min(d.strike, d.toughness) <= -0.03;
+    return {
+      uid, slot: target, replaces: displacedBy(equipped, item, target), strikeDelta: d.strike, toughnessDelta: d.toughness,
+      verdict: up && !down ? 'upgrade' : up && down ? 'mixed' : down ? 'downgrade' : 'same',
+      unequips: target === 'weapon' && isTwoHandedItem(item) && equipped.offhand ? equipped.offhand : null,
+      blocked: plan.ok ? null : refusalText(plan),
+    };
+  };
+  const cache = new Map<string, CompareModel | null>();
+  const cachedCompare = (uid: string, slot?: EquipSlot): CompareModel | null => {
+    const key = `${version}:${uid}:${slot ?? ''}`;
+    if (!cache.has(key)) cache.set(key, compare(uid, slot));
+    return cache.get(key) ?? null;
+  };
+  const markers = (uid: string): CellMarkers | null => {
+    const item = bag.find((c) => c?.uid === uid) ?? recovered.find((c) => c.uid === uid) ?? Object.values(equipped).find((c) => c?.uid === uid) ?? null;
+    if (!item) return null;
+    const c = Object.values(equipped).some((e) => e?.uid === uid) ? null : cachedCompare(uid);
+    return {
+      compare: c?.verdict === 'upgrade' ? 'upgrade' : c?.verdict === 'mixed' ? 'mixed' : null,
+      unseen: !item.flags.seen, levelUnmet: item.requiredLevel > level, junk: item.flags.junk, favourite: item.flags.favourite,
+    };
+  };
+  const view = (): ProfileView => {
+    const s = heroSheet(level, equipped, area());
+    return {
+      heroId: 'hero-preview', hero: { level, xp: 120, xpToNext: 390, strike: s.strike, toughness: s.toughness, life: s.life, armour: s.armour },
+      equipped: { ...equipped }, bag: bag.slice(), recovered: recovered.slice(), wallet: { ...wallet }, glyphs: {}, stash: null, journal: null,
+      saveHealth, loadoutVersion: version, isDebug: false, compare: cachedCompare, markers,
+    };
+  };
+
+  const ok: OpResult = { ok: true };
+  const fail = (reason: string): OpResult => ({ ok: false, reason });
+  const firstFree = (): number => bag.findIndex((c) => c === null);
+  const flagged = (uid: string, patch: Partial<ItemInstance['flags']>): void => {
+    bag = bag.map((c) => (c && c.uid === uid ? { ...c, flags: { ...c.flags, ...patch } } : c));
+  };
+  const actions: InventoryActions = {
+    equip(uid, slot) {
+      const i = bag.findIndex((c) => c?.uid === uid);
+      const ri = recovered.findIndex((c) => c.uid === uid);
+      const item = i >= 0 ? bag[i]! : ri >= 0 ? recovered[ri] : null;
+      if (!item) return fail('Unknown item');
+      const plan = planEquip(equipped, item, { heroLevel: level, bagFree: free(), fromBag: i >= 0, slot: slot ?? compareSlot(item, ctx()) ?? undefined });
+      if (!plan.ok) return fail(refusalText(plan));
+      const next = applyEquip(equipped, plan);
+      for (const s of Object.keys(equipped) as EquipSlot[]) delete equipped[s];
+      Object.assign(equipped, next);
+      if (i >= 0) bag[i] = plan.replaced; else { recovered.splice(ri, 1); if (plan.replaced) bag[firstFree()] = plan.replaced; }
+      for (const e of plan.evicted) bag[firstFree()] = e.item;
+      bag = bag.slice();
+      version++;
+      return ok;
+    },
+    unequip(slot) {
+      const plan = planUnequip(equipped, slot, free());
+      if (!plan.ok) return fail(refusalText(plan));
+      delete equipped[slot];
+      bag[firstFree()] = plan.item;
+      bag = bag.slice();
+      version++;
+      return ok;
+    },
+    salvage(uids) {
+      if (saveHealth === 'failing') return fail('Could not save — storage is full or blocked. Nothing was changed.');
+      let n = 0;
+      bag = bag.map((c) => {
+        if (!c || !uids.includes(c.uid) || c.flags.favourite) return c;
+        n++;
+        wallet.ash += c.rarity === 'rare' ? 8 : c.rarity === 'magic' ? 3 : 1;
+        return null;
+      });
+      return n > 0 ? ok : fail('Nothing to salvage');
+    },
+    markJunk(uid, on) { flagged(uid, { junk: on }); return ok; },
+    favourite(uid, on) { flagged(uid, on ? { favourite: true, junk: false } : { favourite: false }); return ok; },
+    markSeen(uids) { for (const u of uids) flagged(u, { seen: true }); return ok; },
+    sort() {
+      const items = bag.filter((c): c is ItemInstance => c !== null);
+      const order = { weapons: 0, armour: 1, jewellery: 2 } as const;
+      items.sort((a, b) => (order[groupOf(a)] - order[groupOf(b)]) || (rarityRank(b.rarity) - rarityRank(a.rarity)) || (b.itemLevel - a.itemLevel)
+        || itemTitle(a).localeCompare(itemTitle(b)));
+      bag = new Array<ItemInstance | null>(BAG_SIZE).fill(null);
+      items.forEach((it, k) => { bag[k] = it; });
+      return ok;
+    },
+    takeRecovered(uid) {
+      const i = recovered.findIndex((c) => c.uid === uid);
+      if (i < 0) return fail('Unknown item');
+      const f = firstFree();
+      if (f < 0) return fail('Bag full');
+      bag[f] = recovered[i];
+      recovered = recovered.filter((_c, k) => k !== i);
+      bag = bag.slice();
+      return ok;
+    },
+    enhance: () => fail('The Forge arrives in a later build'),
+    socket: () => fail('Glyphs arrive in a later build'),
+    unsocket: () => fail('Glyphs arrive in a later build'),
+    seal: () => fail('Verses arrive in a later build'),
+    toStash: () => fail('The stash arrives in a later build'),
+    toBag: () => fail('The stash arrives in a later build'),
+  };
+  // Hidden helpers for the preview toolbar.
+  Object.assign(actions, {
+    __setSaveHealth: (h: SaveHealth): void => { saveHealth = h; },
+    __setLevel: (l: number): void => { level = l; version++; },
+  });
+
+  const spoils = (): SpoilsSummary => {
+    const items = bag.filter((c): c is ItemInstance => c !== null).slice(-6).map((it) => ({
+      uid: it.uid, rarity: it.rarity, name: itemTitle(it), upgrade: markers(it.uid)?.compare === 'upgrade',
+    }));
+    return { items, currency: { ash: 14, embers: 1 }, xp: 412, levelsGained: 1, bestFindUid: null };
+  };
+
+  return { view, actions, spoils };
+}
+
+/**
+ * Preview stand-in for the render/icons providers: loads the generated tier-I PNG of each base (content/items/
+ * iconManifest.ts) and reports it ready; null (silhouette) until loaded or when a base has no PNG.
+ */
+export class PreviewIcons implements ItemIconProvider {
+  readonly source = 'manifest' as const;
+  onReady: ((key: string) => void) | null = null;
+  private readonly images = new Map<string, HTMLImageElement>();
+  private readonly ready = new Set<string>();
+
+  constructor(private readonly delayMs = 0) {}
+
+  keyOf(req: ItemIconRequest): string {
+    return baseDef(req.baseId)?.visual.icon ?? req.baseId;
+  }
+
+  icon(req: ItemIconRequest): CanvasImageSource | null {
+    const key = this.keyOf(req);
+    return this.ready.has(key) ? this.images.get(key) ?? null : null;
+  }
+
+  glyph(): CanvasImageSource | null { return null; }
+
+  warm(reqs: readonly ItemIconRequest[]): void {
+    for (const r of reqs) {
+      const key = this.keyOf(r);
+      if (this.images.has(key)) continue;
+      const file = ITEM_ICON_FILES[key];
+      if (!file) continue;
+      const img = new Image();
+      this.images.set(key, img);
+      img.onload = () => {
+        const done = (): void => { this.ready.add(key); this.onReady?.(key); };
+        if (this.delayMs > 0) setTimeout(done, this.delayMs); else done();
+      };
+      img.src = `./${file}`;
+    }
+  }
+}

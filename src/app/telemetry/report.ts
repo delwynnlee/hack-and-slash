@@ -7,13 +7,21 @@
  * deaths) and a "Tester (fill in)" section with the fields no browser can measure (model, iOS version,
  * Low Power Mode, battery, temperature, feel scores). A performance soak gets a thermal verdict and a
  * 60 fps check instead of the per-wave table.
+ *
+ * Report v3 (M2, SPEC §9): lab and soak reports keep every M1 section unchanged (only the version line reads v3);
+ * a courtyard run adds the Rooms, Loot, Inventory, C7, Saves, Render, Audio and Prompt sections (telemetry/m2.ts),
+ * says "rates provisional" until the harness passes C2, and is capped at REPORT_TEXT_MAX characters.
  */
 import { tierInfo } from '../../ui/tiers';
 import type { Settings } from '../contracts';
 import { describeBrowser, describeDevice, describeLaunch, describeOs, type DeviceInfo } from './device';
 import type { BucketRow, FrameWindow, TelemetryReport, ThermalWindows, TimelineEvent, WaveLog } from './RunTelemetry';
+import type { M2Report } from './m2';
+import type { BakeProbeResult } from '../contracts';
 
-export const REPORT_VERSION = 2;
+export const REPORT_VERSION = 3;
+/** Longest report text (SPEC §9: ≤ 60 000 characters; persist/reports caps entries at the same length). */
+export const REPORT_TEXT_MAX = 60_000;
 
 /** Fps drop (first → last window, %) above which a soak counts as drifting / throttled. */
 export const THERMAL_DRIFT_PCT = 3;
@@ -201,6 +209,11 @@ function deathsSection(r: TelemetryReport, lines: string[]): void {
 
 /** One-line title for lists (recent reports). */
 export function reportTitle(r: TelemetryReport): string {
+  if (r.meta.kind === 'courtyard' || r.meta.kind === 'expedition') {
+    const m = r.m2;
+    const cleared = m ? m.rooms.filter((x) => x.result === 'cleared').length : 0;
+    return `Courtyard · ${r.status} · ${cleared}/${r.totalWaves} · ${clock(r.gameSec)}${m?.hero ? ` · Lv ${m.hero.level}` : ''}`;
+  }
   if (r.meta.kind === 'soak') {
     const planned = r.meta.soakPlannedMs !== undefined ? clock(r.meta.soakPlannedMs / 1000) : '?';
     return `Soak ${planned} · ${r.meta.settings.effects} · ${r.status === 'in progress' ? 'running' : thermalVerdict(r.thermal).level.toLowerCase()}`;
@@ -209,9 +222,10 @@ export function reportTitle(r: TelemetryReport): string {
   return `${tier} · ${r.status} · wave ${r.wavesReached}/${r.totalWaves} · ${clock(r.gameSec)}`;
 }
 
-/** The full Markdown report. */
+/** The full Markdown report (≤ REPORT_TEXT_MAX characters). */
 export function formatReport(r: TelemetryReport): string {
-  return r.meta.kind === 'soak' ? formatSoak(r) : formatRun(r);
+  const text = r.meta.kind === 'soak' ? formatSoak(r) : r.meta.kind === 'courtyard' || r.meta.kind === 'expedition' ? formatCourtyard(r) : formatRun(r);
+  return text.length <= REPORT_TEXT_MAX ? text : `${text.slice(0, REPORT_TEXT_MAX - 40)}\n… (report truncated at ${REPORT_TEXT_MAX} chars)`;
 }
 
 function header(r: TelemetryReport, what: string): string[] {
@@ -297,4 +311,165 @@ function testerSection(soak: boolean): string[] {
     '- Emotional beats (dread / mastery / anticipation / triumph), quotes <…>',
     '- Issues filed <P0–P3 ids>',
   ];
+}
+
+// ───────────────────────── report v3: courtyard / expedition (SPEC §9) ─────────────────────────
+
+const kch = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(1)} K` : String(n));
+const mbOf = (bytes: number): string => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`);
+const na = (v: number | null | undefined, f: (x: number) => string = String): string => (v === null || v === undefined ? 'n/a' : f(v));
+
+function roomsSection(m: M2Report, lines: string[]): void {
+  lines.push('#### Rooms (courtyard: one row per encounter)');
+  if (m.rooms.length === 0) {
+    lines.push('No encounter was fought.');
+    return;
+  }
+  lines.push('| # | name | result | clear s | kills | dmg taken | flasks | drops C/M/R/L |', '|---:|---|---|---:|---:|---:|---:|---|');
+  for (const x of m.rooms) {
+    const d = x.drops;
+    lines.push(`| ${x.index} | ${x.label} | ${x.result} | ${x.clearSec === null ? '–' : f1(x.clearSec)} | ${x.kills} | ${x.damageTaken} | ${x.flasks} | ${d.common}/${d.magic}/${d.rare}/${d.legendary} |`);
+  }
+}
+
+function lootSection(m: M2Report, lines: string[]): void {
+  lines.push('#### Loot');
+  const l = m.loot;
+  if (l && l.bySource.length > 0) {
+    lines.push('| source | rolls | C | M | R | L | My | Ash | Embers | glyphs |', '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+    for (const b of l.bySource) {
+      lines.push(`| ${b.source} | ${b.rolls} | ${b.items.common} | ${b.items.magic} | ${b.items.rare} | ${b.items.legendary} | ${b.items.mythic} | ${b.ash} | ${b.embers} | 0 |`);
+    }
+  } else lines.push('No source rolled.');
+  const fr = m.firsts;
+  const first = (k: 'magic' | 'rare' | 'legendary'): string => (fr[k] === undefined ? '—' : `${clock(fr[k] as number)} ${m.mode}`);
+  const hf = m.heroFirsts;
+  const life = (k: 'magic' | 'rare' | 'interestingRare' | 'legendary'): string => {
+    const e = hf ? hf[k] : undefined;
+    return e ? `${clock(e.sec)} ${e.mode}` : '—';
+  };
+  if (hf) {
+    lines.push(`firsts (play time, mode): Magic ${life('magic')} · Rare ${life('rare')} · interesting Rare ${life('interestingRare')} · Legendary ${life('legendary')}`);
+  }
+  lines.push(`firsts this run (play time, mode): Magic ${first('magic')} · Rare ${first('rare')} · Legendary ${first('legendary')}`
+    + ` · anchor fallbacks ${l ? l.anchorFallbacks : 0} · suppressed duplicates ${l ? l.suppressedDuplicates : 0}`
+    + (l && l.skippedKeys > 0 ? ` · re-rolls refused ${l.skippedKeys}` : '') + (l && l.debugForced > 0 ? ` · forced drops ${l.debugForced}` : ''));
+  const p = m.pickups;
+  lines.push(`pickups walk ${p.walk} · gather ${p.gather} · tap ${p.tap} · tap-through ${p.tapThrough} · nearest ${p.nearest} · run end ${p.runEnd} (reveals ${p.reveals})`
+    + ` · drop→pickup p50 ${na(p.dropToPickupP50, (x) => `${f1(x)} s`)} · Rare+ left ${na(p.rarePlusLeft)} · filtered ${l ? l.filtered : 0} · bag full ${l ? l.bagFull : 0}`
+    + (l && l.converted > 0 ? ` · converted to Ash ${l.converted}` : '')
+    + ` · currency +${p.currency.ash} Ash${p.currency.embers ? ` · +${p.currency.embers} Embers` : ''} · XP ${l ? f1(l.xp) : 'n/a'}${m.levelsGained ? ` · levels +${m.levelsGained}` : ''}`);
+}
+
+function inventorySection(m: M2Report, lines: string[]): void {
+  const i = m.inventory;
+  lines.push(`#### Inventory  opens ${i.opens} (bag ${i.viaBag} · pause ${i.viaPause}) · first open ${na(i.firstOpenMs, (x) => `${Math.round(x)} ms`)}`
+    + ` · open time ${clock(i.openSec)} · viewed ${i.viewed} · equips ${i.equips}`
+    + ` · taps bag→equip p50 ${na(i.tapsP50, (x) => f1(x).replace(/\.0$/, ''))} / max ${na(i.tapsMax)} · dead taps ${i.deadTaps}`
+    + ` · salvaged ${i.salvaged}${i.salvaged ? ` (+${i.salvageAsh} Ash)` : ''}`);
+  lines.push(`C7  decisions ${m.decisions.length}${m.droppedDecisions ? ` (+${m.droppedDecisions} not listed)` : ''} (courtyard: no floors)`);
+  if (m.decisions.length > 0) {
+    lines.push('Decisions: ' + m.decisions.map((d) => `${clock(d.at)} ${d.text} — Strike ${signedDelta(d.strikeDelta)} · Toughness ${signedDelta(d.toughnessDelta)} · ${d.kind}`).join(' · '));
+  }
+  if (m.navigation.length > 0) {
+    lines.push('Navigation: ' + m.navigation.map((n) => `${clock(n.at)} ${n.detail}`).join(' · ') + (m.droppedNavigation ? ` · … ${m.droppedNavigation} more` : ''));
+  }
+}
+
+const signedDelta = (f: number): string => `${f >= 0 ? '+' : '−'}${Math.abs(f * 100).toFixed(1)} %`;
+
+function savesSection(m: M2Report, lines: string[]): void {
+  const s = m.saves;
+  if (!s) {
+    lines.push('#### Saves     n/a');
+    return;
+  }
+  const est = s.estimateBytes !== null && s.quotaBytes !== null ? ` · estimate ${mbOf(s.estimateBytes)} / quota ${mbOf(s.quotaBytes)}` : ' · estimate n/a';
+  lines.push(`#### Saves     autosaves ${s.autosaves} · max write ${f1(s.maxWriteMs)} ms (spread over ${s.maxSpreadFrames} frames) · hero ${kch(s.heroChars)} · account ${kch(s.accountChars)}`
+    + ` · failures ${s.failures} · health ${s.saveHealth}${s.overBudget ? ` · over budget ${s.overBudget}` : ''}`
+    + ` · storage ${s.storageChars === null ? 'n/a' : `${kch(s.storageChars)} chars`}${est}`);
+}
+
+function renderSection(r: TelemetryReport, m: M2Report, lines: string[]): void {
+  const x = m.render;
+  const f = r.frames;
+  const tr = r.transitions;
+  const trans = tr ? `transition frames ${tr.count} (max ${Math.round(tr.maxMs)} ms, excluded from frame stats) · frame after fade-in max ${na(tr.afterFadeMaxMs, (v) => `${Math.round(v)} ms`)}` : 'transition frames 0';
+  if (!x) {
+    lines.push(`#### Render    n/a · draw calls p95 ${f.drawP95 ?? 'n/a'} · ${trans}`);
+  } else {
+    lines.push(`#### Render    chamber bake p50/max ${na(x.bakeP50, (v) => String(Math.round(v)))}/${Math.round(x.maxMs)} ms (${x.bakes} bakes) · swap max ${na(x.swapMaxMs, (v) => `${Math.round(v)} ms`)}`
+      + ` · resident RT ${f1(x.residentRtMB)} MB (LRU drops ${x.lruDrops}) · draw calls p95 ${f.drawP95 ?? 'n/a'} · ${trans}`);
+  }
+  if (m.probe) lines.push(probeLine(m.probe));
+}
+
+/** One line of the chamber bake probe (Device tests; SPEC §9 Inc 1). */
+export function probeLine(p: BakeProbeResult): string {
+  const rows = p.rows.map((row) => `${row.label} ${f1(row.medianMs)}/${f1(row.maxMs)} ms`).join(' · ');
+  return `Bake probe (median/max): ${rows || 'no rows'} · peak RT ${f1(p.peakRtMB)} MB${p.capped ? ' · CAPPED at 32 MB' : ''}`;
+}
+
+/** The Device tests bake probe as a stored report (Copy from Recent reports; SPEC §9). */
+export function probeReportText(p: BakeProbeResult, build: string, at: number, device?: DeviceInfo): string {
+  const lines = [
+    `### ${localStamp(at)} — <tester> — dungeon bake probe — build ${build}`,
+    '',
+    `> Generated in-game (report v${REPORT_VERSION}). Inc 1 chamber probe: a synthetic 28 × 28 chamber, single-chunk renders, one world swap, and an extrapolated sparse-floor entry bake (estimate).`,
+    '',
+    '| row | res | median ms | max ms |', '|---|---:|---:|---:|',
+    ...p.rows.map((row) => `| ${row.label} | ${row.res} | ${f1(row.medianMs)} | ${f1(row.maxMs)} |`),
+    '',
+    `peak RenderTexture ${f1(p.peakRtMB)} MB (cap 32 MB)${p.capped ? ' · the cap stopped the probe early' : ''}`,
+  ];
+  if (device) lines.push(`**Device** ${deviceLine(device)}`);
+  return lines.join('\n');
+}
+
+function formatCourtyard(r: TelemetryReport): string {
+  const m = r.m2;
+  const lines = header(r, `Courtyard Spoils · ${r.status}`);
+  const hero = m?.hero ? `hero Lv ${m.hero.level} (${Math.round(m.hero.xp)}/${m.hero.xpToNext} xp)${m.hero.level > m.heroLevelStart ? `, from Lv ${m.heroLevelStart}` : ''}` : 'hero n/a';
+  const cleared = m ? m.rooms.filter((x) => x.result === 'cleared').length : 0;
+  lines.push(`**Run** Courtyard Spoils · **${r.status}** · encounters ${cleared}/${r.totalWaves} · area ${m ? m.areaLevel : '?'} · ${hero}`
+    + ` · game time ${clock(r.gameSec)} · wall ${clock(r.wallSec)} · seed ${r.meta.seed} · resumed: no · debug drops: ${r.meta.debugDrops || m?.debugDrops ? 'yes' : 'no'}`
+    + ` · started ${localStamp(r.meta.startedAt, true)} local  `);
+  const s = r.stats;
+  lines.push(`**Stats** ${s.kills} kills · ${s.damageDealt} damage dealt · ${s.damageTaken} taken · highest hit ${s.highestHit} · `
+    + `${s.potionsUsed} flasks · ${s.dodges} dodges · ripostes ${r.ripostes.ready} (${r.ripostes.landed} landed, ${r.ripostes.expired} expired)  `);
+  lines.push(`**Device** ${deviceLine(r.meta.device)}  `);
+  lines.push(`**Settings** ${settingsLine(r.meta.settings)} · loot labels ${r.meta.settings.lootLabels} · gather ${onOff(r.meta.settings.lootGather)}`
+    + ` · walk-over ${onOff(r.meta.settings.autoPickup)} · hide Commons < ${r.meta.settings.lootHideCommonBelow || 'off'} · hide Magics < ${r.meta.settings.lootHideMagicBelow || 'off'}`
+    + `${r.meta.settingsSource ? ` · loaded from ${r.meta.settingsSource}` : ''}`);
+  lines.push('');
+  lines.push('> Drop rates are provisional until the loot harness passes C2.');
+  lines.push('');
+  performanceSection(r, lines);
+  lines.push('');
+  if (m) {
+    roomsSection(m, lines);
+    lines.push('');
+    lootSection(m, lines);
+    lines.push('');
+    inventorySection(m, lines);
+    savesSection(m, lines);
+    renderSection(r, m, lines);
+    const a = m.audio;
+    lines.push(`#### Audio     boot bake ${a ? na(a.bakeMs, (v) => `${Math.round(v)} ms`) : 'n/a'}${a && a.pendingBakes > 0 ? ` (${a.pendingBakes} still baking)` : ''}`
+      + ` · prepareForRun ${a ? na(a.prepareMs, (v) => `${Math.round(v)} ms`) : 'n/a'}`);
+    const p = m.prompt;
+    lines.push(`#### Prompt    ${p ? `again ${p.again === null ? 'skipped' : p.again ? 'yes' : 'no'} · excitement ${p.excitement ?? 'skipped'} · best find ${p.bestFindUid ?? 'skipped'}` : 'not answered'}`);
+    lines.push('');
+  }
+  hitsSection(r, lines);
+  lines.push('');
+  deathsSection(r, lines);
+  lines.push('');
+  lines.push(
+    '#### Tester (fill in)',
+    '- Tester <name> · iPhone <model> · iOS <Settings → General → About> · Low Power Mode <on/off> · battery <start> % → <end> % · room <cool/warm> · charging <yes/no>',
+    '- Drops readable and exciting? <…> · Equip and compare one-handed in ≤ 2 taps? <…> · Labels / beams clear? <…>',
+    '- Feel 1–5: combat weight <n> · responsiveness <n> · clarity <n> · fun <n> · Issues filed <P0–P3 ids>',
+  );
+  return lines.join('\n');
 }

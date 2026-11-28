@@ -19,6 +19,13 @@
  * Rollback safety: a slot written by a NEWER build (version > this.version) is never overwritten.
  * save() writes to the other slot instead; when both slots hold newer records the store is read-only
  * for this build (save keeps the value in memory and reports false). `lastLoad.newerSlots` says so.
+ *
+ * Write path (M2, SPEC §8.8): after the first load or save the store CACHES its slot state (the slot in use,
+ * the newest sequence number, the newer-build slots and a short signature — length and header — of what each
+ * slot holds), so a save encodes and writes exactly one document and decodes nothing. Before writing, the two
+ * slot signatures are compared with storage (a string compare, no checksum, no JSON parse); any difference (an
+ * external edit: another tab, a test, a newer build) falls back to the full read above. The cache is dropped
+ * after a failed write and by `invalidate()` (the app calls it on visibilitychange → visible).
  */
 import { decodeExport, decodeSlot, encodeExport, encodeSlot, type ExportDecodeError } from './saveCodec';
 import { defaultStorage, safeGet, safeRemove, safeSet, type KeyValueStorage } from './storage';
@@ -73,6 +80,25 @@ interface ReadState<T> {
 
 const SLOTS: readonly SlotId[] = ['a', 'b'];
 
+/** Characters of a slot record kept as its signature (covers the `HC|seq|version|checksum|` header). */
+const SIG_CHARS = 48;
+
+/** What a slot held when the store last looked: null = absent, else its length and first characters. */
+type SlotSig = { len: number; head: string } | null;
+
+const sigOf = (raw: string | null): SlotSig => (raw === null ? null : { len: raw.length, head: raw.slice(0, SIG_CHARS) });
+const sigMatches = (sig: SlotSig, raw: string | null): boolean =>
+  sig === null ? raw === null : raw !== null && raw.length === sig.len && raw.startsWith(sig.head);
+
+/** The cached slot state of a store (SPEC §8.8). */
+interface SlotCache {
+  /** Slot holding the value in use (null = none: defaults or legacy). */
+  current: SlotId | null;
+  maxSeq: number;
+  newer: SlotId[];
+  sigs: Record<SlotId, SlotSig>;
+}
+
 export class SaveStore<T> {
   readonly key: string;
   readonly version: number;
@@ -86,6 +112,10 @@ export class SaveStore<T> {
   private readonly legacyKey: string | null;
   /** Latest value the game handed to save() that storage refused; served by load() for the session. */
   private unsynced: string | null = null;
+  /** Cached slot state (SPEC §8.8); null = read both slots on the next save. */
+  private cache: SlotCache | null = null;
+  /** Saves that went through the full read (diagnostics and tests). */
+  fullReads = 0;
 
   constructor(opts: SaveStoreOptions<T>) {
     if (!Number.isInteger(opts.version) || opts.version < 1) throw new Error(`SaveStore(${opts.key}): version must be an integer >= 1`);
@@ -117,23 +147,53 @@ export class SaveStore<T> {
    */
   save(value: T): boolean {
     const json = JSON.stringify(value);
-    const state = this.read();
-    let target: SlotId = state.report.slot === 'a' ? 'b' : 'a';
+    let c = this.cache;
+    if (c && !this.cacheValid(c)) c = null;
+    let readReport: LoadReport | null = null;
+    if (!c) {
+      readReport = this.read().report;
+      this.fullReads++;
+      c = this.cache as SlotCache;
+    }
+    let target: SlotId = c.current === 'a' ? 'b' : 'a';
     // Never destroy a newer build's save (rollback / stale cached build): use the other slot.
-    if (state.newer.includes(target)) target = target === 'a' ? 'b' : 'a';
-    if (state.newer.includes(target)) {
-      this.unsynced = json;
-      this.lastLoad = state.report;
-      return false;
+    if (c.newer.includes(target)) target = target === 'a' ? 'b' : 'a';
+    if (c.newer.includes(target)) {
+      const newerSlots = c.newer.length;
+      this.lastLoad = readReport ?? { source: 'defaults', slot: null, seq: 0, migratedFrom: null, rejectedSlots: newerSlots, newerSlots };
+      return this.refuse(json);
     }
-    const seq = state.maxSeq + 1;
-    const ok = safeSet(this.storage, this.slotKey(target), encodeSlot(seq, this.version, json));
-    this.unsynced = ok ? null : json;
-    if (ok) {
-      const newerSlots = state.newer.length;
-      this.lastLoad = { source: 'newest', slot: target, seq, migratedFrom: null, rejectedSlots: newerSlots, ...(newerSlots ? { newerSlots } : {}) };
+    const seq = c.maxSeq + 1;
+    const record = encodeSlot(seq, this.version, json);
+    const ok = safeSet(this.storage, this.slotKey(target), record);
+    if (!ok) {
+      this.cache = null;
+      return this.refuse(json);
     }
-    return ok;
+    this.unsynced = null;
+    c.current = target;
+    c.maxSeq = seq;
+    c.sigs[target] = sigOf(record);
+    const newerSlots = c.newer.length;
+    this.lastLoad = { source: 'newest', slot: target, seq, migratedFrom: null, rejectedSlots: newerSlots, ...(newerSlots ? { newerSlots } : {}) };
+    return true;
+  }
+
+  /** Forget the cached slot state: the next save reads both slots (visibilitychange → visible, SPEC §8.8). */
+  invalidate(): void {
+    this.cache = null;
+  }
+
+  /** Keep a refused value in memory for the session (load() serves it) and report false. */
+  private refuse(json: string): boolean {
+    this.unsynced = json;
+    return false;
+  }
+
+  /** True when both slots still hold what the cache says (cheap string compares; no decode). */
+  private cacheValid(c: SlotCache): boolean {
+    for (const s of SLOTS) if (!sigMatches(c.sigs[s], safeGet(this.storage, this.slotKey(s)))) return false;
+    return true;
   }
 
   /** Portable, checksummed backup string of `value` (default: the current stored value). */
@@ -157,6 +217,7 @@ export class SaveStore<T> {
     for (const s of SLOTS) safeRemove(this.storage, this.slotKey(s));
     if (this.legacyKey) safeRemove(this.storage, this.legacyKey);
     this.unsynced = null;
+    this.cache = null;
     this.lastLoad = { source: 'defaults', slot: null, seq: 0, migratedFrom: null, rejectedSlots: 0 };
   }
 
@@ -181,8 +242,10 @@ export class SaveStore<T> {
     let present = 0;
     let maxSeq = 0;
     const newer: SlotId[] = [];
+    const sigs: Record<SlotId, SlotSig> = { a: null, b: null };
     for (const slot of SLOTS) {
       const raw = safeGet(this.storage, this.slotKey(slot));
+      sigs[slot] = sigOf(raw);
       if (raw === null) continue;
       present++;
       const decoded = decodeSlot(raw);
@@ -202,6 +265,7 @@ export class SaveStore<T> {
       const value = this.accept(c.data, c.version);
       if (!value) continue;
       const rejectedSlots = present - candidates.length + i;
+      this.cache = { current: c.slot, maxSeq, newer: newer.slice(), sigs };
       return {
         value,
         maxSeq,
@@ -217,6 +281,7 @@ export class SaveStore<T> {
       };
     }
 
+    this.cache = { current: null, maxSeq, newer: newer.slice(), sigs };
     const legacy = this.readLegacy();
     if (legacy) {
       return { value: legacy, maxSeq, newer, report: { source: 'legacy', slot: null, seq: 0, migratedFrom: 0, rejectedSlots: present, ...newerSlots } };

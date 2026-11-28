@@ -4,10 +4,13 @@
  */
 import type { AnimName, EquipmentVisuals, RigId } from '../../sim/types';
 import { emptyMap } from '../../sim/world';
+import type { Renderer } from '../Renderer';
 import { buildArena } from './arena';
+import { buildLoot } from './loot';
+import { buildRealLoot } from './realLoot';
 import { playAnim, PreviewSim } from './sim';
 
-export interface Scene { title: string; sim: PreviewSim; tick?: (dt: number) => void }
+export interface Scene { title: string; sim: PreviewSim; tick?: (dt: number) => void; setup?: (r: Renderer) => void }
 
 const ALL_ANIMS: AnimName[] = ['idle', 'run', 'attack1', 'attack2', 'attack3', 'slam', 'leap', 'spin', 'cast', 'shout', 'dodge', 'hit', 'stagger', 'death', 'windup', 'charge', 'block', 'summon', 'rise', 'recover', 'drink'];
 
@@ -124,6 +127,8 @@ export function buildScene(q: URLSearchParams): Scene {
     case 'stress': return stress(q);
     case 'gallery': return gallery(q);
     case 'anims': return anims(q);
+    case 'loot': return buildLoot(q);
+    case 'realloot': return buildRealLoot(q);
     default: return buildArena(q);
   }
 }

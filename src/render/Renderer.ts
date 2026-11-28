@@ -30,8 +30,12 @@
  * localStorage `hc.debug.noGovernor` = '1' pins full resolution (automated tests).
  */
 import { Application, Container, Texture } from 'pixi.js';
-import type { CameraView, FxConsumer, ScreenPoint, Settings } from '../app/contracts';
+import type { BakeProbeResult, CameraView, FxConsumer, ItemIconProvider, ScreenPoint, Settings } from '../app/contracts';
 import type { Vec2 } from '../core/math';
+import { dungeonHud, interactables } from '../sim/dungeon/director';
+import type { InteractableView } from '../sim/dungeon/types';
+import { lootView } from '../sim/loot/runtime';
+import type { LootView } from '../sim/loot/types';
 import type { FxEvent } from '../sim/types';
 import type { World } from '../sim/world';
 // Shared with the HUD target frame so the ring, chevron and frame always agree on the shown target.
@@ -39,6 +43,7 @@ import { isExplicitTarget, shownTarget } from '../ui/hud/targetRule';
 import { paintFogTexture, paintTrailTexture, paintVignetteTexture } from './art/fx';
 import { bakeTextures } from './art/index';
 import { Camera, defaultFramingZones, framingZonesFromLayout, motionVelocity } from './camera';
+import { InteractableLayer } from './dungeon/InteractableLayer';
 import { EFFECTS_BUDGETS, ISO_Z, MAP_OVERHANG, SIM_STEP } from './constants';
 import type { ControlLayout } from '../input/math/layout';
 import { EntityLayer } from './entities/EntityLayer';
@@ -52,14 +57,18 @@ import { FxDirector } from './fx/FxDirector';
 import { Ghosts } from './fx/Ghosts';
 import { ImpactMarks } from './fx/ImpactMarks';
 import { ParticleLayer } from './fx/Particles';
+import { Pillars } from './fx/Pillars';
 import { SwingTrails } from './fx/SwingTrails';
 import { TargetMarker } from './fx/TargetMarker';
 import { Telegraphs } from './fx/Telegraphs';
 import { governorDisabledByEnvironment, ResolutionGovernor } from './governor';
 import { Lighting, LightBuffer } from './lighting/Lighting';
+import { LootLayer, type LootFrame } from './loot/LootLayer';
 import { MapView, type ViewRect } from './map/MapView';
 import { OUTER_FAR_COLOR } from './map/outerPlan';
 import type { TextureBank } from './paint/bank';
+import { DrawCallCounter } from './probe/drawCalls';
+import { runChamberProbe, type ProbeOptions } from './probe/bakeProbe';
 
 export type { AimPreview } from './fx/aim';
 
@@ -94,7 +103,27 @@ interface Systems {
   mapView: MapView;
   entities: EntityLayer;
   fx: FxDirector;
+  /** M2 ground loot, interactables and transient light pillars (level up). */
+  loot: LootLayer;
+  interactables: InteractableLayer;
+  pillars: Pillars;
   ownedTextures: Texture[];
+}
+
+/** M2 bake statistics (SPEC §9 report v3 "Render" row; F's telemetry reads them). */
+export interface BakeStats {
+  /** Floor bakes performed and their timings (ms; the last ≤ 32 kept). */
+  bakes: number;
+  lastMs: number;
+  maxMs: number;
+  recentMs: readonly number[];
+  /** Resident floor RenderTexture memory (MB, chunk pixels × 4 B) and its chunk counts. */
+  residentRtMB: number;
+  chunks: { full: number; far: number };
+  /** Bake LRU drops (Inc 2 chamber LRU; 0 in Inc 1). */
+  lruDrops: number;
+  /** Draw calls of the latest rendered frame (null when the GL context could not be instrumented). */
+  drawCalls: number | null;
 }
 
 export class Renderer implements CameraView, FxConsumer {
@@ -134,6 +163,17 @@ export class Renderer implements CameraView, FxConsumer {
   private controlLayout: ControlLayout | null = null;
   /** M2 W0 (SPEC §2.4, §7.3): the bag control is on screen (see setBagShown). */
   private bagShown = false;
+  /** M2: the injected icon provider (gather flights show the item's icon). */
+  private itemIcons: ItemIconProvider | null = null;
+  /** M2 read-only sim accessors (injectable for previews and tests; default: the sim's own). */
+  lootSource: (w: World) => LootView | null = lootView;
+  interactableSource: (w: World) => readonly InteractableView[] = interactables;
+  private readonly lootFrame: LootFrame;
+  private readonly bagPoint: ScreenPoint = { x: 0, y: 0 };
+  private readonly heroPoint: ScreenPoint = { x: 0, y: 0 };
+  private readonly heroWorld: Vec2 = { x: 0, y: 0 };
+  private readonly drawCalls = new DrawCallCounter();
+  private probing = false;
   private contextLost = false;
   private floorLost = false;
   private contextRestores = 0;
@@ -153,6 +193,10 @@ export class Renderer implements CameraView, FxConsumer {
     this.settings = { ...settings };
     this.camera.anchorY = PLAYER_ANCHOR_Y;
     this.governor.setEnabled(!governorDisabledByEnvironment());
+    this.lootFrame = {
+      view: null, simTime: 0, clock: 0, dt: 0, cam: this.camera, hero: null, sealed: false, roomId: null,
+      labelSize: settings.lootLabels ?? 'standard', reducedFlashes: settings.reducedFlashes, lights: this.lights, bag: null,
+    };
   }
 
   async init(): Promise<void> {
@@ -211,22 +255,28 @@ export class Renderer implements CameraView, FxConsumer {
       emit: emitters, ghosts, lights: this.lights,
     });
     const marks = new ImpactMarks();
-    const fx = new FxDirector(emitters, trails, numbers, entities, this.camera, marks);
+    const pillars = new Pillars(bank.tex('fx.loot.beam'), bank.tex('fx.loot.beamHalo'));
+    const fx = new FxDirector(emitters, trails, numbers, entities, this.camera, marks, pillars);
     fx.maxLights = budget.lights;
+    fx.reducedFlashes = this.settings.reducedFlashes;
+    const loot = new LootLayer(bank, emitters);
+    loot.setItemIcons(this.itemIcons);
+    const inter = new InteractableLayer(bank, this.sorted, emitters);
 
     this.sorted.sortableChildren = true;
     this.floorLayer.addChild(mapView.floor);
-    this.groundLayer.addChild(atmosphere.fogLayer, decals.container, marks.container, telegraphs.gfx, target.ground);
+    this.groundLayer.addChild(atmosphere.fogLayer, decals.container, marks.container, loot.ground, telegraphs.gfx, target.ground);
     this.scene.addChild(this.floorLayer, this.groundLayer, this.shadowLayer, this.sorted, particlesNormal.container, atmosphere.ash);
-    this.emissive.addChild(this.emissiveGlow, telegraphs.edges, ghosts.container, trails.container, particlesAdd.container, marks.air, atmosphere.embers);
-    this.readouts.addChild(this.overlay, numbers.container, target.chevron);
+    this.emissive.addChild(this.emissiveGlow, inter.glow, loot.glow, pillars.container, telegraphs.edges, ghosts.container, trails.container, particlesAdd.container, marks.air, atmosphere.embers);
+    this.readouts.addChild(loot.labels, this.overlay, numbers.container, target.chevron, loot.flights);
     this.screen.addChild(atmosphere.vignette, atmosphere.lowLife, this.readouts);
     app.stage.addChild(this.scene, lighting.sprite, this.emissive, this.screen);
 
     this.sys = {
       app, bank, lighting, particlesNormal, particlesAdd, decals, emitters, ghosts, marks, trails, numbers, telegraphs, target,
-      atmosphere, mapView, entities, fx, ownedTextures: [trailTex, fogTex, vignetteTex],
+      atmosphere, mapView, entities, fx, loot, interactables: inter, pillars, ownedTextures: [trailTex, fogTex, vignetteTex],
     };
+    this.drawCalls.attach(app.renderer);
 
     this.resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => this.resize()) : null;
     this.resizeObserver?.observe(this.parent);
@@ -267,6 +317,9 @@ export class Renderer implements CameraView, FxConsumer {
     s.trails.clear();
     s.numbers.clear();
     s.fx.clear();
+    s.loot.clear();
+    s.interactables.clear();
+    s.pillars.clear();
     s.lighting.setAmbient(world.map.ambientColor);
     this.bakeMap(world);
     this.camera.setBounds(mapBounds(world.map, MAP_OVERHANG));
@@ -362,8 +415,16 @@ export class Renderer implements CameraView, FxConsumer {
     // Telegraphs and aim preview (also lights their area in the light map).
     s.telegraphs.update(world.telegraphs, this.simTime, this.clock, this.aim, cam.zoom);
 
+    // M2: interactables (urn, chest) and ground loot (beams, pips, labels, gather flights). Both are no-ops
+    // in the lab (no loot view, no dungeon mode).
+    s.interactables.update(this.interactableSource(world), this.clock, dt, this.lights, this.settings.reducedFlashes);
+    let hero: Vec2 | null = null;
+    if (player) { this.heroWorld.x = pv ? pv.wx : player.pos.x; this.heroWorld.y = pv ? pv.wy : player.pos.y; hero = this.heroWorld; }
+    this.updateLoot(world, dt, hero);
+
     // Effects.
     s.fx.update(dt, this.lights);
+    s.pillars.update(dt);
     s.particlesNormal.update(dt);
     s.particlesAdd.update(dt);
     s.decals.update(dt);
@@ -375,13 +436,117 @@ export class Renderer implements CameraView, FxConsumer {
     s.atmosphere.update(dt, this.clock, this.viewRect, player?.alive === false ? 0 : life, this.settings.reducedFlashes);
 
     s.lighting.render(s.app.renderer, cam, this.lights);
+    this.drawCalls.beginFrame();
     s.app.renderer.render(s.app.stage);
+    this.drawCalls.endFrame();
+  }
+
+  private updateLoot(world: World, dt: number, hero: Vec2 | null): void {
+    const s = this.sys;
+    if (!s) return;
+    const f = this.lootFrame;
+    f.view = this.lootSource(world);
+    if (!f.view && s.loot.stats.items === 0 && s.loot.stats.flights === 0) return;
+    const hud = dungeonHud(world);
+    f.simTime = this.simTime;
+    f.clock = this.clock;
+    f.dt = dt;
+    f.hero = hero;
+    f.sealed = hud?.sealed ?? false;
+    f.roomId = hud ? hud.roomId : null;
+    f.labelSize = this.settings.lootLabels ?? 'standard';
+    f.reducedFlashes = this.settings.reducedFlashes;
+    f.bag = this.bagScreenPoint();
+    s.loot.update(f);
+  }
+
+  /** Bag control centre while it is shown (gather flights fly there), else null. */
+  private bagScreenPoint(): ScreenPoint | null {
+    const l = this.controlLayout;
+    if (!this.bagShown || !l) return null;
+    this.bagPoint.x = l.bag.x;
+    this.bagPoint.y = l.bag.y;
+    return this.bagPoint;
+  }
+
+  /**
+   * M2 (SPEC §4.10, §7.7): the ground item under a touch, for `TouchHost.hitLoot` (F calls it from
+   * TouchController.onDown when a touch becomes a select). Screen space: the label rect inflated to ≥ 44 pt, or
+   * a 56 pt circle around the item; during a sealed encounter only items ≤ 3 u from the hero, otherwise any
+   * item of the current room; labels faded under a control or the HUD band are not hit-testable. Uses the
+   * layout of the latest rendered frame. Null when nothing is there (or outside the canvas).
+   */
+  hitLoot(clientX: number, clientY: number): { gid: number; veiled: boolean } | null {
+    const s = this.sys;
+    if (!s) return null;
+    const r = s.app.canvas.getBoundingClientRect();
+    const x = clientX - r.left, y = clientY - r.top;
+    if (x < 0 || y < 0 || x > r.width || y > r.height) return null;
+    return s.loot.hit(x, y);
+  }
+
+  /** Screen point (canvas points) of a ground item, or null (smoke drives label taps with it). */
+  lootScreenPoint(gid: number): ScreenPoint | null { return this.sys?.loot.screenPoint(gid) ?? null; }
+
+  /** Drawn label rect of a ground item (canvas points), or null (smoke, tests). */
+  lootLabelRect(gid: number): { x: number; y: number; w: number; h: number; faded: boolean } | null { return this.sys?.loot.labelRect(gid) ?? null; }
+
+  /** Loot layer counters of the latest frame (items, labels, "+N" overflow, lights, flights). */
+  lootStats(): Readonly<LootLayer['stats']> | null { return this.sys ? this.sys.loot.stats : null; }
+
+  /**
+   * M2 (SPEC §2.4, §11.1): the icon provider the app built (ProceduralIcons, or ManifestIcons behind the flag);
+   * the gather flights draw its bitmaps. The same provider goes to UiManager.setItemIcons.
+   */
+  setItemIcons(p: ItemIconProvider | null): void {
+    this.itemIcons = p;
+    this.sys?.loot.setItemIcons(p);
+  }
+
+  /** M2 bake statistics for report v3 (SPEC §9 "Render"). */
+  bakeStats(): BakeStats {
+    const s = this.sys;
+    const mv = s?.mapView;
+    return {
+      bakes: mv ? mv.floorBakes : 0,
+      lastMs: mv ? mv.bakeTiming.lastMs : 0,
+      maxMs: mv ? mv.bakeTiming.maxMs : 0,
+      recentMs: mv ? mv.bakeTiming.recent.slice() : [],
+      residentRtMB: mv ? mv.residentBytes() / (1024 * 1024) : 0,
+      chunks: mv ? { ...mv.chunkStats } : { full: 0, far: 0 },
+      lruDrops: 0,
+      drawCalls: this.drawCalls.lastFrame,
+    };
+  }
+
+  /**
+   * M2 Device tests → "Dungeon bake probe" (SPEC §9 Inc 1 chamber probe; F wires `UiCallbacks.onBakeProbe` to it,
+   * E shows the result). Menu only, never during play. Bakes a synthetic 28 × 28 chamber at floor res 1.5 / 1.25
+   * / 1.0 (3 times each), 16 single-chunk renders per res, one cold world swap, and an extrapolated sparse-floor
+   * entry bake; probe RenderTextures stay under a hard 32 MB cap (the probe stops early and reports `capped`).
+   * The game's own baked floor is left untouched.
+   */
+  async runBakeProbe(opts: ProbeOptions = {}): Promise<BakeProbeResult> {
+    const s = this.sys;
+    if (!s) return { rows: [], peakRtMB: 0, capped: false };
+    if (this.probing) throw new Error('bake probe already running');
+    this.probing = true;
+    try {
+      return await runChamberProbe(s.app.renderer, s.bank, opts);
+    } finally {
+      this.probing = false;
+    }
   }
 
   handleFx(events: readonly FxEvent[]): void {
     if (!this.sys || events.length === 0) return;
     // Events were produced during the latest sim steps, so stamp them with the newest sim time.
     this.sys.fx.handle(events, this.world, this.world ? this.world.time : this.simTime);
+    const rf = this.settings.reducedFlashes;
+    this.heroPoint.x = this.playerScreen.x;
+    this.heroPoint.y = this.playerScreen.y;
+    this.sys.loot.handleFx(events, this.camera, this.bagScreenPoint(), this.heroPoint, rf);
+    this.sys.interactables.handleFx(events, rf);
   }
 
   /** Feed the resolution governor with gameplay frames only (menus redraw slowly on purpose). */
@@ -420,6 +585,7 @@ export class Renderer implements CameraView, FxConsumer {
     s.trails.setCap(budget.trails);
     s.atmosphere.setBudget(budget.fog, budget.ash);
     s.fx.maxLights = budget.lights;
+    s.fx.reducedFlashes = next.reducedFlashes;
     s.numbers.enabled = next.damageNumbers;
     this.applyControlZones();
     if (this.pixelRatio() !== prevRes || next.frameRateCap !== prevCap) this.governor.reset();
@@ -444,10 +610,13 @@ export class Renderer implements CameraView, FxConsumer {
    * M2 (SPEC §2.4, §7.3): whether the bag control is on screen. `ControlLayout.bag` is always computed, so the
    * camera keepouts must add it ONLY while this is true. The shell (F) calls it with `ControlsView.bag != null`
    * whenever that changes; the lab never calls it, so its framing is unchanged (D's `render-camera-framing` test).
-   * W0 stub: stored only; D adds the bag keepout in `applyControlZones`.
+   * While shown, the camera keeps the Revenant's body clear of the bag too (merged with pause into one hull),
+   * and gathered loot flies to it.
    */
   setBagShown(shown: boolean): void {
+    if (this.bagShown === shown) return;
     this.bagShown = shown;
+    this.applyControlZones();
   }
 
   /** M2: last value given to setBagShown (false in the lab). */
@@ -456,8 +625,9 @@ export class Renderer implements CameraView, FxConsumer {
   private applyControlZones(): void {
     const cam = this.camera, l = this.controlLayout;
     const fits = l && Math.abs(l.width - cam.viewW) < 1 && Math.abs(l.height - cam.viewH) < 1;
-    cam.setControlZones(fits && l ? framingZonesFromLayout(l)
-      : defaultFramingZones(cam.viewW, cam.viewH, this.settings.controlScale, this.settings.leftHanded));
+    const bag = this.bagShown;
+    cam.setControlZones(fits && l ? framingZonesFromLayout(l, undefined, bag)
+      : defaultFramingZones(cam.viewW, cam.viewH, this.settings.controlScale, this.settings.leftHanded, bag));
   }
 
   /** Show or hide screen-space combat readouts (hidden behind menus so they do not show through). */
@@ -474,7 +644,7 @@ export class Renderer implements CameraView, FxConsumer {
     };
     if (!s) return { sprites: 0, particles: 0, floorBakes: 0, ...gov };
     const particles = s.particlesNormal.count + s.particlesAdd.count;
-    const sprites = s.entities.partsDrawn + s.mapView.spriteCount + s.decals.count + s.ghosts.count + s.numbers.count;
+    const sprites = s.entities.partsDrawn + s.mapView.spriteCount + s.decals.count + s.ghosts.count + s.numbers.count + s.interactables.count + s.loot.stats.items;
     return { fps: Math.round(this.fpsSmoothed), sprites, particles, floorBakes: s.mapView.floorBakes, ...gov };
   }
 
@@ -496,6 +666,10 @@ export class Renderer implements CameraView, FxConsumer {
     s.app.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
     s.app.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
     this.onContextLost = null;
+    this.drawCalls.detach();
+    s.loot.destroy();
+    s.interactables.destroy();
+    s.pillars.destroy();
     s.entities.clear();
     s.mapView.clear();
     s.lighting.destroy();

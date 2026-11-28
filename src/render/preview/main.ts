@@ -2,7 +2,9 @@
  * Renderer preview entry (dev only: open /render-preview.html).
  *
  * Query parameters:
- *   scene=gallery|arena|anims   what to show (default arena)
+ *   scene=gallery|arena|anims|loot|icons|probe   what to show (default arena); loot: see preview/loot.ts;
+ *                               icons: the 46 procedural icons beside the generated PNGs (DOM); probe: run the
+ *                               Dungeon bake probe once and print its rows
  *   anim=<AnimName>             gallery/anims: force one animation (loops)
  *   u=<0..1>                    freeze the forced animation at this progress
  *   face=<deg>                  world facing for gallery rigs (default 45 = toward camera); spin=1 rotates
@@ -14,6 +16,7 @@
 import { DEFAULT_SETTINGS, type Settings } from '../../app/contracts';
 import { Renderer } from '../Renderer';
 import { buildScene } from './scenes';
+import { showIconGallery } from './icons';
 
 declare global {
   interface Window { __hcPreview?: { ready: boolean; renderer: Renderer; stepTo(t: number): void } }
@@ -21,11 +24,13 @@ declare global {
 
 async function main(): Promise<void> {
   const q = new URLSearchParams(location.search);
+  if (q.get('scene') === 'icons') { await showIconGallery(q); return; }
   const settings: Settings = {
     ...DEFAULT_SETTINGS,
     effects: (q.get('effects') as Settings['effects']) ?? 'high',
     maxPixelRatio: Number(q.get('dpr') ?? 2),
     reducedFlashes: q.get('flashes') === 'reduced',
+    lootLabels: q.get('labels') === 'large' ? 'large' : 'standard',
   };
   const stage = document.getElementById('stage') as HTMLElement;
   const hud = document.getElementById('hud') as HTMLElement;
@@ -33,7 +38,17 @@ async function main(): Promise<void> {
   const t0 = performance.now();
   await renderer.init();
   const t1 = performance.now();
+  if (q.get('scene') === 'probe') {
+    hud.textContent = 'bake probe running…';
+    const r = await renderer.runBakeProbe({ capMB: Number(q.get('cap') ?? 32) });
+    const lines = r.rows.map((x) => `${x.label} @${x.res}: median ${x.medianMs.toFixed(1)} ms · max ${x.maxMs.toFixed(1)} ms`);
+    hud.textContent = `bake probe · peak RT ${r.peakRtMB} MB · capped ${r.capped}\n${lines.join('\n')}`;
+    console.info(`[preview] probe ${JSON.stringify(r)}`);
+    window.__hcPreview = { ready: true, renderer, stepTo: () => {} };
+    return;
+  }
   const scene = buildScene(q);
+  scene.setup?.(renderer);
   renderer.setWorld(scene.sim.world);
   const bakeInfo = `init ${Math.round(t1 - t0)} ms · map bake ${Math.round(performance.now() - t1)} ms`;
   console.info(`[preview] ${bakeInfo}`);

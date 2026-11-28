@@ -30,11 +30,28 @@ export interface ButtonSink {
   pulse(): void;
 }
 
+/** The M2 bag control's view (ButtonView variant 'bag'). */
+export interface BagSink {
+  setShown(on: boolean): void;
+  /** '' = no badge, '!' = bag full, else the unseen Magic+ count; `rarity` = the best unseen rarity's dot. */
+  setBagState(text: string, rarity: string | null): void;
+}
+
 export interface ControlSinks {
   attack: ButtonSink;
   abilities: readonly [ButtonSink, ButtonSink, ButtonSink];
   dodge: ButtonSink;
   potion: ButtonSink;
+  /** M2 (optional: M1 tests build the presenter without it). */
+  bag?: BagSink;
+}
+
+/** Badge text of the bag control (SPEC §7.3): "!" when full, else the unseen Magic+ count (≥ 100 shows "99"). */
+export function bagBadgeText(bag: { badge: number; full: boolean } | null | undefined): string {
+  if (!bag) return '';
+  if (bag.full) return '!';
+  const n = Math.floor(bag.badge);
+  return n > 0 ? String(Math.min(99, n)) : '';
 }
 
 /** Cooldowns shorter than this (e.g. Reaping Gale's 0.5 s) finish without a pulse. */
@@ -53,6 +70,7 @@ export function createControlsSnapshot(): ControlsView {
     potion: { charges: 0, max: 0, fill: 0, usable: true },
     resourceFrac: 0,
     riposte: 0,
+    bag: null,
   };
 }
 
@@ -77,8 +95,13 @@ export class ControlsPresenter {
   private lastContinuous = Number.NEGATIVE_INFINITY;
   private stale = true;
   private readonly cdPeak: [number, number, number] = [0, 0, 0];
+  /** Preallocated copy target of ControlsView.bag. */
+  private readonly bagCopy: NonNullable<ControlsView['bag']> = { badge: 0, rarity: null, full: false };
 
   constructor(private readonly sinks: ControlSinks) {}
+
+  /** True while the shell shows the bag control (ControlsView.bag non-null): it is hit-testable only then. */
+  get bagShown(): boolean { return this.snapshot.bag != null; }
 
   /** Record a new view and write it to the controls if they are visible. */
   update(view: ControlsView, nowMs: number, visible: boolean): void {
@@ -94,6 +117,15 @@ export class ControlsPresenter {
     snap.potion.usable = view.potion.usable ?? view.potion.charges >= 1;
     snap.resourceFrac = view.resourceFrac;
     snap.riposte = view.riposte !== undefined && view.riposte > 0 ? view.riposte : 0;
+    const bag = view.bag;
+    if (bag) {
+      this.bagCopy.badge = bag.badge;
+      this.bagCopy.rarity = bag.rarity;
+      this.bagCopy.full = bag.full;
+      snap.bag = this.bagCopy;
+    } else snap.bag = null;
+    // Bag visibility follows the view at once, also while the controls are hidden (hit-testing reads it).
+    this.sinks.bag?.setShown(bag != null);
     this.hasView = true;
     if (!visible) { this.stale = true; return; }
     this.flush(nowMs, this.stale);
@@ -174,5 +206,11 @@ export class ControlsPresenter {
     // Refused presses (full life, no charge, dead) dim the flask like an unusable ability slot.
     this.sinks.potion.setFlag(ButtonFlag.Unusable, p.usable === false);
     if (due || p.charges >= p.max) this.sinks.potion.setRim(p.charges < p.max ? p.fill : 0);
+
+    const b = this.sinks.bag;
+    if (b) {
+      b.setShown(snap.bag != null);
+      b.setBagState(bagBadgeText(snap.bag), snap.bag && !snap.bag.full ? snap.bag.rarity : null);
+    }
   }
 }

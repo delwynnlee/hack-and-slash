@@ -718,3 +718,180 @@
   from { opacity: 0.72; }
   to { opacity: 1; }
 }
+
+/* ───────── M2 (SPEC §7.3): dungeon HUD ───────── */
+
+/* The bag control sits beside pause: the target frame and the left-handed vitals clear both. */
+.hc-hud.hc-hud--bag {
+  --hud-clear-r: 112px;
+}
+
+.hc-hud.hc-hud--lh.hc-hud--bag {
+  --hud-clear-l: 112px;
+  --hud-clear-r: 0px;
+}
+
+/* 3 pt XP bar under the vitals (profile heroes only; the lab has no XP). */
+.hc-vitals .hc-bar--xp {
+  display: none;
+  grid-column: 2;
+  grid-row: 4;
+  width: calc(var(--hud-bar-w) * 0.83);
+  height: 3px;
+  margin-top: 5px;
+  border-radius: 1px;
+}
+
+.hc-vitals.has-xp .hc-bar--xp {
+  display: block;
+}
+
+.hc-vitals.has-xp .hc-statuses--player {
+  grid-row: 5;
+}
+
+.hc-bar--xp .hc-bar__fill {
+  background: linear-gradient(90deg, #6b521d 0%, #b8913a 60%, #e3c47c 100%);
+}
+
+/* Level seal pulse on level-up. */
+.hc-seal.is-pulse {
+  animation: hc-seal-pulse 0.4s ease-in-out 4 alternate;
+}
+
+.hc-hud--calm .hc-seal.is-pulse {
+  animation: none;
+  box-shadow: 0 0 0 1px #000, 0 0 0 2.5px var(--hc-gold-hi), 0 0 14px rgba(227, 196, 124, 0.7);
+}
+
+@keyframes hc-seal-pulse {
+  from { box-shadow: 0 0 0 1px #000, 0 0 0 2.5px var(--hc-gold), 0 0 0 4px rgba(0, 0, 0, 0.85), 0 3px 10px rgba(0, 0, 0, 0.8); transform: scale(1); }
+  to { box-shadow: 0 0 0 1px #000, 0 0 0 2.5px var(--hc-gold-hi), 0 0 18px rgba(227, 196, 124, 0.85), 0 3px 10px rgba(0, 0, 0, 0.8); transform: scale(1.08); }
+}
+
+/* Room label (replaces the wave counter in dungeon mode). */
+.hc-room {
+  position: absolute;
+  top: var(--hc-edge-top);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 26px 6px;
+  text-align: center;
+  white-space: nowrap;
+  background: radial-gradient(closest-side, rgba(5, 4, 3, 0.55), rgba(5, 4, 3, 0));
+}
+
+.hc-room[hidden] {
+  display: none;
+}
+
+.hc-room__label {
+  font: 600 14px/1.1 var(--hc-serif);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--hc-bone);
+  text-shadow: var(--hud-halo);
+}
+
+.hc-room__sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: italic 400 13px/1.15 var(--hc-serif);
+  letter-spacing: 0.04em;
+  color: var(--hc-bone-dim);
+  text-shadow: var(--hud-halo);
+}
+
+.hc-room__seal {
+  display: none;
+  width: 13px;
+  height: 13px;
+  color: #e0705f;
+}
+
+.hc-room__seal svg { display: block; width: 100%; height: 100%; }
+
+.hc-room[data-tone='sealed'] .hc-room__seal { display: block; }
+.hc-room[data-tone='sealed'] .hc-room__sub { color: #f0b9a8; font-style: normal; font-weight: 600; }
+.hc-room[data-tone='cleared'] .hc-room__sub { color: var(--hc-gold-hi); }
+
+.hc-room__ns {
+  margin-top: 3px;
+  font: 600 10px/1.2 var(--hc-serif);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #ffb4a6;
+  text-shadow: var(--hud-halo);
+}
+
+.hc-room__ns[hidden] { display: none; }
+
+/* Pickup toasts: under the banner band, ≤ 3, never hit-testable. */
+.hc-toasts {
+  position: absolute;
+  top: calc(var(--hc-edge-top) + 100px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  pointer-events: none;
+}
+
+.hc-toast {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  max-width: min(320px, 44vw);
+  padding: 2px 12px;
+  background: radial-gradient(closest-side, rgba(5, 4, 3, 0.7), rgba(5, 4, 3, 0));
+  font: 600 13px/1.25 var(--hc-serif);
+  letter-spacing: 0.03em;
+  color: var(--r, var(--hc-bone));
+  text-shadow: var(--hud-halo);
+  white-space: nowrap;
+}
+
+.hc-toast.is-on {
+  display: inline-flex;
+  animation: hc-toast-in 0.22s var(--hc-ease-out);
+}
+
+.hc-toast__text { overflow: hidden; text-overflow: ellipsis; }
+.hc-toast__mark { margin-left: 5px; font-size: 11px; }
+.hc-toast.is-up .hc-toast__mark { color: #6fcf7a; }
+.hc-toast.is-mixed .hc-toast__mark { color: #e8b34a; }
+.hc-toast--currency { color: #d8c79a; }
+.hc-toast--notice { color: #ffb4a6; }
+.hc-toast .hc-shape[hidden] { display: none; }
+
+@keyframes hc-toast-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.hc-hud--calm .hc-toast.is-on { animation: none; }
+
+/* Banner styles of M2 (SPEC §2.3). */
+.hc-banner--room .hc-banner__text { font-size: 18px; letter-spacing: 0.12em; }
+.hc-banner--floor .hc-banner__text { font-size: 21px; color: #e9dcc0; }
+.hc-banner--secret .hc-banner__text { font-size: 18px; color: #c9b8f0; }
+.hc-banner--level .hc-banner__text { font-size: 23px; color: var(--hc-gold-hi); letter-spacing: 0.18em; }
+.hc-banner--level .hc-banner__sub { color: var(--hc-gold-hi); }
+.hc-banner--loot .hc-banner__text { font-size: 19px; color: #f0a060; }
+.hc-banner--loot .hc-banner__rule {
+  background: linear-gradient(90deg, rgba(224, 122, 42, 0), #e07a2a 25%, #e07a2a 75%, rgba(224, 122, 42, 0));
+}
+
+/* Ground-loot arrows after a clear, in rarity colour. */
+.hc-edge__arrow.is-loot svg { filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.95)) drop-shadow(0 0 5px rgba(227, 195, 90, 0.5)); }
+.hc-edge__arrow[data-r='rare'] path { fill: #e3c35a; }
+.hc-edge__arrow[data-r='legendary'] path { fill: #e07a2a; }
+.hc-edge__arrow[data-r='mythic'] path { fill: #e8e0ff; stroke: #c2304a; }
+
+/* The room label is wider than the wave counter (about 90 pt either side of centre): the vitals bars give way. */
+.hc-hud--dungeon .hc-vitals {
+  --hud-bar-w: clamp(100px, calc(50vw - 160px - var(--hc-edge-left) - var(--hud-clear-l)), 212px);
+}

@@ -76,6 +76,21 @@ export const RARE_ANCHOR_ATTEMPTS = 8;
 /** Useful families the anchor Rare carries (the other two are ordinary draws). */
 export const RARE_ANCHOR_USEFUL = 2;
 
+// ───────────────────────────── Opening urn, first 5 runs (SPEC §1.3; integration Inc 1) ─────────────────────────────
+
+/**
+ * The first-runs urn item must compare as ▲ (SPEC §1.3). The ordinary floored roll is kept when it already passes;
+ * otherwise up to URN_UPGRADE_ATTEMPTS constructions (one useful prefix + one useful suffix, on the stream
+ * hash32(seed, run, hashString(key), rollIndex, URN_BUILD_SALT + k), k = 1..N) are tried, and none passing → the
+ * best-scoring attempt ("urn fallback", counted). Pass = the best axis ≥ URN_UPGRADE_GAIN and the worst axis
+ * > −URN_UPGRADE_MAX_LOSS: a margin over the ±3 % ▲ verdict (SPEC §7.4) so a level-up between the roll and the
+ * compare keeps the ▲.
+ */
+export const URN_UPGRADE_ATTEMPTS = 12;
+export const URN_BUILD_SALT = 0x0e71;
+export const URN_UPGRADE_GAIN = 0.04;
+export const URN_UPGRADE_MAX_LOSS = 0.015;
+
 /** Vigil first kill per Descent: +1 bonus roll with this floor (Descent I Magic-or-better; II–V Rare-or-better). */
 export const VIGIL_BONUS_FLOOR_D1: Rarity = 'magic';
 export const VIGIL_BONUS_FLOOR: Rarity = 'rare';

@@ -13,7 +13,9 @@
  *     Do not defer this path (no rAF, promise or timer between the touch and press()).
  *
  *  2. handleFx() — `{ type: 'haptic' }` FxEvents from the simulation, plus a medium pulse when a
- *     Riposte arms (`{ type: 'riposte', phase: 'ready' }`) — one pattern per drained frame: the
+ *     Riposte arms (`{ type: 'riposte', phase: 'ready' }`), and M2 loot (SPEC §7.7): a Rare drop light, a
+ *     veiled (Legendary / Mythic) drop medium, a walk-over reveal medium (a tap reveal already fired its haptic
+ *     inside the touch-down through press('loot')), a level-up medium — one pattern per drained frame: the
  *     strongest — played from the frame loop, i.e. OUTSIDE any gesture: BEST-EFFORT. Android
  *     (Vibration API, after the first activation) plays them; iOS may drop any or all of them. Never
  *     carry gameplay information only in haptics.
@@ -43,6 +45,9 @@ export type PressKind = 'attack' | 'ability' | 'dodge' | 'potion' | 'pause' | 'b
 
 /** Haptic of a perfect dodge arming a Riposte (D2). */
 export const RIPOSTE_HAPTIC: HapticPattern = 'medium';
+
+/** M2 loot haptics (SPEC §7.7; best effort, never the only carrier of the information). */
+export const LOOT_HAPTICS = { rareDrop: 'light', veiledDrop: 'medium', walkReveal: 'medium', levelUp: 'medium' } as const satisfies Record<string, HapticPattern>;
 
 /** Press haptics per second (two thumbs mashing stay well below this). */
 export const PRESS_MAX_PER_SECOND = 16;
@@ -89,6 +94,12 @@ export class Haptics implements FxConsumer {
       const e = events[i];
       if (e.type === 'haptic') best = strongerPattern(best, e.pattern);
       else if (e.type === 'riposte' && e.phase === 'ready') best = strongerPattern(best, RIPOSTE_HAPTIC);
+      else if (e.type === 'loot') {
+        if (e.phase === 'drop') {
+          if (e.veiled || e.rarity === 'legendary' || e.rarity === 'mythic' || e.rarity === 'set') best = strongerPattern(best, LOOT_HAPTICS.veiledDrop);
+          else if (e.rarity === 'rare') best = strongerPattern(best, LOOT_HAPTICS.rareDrop);
+        } else if (e.phase === 'reveal' && e.method !== 'tap') best = strongerPattern(best, LOOT_HAPTICS.walkReveal);
+      } else if (e.type === 'level') best = strongerPattern(best, LOOT_HAPTICS.levelUp);
     }
     if (best) this.trigger(best);
   }

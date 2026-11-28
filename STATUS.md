@@ -1,7 +1,7 @@
 # Hollow Covenant: Status
 
-**Updated:** 2026-11-28, M2 Increment 1 ("Courtyard Spoils") contract step W0 done on branch `m2-inc1` (not yet merged
-or deployed: the phone still runs 0.1.0-m1.4).
+**Updated:** 2026-11-28, M2 Increment 1 ("Courtyard Spoils") streams A–F integrated on branch `m2-inc1` (not yet
+committed, merged or deployed: the phone still runs 0.1.0-m1.4).
 **Milestone:** M1 Combat Laboratory, **In progress**. Its code is complete. Device and human
 evidence has started: four short Hollow sessions on the owner's iPhone (PLAYTEST_LOG.md). The M1 closure tasks ride
 along with every M2 owner playtest (docs/M2_PLAN.md §1.6).
@@ -15,12 +15,26 @@ Each line below says how it was checked. Nothing is marked done unless it was ch
 | Label | Meaning |
 |---|---|
 | **Implemented** | The code exists and runs. |
-| **Auto-tested** | Covered by Vitest unit or integration tests (91 files plus 1 reserved and skipped, 1 038 tests after M2 W0; M1 ended at 76 files, 960 tests). |
+| **Auto-tested** | Covered by Vitest unit or integration tests (138 files, 1 753 tests after the M2 Inc 1 integration; 91 files / 1 038 tests after W0; M1 ended at 76 files, 960 tests). |
 | **Simulated** | Measured by the headless balance harness (`npm run sim`: 64 seeds × 3 tiers × 3 bots). |
 | **Headless browser** | Exercised by `npm run smoke` (Playwright, headless Chromium, software WebGL) or by an automated critic. This is not a frame-rate or feel measurement. |
 | **Manually tested** | A person played it: the owner, 4 Hollow sessions of 50–95 s each, waves 1–5. No feel scores yet. |
 | **iPhone** | On the owner's physical iPhone (402×874 pt screen, DPR 3; model and iOS not stated), Home Screen app, build c5c35d2. The 0.1.0-m1.3 fixes have **not** been re-checked there yet. |
 | **Planned** | Not built. |
+
+## Pipeline (M2 Inc 1 integration, 2026-11-28, uncommitted working tree on `m2-inc1`)
+
+- `npx tsc --noEmit`: clean.
+- `npx vitest run` ×3: 138 files, 1 753 tests passed, 2 skipped, 4 todo, on each run.
+- `npm run build` (46 icons in `dist/icons/items/base/`, precached) and `npm run build:single` (1 561.7 kB): pass.
+- `npm run sim`: lab tables identical to `docs/SIM_REPORT.md` (only the wall time differs); TTK within ±10 % in 54 of
+  54 cases. The loot harness is a labelled SKELETON (Ossuary floors are stand-ins until Inc 2): first interesting Rare
+  P10/P50/P90 12.3 / 20.4 / 31.1 min, first Legendary 28.9 / 51.6 / 68.9 min, P(interesting Rare by 30 min) 85 %;
+  these do not validate C2.
+- `npm run smoke`: 83/83 (all 63 M1 checks with the courtyard card now on the title, plus the 20 spoils checks).
+- An integrator end-to-end browser run (fresh device, normal mode, walk-over and gather on): hero created on first
+  entry, urn at 11–15 s of play, six clears → reliquary → results (victory) and a defeat path, the 3-tap prompt stored
+  with the report, Again in 1 tap, Lv 2 during run 2, hero / bag / level kept across reload, no console errors.
 
 ## Pipeline (0.1.0-m1.3)
 
@@ -57,9 +71,9 @@ Each line below says how it was checked. Nothing is marked done unless it was ch
 | Device playtest tooling: Copy playtest report, recent reports, performance soak, build id | Implemented · auto-tested · headless browser · **iPhone: Copy playtest report works** (3 reports pasted). Soak not yet run on the phone |
 | Backgrounding | iPhone: the run stayed paused through a 41-minute background; audio resumed within 2 s |
 | Balance harness (naive, reactive, skilled bots) | Implemented · it is itself the simulation evidence |
-| Loot, items, inventory, crafting, dungeons (M2) | **In progress.** W0 contracts and documented no-op stubs exist and are auto-tested (see "M2 progress"); no gameplay yet |
+| Loot, items, inventory, crafting, dungeons (M2) | **In progress.** Increment 1 "Courtyard Spoils" is implemented, auto-tested and played end to end in a headless browser (see "M2 progress"); Ossuary, Forge, stash: planned (Inc 2–4) |
 | Classes 2–4, regions, endgame | **Planned** (M3–M6) |
-| Generated item icons | **Generated (OpenRouter, logged), integration in Inc 1, not yet shipped.** 46 tier-I base icons (ASSET_MANIFEST `icons.items.base`), moved to `public/icons/items/base/` in W0; shown behind flag `manifestIcons` (on, owner Q1 = yes) with procedural icons as the fallback. Known issues: #14 Hunting Bow faint, #11 / #17 silhouettes close, #24 flame recoloured, no tier II/III |
+| Generated item icons | **Generated (OpenRouter, logged), wired in the Inc 1 build, not yet shipped.** 46 tier-I base icons (ASSET_MANIFEST `icons.items.base`) in `public/icons/items/base/`, drawn by ManifestIcons behind flag `manifestIcons` (on, owner Q1 = yes) in the inventory, results and gather flights; procedural icons (placeholders) are the per-key fallback and the only icons in the single-file build. Seen in headless screenshots only. Known issues: #14 Hunting Bow faint, #11 / #17 silhouettes close, #24 flame recoloured, no tier II/III |
 | Other generated art, music | **Planned.** Every other visual and every sound is procedural. |
 
 ## M1 acceptance criteria
@@ -123,6 +137,23 @@ and logs them in PLAYTEST_LOG.md.
 
 ## M2 progress
 
+### Increment 1 "Courtyard Spoils" — streams A–F integrated (2026-11-28; not yet committed, merged or deployed)
+
+| Area | Status |
+|---|---|
+| Courtyard Spoils end to end: title card (flag `courtyard` **on**) → hero created on first entry → six encounters → opening urn after encounter 1 → reliquary after encounter 6 → results with the 3-tap prompt → Again in 1 tap; hero and bag persist across reload | Implemented · auto-tested (`app-session` full bot run) · **headless browser**: spoils smoke pass, plus an integrator end-to-end run from a fresh device in normal mode (victory and defeat paths, Again, reload, level-up in run 2) · **iPhone: not yet** |
+| Items and loot (A): 46 bases / 62 affix families as data (25 / 51 drop in Inc 1), `rollItem`, stat lines, describe, equip rules, cascade, TF, pity, anchors, loot runtime (sweep, ground, landing, pickup, gather, magnet, filter, ground cap) | Implemented · auto-tested (incl. 40-item tooltip snapshot, combat isolation, doc parity for bases and affixes) |
+| Opening urn's first-runs ▲ guarantee (SPEC §1.3) | Implemented at integration (keyed rebuild until the compare shows ▲) · auto-tested (`loot-urn-upgrade`, 900 rolls all ▲) · headless browser (spoils pass; e2e: maul +47.6 % Strike, bracers +17.6 %) |
+| Dungeon (B): courtyard room director v0, encounter table, area scaling and rank, spawn extraction, template parser + lint skeleton | Implemented · auto-tested · simulated (bot runs; real Lv-scaled hero: skilled / reactive 12/12 at Lv 1, naive 2/12) |
+| Hero, XP, estimate, interesting-Rare rule, meta inventory ops, stores `hc.account` / `hc.hero.<id>`, write-path cache, quota, reports cap, ProfileService | Implemented · auto-tested (incl. fault-injected crash runs and the M1 + Inc 1 fixture chain) · headless browser (create, save, reload) |
+| Ground loot (LootLayer: beams, rings, pips, labels with encounter rules, "+N", fades, tap hit-test, gather flights), urn and chest views, level-up FX | Implemented · auto-tested (pure parts) · headless browser (render-preview with A's runtime, smoke, e2e) · device pending. Art is procedural (placeholder) |
+| ProceduralIcons | Procedural placeholder · auto-tested |
+| ManifestIcons (46 generated tier-I PNGs, OpenRouter, logged) | Integrated behind `manifestIcons` (on) · headless browser · known issues #14, #11 / #17, #24 |
+| Chamber bake probe (Device tests) | Implemented · headless SwiftShader numbers only (indicative); the sparse-floor numbers are extrapolated from a synthetic 13-room layout · **device run is the owner's playtest step** |
+| UI (E): inventory (thumb column, 2-tap equip, compare, markers, Salvage / Junk / ★ / Junk all, Sort, Worn), room label, XP bar, toasts, Rare+ arrows, title card + hero chip, courtyard results + prompt, Loot settings tab, Device tests (probe, preview features, storage) | Implemented · auto-tested (layout ranges at 874 × 402 / 852 × 393 both hands, tooltip snapshot, compare, first open ≤ 100 ms with a cold icon cache) · headless browser · manual tooltip checklist (TEST_PLAN §3.4): **not yet run** |
+| Shell, input, audio, telemetry (F): CourtyardSession, bag control, loot taps + tap-through, `G` / gamepad / `I`, 15 procedural SFX (placeholders), report v3, spoils smoke pass | Implemented · auto-tested · headless browser · haptics and audio not heard or felt on a device |
+| Lab | Unchanged: lab golden hashes · every M1 smoke check (see Pipeline) · `npm run sim` TTK 54/54 with identical lab tables |
+
 ### Increment 1 "Courtyard Spoils" — W0 contract step (2026-11-28)
 
 | Area | Status |
@@ -154,8 +185,9 @@ and logs them in PLAYTEST_LOG.md.
 
 ## Next objective
 
-M2 Increment 1 "Courtyard Spoils" (docs/M2_PLAN.md §2): streams A–F build on the W0 contracts (days 2–3), integration
-and the owner build on 2026-12-02. Inputs needed from the owner:
+M2 Increment 1 "Courtyard Spoils" (docs/M2_PLAN.md §2): integrated on `m2-inc1`; the lead commits, merges to `main`,
+confirms the Pages build and sends the owner the Inc 1 playtest steps (M2_PLAN §2.9) for 2026-12-02. Open lead
+decisions: the Grave Ash rate (SPEC §4.12 note), the manual tooltip checklist (TEST_PLAN §3.4). Inputs needed from the owner:
 - Q2 (played-time Legendary anchor), Q4 (testers' phones), Q5 (testers, dates, a 6.1" iPhone) — being asked by the lead;
   Q1 = yes (generated icons) and Q3 (named items on tier-I bases) keep their answers / defaults;
 - iPhone playtest feedback on M1: feel scores, and a re-test of the 0.1.0-m1.4 build.

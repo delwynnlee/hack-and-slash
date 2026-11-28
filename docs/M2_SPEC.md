@@ -103,7 +103,10 @@ excluded) unless a row says otherwise. Every guarantee below is reported by `loo
   the first step of the gather cascade; chests are the only interactables that need the hero within 1.2 u (§6.8).
 - For a hero's first 5 runs (expeditions + courtyard runs, counted in `HeroDoc.progress.runs`) the urn's item is
   a Magic for a slot that is empty or holds a Common, so its compare shows ▲ (an upgrade). After that it is an
-  ordinary roll with no floor.
+  ordinary roll with no floor. [Inc 1 integration: the floored roll alone compared as ▲ only about a third of the time
+  (an empty slot compares against its starter baseline, §4.6), so `rollDrops` keeps it only when it passes and
+  otherwise builds the item on keyed streams — one useful prefix and one useful suffix, up to 12 attempts — with a
+  margin (best axis ≥ +4 %, worst > −1.5 %) so a level-up before the compare keeps the ▲; `loot-urn-upgrade` pins it.]
 - First pack clear is ≈ 40 s into a run [est], so the urn plus walk-over/gather plus the bag button gives
   drop → equip in < 2 min.
 
@@ -464,7 +467,8 @@ export interface FeatureView { enabled(id: FeatureId): boolean }   // 'on', or '
 - Each increment ships its new modes as `preview` first if the lead judges them risky; a mode becomes `on` once
   smoke and the lead's own device check (when available) pass. Inc 1 [W0 fix]: `courtyard` is `preview` at the
   contract tag (streams merge A → F; nothing half-built is reachable from the title) and the lead sets it `on` in the
-  integration commit after the spoils smoke pass; the smoke pass opts in through `hc.preview`.
+  integration commit after the spoils smoke pass; the smoke pass opts in through `hc.preview`. [Done at the Inc 1
+  integration: `courtyard` is `on`; the spoils pass no longer opts in.]
 - Features that load side files from `public/` (`SIDE_FILE_FEATURES`: `manifestIcons`) are never enabled in the
   single-file build (`__SINGLE_FILE__`), §11.1.
 - The service worker installs a new build and applies it at the **next launch** (ARCHITECTURE.md PWA).
@@ -530,6 +534,16 @@ export interface ProfileService {
   savePoint(reason: SavePointReason): boolean;     // deferred and spread (§8.4); false = a write failed
   flushNow(reason: 'hidden' | 'pagehide'): boolean; // synchronous, every dirty doc
   readonly isDebug: boolean;                       // in-memory hero (§8.7)
+  beginRun(mode: 'courtyard' | 'ossuary', areaLevel?: number): RunStartInfo; // W0: advances ledger.run, counts the run
+  syncHero(level: number, xp: number): void;       // W0
+  // Inc 1 additions (C; OPTIONAL so older fakes compile; createProfileService implements all):
+  attachWorld?(src: ProfileWorldSource | null): void; // hero writes snapshot the live ledger and level/XP
+  syncLedger?(ledger: LootLedger): void;
+  pump?(): void;                                   // one queued safe-point write per frame (§8.4)
+  onVisible?(): void;                              // visible again: drop the SaveStore slot caches (§8.8)
+  saveStats?(): ProfileSaveStats;                  // report v3 Saves
+  storageUsage?(): { keys: StorageKeyUsage[]; totalChars: number }; // Device tests → Storage
+  firsts?(): Readonly<HeroDoc['firsts']>;          // Inc 1 integration: lifetime C2 firsts for report v3 (§9)
 }
 export type SavePointReason = 'roomClear' | 'transition' | 'stairs' | 'bossPhase' | 'menu' | 'chapel' | 'runEnd';
 
@@ -556,7 +570,8 @@ export function estimate(level: number, equipped: Readonly<Partial<Record<EquipS
 export function isInterestingRare(item: ItemInstance, hero: { level: number; equipped: Readonly<Partial<Record<EquipSlot, ItemInstance>>>; areaLevel: number }): boolean;
 
 // src/sim/loot/types.ts (A) — besides §4.2
-export interface LoadoutSummary { weaponHands: 1 | 2; offhand: BaseCategory | null; slotsEmpty: readonly EquipSlot[] }
+export interface LoadoutSummary { weaponHands: 1 | 2; offhand: BaseCategory | null; slotsEmpty: readonly EquipSlot[];
+  slotsCommon: readonly EquipSlot[] /* lead ruling on B's request 2 (Inc 1): the opening urn's empty-or-Common rule */ }
 
 // src/meta/types.ts (C) — besides §8.2
 export interface ExpeditionStats { kills: number; elites: number; roomsCleared: number; deaths: number; damageDealt: number;
@@ -774,6 +789,8 @@ greatsword, which contradicts its feel text. W0 writes "half-angle" into the ITE
   The weapon item adds flat weaponMin/Max. Weapon AS becomes `more attackSpeed = AS_weapon × (1 + local AS%) − 1`;
   AS% from non-weapon items is `increased`.
 - **Starter kit:** one Common Rusted Greatsword, i1 (9–15), 0 sockets, `source 'start'`. All other slots empty.
+  A `HeroSpec` with **no weapon item** (test helpers, never a saved hero: reconcile refills an empty weapon slot)
+  swings the M1 9–15 rather than 0 (`heroStatSheet` fallback; Inc 1, C).
 - **Hero parity test** (C): a fresh Lv 1 hero with the starter kit has life, armour, poise, Rage and weapon 9–15
   identical to the Hollow tier; estimated combo DPS within ±5 % (only the greatsword's +8 % area implicit and
   −5 % stagger drawback differ).
@@ -1247,6 +1264,9 @@ share 0.5 of Rares; not the harness]:
   played-time Legendary gate, anchor only at a Vigil kill) gives a first interesting Rare P10/P50 ≈ 7 / 12 min and a
   first Legendary P10 ≈ 16–21 min and P90 ≈ 75–78 min, which is why r2 changed them.
 - A 15-minute session (floors 1–2) collects ≈ 60 Grave Ash [est], so Enhance +1 (10 Ash) is affordable.
+  [OPEN, Inc 1 integration (A request 3): the loot harness skeleton, using the §4.1 source table on the §4.12
+  activity profile, gives ≈ 540 Grave Ash per hour of Ossuary play (≈ 135 per 15 min), not ≈ 240. Either this
+  estimate or the §4.1 Ash rows needs a lead decision before the Inc 2 Forge prices are tuned; nothing changed yet.]
 
 The harness (§4.13) replaces every number in this subsection.
 
@@ -1485,7 +1505,7 @@ export interface RoomTemplateSrc {
 | `S` | stairs | `L` | ladder |
 | `A` | secret arrival | `T` | tablet socket (Inc 4) |
 | `@` | entry fallback | `Q` / `K` | choir alcove / boss start (Vigil) |
-| `O` `B` `G` `R` `c` `X` `Y` `b` `n` | pillar, brazier (+light), gravestone, rubble, candles, sarcophagus, statue, bones, banner | `k` `f` `i` `*` `p` | bonepile, coffins, niche, light only, random theme prop |
+| `O` `B` `G` `R` `v` `X` `Y` `u` `n` | pillar, brazier (+light), gravestone, rubble, candles (+light), sarcophagus, statue, bones, banner (bones `u` and candles `v`: lead ruling at Inc 1 integration; `a`–`d` stay the spawn groups) | `k` `f` `i` `*` `p` | bonepile, coffins, niche, light only, random theme prop |
 | `h` | ash pit, top-left of 2 × 2 (Inc 4, §6.13) | | |
 
 Counts: Inc 2 ships **30** templates: entry 2, combat 1 × 1 × 9, combat 2 × 1 × 3, elite 3, treasure 3, transit 3,
@@ -1665,6 +1685,13 @@ export function dungeonLayout(map: MapData): DungeonLayout | undefined;    // We
   (announce "The ash stirs"); opening urn after encounter 1; the Courtyard Reliquary chest after encounter 6.
   Run time ≈ 3–4 min [est].
 - HUD room label "Ashen Courtyard · 3/6". Results: Spoils row, XP, level-ups, the 3-tap prompt, **Again** (1 tap).
+- **Spawn distance** (Inc 1, B; recorded at the integration): courtyard arrivals keep the lab's 5 u minimum distance
+  from the hero (the courtyard is the lab arena); the Ossuary's 4 u (§6.7) applies to Ossuary rooms only.
+- **Defeat** (Inc 1 ruling): `DungeonExit` has no defeat variant; a courtyard defeat is `director.phase === 'defeat'`
+  with `exit` null, and the session ends the run on it.
+- Measured at the Inc 1 integration (B's `runCourtyard`, the real Lv-scaled hero with the starter weapon, 12 seeds):
+  skilled and reactive bots clear 12/12 at Lv 1 and Lv 3; the naive bot clears 2/12 at Lv 1 (mean 2.9 encounters) and
+  6/12 at Lv 3; at Lv 5 (area 4) reactive 9/12, naive 3/12. A bot run takes ≈ 100–140 s of play.
 - From Inc 2 it remains on the title as a secondary card (a short-session mode).
 
 ### 6.12 The Ashen Vigil (Inc 3; MASTER §5.1)
@@ -1817,8 +1844,10 @@ far side, read-only (x 62–424)                         | thumb column (x 432�
    (doll strip at the outer edge, detail beside it:        | action bar (52 pt, y 280–332): [Primary 120] [Salvage 60] [Junk 60]
     88 + 10 + 240 = 338 ≤ 362 / 346 pt)                     |                               [★ 60] [Junk all (n) 60]  = 376 pt
 ```
+- **Chip label** (Inc 1, E): the fourth chip reads **Jewels** on screen (id and metric stay `jewellery`): "Jewellery"
+  does not fit a 50 pt chip in 12 pt small caps.
 - **Primary** is contextual: **Equip** (bag item); for a ring **Ring 1** / **Ring 2** (2 × 58 pt, each labelled with
-  its Strike/Toughness delta); **Unequip** (a worn item other than the weapon); **Take** (a recovered item). **Junk
+  its Strike/Toughness delta in a 10 pt sub-label); **Unequip** (a worn item other than the weapon); **Take** (a recovered item). **Junk
   all (n)** salvages every junk-marked item (armed two-press; disabled at n = 0).
 - **Two taps:** tap a bag cell → selected, tooltip and compare shown on the far side (tap 1) → **Equip** (tap 2); the
   replaced item takes the vacated cell. Bag control → inventory opens with the newest unseen Magic+ preselected, so a
@@ -1834,7 +1863,8 @@ far side, read-only (x 62–424)                         | thumb column (x 432�
   (× 1.00 / 1.05 / 1.80) × attack speed × (weapon average + added average) × the real attacker pools × Wrath at
   50 Rage × crit expectation, against a Grave Knight of the current area (armour 30 × area factor, not staggered,
   resistances 0). **Toughness:** effective life = life ÷ (1 − mitigation), mean of a reference area knight
-  Overhead Cleave (physical) and a reference ember bolt (fire). Definitions behind an "i" button in the hero card.
+  Overhead Cleave (physical) and a reference ember bolt (fire). Definitions behind an "i" button in the hero card
+  (the hero card is the Inc 2 Chapel's; in Inc 1 the empty detail panel shows the two definitions as text).
 - Compare is computed on open, cached by (loadoutVersion, uid); ≤ 0.1 ms per item; first open ≤ 100 ms to an
   interactive screen, later ≤ 30 ms; cells built once and updated in place; no `backdrop-filter`; `MenuNavigator`
   works unchanged (real `<button>`s). Icons never block the open: a cell whose icon is not painted yet draws the
@@ -1995,18 +2025,20 @@ reveal (Inc 3, §7.7), Export/Import save and the playtest profile picker (Inc 4
 | `hc.records` | LabRecords | 1 (unchanged) | lab run end | 1 K |
 | `hc.reports` | reports | 1 (unchanged format) | results screen, pause, hidden, copy (never during play, §8.4) | **≤ 150 K per slot** (≤ 300 K across both slots; oldest dropped first; the 3 newest always kept, so ≤ 180 K worst case) |
 | `hc.account` | AccountDoc | 1 (Inc 1) | salvage, currency, journal, records; safe points | 20 K |
-| `hc.hero.<heroId>` | HeroDoc | 1 (Inc 1) | pickup batches, equip, level, ledger; safe points | 50 K (70 items) |
+| `hc.hero.<heroId>` | HeroDoc | 1 (Inc 1) | pickup batches, equip, level, ledger; safe points | **60 K** (70 items + a full ledger of 512 `rolledKeys`; measured 58 750, Inc 1 integration) |
 | `hc.run.<heroId>` | RunDoc | 1 (Inc 2) | room clear, door, stairs, boss phase, pause, hidden | 30 K (40 ground items) |
 | `hc.stash` | StashDoc | 1 (Inc 4) | stash change (Chapel only) | **220 K** (7 tabs × 48 = 336 items × 650) |
-| `hc.p<n>.account`, `hc.p<n>.hero.<heroId>`, `hc.p<n>.run.<heroId>`, `hc.p<n>.stash` (n = 1..3) | tester profiles (Inc 4) | as above | as above | 20 K + 50 K + 30 K + **31 K** (stash capped at 1 tab of 48) = 131 K |
+| `hc.p<n>.account`, `hc.p<n>.hero.<heroId>`, `hc.p<n>.run.<heroId>`, `hc.p<n>.stash` (n = 1..3) | tester profiles (Inc 4) | as above | as above | 20 K + 60 K + 30 K + **31 K** (stash capped at 1 tab of 48) = 141 K |
 
 - **Profile key layout (Inc 4, Q4):** the **Owner** profile keeps the unprefixed keys above (so the owner's M2 data
   never moves). Tester profiles 1–3 use the `hc.p<n>.` prefix for their four docs. `hc.settings`, `hc.records` and
   `hc.reports` are **shared** by all profiles (each report is tagged with its profile). A tester profile's stash is
   one tab (the 7th-tab reward does not apply). `hc.dev.` stays the debug namespace (§8.7). The profile picker (Device
   tests) switches profiles only from the title screen.
-- **Worst case** (item ≈ 650 chars): one slot = settings 1 K + records 1 K + reports 180 K + Owner 320 K + 3 testers
-  × 131 K = 895 K → **≈ 1.79 M chars across both slots** (Owner only: ≈ 1.0 M). [r2: *r1 said 1.2 M with a 190 K
+- **Worst case** (item ≈ 650 chars): one slot = settings 1 K + records 1 K + reports 180 K + Owner 330 K + 3 testers
+  × 141 K = 935 K → **≈ 1.87 M chars across both slots** (Owner only: ≈ 1.0 M). [Inc 1 integration: the hero worst case
+  rose from 50 K to 60 K (C measured 58 750 chars: 70 items of up to 629 chars plus a full 512-key ledger, ≈ 13 K, which
+  r2 did not count), +80 K in total; still ≤ 2.0 M.] [r2: *r1 said 1.2 M with a 190 K
   stash, ignored the second slot of the reports and had no tester profiles; four full profiles plus reports would
   have been ≈ 3 M, above WebKit's ≈ 2.5 M budget.*]
 
@@ -2020,14 +2052,17 @@ interface HeroDoc { heroId: string; classId: 'revenant'; createdAt: number; leve
   loadout: { primary: string; slots: (string | null)[] };   // array, not a tuple: an M4 ultimate fits
   ledger: LootLedger;
   progress: { descentsUnlocked: number; vigilKills: number[] /* per Descent */; floorsCleared: number; runs: number; deaths: number };
-  firsts: Partial<Record<'magic' | 'rare' | 'interestingRare' | 'legendary', { sec: number; mode: 'courtyard' | 'ossuary' }>> }
+  firsts: Partial<Record<'magic' | 'rare' | 'interestingRare' | 'legendary', { sec: number; mode: 'courtyard' | 'ossuary' }>>;
+  unbanked: CurrencyBatch[] }   // Inc 1 (C): world pickups not yet banked into the account (§8.4)
   // C2 evidence: playSec of each first and the mode it came from (§4.13)
+interface CurrencyBatch { seq: number; currency: Partial<Record<CurrencyId, number>>; glyphs: Partial<Record<GlyphId, number>> }
 interface AccountDoc { heroes: { id: string; classId: ClassId; level: number }[]; activeHero: string | null;
   wallet: Record<CurrencyId, number>; glyphs: Partial<Record<GlyphId, number>>; forgeRng: number;
   journal: { bases: Record<string, 1>; affixBest: Record<string, number>; glyphs: Record<string, 1>; verses: Record<string, 'tablet' | 'experiment'>;
              named: Record<string, number>; bestiary: Record<string, number>; bosses: Record<string, { kills: number; firstAtSec: number; bestSec: number }> };
   removedUids: string[] /* ring of 64, for reconcile */; stashTabs: number;
-  records: { courtyardRuns: number; expeditions: number; fastestExpeditionSec: number | null; deepestDescent: number } }
+  records: { courtyardRuns: number; expeditions: number; fastestExpeditionSec: number | null; deepestDescent: number };
+  banked: Record<string, number> /* Inc 1 (C): per hero id, the last CurrencyBatch.seq already in the wallet (§8.4) */ }
 interface RunDoc { dungeonId: 'ossuary'; genVersion: number; contentHash: string; encounterVersion: number;
   presentation: 'chamber' | 'floor';
   runSeed: number;
@@ -2076,6 +2111,13 @@ interface StashDoc { tabs: (ItemInstance | null)[][] }
 - **Destination before source:** pickup → hero, then run · salvage → account (wallet + `removedUids`), then hero ·
   stash move → stash, then hero · version-mismatch rescue → hero (`recovered`), then run. If the destination write
   fails, nothing is written and the in-memory change is rolled back (§7.13).
+- **Exactly-once currency** (Inc 1, C; `meta/wallet.ts`): currency and glyphs picked up in a world go into the hero's
+  open `CurrencyBatch` (`HeroDoc.unbanked`), written with the ledger whose `rolledKeys` produced them; a successful hero
+  write seals the batch; the next account write banks every sealed batch (`wallet += amounts`,
+  `AccountDoc.banked[heroId] = seq`) and the hero then drops banked batches; reconcile banks any stored batch whose
+  `seq` > `banked[heroId]`. Whichever of the two writes a crash interrupts, every pickup counts once.
+- **A new hero is written account-first** (the account lists the hero id, then the hero doc is written); a load keeps
+  the account's hero id when its document is missing, so a later hero write never leaves an orphaned hero document.
 - **`reconcileProfile(account, hero, stash, run)`** (pure, on every load): a uid in stash and bag/equipped keeps the
   stash copy; a uid in bag/equipped and `run.ground` drops the ground copy; a uid in `removedUids` is removed
   wherever it is; a duplicate inside one doc keeps the first.
@@ -2107,10 +2149,10 @@ interface StashDoc { tabs: (ItemInstance | null)[][] }
 
 - `tests/persist-quota.test.ts` gates each increment: **every profile** (from Inc 4: the full Owner profile plus three
   tester profiles, each doc at worst case), both slots, reports at their cap including the 3-newest override,
-  ≤ **2.0 M** UTF-16 characters (WebKit's localStorage budget ≈ 2.5 M); r2 worst case ≈ 1.79 M (§8.1).
+  ≤ **2.0 M** UTF-16 characters (WebKit's localStorage budget ≈ 2.5 M); worst case ≈ 1.87 M since the Inc 1 integration (§8.1).
 - Report v3 logs `navigator.storage.estimate()` (usage and quota, when available) next to the per-key character
   counts, so the phone's real headroom is measured, not assumed.
-- **IndexedDB: not in M2** [M2 decision]. *Reasons: worst case ≈ 1.79 M chars fits; the synchronous API fits the
+- **IndexedDB: not in M2** [M2 decision]. *Reasons: worst case ≈ 1.87 M chars fits; the synchronous API fits the
   `pagehide` flush (IndexedDB transactions do not reliably finish during iOS `pagehide`); `SaveStore` is tested.*
   Revisit when any single doc exceeds 512 K chars, the total exceeds 2.0 M, or a measured save exceeds 8 ms on the
   phone; the plan then is an async IndexedDB backend with localStorage kept as the `pagehide` journal.
@@ -2184,7 +2226,10 @@ Navigation: 3:40 entered treasure branch after seeing the exit · 4:51 stairs: D
     ms per row, the per-chunk cost, an **extrapolated** sparse-floor entry bake (chunks of a 13-room floor from the
     committed fixture layouts × per-chunk ms) and **peak RenderTexture MB** under a hard **32 MB cap** (the probe
     stops early and reports `capped` rather than exceed it). It never bakes a whole floor's bounding rect (≈ 40–50
-    chunks, ≈ 100 MB at res 1.5 on today's `MapView`).
+    chunks, ≈ 100 MB at res 1.5 on today's `MapView`). [Inc 1 as built (D): the fixture layouts are Inc 2 and render may
+    not import tests, so the extrapolation uses a synthetic, connected 13-room layout from `render/probe/chamber.ts`;
+    Inc 2 switches it to the real fixtures. The composition-build row is resolution-independent (`res: 0`) and is
+    printed without "@res".]
   - **Inc 2 (sparse-floor probe):** once `sparseBake.ts` exists, the real sparse bake of a fixture 13-room floor under
     the same cap. Both feed the §6.1 gate.
 - **Transition frames** (`clock: 'transition'`, §2.5) go to their own bucket: count, max frame and the first frame
@@ -2390,3 +2435,4 @@ numeric ones against code.
 | r1 | 2026-11-28 | First authoritative M2 spec. Synthesised from three judged plans: architecture-first base; loot-first grafts (fixed Descent areas, `EquipSlot`, loot/combat isolation test, pool gates, `hc.dev.` namespace, chamber model as default presentation and cut line); player-experience-first grafts (courtyard Inc 1, played-time anchors, bag control, screen-space label hits, combat label rules, gather-on-clear, haptic inside the tap, report v3 UX metrics, beat sheet, Vigil readability). Fixed every judge mustFix: stale HEAD and icon status (§0, §11.1, Q1); joystick-zone pickup (§4.10); device-evidence capture and the 2-minute guarantee (§1.3, §7.11, §9); first-session ability downgrade (§5.4); bake/swap baseline before the render decision (§6.1, §9); deploy flags and SW update note (§2.6); per-increment time budgets (M2_PLAN); one rename list with denylist and charset tests (§3.10); power cooldowns across world swaps (§3.8); Game.ts session extraction (§2.5); save-failure UX and the total-quota gate (§7.13, §8.6); seed and wall-time policy (§12.1); ROADMAP TF/pity change recorded (§15); the pacing contradiction resolved by an M2 activity profile and anchor rule before the floor recipe (§4.6, §4.12); M1 closure scheduled (M2_PLAN §1.6); the ITEM_DESIGN §9 filter (§4.11); invented rules written back (§15) |
 | r2 | 2026-11-28 | Spec review (50 gaps; every one verified against code and docs, all real; the scythe gap's premise corrected, see §3.2). **Loot pacing (C2):** Rare and Legendary gates read area level, not item level (Rare ≥ 4; Legendary ≥ 4, ≥ 20 min of play, Ossuary only); the Vigil's Rare multiplier × 2.5 and Descent-I Legendary × 3; Descent I's first-kill bonus has a Magic floor; empty slots compare against a starter baseline; the interesting-Rare anchor is built to pass `isInterestingRare`; the Legendary anchor fires on the next Ossuary elite/chest/secret/Vigil roll; pity waits for an area-eligible roll; every C2 time is `playSec`, `HeroDoc.firsts` tagged by mode, a courtyard-first sensitivity profile; P10/P50/P90 recomputed for both C2 rows by an editor Monte Carlo (§4.12) and the knob order put P10/P90 movers first (§4.13); `LEGENDARY_ANCHOR_MODE` fallback and C8 reworded only after Q2 (asked on Inc 1 day 1). **5-minute floor:** P50 ≤ 5:00 / P90 ≤ 6:30 pinned by dungeon.sim; R = 12–13; 5–6 encounters (second elite on floors 2–3 at 50 %); flat combat budget 5; a fixed role-allocation order with expected frequencies; antechamber counts as a regular room, the Vigil and secret do not; activity profile and kills re-derived. **Sessions:** 15- and 30-min shapes (§1.2). **C7:** decisions are item or Forge choices only; navigation logged apart; the harness proxy counts mixed-delta or competing upgrades only (§9, §4.13). **C9:** remote tester protocol with an unprompted free-text question, `againWithin2Min`, a pass rule; Q5 asks for testers on Inc 1 day 1. **UI:** thumb-column layouts with exact ranges for inventory and stash at both reference sizes (44 pt pitch; doll strip read-only; stash shows one grid at a time); reveal haptic as a single `'loot'` tap from `onDown`; ASCII `...` labels; bag control typed `CircleControl` and avoided by camera, arrows and target frame. **Contracts:** W0 stubs for `ProfileService`, `RoomStart`/`startCourtyard`/`startDungeonRoom`, `InteractableView`, item stats/estimate/interesting, UiCallbacks for probe, storage, metrics, ButtonKind/PressKind `'bag' \| 'loot'`, `LootContext.debugForce`, and every referenced type (§2.9); session interface with `intent`, `afterFrame(now, intervalMs, fx)`, `LaunchOpts` and session-owned telemetry; icon provider returns a bitmap to drawImage; `clearEdges`, `enemiesAlive`, `staticSolid` consumers. **Determinism and saves:** 64-bit uids from `hashString64(key + ':' + rollIndex)`; drop keys without the attempt; `ledger.rolledKeys` and `LootSink.knownUid` against re-rolls after a failed run write; run/attempt only in the ledger; death keeps killed spawns dead; loot and XP via `w.events.on` plus a step-6a sweep; frame-spread safe-point writes; reports written only off-play; tester profile key layout and a quota gate over every profile (≈ 1.79 M worst case); `ENCOUNTER_VERSION` apart from `contentHash`. **Render/perf:** Inc 1 chamber bake probe under a 32 MB cap, sparse-floor probe in Inc 2; tagged transition frames with a one-step stepper reset and a CSS fade; chamber RT budget 48 MB with LRU 2 → 1; icon warming sliced on menu/fade frames; audio stubs baked after `URGENT`. **Content:** absolute Vigil attack table with % of on-curve life and boss-data bounds; Vigil defeat presentation; ash-pit hazards (§6.13); glyph weights; floor names and whispers; floor map contents; The Listening Heart's socket; Mythic presented as out of reach (+ "Try a reveal" Mythic); journal denominator 136 with deferred banners/Forge visuals; tooltip example recomputed and marked illustrative; urn breaks on clear; fixed-amount ground-cap Ash; `phaseCarry`; roomMap bounds. **Docs:** §15 gains M1_COMBAT_SPEC and ART_DIRECTION rows and every omitted decision; `content-docparity` (Inc 2) covers GAME_BALANCE §8.1–8.3 and ITEM_DESIGN §5–§7 |
 | r2.1 | 2026-11-28 | W0 verification fixes (contracts only; no gameplay change): render → `content/**` allowed (icon manifest, painter data) and `BakeProbeResult` declared in `app/contracts.ts` (§2.1, §2.4); meta → `sim/loot/ledger.ts` and ui / persist → `meta/types.ts` constants allowed (§2.1); FxEvent `loot.uid`, FxEvent `currency`, `GroundCurrency` and `LootView.currency` (§2.3, §4.2); `InventoryActions.markSeen` (§2.4); the bag visibility channel `Renderer.setBagShown` / `Hud.setBagShown` (§2.4); keyboard pickup is `G` (§4.10); `courtyard` `preview` at the contract tag and side-file features off in the single-file build, whose `public/` copy is now recorded (§2.6, §11.1) |
+| r2.2 | 2026-11-28 | Inc 1 integration write-backs: opening-urn ▲ rebuild (§1.3); `LoadoutSummary.slotsCommon` and the optional ProfileService members incl. `firsts` (§2.9); `courtyard` on (§2.6); weaponless HeroSpec fallback (§3.5); open Grave Ash rate question (§4.12); template legend bones `u` / candles `v` (§6.3); courtyard spawn distance, defeat signal and measured bot clear rates (§6.11); inventory chip "Jewels", 10 pt ring sub-labels, definitions "i" deferred (§7.4); hero worst case 60 K, total ≈ 1.87 M (§8.1, §8.6); `HeroDoc.unbanked`, `AccountDoc.banked`, account-first new hero (§8.2, §8.4); Inc 1 probe extrapolation on a synthetic 13-room layout (§9) |

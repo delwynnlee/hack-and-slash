@@ -4,7 +4,44 @@ All notable changes to Hollow Covenant. Dates are build dates; "headless" means 
 Chromium with software WebGL, not on an iPhone. Nothing listed here has been tested on a physical
 iPhone yet unless it says so.
 
-## [Unreleased — m2-inc1] — 2026-11-28 — M2 Increment 1, contract step W0
+## [Unreleased — m2-inc1] — 2026-11-28 — M2 Increment 1 "Courtyard Spoils" (streams A–F integrated)
+
+Courtyard Spoils is playable from the title (flag `courtyard` on): a hero is created on the first entry, six
+encounters in the courtyard, an opening urn after encounter 1, the Courtyard Reliquary after encounter 6, ground loot
+with beams and labels, walk-over / gather / tap / tap-through pickup, the bag control, the inventory with 2-tap equip
+and compare, XP to Lv 20, hero and bag saves, courtyard results with the 3-tap prompt and Again, report v3 and the
+chamber bake probe. The laboratory is unchanged (lab golden hashes, every M1 smoke check). Not on the phone yet.
+
+### Added
+- Items and loot (A): 46 bases and 62 affix families as data (25 bases / 51 families can drop in Inc 1), 15 named
+  items (Inc 3), `rollItem`, stat lines, tooltips model, equip rules, cascade, TF, pity, anchors, the loot runtime
+  (sweep, ground, scatter, landing, pickup, gather, magnet, filter, ground cap), the loot harness skeleton.
+- Dungeon (B): courtyard room director (encounters, packs, urn, reliquary), area scaling and rank in `createEnemy`,
+  the spawn helpers extracted from the lab director, the template parser and lint skeleton.
+- Hero and saves (C): `createHero` with the starter Rusted Greatsword, level growth, XP curve and level-ups, Strike /
+  Toughness estimates, the interesting-Rare rule, inventory ops, reconcile, exactly-once currency banking, the
+  `hc.account` and `hc.hero.<id>` stores, the SaveStore write-path cache, quota guard, reports cap, ProfileService.
+- Render (D): LootLayer (beams, rings, pips, labels with encounter rules, "+N", fades, tap hit-test, gather flights),
+  urn and chest views, level-up pillar, ProceduralIcons and ManifestIcons (the 46 generated icons), bake statistics,
+  the chamber bake probe, the camera's bag keepout.
+- UI (E): inventory screen, tooltip and compare formatters, room label, XP bar, loot toasts, off-screen Rare+ arrows,
+  the title card with the hero chip, courtyard results with the 3-tap prompt, the Loot settings tab, Device tests
+  (probe, preview features, storage).
+- Shell, input, audio, telemetry (F): CourtyardSession, the bag control, loot taps and tap-through, `G` / gamepad /
+  `I` bindings, 15 procedural SFX, report v3, the spoils smoke pass.
+
+### Changed at integration
+- The opening urn's first-runs item is rebuilt on keyed streams until it compares as an upgrade (SPEC §1.3); the
+  plain floored roll did so only about a third of the time.
+- Report v3's Loot section prints the hero's lifetime firsts; a tap reveal's haptic fires once; gathered items drop
+  their label at once; template legend bones `u` / candles `v`; test heroes wear the starter weapon; the W0
+  in-memory profile stub is deleted; frozen content ids refreshed (additions only).
+
+### Verification (headless; not on a phone)
+- typecheck clean; `vitest` ×3: 138 files, 1 753 tests passed; both builds pass; `npm run sim`: lab tables identical,
+  TTK 54/54; `npm run smoke`: 83/83 (63 M1 checks + 20 spoils checks).
+
+## [m2-inc1 contract step W0] — 2026-11-28 — M2 Increment 1, contract step W0
 
 Contracts and documented no-op stubs for M2 Increment 1 "Courtyard Spoils" (docs/M2_PLAN.md §2.4). No M2 gameplay
 yet; the laboratory is unchanged apart from the two SPEC-mandated changes below. Not on the phone yet.

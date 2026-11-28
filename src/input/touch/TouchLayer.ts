@@ -27,6 +27,8 @@ export class TouchLayer {
   readonly dodge: ButtonView;
   readonly potion: ButtonView;
   readonly pause: ButtonView;
+  /** M2 bag control (SPEC §7.3): hidden until the shell's ControlsView.bag is non-null (never in the lab). */
+  readonly bag: ButtonView;
   readonly joystick: JoystickView;
   private readonly controls: HTMLDivElement;
   private readonly probe: HTMLDivElement;
@@ -73,7 +75,11 @@ export class TouchLayer {
     this.potion.setAriaLabel('Potion');
     this.pause.setIcon('pause');
     this.pause.setAriaLabel('Pause');
-    for (const b of [this.attack, ...this.abilities, this.dodge, this.potion, this.pause]) this.controls.appendChild(b.el);
+    this.bag = new ButtonView(doc, prefix, 'bag');
+    this.bag.setIcon('bag');
+    this.bag.setAriaLabel('Bag');
+    this.bag.setShown(false);
+    for (const b of [this.attack, ...this.abilities, this.dodge, this.potion, this.pause, this.bag]) this.controls.appendChild(b.el);
 
     if (getComputedStyle(root).position === 'static') root.style.position = 'relative';
     root.appendChild(el);
@@ -98,10 +104,11 @@ export class TouchLayer {
     this.dodge.place(l.dodge.x, l.dodge.y, l.dodge.r);
     this.potion.place(l.potion.x, l.potion.y, l.potion.r);
     this.pause.place(l.pause.x, l.pause.y, l.pause.r);
+    this.bag.place(l.bag.x, l.bag.y, l.bag.r);
     this.joystick.place(l.joystick);
   }
 
-  /** The view of a control; null for the M2 bag until stream F adds its view (it is never shown before that). */
+  /** The view of a control (the M2 bag included; it is hidden while the shell shows no bag). */
   button(id: ControlId): ButtonView | null {
     switch (id) {
       case 'attack': return this.attack;
@@ -111,7 +118,7 @@ export class TouchLayer {
       case 'dodge': return this.dodge;
       case 'potion': return this.potion;
       case 'pause': return this.pause;
-      case 'bag': return null;
+      case 'bag': return this.bag;
     }
   }
 

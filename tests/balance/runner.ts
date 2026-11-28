@@ -15,6 +15,7 @@ import { LAST_COMBAT_KEY } from '../../src/sim/combat';
 import { GRACE_KEY, createEnemy } from '../../src/sim/enemies/factory';
 import type { EliteModifierId } from '../../src/sim/enemies/elites';
 import { createHero } from '../../src/sim/hero/create';
+import { starterWeapon } from '../../src/sim/items/roll';
 import { createPlayer } from '../../src/sim/player';
 import { SIM_DT, stepWorld } from '../../src/sim/step';
 import { emptyIntent } from '../../src/sim/types';
@@ -332,7 +333,8 @@ export function runCourtyard(botName: BotName, seed: number, opts: CourtyardRunO
   const areaLevel = opts.areaLevel ?? courtyardArea(heroLevel);
   const w = new World(createArenaMap(), seed);
   const sp = w.map.playerSpawn;
-  const hero = createHero(w, { x: sp.x, y: sp.y }, { heroId: 'bot-hero', level: heroLevel, xp: 0, equipped: {}, carry: null });
+  // The starter Rusted Greatsword (the weapon slot is never empty, SPEC §3.2; integration, A request 1).
+  const hero = createHero(w, { x: sp.x, y: sp.y }, { heroId: 'bot-hero', level: heroLevel, xp: 0, equipped: { weapon: starterWeapon('bot-hero:w0') }, carry: null });
   startCourtyard(w, { runSeed: seed, run: opts.run ?? 1, heroLevel, areaLevel });
   const bot = withRoomNav(makeBot(botName, seed), { loot: !!opts.pickLoot });
   opts.onStart?.(w);

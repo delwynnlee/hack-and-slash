@@ -14,15 +14,27 @@
  * Per frame: `update(world, dt)` reads the world and writes the DOM only where values changed;
  * `handleFx(events)` receives the frame's drained FxEvents (announcements, hits on the player and
  * the dummy). Neither allocates in steady state.
+ *
+ * M2 (SPEC §7.3), dungeon worlds only (`director.mode === 'dungeon'`; the lab is unchanged):
+ *   top-centre  the room label ("Ashen Courtyard · 3/6", seal + "5 remain") replaces the wave counter;
+ *               pickup toasts beneath it (≤ 3, 2.5 s, pointer-events none; FxEvents 'loot' / 'currency')
+ *   top-left    a 3 pt XP bar under the bars; the level seal pulses on FxEvent 'level'
+ *   top-right   with the bag control shown (`setBagShown`), the target frame and the arrows clear it too
+ *   edge arrows after a clear also Rare+ ground loot of the room, in rarity colour
+ *   "Not saved" seal under the room label while saves fail (`setSaveHealth`, SPEC §7.13)
  */
 import type { CameraView, FxConsumer, Settings } from '../app/contracts';
 import { computeLayout, type ControlLayout } from '../input/math/layout';
-import type { FxEvent, WorldLike } from '../sim/types';
+import type { SaveHealth } from '../meta/types';
+import { lootView } from '../sim/loot/runtime';
+import type { FxEvent, Rarity, WorldLike } from '../sim/types';
 import { Banner } from './hud/Banner';
 import { bannerCoversBody, type BannerRect } from './hud/bannerDuck';
 import { EdgeArrows } from './hud/EdgeArrows';
 import { arrowsWanted, edgeFrame, isOffscreen, OFFSCREEN_MAX_REMAINING, placeArrows, type EdgeArrow, type EdgeFrame } from './hud/offscreen';
+import { LootToasts } from './hud/LootToasts';
 import { DpsMeter, FpsCounter } from './hud/Readouts';
+import { RoomLabel } from './hud/RoomLabel';
 import { ClassSlot } from './hud/slots';
 import { statusSpriteMarkup } from './hud/statusIcons';
 import { TargetFrame } from './hud/TargetFrame';
@@ -43,6 +55,11 @@ export const HUD_MAX_STEP = 0.5;
 
 const byDistance = (a: { d: number }, b: { d: number }): number => a.d - b.d;
 
+/** Toast words of a picked-up item, looked up in the profile by uid (UiManager wires it). */
+export type ToastLookup = (uid: string) => { name: string; mark: '' | '▲' | '▲▼' } | null;
+
+const LOOT_ARROW_RANK: Readonly<Record<Rarity, number>> = { common: 0, magic: 1, rare: 2, set: 2, legendary: 3, mythic: 4 };
+
 export class Hud implements FxConsumer {
   readonly el: HTMLElement;
   private readonly vitals: VitalsPanel;
@@ -53,7 +70,14 @@ export class Hud implements FxConsumer {
   private readonly fps: FpsCounter;
   private readonly vignette: Vignette;
   private readonly hasPlayer: ClassSlot;
+  /** M2: dungeon worlds (room label instead of the wave counter; narrower vitals bars). */
+  private readonly dungeonMode: ClassSlot;
   private readonly edge: EdgeArrows;
+  private readonly room: RoomLabel;
+  private readonly toasts: LootToasts;
+  private toastLookup: ToastLookup | null = null;
+  /** Off-screen Rare+ ground loot arrows: id (−gid) → rarity, rebuilt per frame (pooled map). */
+  private readonly lootRarity = new Map<number, Rarity>();
   private readonly safeProbe: HTMLElement;
   private camera: Pick<CameraView, 'worldToScreen' | 'project'> | null = null;
   private frame: EdgeFrame | null = null;
@@ -76,7 +100,8 @@ export class Hud implements FxConsumer {
   private readonly scratchA = { x: 0, y: 0 };
   private readonly scratchB = { x: 0, y: 0 };
   private edgeWorld: WorldLike | null = null;
-  private readonly isElite = (id: number): boolean => !!this.edgeWorld?.get(id)?.vis.elite;
+  private readonly isElite = (id: number): boolean => (id < 0 ? false : !!this.edgeWorld?.get(id)?.vis.elite);
+  private readonly rarityOf = (id: number): Rarity | null => (id < 0 ? this.lootRarity.get(id) ?? null : null);
   private readonly onResize = (): void => { this.frameDirty = true; };
   private world: WorldLike | null = null;
   private clock = 0;
@@ -100,13 +125,16 @@ export class Hud implements FxConsumer {
     this.dps = new DpsMeter(doc);
     this.fps = new FpsCounter(doc);
     this.edge = new EdgeArrows(doc);
+    this.room = new RoomLabel(doc);
+    this.toasts = new LootToasts(doc);
     this.safeProbe = doc.createElement('div');
     this.safeProbe.className = 'hc-hud__safe';
-    el.append(this.vignette.el, this.edge.el, this.vitals.el, this.wave.el, this.banner.el, this.target.el, this.dps.el, this.fps.el, this.safeProbe);
+    el.append(this.vignette.el, this.edge.el, this.vitals.el, this.wave.el, this.room.el, this.banner.el, this.toasts.el, this.target.el, this.dps.el, this.fps.el, this.safeProbe);
     const win = doc.defaultView;
     win?.addEventListener('resize', this.onResize);
     win?.addEventListener('orientationchange', this.onResize);
     this.hasPlayer = new ClassSlot(el, 'has-player');
+    this.dungeonMode = new ClassSlot(el, 'hc-hud--dungeon');
     root.appendChild(el);
     this.setSettings(settings);
   }
@@ -118,6 +146,7 @@ export class Hud implements FxConsumer {
     this.clock += step;
     this.banner.update(step, world.director);
     this.fps.update(step);
+    this.toasts.update(step);
     if (!this.visible) return;
     this.updateEdgeArrows(world);
     this.updateBannerDuck(world);
@@ -138,6 +167,8 @@ export class Hud implements FxConsumer {
       this.target.update(undefined, step);
     }
     this.wave.update(world.director);
+    this.room.update(world.director);
+    this.dungeonMode.set(world.director.mode === 'dungeon');
     // The DPS meter lingers on the simulation clock, the same clock as the director's 5 s DPS window
     // (banners and bar trails stay on real time).
     this.dps.update(world.director.dummyDps, world.time, step);
@@ -158,9 +189,34 @@ export class Hud implements FxConsumer {
           const t = w.get(ev.targetId);
           if (t && t.kind === 'dummy') this.dps.noteHit(w.time);
         }
+      } else if (ev.type === 'loot') {
+        if (ev.phase === 'pickup') {
+          const info = this.toastLookup?.(ev.uid) ?? null;
+          this.toasts.queue.item(ev.rarity, info?.name ?? null, info?.mark ?? '');
+        } else if (ev.phase === 'bagFull') this.toasts.queue.notice('Bag full');
+      } else if (ev.type === 'currency') {
+        if (ev.phase === 'pickup' || ev.phase === 'convert') this.toasts.queue.currencyGain(ev.id, ev.amount);
+      } else if (ev.type === 'level') {
+        if (!this.world || ev.entityId === this.world.playerId) this.vitals.pulseLevel();
       }
     }
   }
+
+  /** M2: how pickup toasts name an item and mark an upgrade (the UiManager reads the ProfileView). */
+  setToastLookup(fn: ToastLookup | null): void {
+    this.toastLookup = fn;
+  }
+
+  /** M2 (SPEC §7.13): the "Not saved" seal on the HUD top band. */
+  setSaveHealth(h: SaveHealth): void {
+    this.room.setNotSaved(h === 'failing');
+  }
+
+  /** Visible toast texts (tests, preview). */
+  get toastTexts(): string[] { return this.toasts.texts; }
+
+  /** Room label text "label | sub" (tests, preview). */
+  get roomText(): string { return this.room.text; }
 
   /**
    * Projection used by the off-screen enemy arrows (the renderer's CameraView). Without one the arrows
@@ -185,11 +241,13 @@ export class Hud implements FxConsumer {
    * M2 (SPEC §2.4, §7.3): whether the bag control is on screen. `ControlLayout.bag` is always computed, so the
    * off-screen arrow track and the target frame's `--hud-clear-r` must avoid it ONLY while this is true. The
    * shell (F) calls it with `ControlsView.bag != null` whenever that changes; the lab never calls it, so its
-   * arrows and target frame are unchanged. W0 stub: stored only; E adds the bag to `edgeFrame` and the clearance.
+   * arrows and target frame are unchanged. Shown: the arrow track avoids the bag (edgeFrame) and
+   * `.hc-hud--bag` widens `--hud-clear-r` (left-handed `--hud-clear-l`) so the target frame clears pause + bag.
    */
   setBagShown(shown: boolean): void {
     if (shown === this.bagShown) return;
     this.bagShown = shown;
+    this.el.classList.toggle('hc-hud--bag', shown);
     this.frameDirty = true;
   }
 
@@ -200,21 +258,43 @@ export class Hud implements FxConsumer {
   private updateEdgeArrows(world: WorldLike): void {
     const cam = this.camera;
     const player = world.player();
-    if (!cam || !player || !player.alive || !arrowsWanted(world.director)) { this.edge.hide(); return; }
+    const foes = arrowsWanted(world.director);
+    const d = world.director;
+    // M2: after a clear (dungeon mode, nothing sealed), Rare+ ground loot of the room gets arrows too.
+    const loot = !foes && d.mode === 'dungeon' && !!d.dungeon && !d.dungeon.sealed;
+    if (!cam || !player || !player.alive || (!foes && !loot)) { this.edge.hide(); return; }
     const frame = this.edgeFrame(this.banner.on);
     if (!frame) { this.edge.hide(); return; }
     const offs = this.offTargets, pool = this.offPool;
     offs.length = 0;
-    const ents = world.entities;
-    for (let i = 0; i < ents.length; i++) {
-      const e = ents[i];
-      if (e.kind !== 'enemy' || !e.alive || e.remove || e.team === player.team) continue;
-      const p = this.toScreen(cam, e.pos.x, e.pos.y, 0.9, this.scratchA);
-      if (!isOffscreen(p, frame.width, frame.height)) continue;
-      let r = pool[offs.length];
-      if (!r) { r = { id: 0, x: 0, y: 0, d: 0 }; pool[offs.length] = r; }
-      r.id = e.id; r.x = p.x; r.y = p.y; r.d = Math.hypot(e.pos.x - player.pos.x, e.pos.y - player.pos.y);
-      offs.push(r);
+    if (foes) {
+      const ents = world.entities;
+      for (let i = 0; i < ents.length; i++) {
+        const e = ents[i];
+        if (e.kind !== 'enemy' || !e.alive || e.remove || e.team === player.team) continue;
+        const p = this.toScreen(cam, e.pos.x, e.pos.y, 0.9, this.scratchA);
+        if (!isOffscreen(p, frame.width, frame.height)) continue;
+        let r = pool[offs.length];
+        if (!r) { r = { id: 0, x: 0, y: 0, d: 0 }; pool[offs.length] = r; }
+        r.id = e.id; r.x = p.x; r.y = p.y; r.d = Math.hypot(e.pos.x - player.pos.x, e.pos.y - player.pos.y);
+        offs.push(r);
+      }
+    } else {
+      this.lootRarity.clear();
+      const view = lootView(world);
+      const ground = view ? view.ground : null;
+      const roomId = d.dungeon ? d.dungeon.roomId : -1;
+      if (ground) for (let i = 0; i < ground.length; i++) {
+        const g = ground[i];
+        if (g.state !== 'ground' || g.hidden || g.roomId !== roomId || LOOT_ARROW_RANK[g.item.rarity] < LOOT_ARROW_RANK.rare) continue;
+        const p = this.toScreen(cam, g.pos.x, g.pos.y, 0.3, this.scratchA);
+        if (!isOffscreen(p, frame.width, frame.height)) continue;
+        let r = pool[offs.length];
+        if (!r) { r = { id: 0, x: 0, y: 0, d: 0 }; pool[offs.length] = r; }
+        r.id = -g.gid; r.x = p.x; r.y = p.y; r.d = Math.hypot(g.pos.x - player.pos.x, g.pos.y - player.pos.y);
+        this.lootRarity.set(r.id, g.item.rarity);
+        offs.push(r);
+      }
     }
     if (offs.length === 0) { this.edge.hide(); return; }
     offs.sort(byDistance);
@@ -222,7 +302,7 @@ export class Hud implements FxConsumer {
     const from = this.toScreen(cam, player.pos.x, player.pos.y, 0.9, this.scratchB);
     placeArrows(frame, from, offs, this.arrows);
     this.edgeWorld = world;
-    this.edge.update(this.arrows, this.isElite);
+    this.edge.update(this.arrows, this.isElite, this.rarityOf);
   }
 
   /** Allocation-free projection when the camera offers it (the renderer does). */
@@ -267,8 +347,8 @@ export class Hud implements FxConsumer {
     const l = this.controlLayout;
     const layout = l && Math.abs(l.width - w) < 1 && Math.abs(l.height - h) < 1 ? l
       : computeLayout({ width: w, height: h, safe, controlScale: this.controlScale, leftHanded: this.leftHanded });
-    this.frame = edgeFrame(w, h, safe, layout);
-    this.frameBanner = edgeFrame(w, h, safe, layout, true);
+    this.frame = edgeFrame(w, h, safe, layout, false, this.bagShown);
+    this.frameBanner = edgeFrame(w, h, safe, layout, true, this.bagShown);
     this.frameDirty = false;
     return banner ? this.frameBanner : this.frame;
   }
@@ -312,6 +392,8 @@ export class Hud implements FxConsumer {
   /** Clear transient state between runs (trails, banners, target, DPS). */
   reset(): void {
     this.banner.clear();
+    this.toasts.clear();
+    this.room.reset();
     this.edge.hide();
     this.frameDirty = true;
     this.target.reset();

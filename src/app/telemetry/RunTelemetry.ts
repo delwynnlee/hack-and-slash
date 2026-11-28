@@ -25,6 +25,7 @@ import type { DirectorState, Entity, FxEvent, GameEvents, PowerTierId, Telegraph
 import type { Settings } from '../contracts';
 import type { DeviceInfo } from './device';
 import { drawHistogram, frameHistogram, Histogram, simHistogram } from './histogram';
+import type { M2Report, M2Telemetry } from './m2';
 
 /** Frames slower than these (ms) are counted as long / very long. */
 export const LONG_FRAME_MS = 25;
@@ -213,6 +214,13 @@ export interface TelemetryReport {
   governor: { enabled: boolean; initial: number; final: number; min: number };
   /** Soak thermal windows (null for runs or when too short). */
   thermal: ThermalWindows | null;
+  /**
+   * M2 (report v3, SPEC §2.5, §9): frames tagged 'transition' (the frame after a chamber / floor swap), kept out
+   * of every frame statistic above: count, longest, and the first frame after the fade-in. Absent when none.
+   */
+  transitions?: { count: number; maxMs: number; afterFadeMaxMs: number | null };
+  /** M2 courtyard / expedition sections (report v3, SPEC §9); absent for lab runs and soaks. */
+  m2?: M2Report;
 }
 
 export interface ThermalWindows {
@@ -324,6 +332,13 @@ export class RunTelemetry {
   private readonly statsCarry: RunStatsLine = { kills: 0, damageDealt: 0, damageTaken: 0, highestHit: 0, potionsUsed: 0, dodges: 0 };
   private statusValue: RunStatus = 'in progress';
   private endedAt: number | null = null;
+  /** M2 transition bucket (SPEC §2.5): frames tagged 'transition' never reach frame(). */
+  private transitionCount = 0;
+  private transitionMax = 0;
+  private afterFadeMax = -1;
+  private afterFadePending = false;
+  /** M2 report v3 collector (courtyard / expedition recorders only; the shell sets it). */
+  m2: M2Telemetry | null = null;
 
   // telegraph ring: the last TELEGRAPH_RING telegraphs seen (id, owner, end time, heavy)
   private readonly tgId = new Int32Array(TELEGRAPH_RING).fill(-1);
@@ -390,6 +405,7 @@ export class RunTelemetry {
     const d = w.director;
     this.gameSec = d.elapsed;
     if (d.mode === 'lab') this.observeWaves(w, d);
+    else if (this.m2) this.m2.observe(w);
     const tgs = w.telegraphs;
     for (let i = 0; i < tgs.length; i++) this.noteTelegraph(tgs[i]);
   }
@@ -409,6 +425,7 @@ export class RunTelemetry {
 
   /** FX of one frame: perfect dodges (Riposte) of the player. */
   handleFx(events: readonly FxEvent[], playerId: number): void {
+    if (this.m2 && this.endedAt === null) this.m2.handleFx(events, playerId);
     for (let i = 0; i < events.length; i++) {
       const e = events[i];
       if (e.type !== 'riposte' || e.entityId !== playerId) continue;
@@ -431,6 +448,10 @@ export class RunTelemetry {
    */
   frame(intervalMs: number, simMs: number, draws: number, workMs = -1): void {
     if (!(intervalMs >= 0) || !Number.isFinite(intervalMs)) return;
+    if (this.afterFadePending) {
+      this.afterFadePending = false;
+      this.afterFadeMax = Math.max(this.afterFadeMax, intervalMs);
+    }
     this.frames.add(intervalMs);
     this.sim.add(simMs);
     if (workMs >= 0) this.work.add(workMs);
@@ -459,6 +480,18 @@ export class RunTelemetry {
     b.playedMs += intervalMs;
     if (l25) b.long25++;
     if (l50) b.long50++;
+  }
+
+  /**
+   * M2 (SPEC §2.5, §9): one frame tagged 'transition' (the swap frame of a chamber / floor transition). It is kept
+   * out of the frame histograms, long-frame counters, hitch markers and buckets; the next ordinary frame is
+   * recorded as "the first frame after the fade-in" too.
+   */
+  transitionFrame(intervalMs: number): void {
+    if (!(intervalMs >= 0) || !Number.isFinite(intervalMs)) return;
+    this.transitionCount++;
+    this.transitionMax = Math.max(this.transitionMax, intervalMs);
+    this.afterFadePending = true;
   }
 
   /**
@@ -521,6 +554,7 @@ export class RunTelemetry {
   /** Close the record: status, end time, open wave. Further frames are ignored by callers. */
   finish(status: RunStatus): void {
     if (this.endedAt !== null) return;
+    if (this.world && this.m2) this.m2.finish(this.world);
     if (this.world) this.finishWorld(this.world, false);
     this.detach();
     this.statusValue = status;
@@ -591,6 +625,10 @@ export class RunTelemetry {
         min: this.govInitial < 0 ? 1 : this.govMin,
       },
       thermal: this.meta.kind === 'soak' ? this.thermalWindows() : null,
+      ...(this.transitionCount > 0 ? {
+        transitions: { count: this.transitionCount, maxMs: r1(this.transitionMax), afterFadeMaxMs: this.afterFadeMax >= 0 ? r1(this.afterFadeMax) : null },
+      } : {}),
+      ...(this.m2 ? { m2: this.m2.report() } : {}),
     };
   }
 

@@ -10,8 +10,10 @@
  * Import hero code from `src/sim/hero/<module>`, NEVER through the `src/sim/player.ts` barrel
  * (tests/arena.test.ts mocks it).
  *
- * Module map (C): create.ts `createHero`, `heroCarry` · loadout.ts `applyLoadout` · derive.ts `refreshDerived` ·
- * xp.ts `grantXp`, `xpToNext` · growth.ts level growth · feel.ts `weaponFeelOf` (A reads it in Inc 2).
+ * Module map (C): create.ts `createHero`, `heroCarry`, `applyCarry` · loadout.ts `applyLoadout` (publishes
+ * `e.data['hero.equipped']`) · derive.ts `refreshDerived` · xp.ts `grantXp`, `xpToNext` · growth.ts level growth ·
+ * sheet.ts `heroStatSheet` (the same sheet without a world: estimate / ProfileView) · feel.ts `weaponFeelOf`
+ * (A reads it in Inc 2). The class data (base-sheet overrides, growth, XP curve) is content/classes/revenant.ts.
  */
 import type { Entity } from '../types';
 import type { EquipSlot, ItemInstance, WeaponFeel } from '../items/types';

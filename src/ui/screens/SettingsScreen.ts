@@ -1,15 +1,17 @@
 /**
- * Settings screen: every Settings field (see settings/fields.ts), grouped into four tabs (Audio,
- * Combat, Controls, Display) with large sliders, switches and segmented controls, plus custom tabs
+ * Settings screen: every Settings field (see settings/fields.ts), grouped into tabs (Audio, Combat, Controls,
+ * Display and, M2, Loot) with large sliders, switches, steppers and segmented controls, plus custom tabs
  * supplied by the UiManager (Device tests). Every change is reported immediately through `change`
- * (applied live by the shell; persisted by the UiManager).
+ * (applied live by the shell; persisted by the UiManager). The Loot steppers offer "Set to my level − 3"
+ * (SPEC §7.12), which reads the hero's level through `heroLevel` (disabled without a hero).
  */
 import type { Settings } from '../../app/contracts';
 import { button, h, uid } from '../dom';
-import { choiceIndex, SETTINGS_GROUPS, type ChoiceField, type SettingsField } from '../settings/fields';
+import { choiceIndex, levelMinus3, SETTINGS_GROUPS, type ChoiceField, type SettingsField } from '../settings/fields';
 import { makeArmed, type ArmedButton } from '../widgets/armed';
 import { Segmented } from '../widgets/Segmented';
 import { Slider } from '../widgets/Slider';
+import { Stepper } from '../widgets/Stepper';
 import { Switch } from '../widgets/Switch';
 import { Screen } from './Screen';
 import '../styles/settings.css';
@@ -19,6 +21,8 @@ export interface SettingsActions {
   change(patch: Partial<Settings>, commit: boolean): void;
   restoreDefaults(): void;
   back(): void;
+  /** M2: the hero's level for "Set to my level − 3", or null (no hero). */
+  heroLevel?(): number | null;
 }
 
 type Binding = (s: Settings) => void;
@@ -96,6 +100,18 @@ export class SettingsScreen extends Screen {
 
   protected override onOpen(): void {
     this.extras[this.active]?.onShow?.();
+    this.refreshLevelButtons();
+  }
+
+  private readonly levelButtons: HTMLButtonElement[] = [];
+
+  /** Enable "Set to my level − 3" only when a hero exists (its label names the value it sets). */
+  private refreshLevelButtons(): void {
+    const lv = this.actions.heroLevel?.() ?? null;
+    for (const b of this.levelButtons) {
+      b.disabled = lv === null;
+      b.textContent = lv === null ? 'Set to my level − 3' : `Set to my level − 3 (${Math.max(0, lv - 3)})`;
+    }
   }
 
   protected override onClose(): void {
@@ -148,6 +164,22 @@ export class SettingsScreen extends Screen {
         const sw = new Switch(labelId, (on) => this.actions.change({ [field.key]: on } as Partial<Settings>, true));
         this.bindings.push((s) => sw.set(s[field.key]));
         control = sw.el;
+        break;
+      }
+      case 'stepper': {
+        const st = new Stepper({
+          min: field.min, max: field.max, step: field.step, labelledBy: labelId, format: field.format,
+          onChange: (v) => this.actions.change({ [field.key]: v } as Partial<Settings>, true),
+        });
+        this.bindings.push((s) => st.set(s[field.key]));
+        if (field.levelShortcut) {
+          const lvBtn = button('hc-btn hc-stepper__level', 'Set to my level − 3', () => {
+            const lv = this.actions.heroLevel?.() ?? null;
+            if (lv !== null) st.commit(levelMinus3(lv, field));
+          });
+          this.levelButtons.push(lvBtn);
+          control = h('div', { class: 'hc-stepper__wrap' }, [st.el, lvBtn]);
+        } else control = st.el;
         break;
       }
       case 'choice': {

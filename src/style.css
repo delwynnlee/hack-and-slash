@@ -131,6 +131,31 @@ body {
   pointer-events: none;
 }
 
+/*
+ * M2 (SPEC §2.5): the chamber / floor transition fade, a DOM overlay between the HUD and the menus. Only its
+ * opacity animates (compositor-driven), so it keeps running through the frame that bakes synchronously inside
+ * Renderer.setWorld. Driven by src/app/fade.ts; unused by Courtyard Spoils (one room), first used in Inc 2.
+ */
+#fade {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+}
+
+.hc-fade {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  transition: opacity var(--hc-fade-ms, 220ms) linear;
+  will-change: opacity;
+}
+
+.hc-fade.is-black {
+  opacity: 1;
+}
+
 /* type */
 h1,
 h2,

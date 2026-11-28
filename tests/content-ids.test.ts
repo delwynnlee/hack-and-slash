@@ -18,6 +18,8 @@ import { SETTINGS_KEYS } from '../src/persist/settingsSchema';
 import { RECORDS_KEY } from '../src/persist/records';
 import { REPORTS_KEY } from '../src/persist/reports';
 import { SETTINGS_KEY } from '../src/persist/settings';
+import { accountKey } from '../src/persist/account';
+import { heroKey } from '../src/persist/hero';
 import { DAMAGE_TYPES, STAT_IDS } from '../src/sim/types';
 import snapshot from './fixtures/content-ids.json';
 import { contentKinds, idsOf } from './helpers/contentScan';
@@ -31,8 +33,9 @@ function liveKinds(): Record<string, KindIds> {
     statIds: { ordered: true, ids: [...STAT_IDS] },
     damageTypes: { ordered: true, ids: [...DAMAGE_TYPES] },
     settingsKeys: { ordered: true, ids: [...SETTINGS_KEYS] },
-    // Every localStorage key a build reads (SaveStores and plain keys); C adds hc.account and the hc.hero. prefix.
-    storageKeys: { ordered: false, ids: [SETTINGS_KEY, RECORDS_KEY, REPORTS_KEY, PREVIEW_KEY] },
+    // Every localStorage key a build reads (SaveStores and plain keys). Inc 1: hc.account and the hc.hero.<id>
+    // prefix (C's stores; the hc.dev. debug namespace is not frozen, SPEC §8.7).
+    storageKeys: { ordered: false, ids: [SETTINGS_KEY, RECORDS_KEY, REPORTS_KEY, PREVIEW_KEY, accountKey(), heroKey('<id>')] },
     featureIds: { ordered: false, ids: [...FEATURE_IDS] },
     enemyDefs: { ordered: false, ids: Object.keys(ENEMIES) },
     eliteModifiers: { ordered: false, ids: Object.keys(ELITE_MODIFIERS) },

@@ -11,11 +11,18 @@
  *   banner   text of an announcement shown on load (style via bstyle=wave|elite|victory|defeat|info)
  *   target   0 hides the target frame; elite=1 makes it elite; dummy=1 targets the training dummy
  *   dps=1    simulate hits on the training dummy;  fps=1 show the FPS counter
- *   left=1   left-handed layout;  island=1 simulate iPhone Dynamic Island safe areas
+ *   left=1   left-handed layout;  island=1 simulate iPhone Dynamic Island safe areas (59 pt; island=62 for 62 pt)
  *   controls=1 mount the real touch controls (checks HUD / control overlap)
  *   install=1 force the iOS install hint;  record=1 results with a new record
  *   animate=1 drive life up and down to show the damage trail;  bare=1 hide the dev toolbar
  *   foes=1   stand-in enemy list for the sandbox while src/content/enemies.ts is still empty
+ * M2 (stream E; preview data from ui/previewData.ts: real rollItem items, real compares, a stand-in profile):
+ *   screen   inventory | cytitle | cyresults | cydefeat | cyhud | cypause | loot (Settings → Loot) | devtests
+ *   bag=N    items in the bag (default 34);  chip=worn|weapons|armour|jewellery;  sel=K select bag cell K
+ *   via=pause|bag (inventory; default bag = newest unseen Magic+ preselected);  failing=1 saves failing
+ *   icons=0  no icon provider (category silhouettes);  iconDelay=MS  icons arrive late (cold-cache check)
+ *   lv=N     hero level (default 6);  nohero=1  title without a hero;  recovered=N  recovered items
+ *   toasts=1 (cyhud) sample pickup toasts;  sealed=0 (cyhud) between encounters
  * `window.__hcUi` exposes the manager, the world and a log of callbacks for automated checks.
  */
 import type { Settings } from '../app/contracts';
@@ -27,6 +34,9 @@ import { ENEMIES } from '../content/enemies';
 import type { DirectorState, EnemyBehaviour, EnemyDef, Entity, FxEvent, PlayerState, StatusInstance } from '../sim/types';
 import { UiManager, type RunSummary } from './UiManager';
 import { m2CallbackStubs } from './callbackStubs';
+import { previewProfile, PreviewIcons } from './previewData';
+import type { PreviewFeatureRow } from '../app/contracts';
+import type { DungeonHudState } from '../sim/types';
 import '../style.css';
 
 const q = new URLSearchParams(location.search);
@@ -36,10 +46,12 @@ const num = (k: string, d: number): number => {
 };
 const flag = (k: string): boolean => q.get(k) === '1';
 
-if (flag('island')) {
+if (q.has('island') && q.get('island') !== '0') {
+  // island=1: 59 pt side insets (6.1" class); island=62: the iPhone 17 Pro's 62 pt (SPEC §7.1 reference sizes).
+  const side = q.get('island') === '1' ? 59 : num('island', 59);
   const r = document.documentElement.style;
-  r.setProperty('--hc-safe-left', '59px');
-  r.setProperty('--hc-safe-right', '59px');
+  r.setProperty('--hc-safe-left', `${side}px`);
+  r.setProperty('--hc-safe-right', `${side}px`);
   r.setProperty('--hc-safe-bottom', '21px');
 }
 
@@ -155,8 +167,37 @@ if (flag('install')) {
   try { localStorage.removeItem('hc.ui.installHintDismissed'); } catch { /* storage blocked: the hint simply stays hidden */ }
 }
 
+// M2 preview profile and feature rows.
+const profile = previewProfile({
+  level: num('lv', 6), bag: num('bag', 34), saveHealth: flag('failing') ? 'failing' : 'ok', recovered: num('recovered', 0),
+});
+const noHero = flag('nohero');
+let courtyardOptIn = q.get('courtyard') !== '0';
+const featureRows = (): PreviewFeatureRow[] => [
+  { id: 'courtyard', label: 'Courtyard Spoils', state: 'preview', optedIn: courtyardOptIn, enabled: courtyardOptIn },
+  { id: 'manifestIcons', label: 'Generated item icons', state: 'on', optedIn: false, enabled: true },
+];
+
 const ui = new UiManager(document.getElementById('ui') as HTMLElement, document.getElementById('hud') as HTMLElement, settings, {
   ...m2CallbackStubs(),
+  getProfileView: () => (noHero ? null : profile.view()),
+  inventory: profile.actions,
+  getPreviewFeatures: featureRows,
+  setPreviewFeature: (id, on) => { push('preview', { id, on }); if (id === 'courtyard') courtyardOptIn = on; },
+  onEnterCourtyard: () => push('enterCourtyard'),
+  onOpenInventory: () => push('openInventory'),
+  onCloseInventory: () => push('closeInventory'),
+  onAbandonExpedition: () => push('abandon'),
+  onResultsPrompt: (a) => push('prompt', a),
+  onUiMetric: (m) => push('metric', m),
+  onBakeProbe: () => new Promise((resolve) => setTimeout(() => resolve({
+    rows: [
+      { label: 'chamber bake', res: 1.5, medianMs: 118.4, maxMs: 141.2 }, { label: 'chamber bake', res: 1.25, medianMs: 86.1, maxMs: 97.5 },
+      { label: 'chamber bake', res: 1, medianMs: 61.7, maxMs: 70.2 }, { label: 'single chunk', res: 1.5, medianMs: 6.4, maxMs: 8.8 },
+    ], peakRtMB: 21.5, capped: false,
+  }), 600)),
+  getStorageUsage: () => ({ keys: [{ key: 'hc.hero.hero-preview', chars: 14_210 }, { key: 'hc.reports', chars: 96_400 }, { key: 'hc.account', chars: 1_180 }, { key: 'hc.settings', chars: 702 }], totalChars: 112_492, estimateBytes: 1_153_434, quotaBytes: 1_717_986_918 }),
+  deleteOldReports: (keep) => { push('deleteReports', keep); return 4; },
   onStart: (tier) => { push('start', tier); playerState.powerTier = tier; },
   onResume: () => push('resume'),
   onRestart: () => push('restart'),
@@ -187,8 +228,65 @@ const summary = (outcome: RunSummary['outcome']): RunSummary => ({
   tier: outcome === 'victory' ? 'risen' : 'hollow', newRecord: flag('record'),
 });
 
+// M2 wiring the shell (F) does in the game.
+ui.setFeatures({ enabled: (id) => featureRows().some((r) => r.id === id && r.enabled) });
+if (q.get('icons') !== '0') ui.setItemIcons(new PreviewIcons(num('iconDelay', 0)));
+ui.setPlaySecSource(() => 600);
+
+const courtyardSummary = (outcome: RunSummary['outcome']): RunSummary => ({
+  outcome, wave: outcome === 'victory' ? 6 : 4, totalWaves: 6, timeSec: outcome === 'victory' ? 214.6 : 131.2,
+  kills: outcome === 'victory' ? 47 : 26, damageDealt: outcome === 'victory' ? 6120 : 2930, damageTaken: outcome === 'victory' ? 840 : 1210,
+  highestHit: 88, potionsUsed: 3, dodges: 22, tier: 'hollow', newRecord: false,
+  kind: 'courtyard', spoils: profile.spoils(), runId: 'run-preview-1', areaLevel: 3,
+});
+
+const hudState = (): DungeonHudState => {
+  const sealed = q.get('sealed') !== '0';
+  return {
+    areaId: 'courtyard', descent: 0, floor: 1, floors: 1, roomId: 0, roomRole: 'courtyard', roomsCleared: 3, roomsTotal: 6,
+    sealed, remaining: sealed ? 5 : 0, areaLevel: 3, checkpointSeq: 3, exit: null,
+  };
+};
+
+const fx: FxEvent[] = [];
 const screen = q.get('screen') ?? 'title';
+if (screen.startsWith('cy') || screen === 'inventory') ui.setRunKind('courtyard');
 switch (screen) {
+  case 'inventory': {
+    ui.hideMenus();
+    if (q.get('via') === 'pause') ui.showPause();
+    ui.showInventory(q.get('via') === 'pause' ? 'pause' : 'bag');
+    const root = document.querySelector('.hc-screen--inventory') as HTMLElement;
+    const chip = q.get('chip');
+    if (chip) (root.querySelector(`[data-m="chip:${chip}"]`) as HTMLButtonElement | null)?.click();
+    if (q.has('sel')) (root.querySelectorAll('.hc-cell')[num('sel', 0)] as HTMLButtonElement | undefined)?.click();
+    break;
+  }
+  case 'cytitle': ui.showTitle(); break;
+  case 'cyresults': ui.showResults(courtyardSummary('victory')); break;
+  case 'cydefeat': ui.showResults(courtyardSummary('defeat')); break;
+  case 'cypause': ui.showPause(); break;
+  case 'cyhud': {
+    Object.assign(world.director, { mode: 'dungeon', phase: q.get('sealed') === '0' ? 'intermission' : 'fighting', dungeon: hudState() });
+    playerState.heroId = 'hero-preview';
+    playerState.level = 6;
+    playerState.xp = 120;
+    playerState.xpToNext = 390;
+    ui.hud.setBagShown(true);
+    ui.hideMenus();
+    if (flag('toasts')) {
+      const v = profile.view();
+      const items = v.bag.filter((c): c is NonNullable<typeof c> => c !== null);
+      const up = items.find((i) => v.markers(i.uid)?.compare === 'upgrade' && i.rarity !== 'common') ?? items[0];
+      const pick = (it: typeof up): FxEvent => ({ type: 'loot', phase: 'pickup', gid: 1, uid: it.uid, rarity: it.rarity, veiled: false, pos: { x: 12, y: 12 }, method: 'walk' });
+      const commons = items.filter((i) => i.rarity === 'common').slice(0, 3);
+      fx.push(pick(up), ...commons.map(pick), { type: 'currency', phase: 'pickup', gid: 9, id: 'ash', amount: 12, pos: { x: 12, y: 12 } });
+    }
+    break;
+  }
+  case 'loot': ui.showTitle(); (document.querySelector('.hc-screen--title .hc-title__row .hc-btn') as HTMLButtonElement | null)?.click();
+    (document.querySelectorAll('.hc-screen--settings .hc-tab')[4] as HTMLButtonElement | undefined)?.click(); break;
+  case 'devtests': ui.showTitle(); ui.openDeviceTests(); break;
   case 'pause': ui.showPause(); break;
   case 'settings': ui.showTitle(); (document.querySelector('.hc-screen--title .hc-title__row .hc-btn') as HTMLButtonElement | null)?.click(); break;
   case 'howto': ui.showTitle(); (document.querySelectorAll('.hc-screen--title .hc-title__row .hc-btn')[1] as HTMLButtonElement | undefined)?.click(); break;
@@ -198,7 +296,6 @@ switch (screen) {
   default: ui.showTitle();
 }
 
-const fx: FxEvent[] = [];
 if (q.has('banner')) {
   fx.push({ type: 'announce', text: q.get('banner') as string, sub: q.get('bsub') ?? undefined, style: (q.get('bstyle') ?? 'wave') as 'wave' });
 }
@@ -254,7 +351,10 @@ if (!flag('bare')) {
   add('Heal', () => { const h = player.health as NonNullable<Entity['health']>; h.hp = Math.min(maxLife, h.hp + 120); });
   add('Wave', () => fx.push({ type: 'announce', text: 'Wave 5', sub: 'Gorehounds circle the pit', style: 'wave' }));
   add('Elite', () => fx.push({ type: 'announce', text: 'Elite: Ironclad Grave Knight', sub: 'Armour and poise doubled', style: 'elite' }));
+  add('Bag', () => ui.showInventory('bag'));
+  add('Spoils', () => ui.showResults(courtyardSummary('victory')));
+  add('Lv up', () => { fx.push({ type: 'level', entityId: player.id, level: 7 }, { type: 'announce', text: 'Level 7', sub: 'Life restored', style: 'level' }); });
   document.body.appendChild(bar);
 }
 
-(window as unknown as { __hcUi: unknown }).__hcUi = { ui, world, player, foe, dummy, log, fx, settings: () => settings };
+(window as unknown as { __hcUi: unknown }).__hcUi = { ui, world, player, foe, dummy, log, fx, settings: () => settings, profile };

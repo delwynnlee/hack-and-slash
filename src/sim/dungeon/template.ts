@@ -46,6 +46,10 @@ export const PROP_LEGEND: Readonly<Record<string, PropLegend>> = {
   X: { kind: 'sarcophagus', radius: 0.8, solid: true, light: false },
   Y: { kind: 'statue', radius: 0.6, solid: true, light: false },
   n: { kind: 'banner', radius: 0.3, solid: false, light: false },
+  // Lead ruling (B request 1, Inc 1): SPEC §6.3 gave 'b' / 'c' to bones / candles AND to spawn groups b / c; the
+  // spawn groups keep 'a'–'d', bones are 'u' and candles 'v'.
+  u: { kind: 'bones', radius: 0.4, solid: false, light: false },
+  v: { kind: 'candles', radius: 0.25, solid: false, light: true },
   k: { kind: 'bonepile', radius: 0.5, solid: false, light: false },
   f: { kind: 'coffins', radius: 0.7, solid: true, light: false },
   i: { kind: 'niche', radius: 0.5, solid: true, light: false },

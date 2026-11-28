@@ -215,6 +215,10 @@
   background: linear-gradient(180deg, #171411 0%, #110f0d 100%);
 }
 
+.hc-btn[hidden] {
+  display: none;
+}
+
 .hc-btn[disabled] {
   opacity: 0.45;
   cursor: default;

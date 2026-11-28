@@ -2,14 +2,16 @@
  * Keyboard + mouse source (desktop, secondary scheme).
  *
  * Bindings use KeyboardEvent.code (physical keys) so WASD stays under the left hand on AZERTY/QWERTZ:
- * WASD / arrows move (screen-relative), Q/E/R or 1/2/3 abilities, Space dodge, F potion, Esc/P pause.
+ * WASD / arrows move (screen-relative), Q/E/R or 1/2/3 abilities, Space dodge, F potion, Esc/P pause;
+ * M2 (SPEC §4.10, lead ruling r2.1): G picks up the nearest item (E stays Reaping Gale), I opens the inventory
+ * (only while the shell shows the bag control; a no-op in the lab).
  * Left mouse button handling lives in the touch controller's pointer routing (one listener set on the
  * game layer); this module tracks the mouse position for aiming and the held keys.
  *
  * Handled keys are preventDefault-ed only while the game layer is enabled and focus is not in an
  * editable field, so menus, text inputs and browser shortcuts keep working.
  */
-export type KeyAction = 'up' | 'down' | 'left' | 'right' | 'ability0' | 'ability1' | 'ability2' | 'dodge' | 'potion' | 'pause';
+export type KeyAction = 'up' | 'down' | 'left' | 'right' | 'ability0' | 'ability1' | 'ability2' | 'dodge' | 'potion' | 'pause' | 'pickup' | 'inventory';
 
 export const KEY_BINDINGS: Readonly<Record<string, KeyAction>> = {
   KeyW: 'up', ArrowUp: 'up',
@@ -22,6 +24,8 @@ export const KEY_BINDINGS: Readonly<Record<string, KeyAction>> = {
   Space: 'dodge',
   KeyF: 'potion',
   Escape: 'pause', KeyP: 'pause',
+  KeyG: 'pickup',
+  KeyI: 'inventory',
 };
 
 export function actionForKey(code: string): KeyAction | null {
@@ -49,7 +53,7 @@ export function keyMoveVector(h: KeyHeld, out: { x: number; y: number }): { x: n
 }
 
 /** Press-type actions (edge-triggered). */
-export type KeyPress = 'ability0' | 'ability1' | 'ability2' | 'dodge' | 'potion' | 'pause';
+export type KeyPress = 'ability0' | 'ability1' | 'ability2' | 'dodge' | 'potion' | 'pause' | 'pickup' | 'inventory';
 
 export interface KeyboardMouseHooks {
   /** Whether gameplay input is accepted right now (menus closed). */

@@ -50,6 +50,23 @@
  * behaviour change; the shell implements SessionHost (launchWorld, telemetry, results / title) and calls the
  * session's hooks at the M1 points: `intent` per fixed step, `afterFrame` at the end of a played frame (the M1
  * run-end check), `afterStats` after the frame statistics (the M1 soak clock). New modes are new session files.
+ *
+ * M2 Inc 1 (stream F; SPEC §2.4–§2.6, §4.10, §7.3, §7.4, §9):
+ *  - Courtyard Spoils (session/CourtyardSession.ts) from the title card (flag `courtyard`) and results → Again.
+ *    The profile (C's createProfileService) is created at boot and loaded lazily; debug URL parameters select an
+ *    in-memory hero or the `hc.dev.` namespace (debugQuery.ts). SessionHost.profile is the profile only while a
+ *    courtyard session runs (null for the lab and the soak).
+ *  - Bag control: ControlsView.bag comes from the session (null in the lab, so the lab's controls, camera and
+ *    arrows are unchanged); its visibility is fed to Renderer.setBagShown / Hud.setBagShown whenever it changes.
+ *    Its tap (or I / gamepad Back) pauses the sim and opens the inventory; closing resumes only when no other
+ *    menu is open. Every menu open / close is a 'menu' safe point. Mid-run equips re-apply the hero's loadout.
+ *  - Loot input: Renderer.hitLoot behind the touch layer's select hit-test, tap-through outside encounters,
+ *    G / gamepad D-pad down.
+ *  - Icons: ProceduralIcons, or ManifestIcons behind `manifestIcons` (never in the single-file build), injected
+ *    into the renderer and the UI; painted in ≤ 4 ms slices on menu frames and ≤ 1 ms slices on gameplay frames
+ *    whose CPU work was < 6 ms (SPEC §11.1).
+ *  - Report v3: the courtyard recorder carries telemetry/m2.ts; UI metrics, loot taps, the prompt and the bake
+ *    probe feed it; transition-tagged frames go to their own bucket.
  */
 import { AudioEngine } from '../audio/AudioEngine';
 import { Haptics } from '../audio/Haptics';
@@ -74,7 +91,6 @@ import { FixedStepper, FramePacer } from './loop';
 import { FrameStats, type FrameSummary } from './perf';
 import { onEveryGesture, watchPageLifecycle } from './platform';
 import { GlDrawCounter, jsHeapBytes, PerfOverlay, perfFromQuery, type PerfSample } from './perfOverlay';
-import type { ProfileService } from './profile/types';
 import { RiposteGlow } from './riposteGlow';
 import { createBackdropWorld, startWaveFromQuery } from './run';
 import { LabSession } from './session/LabSession';
@@ -85,6 +101,20 @@ import { readDeviceInfo } from './telemetry/device';
 import { formatReport, reportTitle } from './telemetry/report';
 import { RunTelemetry, type TelemetryReport } from './telemetry/RunTelemetry';
 import type { ButtonKind } from '../input/types';
+import { deleteOldReports } from '../persist/reports';
+import { defaultStorage } from '../persist/storage';
+import { storageUsage } from '../persist/quota';
+import { allTierOneRequests } from '../render/icons/iconRequest';
+import { createItemIcons, type AppItemIcons } from './icons';
+import type { InventoryActions, OpResult, StorageUsage } from '../ui/types';
+import type { BakeProbeResult } from './contracts';
+import { debugFromQuery, type DebugQuery } from './debugQuery';
+import { createProfileService, type RealProfileService } from './profile/ProfileService';
+import type { ProfileLoadReport } from './profile/types';
+import type { SaveHealth } from '../meta/types';
+import { CourtyardSession } from './session/CourtyardSession';
+import { lootStats, lootView } from '../sim/loot/runtime';
+import { probeReportText } from './telemetry/report';
 
 export type GameMode = 'title' | 'playing' | 'paused' | 'results';
 
@@ -101,6 +131,12 @@ const PAUSED_FPS = 4;
 const SLOW_POLL_MS = 1000;
 /** Runs shorter than this (ms of play) are not kept in the recent reports unless they ended. */
 const REPORT_MIN_PLAY_MS = 15_000;
+/** Icon painting slices (SPEC §10, §11.1): menu frames, and gameplay frames whose CPU work stayed under the cap. */
+const ICON_MENU_SLICE_MS = 4;
+const ICON_PLAY_SLICE_MS = 1;
+const ICON_PLAY_WORK_CAP_MS = 6;
+/** An inventory action that cannot run (no profile: the lab). */
+const NO_PROFILE: OpResult = { ok: false, reason: 'No hero in this mode' };
 
 export class Game {
   readonly renderer: Renderer;
@@ -144,8 +180,21 @@ export class Game {
   private readonly soakQuery: SoakQuery;
   /** M2 feature flags with this device's preview opt-ins (SPEC §2.6). */
   private readonly features = new Features();
-  /** M2 profile (stream C's ProfileService); null until wired (the lab and the soak never use one). */
-  private readonly profile: ProfileService | null = null;
+  /** M2 debug URL parameters (SPEC §8.7). */
+  private readonly debugQuery: DebugQuery;
+  /** M2 profile (stream C's ProfileService). Loaded lazily; only courtyard sessions see it through the host. */
+  private readonly profile: RealProfileService;
+  private profileLoad: ProfileLoadReport | null = null;
+  /** A courtyard run started since boot (the title's hero chip shows a hero from then on). */
+  private runStarted = false;
+  private lastSaveHealth: SaveHealth = 'ok';
+  /** M2 item icons (SPEC §11.1), shared by the renderer (gather flights) and the UI. */
+  private readonly icons: AppItemIcons;
+  /** The bag control is shown (last value given to Renderer / Hud setBagShown). */
+  private bagShown = false;
+  /** The latest Device tests bake probe result of this app session (report v3 "Render"). */
+  private probeResult: BakeProbeResult | null = null;
+  private storageEstimate: { usage: number | null; quota: number | null } | null = null;
   /** The next rendered frame follows a 'transition' swap: it is kept out of the frame statistics (SPEC §2.5). */
   private transitionFrame = false;
 
@@ -166,6 +215,13 @@ export class Game {
     this.renderer = renderer;
     this.audio = new AudioEngine(settings);
     this.haptics = new Haptics(settings);
+    this.debugQuery = debugFromQuery(win.location?.search ?? '');
+    this.profile = createProfileService({
+      mode: this.debugQuery.mode,
+      ...(this.debugQuery.heroLevel !== undefined ? { debugHeroLevel: this.debugQuery.heroLevel } : {}),
+    });
+    this.icons = createItemIcons(this.features);
+    renderer.setItemIcons(this.icons);
 
     this.input = new InputManager(roots.controls, settings);
     this.input.setCamera(renderer);
@@ -178,6 +234,11 @@ export class Game {
     this.input.onAimPreview = (p) => this.renderer.setAimPreview(p);
     this.input.onPause = () => this.pause('menu');
     this.input.onButton = this.onControlPressed;
+    // M2 loot input and the bag control (SPEC §4.10, §7.3).
+    this.input.onBag = () => this.openInventoryFromBag();
+    this.input.lootHitTest = (x, y) => (this.modeValue === 'playing' && this.courtyard ? this.renderer.hitLoot(x, y) : null);
+    this.input.tapThroughAllowed = () => this.modeValue === 'playing' && !!this.courtyard && this.courtyard.tapThroughAllowed();
+    this.input.onLootTap = (how, gid) => this.courtyard?.report?.lootTap(how, gid);
     // A lost WebGL context (iOS memory pressure) pauses the run instead of simulating blind.
     renderer.onContextLost = () => {
       this.telemetry?.mark('contextLost');
@@ -193,6 +254,11 @@ export class Game {
     this.settings = this.ui.settings;
     this.tier = this.settings.lastTier;
     this.ui.setRecords(loadRecords());
+    this.ui.setItemIcons(this.icons);
+    this.ui.setFeatures(this.features);
+    this.ui.setPlaySecSource(() => this.livePlaySec());
+    // Menu frames warm the 46 tier-I base icons in slices (SPEC §11.1) while Courtyard Spoils is reachable.
+    if (this.features.enabled('courtyard')) this.icons.warm(allTierOneRequests(), 'idle');
 
     this.backdrop = createBackdropWorld();
     renderer.setWorld(this.backdrop);
@@ -212,6 +278,7 @@ export class Game {
       onEveryGesture(win, this.unlockAudio),
       watchPageLifecycle(win, { hidden: () => this.onHidden(), shown: () => this.onShown() }),
     );
+    this.refreshStorageEstimate();
     roots.ui.addEventListener('click', this.onUiClick);
     this.disposers.push(() => roots.ui.removeEventListener('click', this.onUiClick));
 
@@ -243,6 +310,32 @@ export class Game {
   /** True while a performance soak runs (also while it is paused). */
   get soakActive(): boolean { return this.session instanceof SoakSession; }
 
+  /** M2: the running Courtyard Spoils session (diagnostics / smoke), or null. */
+  get courtyard(): CourtyardSession | null { return this.session instanceof CourtyardSession ? this.session : null; }
+
+  /** M2: the profile service (diagnostics / smoke: `profileService.view()`). */
+  get profileService(): RealProfileService { return this.profile; }
+
+  /** M2: the item icon provider. */
+  get itemIcons(): AppItemIcons { return this.icons; }
+
+  /**
+   * M2 diagnostics for the smoke spoils pass: the ground items of the current world with their screen point and
+   * drawn label rect (canvas points = client points: the canvas fills the viewport), and the loot counters.
+   */
+  lootDiag(): { ground: { gid: number; uid: string; rarity: string; hidden: boolean; landed: boolean; state: string; roomId: number; x: number; y: number; screen: { x: number; y: number } | null; label: { x: number; y: number; w: number; h: number; faded: boolean } | null }[]; stats: ReturnType<typeof lootStats> } | null {
+    const w = this.world;
+    const v = w ? lootView(w) : null;
+    if (!w || !v) return null;
+    return {
+      ground: v.ground.map((g) => ({
+        gid: g.gid, uid: g.item.uid, rarity: g.item.rarity, hidden: g.hidden, landed: w.time >= g.landAt, state: g.state, roomId: g.roomId,
+        x: g.pos.x, y: g.pos.y, screen: this.renderer.lootScreenPoint(g.gid), label: this.renderer.lootLabelRect(g.gid),
+      })),
+      stats: lootStats(w),
+    };
+  }
+
   /** The current run's playtest report as Markdown (null before the first run). Also stores it. */
   reportText(): string | null {
     return this.currentReport()?.text ?? null;
@@ -252,6 +345,7 @@ export class Game {
     const s = this.session;
     this.session = null;
     if (s instanceof SoakSession) s.dispose();
+    if (this.profileLoad) this.profile.flushNow('pagehide');
     this.telemetry?.detach();
     this.drawCounter.detach();
     this.win.cancelAnimationFrame(this.raf);
@@ -269,6 +363,60 @@ export class Game {
 
   private startRun(tier: PowerTierId): void {
     this.beginSession(new LabSession({ tier, ...(this.debugStartWave !== undefined ? { startWave: this.debugStartWave } : {}) }));
+  }
+
+  /** Title → Courtyard Spoils, results → Again (SPEC §6.11). Only while the `courtyard` feature is enabled. */
+  private startCourtyardRun(): void {
+    if (!this.features.enabled('courtyard')) return;
+    this.ensureProfile();
+    const prev = this.session;
+    if (prev) {
+      // The previous session ends first, so its last writes land before the new run's ledger advance.
+      this.session = null;
+      prev.end('abandoned');
+    }
+    this.runStarted = true;
+    const q = this.debugQuery;
+    // Unlock / bake as every run start does (beginSession repeats it cheaply); the session's profile.beginRun and
+    // world creation follow, inside the same screen change.
+    this.audio.unlock();
+    const prepareMs = this.audio.prepareForRun();
+    const session = new CourtyardSession({
+      profile: this.profile,
+      settings: this.settings,
+      ...(q.courtyardSeed !== undefined ? { runSeed: q.courtyardSeed } : {}),
+      ...(q.forceDrop !== undefined ? { debugForce: q.forceDrop } : {}),
+      debugDrops: q.debugDrops,
+      report: { storage: () => this.storageUsage(), prepareMs, probe: () => this.probeResult },
+    });
+    this.beginSession(session);
+    this.perfOverlay.runStartBakeMs = prepareMs;
+  }
+
+  /** Load the profile once (SPEC §8.4 reconcile runs inside). */
+  private ensureProfile(): ProfileLoadReport {
+    if (!this.profileLoad) {
+      try {
+        this.profileLoad = this.profile.load();
+      } catch (err) {
+        console.warn('[hc] profile load failed', err);
+        this.profileLoad = { source: 'new', heroId: '', reconciled: { removed: 0, deduplicated: 0, groundDropped: 0 }, saveHealth: 'failing', notes: [String(err)] };
+      }
+    }
+    return this.profileLoad;
+  }
+
+  /** The profile view for the UI: null until a hero exists (stored, or a run started this session). */
+  private profileViewForUi(): ReturnType<RealProfileService['view']> | null {
+    if (!this.features.enabled('courtyard')) return null;
+    const load = this.ensureProfile();
+    if (load.source !== 'stored' && !this.runStarted) return null;
+    return this.profile.view();
+  }
+
+  /** Live playSec (the profile's, while a courtyard world runs it advances per frame). */
+  private livePlaySec(): number {
+    return this.profileLoad ? this.profile.playSec() : -1;
   }
 
   /**
@@ -289,7 +437,8 @@ export class Game {
     this.perfOverlay.runStartBakeMs = this.audio.prepareForRun();
     this.audio.setBakePace('play');
     this.perfOverlay.reset();
-    this.tier = session instanceof LabSession ? session.tier : 'ascendant';
+    if (session instanceof LabSession) this.tier = session.tier;
+    else if (session instanceof SoakSession) this.tier = 'ascendant';
     this.session = session;
     session.start(this.host);
     this.modeValue = 'playing';
@@ -334,7 +483,37 @@ export class Game {
     this.syncInput();
     this.audio.playUi('ui_open');
     // Backgrounding stores the report itself (onHidden, once for every mode); a menu pause stores here.
-    if (reason !== 'background') this.storeReport(false);
+    if (reason !== 'background') {
+      this.storeReport(false);
+      // M2 (SPEC §8.4): a menu open is a safe point (backgrounding flushes in onHidden instead).
+      if (this.courtyard) this.profile.savePoint('menu');
+    }
+  }
+
+  /**
+   * M2: the bag control's tap (or I / gamepad Back): pause the sim and open the inventory with the newest unseen
+   * Magic+ item preselected (SPEC §7.3, §7.4). Called from the pointerup of the tap.
+   */
+  private openInventoryFromBag(): void {
+    const c = this.courtyard;
+    if (this.modeValue !== 'playing' || !c) return;
+    this.modeValue = 'paused';
+    this.telemetry?.mark('pause', 'inventory');
+    c.pause('inventory');
+    this.ui.showInventory('bag');
+    this.syncInput();
+    this.audio.playUi('ui_open');
+    c.report?.inventoryOpened(this.ui.inventoryOpenMs);
+    this.profile.savePoint('menu');
+  }
+
+  /** M2: the inventory closed (✕ / Escape); resume only when it closed back into gameplay. */
+  private inventoryClosed(): void {
+    const c = this.courtyard;
+    c?.report?.inventoryClosed(performance.now());
+    c?.inventoryChanged(false);
+    if (c) this.profile.savePoint('menu');
+    if (!this.ui.isMenuOpen()) this.resume();
   }
 
   private resume(): void {
@@ -355,6 +534,7 @@ export class Game {
     if (this.telemetry && !this.telemetry.finished) this.closeTelemetry('abandoned');
     this.world = null;
     this.modeValue = 'title';
+    this.setBagShown(false);
     this.renderer.setAimPreview(null);
     this.renderer.setWorld(this.backdrop);
     this.audio.stopAmbience();
@@ -384,7 +564,7 @@ export class Game {
       get audio() { return game.audio; },
       get stats() { return game.stats; },
       get features() { return game.features; },
-      get profile() { return game.profile; },
+      get profile() { return game.session instanceof CourtyardSession ? game.profile : null; },
       now: () => performance.now(),
     };
   }
@@ -502,6 +682,7 @@ export class Game {
     this.audio.applySettings(s);
     this.haptics.applySettings(s);
     this.syncPerfOverlay();
+    this.courtyard?.applySettings(s);
   }
 
   private syncPerfOverlay(): void {
@@ -520,9 +701,117 @@ export class Game {
     this.haptics.press(kind);
   };
 
+  /**
+   * M2 inventory actions: C's ProfileService.actions plus the shell's side effects — a mid-run equip re-applies
+   * the hero's loadout (the sim never reads the profile), the bag control refreshes, `ui_equip` / `forge_salvage`
+   * play, and report v3 counts equips and salvage.
+   */
+  private readonly inventoryActions: InventoryActions = this.makeInventoryActions();
+
+  private makeInventoryActions(): InventoryActions {
+    const actions = (): InventoryActions | null => (this.profileLoad || this.features.enabled('courtyard') ? this.profile.actions : null);
+    const wrap = <A extends unknown[]>(op: (a: InventoryActions, ...args: A) => OpResult, after?: (r: OpResult, ...args: A) => void) =>
+      (...args: A): OpResult => {
+        const a = actions();
+        if (!a) return NO_PROFILE;
+        this.ensureProfile();
+        const r = op(a, ...args);
+        if (after) after(r, ...args);
+        return r;
+      };
+    const loadout = (r: OpResult): void => {
+      if (!r.ok) return;
+      this.courtyard?.inventoryChanged(true);
+    };
+    return {
+      equip: wrap((a, uid: string, slot?: Parameters<InventoryActions['equip']>[1]) => a.equip(uid, slot), (r) => {
+        loadout(r);
+        if (!r.ok) return;
+        this.audio.play('ui_equip', undefined);
+        this.courtyard?.report?.equipped();
+      }),
+      unequip: wrap((a, slot: Parameters<InventoryActions['unequip']>[0]) => a.unequip(slot), (r) => {
+        loadout(r);
+        if (r.ok) this.audio.play('ui_equip', undefined, 0.8, 0.85);
+      }),
+      salvage: wrap((a, uids: readonly string[]) => {
+        const before = this.profile.view().wallet.ash;
+        const r = a.salvage(uids);
+        if (r.ok) {
+          this.courtyard?.report?.salvagedItems(uids.length, this.profile.view().wallet.ash - before);
+          this.audio.play('forge_salvage', undefined);
+          this.courtyard?.inventoryChanged(false);
+        }
+        return r;
+      }),
+      markJunk: wrap((a, uid: string, on: boolean) => a.markJunk(uid, on)),
+      favourite: wrap((a, uid: string, on: boolean) => a.favourite(uid, on)),
+      markSeen: wrap((a, uids: readonly string[]) => a.markSeen(uids), (r) => { if (r.ok) this.courtyard?.inventoryChanged(false); }),
+      sort: wrap((a) => a.sort()),
+      takeRecovered: wrap((a, uid: string) => a.takeRecovered(uid), (r) => { if (r.ok) this.courtyard?.inventoryChanged(false); }),
+      enhance: wrap((a, uid: string) => a.enhance(uid)),
+      socket: wrap((a, uid: string, glyph: Parameters<InventoryActions['socket']>[1], index: number) => a.socket(uid, glyph, index)),
+      unsocket: wrap((a, uid: string, index: number) => a.unsocket(uid, index)),
+      seal: wrap((a, uid: string, verse: Parameters<InventoryActions['seal']>[1]) => a.seal(uid, verse)),
+      toStash: wrap((a, uid: string, tab: number) => a.toStash(uid, tab)),
+      toBag: wrap((a, uid: string) => a.toBag(uid)),
+    };
+  }
+
+  /** Device tests → Storage: chars per hc.* key and the last `navigator.storage.estimate()` (refreshed async). */
+  private storageUsage(): StorageUsage {
+    const u = storageUsage(defaultStorage());
+    this.refreshStorageEstimate();
+    return { keys: u.keys, totalChars: u.totalChars, estimateBytes: this.storageEstimate?.usage ?? null, quotaBytes: this.storageEstimate?.quota ?? null };
+  }
+
+  private refreshStorageEstimate(): void {
+    const st = (this.win.navigator as Navigator & { storage?: { estimate?: () => Promise<{ usage?: number; quota?: number }> } }).storage;
+    if (!st || typeof st.estimate !== 'function') return;
+    try {
+      void st.estimate().then((e) => {
+        this.storageEstimate = { usage: typeof e.usage === 'number' ? e.usage : null, quota: typeof e.quota === 'number' ? e.quota : null };
+      }, () => undefined);
+    } catch { /* not available */ }
+  }
+
+  /** Device tests → Dungeon bake probe (menu only): D measures; the result also goes to the reports list. */
+  private async runBakeProbe(): Promise<BakeProbeResult> {
+    const r = await this.renderer.runBakeProbe();
+    this.probeResult = r;
+    try {
+      const at = Date.now();
+      saveReportEntry({ id: `probe-${at.toString(36)}`, kind: 'run', title: `Dungeon bake probe · peak ${r.peakRtMB.toFixed(1)} MB${r.capped ? ' · capped' : ''}`, savedAt: at, text: probeReportText(r, buildId(), at, readDeviceInfo(this.win)) });
+    } catch (err) {
+      console.warn('[hc] could not store the bake probe report', err);
+    }
+    return r;
+  }
+
   private readonly callbacks: UiCallbacks = {
-    // M2 callbacks are documented no-ops until stream F wires them (ui/callbackStubs.ts).
     ...m2CallbackStubs(),
+    // M2 (SPEC §2.4): every courtyard-facing callback is wired; Chapel / Ossuary ones stay documented stubs (Inc 2).
+    onEnterCourtyard: () => this.startCourtyardRun(),
+    onOpenInventory: () => {
+      // The pause menu's Inventory: the sim is already paused.
+      this.courtyard?.report?.inventoryOpened(this.ui.inventoryOpenMs);
+      if (this.courtyard) this.profile.savePoint('menu');
+    },
+    onCloseInventory: () => this.inventoryClosed(),
+    onAbandonExpedition: () => this.quitToTitle(),
+    inventory: this.inventoryActions,
+    getProfileView: () => this.profileViewForUi(),
+    onResultsPrompt: (a) => {
+      const t = this.telemetry;
+      if (t?.m2) {
+        t.m2.setPrompt(a);
+        this.storeReport(true);
+      }
+    },
+    onBakeProbe: () => this.runBakeProbe(),
+    getStorageUsage: () => this.storageUsage(),
+    deleteOldReports: (keep) => deleteOldReports(keep),
+    onUiMetric: (ev) => { this.telemetry?.m2?.uiMetric(ev); },
     getPreviewFeatures: () => this.features.rows(),
     setPreviewFeature: (id, on) => { this.features.setPreview(id, on); },
     onStart: (tier) => this.startRun(tier),
@@ -561,6 +850,8 @@ export class Game {
     // The OS may kill a backgrounded app: keep the report of the run so far.
     this.storeReport(false);
     this.session?.onHidden();
+    // M2 (SPEC §8.4): pagehide / hidden flush every dirty profile doc synchronously (also on the results screen).
+    if (this.profileLoad && !(this.session instanceof CourtyardSession)) this.profile.flushNow('hidden');
   }
 
   private onShown(): void {
@@ -568,6 +859,8 @@ export class Game {
     if (t && !t.finished) t.mark('shown');
     this.audio.resume();
     this.lastFrameAt = -1;
+    // M2 (SPEC §8.8): another tab or build may have written while hidden: re-read the slot caches.
+    if (this.profileLoad) this.profile.onVisible();
   }
 
   private readonly onUiClick = (e: MouseEvent): void => {
@@ -601,7 +894,12 @@ export class Game {
       if (!this.drawCounter.attached) this.drawCounter.attach(this.gameRoot.querySelector('canvas'));
       const draws = this.drawCounter.attached ? this.drawCounter.take() : -1;
       const t = this.telemetry;
-      if (t && !t.finished && !transition) t.frame(intervalMs, this.lastSimMs, draws, work);
+      if (t && !t.finished) {
+        if (transition) t.transitionFrame(intervalMs);
+        else t.frame(intervalMs, this.lastSimMs, draws, work);
+      }
+      // Icons queued by a pickup paint in ≤ 1 ms slices, only on frames whose CPU work was light (SPEC §11.1).
+      if (work < ICON_PLAY_WORK_CAP_MS && this.icons.pending > 0) this.icons.slice(ICON_PLAY_SLICE_MS, 'gameplay');
       if (this.perfOverlay.shown) {
         const ps = this.perfSample;
         ps.now = now;
@@ -619,9 +917,29 @@ export class Game {
       this.menuFrame(now);
       this.drawCounter.take();
       this.perfOverlay.idle();
+      // Menu frames (title, pause, inventory, results) paint queued icons in ≤ 4 ms slices (SPEC §11.1).
+      if (this.icons.pending > 0) this.icons.slice(ICON_MENU_SLICE_MS, 'menu');
     }
     this.pollTelemetry(now);
+    this.pollSaveHealth();
   };
+
+  /** "Not saved" seals follow the profile's save health (SPEC §7.13). */
+  private pollSaveHealth(): void {
+    if (!this.profileLoad) return;
+    const h = this.profile.saveHealth;
+    if (h === this.lastSaveHealth) return;
+    this.lastSaveHealth = h;
+    this.ui.setSaveHealth(h);
+  }
+
+  /** Feed the bag control's visibility to the camera keepouts and the HUD (never called by a lab-only session). */
+  private setBagShown(on: boolean): void {
+    if (on === this.bagShown) return;
+    this.bagShown = on;
+    this.renderer.setBagShown(on);
+    this.ui.hud.setBagShown(on);
+  }
 
   private playFrame(w: World, realDt: number, now: number, intervalMs: number): void {
     this.frameIntent.beginFrame();
@@ -649,6 +967,10 @@ export class Game {
       this.input.setPlayerScreenPos(this.renderer.getPlayerScreenPos());
       const view = this.controls.build(p);
       view.riposte = p.alive ? this.riposteGlow.fraction(w.time) : 0;
+      // M2 bag control (SPEC §7.3): only a courtyard session shows it; the lab's view keeps bag null.
+      const c = this.courtyard;
+      view.bag = c ? c.bagView() : null;
+      this.setBagShown(view.bag !== null);
       this.input.updateControls(view);
       this.audio.setListener(p.pos);
     }

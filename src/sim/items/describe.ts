@@ -30,7 +30,7 @@ export interface DescribedLine {
   text: string;
   /** Exact roll range in display units, null for fixed values. */
   range: readonly [number, number] | null;
-  /** "20-33" (with unit), null for fixed values. */
+  /** "20-33%" (with unit; a fixed tier "1"; a lowering family as magnitudes "4-6%"), null for fixed values. */
   rangeText: string | null;
   /** Magic potency applied (× 1.3). */
   magic: boolean;
@@ -94,12 +94,22 @@ function lineText(l: ItemStatLine): string {
   return `${signed(l.value, l.unit)} ${label}`;
 }
 
+/**
+ * "20-33%" for a range; a fixed tier ("1-1") reads "1"; a range of a family that LOWERS a stat (stored negative,
+ * e.g. of the Restless −6…−4) reads as magnitudes "4-6%", since the line's own text already carries the sign.
+ */
+export function rangeText(range: readonly [number, number], unit: ValueUnit): string {
+  let [lo, hi] = range;
+  if (lo <= 0 && hi <= 0) [lo, hi] = [-hi, -lo];
+  return (lo === hi ? fmtNum(lo) : `${fmtNum(lo)}-${fmtNum(hi)}`) + unitSuffix(unit);
+}
+
 function describeLine(l: ItemStatLine, magic: boolean): DescribedLine {
   const fam = l.family ? affixDef(l.family) : undefined;
   return {
     kind: l.kind, name: fam?.name ?? null, family: l.family, tier: l.tier, target: l.target, value: l.value, unit: l.unit,
     text: lineText(l), range: l.range,
-    rangeText: l.range ? `${fmtNum(l.range[0])}-${fmtNum(l.range[1])}${unitSuffix(l.unit)}` : null,
+    rangeText: l.range ? rangeText(l.range, l.unit) : null,
     magic: magic && l.kind === 'affix', inert: l.inert, note: l.inert ? INERT_NOTE : null,
   };
 }

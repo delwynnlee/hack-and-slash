@@ -1,0 +1,399 @@
+1o3ouoi00fg0yp  Rusted Greatsword  [Common]
+  Two-handed . Iron . Item level 1 . Requires Lv 1
+  Weapon damage 9-15 (avg 12) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Sockets 0/3 . Marks 0/0 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1odogdh1t67stg  Grave Maul of Litanies  [Magic]
+  Two-handed . Iron . Item level 4 . Requires Lv 1
+  Weapon damage 15.3-23 (avg 19.2) . 0.85 attacks/s . reach 2.1 . 2H
+  Implicit  +30% stagger power
+  Implicit  +25% knockback
+  Drawback  -10% area of effect
+  of Litanies  T5  +7% cast speed  [5-8% x1.3] (no effect for the Revenant)
+  Sockets 0/3 . Marks 6/6 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1njpnak15c96ue  Watch Halberd  [Rare]
+  Two-handed . Ashwood . Item level 7 . Requires Lv 4
+  Weapon damage 15.1-28.2 (avg 21.7) . 1.04 attacks/s . reach 2.7 . 2H
+  Implicit  +12% area of effect
+  Drawback  -2% critical chance
+  of Litanies  T5  +6% cast speed  [4-6%] (no effect for the Revenant)
+  of the Flurry  T5  +4% attack speed (this item)  [3-5%]
+  Sawtoothed  T5  Adds 1-2 weapon damage  [2-5]
+  Wrathful  T5  +1 Rage on hit  [1]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1ntp8zj1mw26zx  Harvest Scythe  [Common]
+  Two-handed . Bone . Item level 12 . Requires Lv 9
+  Weapon damage 18.1-33.7 (avg 25.9) . 1.05 attacks/s . reach 2.4 . 2H
+  Implicit  +4 life on kill
+  Implicit  +8% damage over time
+  Drawback  -10% poise
+  Sockets 3/3 . Marks 0/0 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1mzqfwm1e573bd  Hunter's Glaive of Slaughter  [Magic]
+  Two-handed . Ashwood . Item level 15 . Requires Lv 12
+  Weapon damage 23.4-39 (avg 31.2) . 1.10 attacks/s . reach 2.5 . 2H
+  Implicit  +4% movement speed
+  Drawback  -15% stagger power
+  of Slaughter  T5  +0.09 critical multiplier  [0.07-0.1 x1.3]
+  Sockets 1/3 . Marks 6/6 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1n9q1ll1fqa6z6  Bucket Greathelm  [Rare]
+  Helm . Iron . Item level 19 . Requires Lv 16
+  Armour 41.6
+  Implicit  +8 poise
+  Drawback  +6% dodge recharge time
+  of the Keen Eye  T5  +1.4% critical chance  [1-1.5%]
+  of Winter  T5  +8% cold resistance  [6-10%]
+  Hale  T4  +20 maximum life  [13-28]
+  Iron-bound  T5  +10 armour (this item)  [6-15]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1mfr8io0wzmm5s  Kettle Hat  [Common]
+  Helm . Iron . Item level 9 . Requires Lv 6
+  Armour 11.8
+  Implicit  +1% critical chance
+  Sockets 1/1 . Marks 0/0 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1mpqu7n0dpg3un  Executioner's Hollow Hood of the Grounded  [Magic]
+  Helm . Cloth . Item level 18 . Requires Lv 15
+  Armour 9.1
+  Implicit  -6% dodge recharge time
+  Executioner's  T4  +29% damage to staggered enemies  [21-31% x1.3]
+  of the Grounded  T4  +20% lightning resistance  [14-21% x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1qblo8a0bgn133  Bone Circlet  [Rare]
+  Helm . Relic . Item level 1 . Requires Lv 1
+  Armour 17
+  Implicit  +5% cooldown recovery
+  Drawback  -5 poise
+  Iron-bound  T5  +15 armour (this item)  [6-15]
+  Hale  T5  +9 maximum life  [6-12]
+  of the Deep Well  T5  +6 maximum Rage  [4-6]
+  of Purity  T5  +7% poison resistance  [6-10%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1qll9x918tprmj  Scrap Plate  [Common]
+  Chest . Iron . Item level 4 . Requires Lv 1
+  Armour 24.5
+  Implicit  +20 poise
+  Drawback  -4% movement speed
+  Sockets 0/2 . Marks 0/0 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+0smputr1dx1a5j  Reinforced Studded Jack of Winter  [Magic]
+  Chest . Hide . Item level 7 . Requires Lv 4
+  Armour 22.7
+  Implicit  +5% fire resistance
+  Implicit  +5% cold resistance
+  Implicit  +5% lightning resistance
+  Implicit  +5% void resistance
+  Implicit  +5% poison resistance
+  Drawback  -2% movement speed
+  Reinforced  T5  +20% armour (this item)  [20-33% x1.3]
+  of Winter  T5  +13% cold resistance  [8-13% x1.3]
+  Sockets 1/2 . Marks 6/6 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+0scq94s0yfbwfx  Hunter's Leathers  [Rare]
+  Chest . Hide . Item level 12 . Requires Lv 9
+  Armour 18.2
+  Implicit  -10% dodge recharge time
+  Implicit  +3% movement speed
+  Drawback  -5% maximum life
+  of Cinderward  T4  +14% fire resistance  [11-16%]
+  of the Undying  T4  +6% maximum life  [5-6%]
+  Unbowed  T4  +14 poise  [9-14]
+  Reinforced  T4  +31% armour (this item)  [26-40%]
+  Sockets 0/2 . Marks 3/3 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+0t6p27p0snc2ns  Pilgrim Robe  [Common]
+  Chest . Cloth . Item level 15 . Requires Lv 12
+  Armour 8
+  Implicit  +1 Rage per second
+  Implicit  +8% fire resistance
+  Implicit  +8% cold resistance
+  Implicit  +8% lightning resistance
+  Implicit  +8% void resistance
+  Implicit  +8% poison resistance
+  Drawback  -10 poise
+  Sockets 2/2 . Marks 0/0 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+0swpgiq1v86dby  Mauling Iron Gauntlets of Cinderward  [Magic]
+  Gloves . Iron . Item level 19 . Requires Lv 16
+  Armour 22.1
+  Implicit  +8% stagger power
+  Drawback  -3% attack speed
+  Mauling  T4  +16% melee damage  [14-21% x1.3]
+  of Cinderward  T4  +18% fire resistance  [14-21% x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+0rirg1v0tfj537  Leather Bracers  [Rare]
+  Gloves . Hide . Item level 9 . Requires Lv 6
+  Armour 7.8
+  Implicit  +3% attack speed
+  Executioner's  T5  +10% damage to staggered enemies  [10-15%]
+  of the Restless  T5  -4% dodge recharge time  [4-6%]
+  of the Flurry  T5  +5% attack speed  [3-5%]
+  of the Breaker  T5  +7% stagger power  [5-8%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+0r8rucw00p6ahc  Linen Wraps  [Common]
+  Gloves . Cloth . Item level 18 . Requires Lv 15
+  Armour 6.1
+  Implicit  +1.5% critical chance
+  Implicit  +4% cast speed (no effect for the Revenant)
+  Sockets 0/1 . Marks 0/0 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+0s2qnft1749fc4  Riding Boots of Winter  [Magic]
+  Boots . Hide . Item level 1 . Requires Lv 1
+  Armour 4
+  Implicit  +3% movement speed
+  of Winter  T5  +12% cold resistance  [8-13% x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+0rsr1qu15s7nhc  Soft Treads  [Rare]
+  Boots . Cloth . Item level 4 . Requires Lv 1
+  Armour 20.1
+  Implicit  -10% dodge recharge time
+  Iron-bound  T5  +14 armour (this item)  [6-15]
+  of the Restless  T5  -6% dodge recharge time  [4-6%]
+  Reinforced  T5  +20% armour (this item)  [15-25%]
+  of Purity  T5  +9% poison resistance  [6-10%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+0uumodj0nnmqp2  Leather Girdle  [Common]
+  Belt . Hide . Item level 7 . Requires Lv 4
+  Armour 5.2
+  Implicit  +10 maximum life
+  Drawback  -5% flask effect
+  Sockets 0/0 . Marks 0/0 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+0ukn2ok13u0806  Unbowed Cord Sash of Purity  [Magic]
+  Belt . Cloth . Item level 12 . Requires Lv 9
+  Armour 2.3
+  Implicit  +10 maximum Rage
+  Drawback  -5% maximum life
+  of Purity  T4  +17% poison resistance  [14-21% x1.3]
+  Unbowed  T4  +13 poise  [12-18 x1.3]
+  Sockets 0/0 . Marks 6/6 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1w0tr840kmdeew  Flask Bandolier  [Rare]
+  Belt . Hide . Item level 15 . Requires Lv 12
+  Armour 14.4
+  Implicit  +15% flask effect
+  Iron-bound  T5  +9 armour (this item)  [6-15]
+  of Cinderward  T4  +16% fire resistance  [11-16%]
+  of the Grounded  T5  +8% lightning resistance  [6-10%]
+  Hale  T4  +17 maximum life  [13-28]
+  Sockets 0/0 . Marks 3/3 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1watcx306ay24l  Bone Talisman  [Common]
+  Amulet . Relic . Item level 19 . Requires Lv 16
+  Implicit  +5% fire resistance
+  Implicit  +5% cold resistance
+  Implicit  +5% lightning resistance
+  Sockets 0/0 . Marks 0/0 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1wksym20qtne3c  Tin Locket of the Keen Eye  [Magic]
+  Amulet . Relic . Item level 9 . Requires Lv 6
+  of the Keen Eye  T5  +1.8% critical chance  [1.3-2% x1.3]
+  Sockets 1/1 . Marks 6/6 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1wuskb10zju28y  Iron Band  [Rare]
+  Ring . Relic . Item level 18 . Requires Lv 15
+  Implicit  +6 maximum life
+  Whetted  T5  +7% physical damage  [6-10%]
+  of Winter  T4  +16% cold resistance  [11-16%]
+  Blazing  T5  +10% fire damage  [8-12%]
+  Thundering  T5  +10% lightning damage  [8-12%]
+  Sockets 0/0 . Marks 3/3 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1uwvcg81feqba2  Wax Signet  [Common]
+  Ring . Relic . Item level 1 . Requires Lv 1
+  Implicit  +1% critical chance
+  Drawback  -0.5 life per second
+  Sockets 0/0 . Marks 0/0 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1v6uy570c8iyvl  Rusted Greatsword of the Flurry  [Magic]
+  Two-handed . Iron . Item level 4 . Requires Lv 1
+  Weapon damage 12.2-20.3 (avg 16.3) . 1.07 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  of the Flurry  T5  +7% attack speed (this item)  [4-7% x1.3]
+  Sockets 0/3 . Marks 6/6 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1vguju61voe2yx  Grave Maul  [Rare]
+  Two-handed . Iron . Item level 7 . Requires Lv 4
+  Weapon damage 23.5-35.3 (avg 29.4) . 0.85 attacks/s . reach 2.1 . 2H
+  Implicit  +30% stagger power
+  Implicit  +25% knockback
+  Drawback  -10% area of effect
+  Grave-forged  T5  +21% weapon damage (this item)  [15-25%]
+  of Force  T5  +11% knockback  [10-15%]
+  Thundering  T5  +10% lightning damage  [8-12%]
+  Wrathful  T5  +1 Rage on hit  [1]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1vqu5j51wzu89c  Watch Halberd  [Common]
+  Two-handed . Ashwood . Item level 12 . Requires Lv 9
+  Weapon damage 19.3-35.9 (avg 27.6) . 1.00 attacks/s . reach 2.7 . 2H
+  Implicit  +12% area of effect
+  Drawback  -2% critical chance
+  Sockets 2/3 . Marks 0/0 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1tswxoc0k5s2sa  Harvest Scythe of the Wide Arc  [Magic]
+  Two-handed . Bone . Item level 15 . Requires Lv 12
+  Weapon damage 21.1-39.3 (avg 30.2) . 1.05 attacks/s . reach 2.4 . 2H
+  Implicit  +4 life on kill
+  Implicit  +8% damage over time
+  Drawback  -10% poise
+  of the Wide Arc  T4  +9% area of effect  [8-10% x1.3]
+  Sockets 2/3 . Marks 6/6 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1u2wjdb094fix3  Hunter's Glaive  [Rare]
+  Two-handed . Ashwood . Item level 19 . Requires Lv 16
+  Weapon damage 33.9-57.6 (avg 45.8) . 1.14 attacks/s . reach 2.5 . 2H
+  Implicit  +4% movement speed
+  Drawback  -15% stagger power
+  Sweeping  T5  +8% area damage  [6-10%]
+  Sawtoothed  T4  Adds 6-11 weapon damage  [5-11]
+  Glacial  T5  +8% cold damage  [8-12%]
+  of the Flurry  T5  +4% attack speed (this item)  [3-5%]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1xouivx1v6wh88  Bucket Greathelm  [Common]
+  Helm . Iron . Item level 9 . Requires Lv 6
+  Armour 19.6
+  Implicit  +8 poise
+  Drawback  +6% dodge recharge time
+  Sockets 1/1 . Marks 0/0 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1xeux6y18xu0jn  Unbowed Kettle Hat of the Grounded  [Magic]
+  Helm . Iron . Item level 18 . Requires Lv 15
+  Armour 18.2
+  Implicit  +1% critical chance
+  of the Grounded  T4  +16% lightning resistance  [14-21% x1.3]
+  Unbowed  T4  +16 poise  [12-18 x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1x4vbhz0c0okdm  Hollow Hood  [Rare]
+  Helm . Cloth . Item level 1 . Requires Lv 1
+  Armour 12
+  Implicit  -6% dodge recharge time
+  Unbowed  T5  +7 poise  [4-8]
+  of the Grounded  T5  +10% lightning resistance  [6-10%]
+  of the Deep Well  T5  +5 maximum Rage  [4-6]
+  Iron-bound  T5  +9 armour (this item)  [6-15]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1wuvpt0134lnsy  Bone Circlet  [Common]
+  Helm . Relic . Item level 4 . Requires Lv 1
+  Armour 2.7
+  Implicit  +5% cooldown recovery
+  Drawback  -5 poise
+  Sockets 0/1 . Marks 0/0 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1wkw4410h3yhqu  Reinforced Scrap Plate of Renewal  [Magic]
+  Chest . Iron . Item level 7 . Requires Lv 4
+  Armour 37.8
+  Implicit  +20 poise
+  Drawback  -4% movement speed
+  of Renewal  T5  +1 life per second  [0.7-1.3 x1.3]
+  Reinforced  T5  +22% armour (this item)  [20-33% x1.3]
+  Sockets 0/2 . Marks 6/6 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1wawif21mcbqs2  Studded Jack  [Rare]
+  Chest . Hide . Item level 12 . Requires Lv 9
+  Armour 30.6
+  Implicit  +5% fire resistance
+  Implicit  +5% cold resistance
+  Implicit  +5% lightning resistance
+  Implicit  +5% void resistance
+  Implicit  +5% poison resistance
+  Drawback  -2% movement speed
+  of the Undying  T5  +3% maximum life  [3-4%]
+  Reinforced  T5  +20% armour (this item)  [15-25%]
+  of Purity  T5  +9% poison resistance  [6-10%]
+  of Renewal  T5  +1 life per second  [0.5-1]
+  Sockets 0/2 . Marks 3/3 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1w0wwq31h5rx44  Hunter's Leathers  [Common]
+  Chest . Hide . Item level 15 . Requires Lv 12
+  Armour 16.1
+  Implicit  -10% dodge recharge time
+  Implicit  +3% movement speed
+  Drawback  -5% maximum life
+  Sockets 2/2 . Marks 0/0 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1vqxb141r4hkza  Unbowed Pilgrim Robe  [Magic]
+  Chest . Cloth . Item level 19 . Requires Lv 16
+  Armour 9.5
+  Implicit  +1 Rage per second
+  Implicit  +8% fire resistance
+  Implicit  +8% cold resistance
+  Implicit  +8% lightning resistance
+  Implicit  +8% void resistance
+  Implicit  +8% poison resistance
+  Drawback  -10 poise
+  Unbowed  T4  +17 poise  [12-18 x1.3]
+  Sockets 1/2 . Marks 6/6 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1vgxpc51pm4gwe  Iron Gauntlets  [Rare]
+  Gloves . Iron . Item level 9 . Requires Lv 6
+  Armour 13.7
+  Implicit  +8% stagger power
+  Drawback  -3% attack speed
+  of the Flurry  T5  +4% attack speed  [3-5%]
+  of Slaughter  T5  +0.08 critical multiplier  [0.05-0.08]
+  of the Grounded  T5  +10% lightning resistance  [6-10%]
+  Hale  T5  +7 maximum life  [6-12]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3
+
+1v6y3n60hk975c  Leather Bracers  [Common]
+  Gloves . Hide . Item level 18 . Requires Lv 15
+  Armour 12.2
+  Implicit  +3% attack speed
+  Sockets 1/1 . Marks 0/0 . Enhance +0
+  Found . kill . courtyard area 2 . Lv 3

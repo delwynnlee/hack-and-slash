@@ -289,3 +289,65 @@ describe('camera near map edges (D1)', () => {
     expect(maxJump).toBeLessThan(3);
   });
 });
+
+describe('M2 bag keepout (SPEC §2.4, §7.3)', () => {
+  const layout = (left: boolean, scale = 1) => computeLayout({ width: W, height: H, safe: { top: 0, right: 62, bottom: 21, left: 62 }, controlScale: scale, leftHanded: left });
+
+  it('the lab framing is unchanged: without the bag shown the zones are exactly the M1 zones', () => {
+    for (const left of [false, true]) {
+      const l = layout(left);
+      const z = framingZonesFromLayout(l);
+      expect(z.circles).toHaveLength(8);
+      expect(framingZonesFromLayout(l, HUD_BAND_BOTTOM, false)).toEqual(z);
+      expect(defaultFramingZones(W, H, 1, left)).toEqual(defaultFramingZones(W, H, 1, left, false));
+      expect(z.circles.some((c) => c.x === l.bag.x && c.y === l.bag.y)).toBe(false);
+    }
+  });
+
+  it('adds the bag circle (+ pad) to the pause hull only while the bag is shown, mirrored when left-handed', () => {
+    for (const left of [false, true]) {
+      const l = layout(left);
+      const z = framingZonesFromLayout(l, HUD_BAND_BOTTOM, true);
+      expect(z.circles).toHaveLength(9);
+      const bag = z.circles[8];
+      expect(bag.x).toBe(l.bag.x);
+      expect(bag.y).toBe(l.bag.y);
+      expect(bag.r).toBeGreaterThan(l.bag.r);
+      expect(bag.group).toBe('pause');
+      expect(left ? bag.x < W / 2 : bag.x > W / 2).toBe(true);
+    }
+  });
+
+  it('the camera keeps the Revenant clear of the bag: random walks with leans, both hands, scales 0.8–1.3', () => {
+    for (const left of [false, true]) {
+      for (const scale of [0.8, 1, 1.3]) {
+        const zones = framingZonesFromLayout(layout(left, scale), HUD_BAND_BOTTOM, true);
+        const bag = zones.circles[8];
+        const cam = phone(zones);
+        const rng = new Rng(`bag:${left}:${scale}`);
+        let px = 13, py = 19.5, vx = 0, vy = 0;
+        cam.snapFraming(px, py);
+        for (let i = 0; i < 1500; i++) {
+          if (i % 40 === 0) { const a = rng.next() * Math.PI * 2; vx = Math.cos(a) * 5; vy = Math.sin(a) * 5; }
+          const dt = 1 / 60;
+          const nx = Math.min(24.6, Math.max(1.4, px + vx * dt)), ny = Math.min(24.6, Math.max(1.4, py + vy * dt));
+          const mvx = (nx - px) / dt, mvy = (ny - py) / dt;
+          px = nx; py = ny;
+          cam.follow(px, py, mvx, mvy, dt, px + Math.cos(i * 0.02) * 8, py - 6);
+          const s = cam.worldToScreen({ x: px, y: py });
+          expect(bodyClearance(cam, s.x, s.y, bag), `step ${i} left=${left} scale=${scale}`).toBeGreaterThanOrEqual(-1e-3);
+        }
+      }
+    }
+  });
+
+  it('settles the north and east corners (under the top-right controls) clear of the bag', () => {
+    const zones = defaultFramingZones(W, H, 1, false, true);
+    for (const [x, y, label] of WALK_SPOTS) {
+      const cam = phone(zones);
+      cam.snapFraming(13, 13);
+      for (let i = 0; i < 240; i++) cam.follow(x, y, 0, 0, 1 / 60);
+      expectClear(cam, x, y, zones, `${label} (bag shown)`);
+    }
+  });
+});

@@ -24,11 +24,40 @@ export type { AreaId, ClassId, CurrencyId, EquipSlot, GlyphId, HeroCarry, ItemIn
 export const BAG_SIZE = 40;
 /** Max items in HeroDoc.recovered (version-mismatch rescue, SPEC §8.5). */
 export const RECOVERED_MAX = 20;
+/** AccountDoc.removedUids is a ring of this many uids (SPEC §8.2). */
+export const REMOVED_UIDS_MAX = 64;
+/** Highest hero level (content/classes/revenant.ts HERO_LEVEL_CAP; persist and ui read it here). */
+export const HERO_LEVEL_MAX = 20;
+/** HeroDoc.ledger.rolledKeys cap (SPEC §4.2). */
+export const ROLLED_KEYS_MAX = 512;
+/** SaveStore versions of the M2 documents (SPEC §8.1); a schema change bumps them with a migration. */
+export const HERO_DOC_VERSION = 1;
+export const ACCOUNT_DOC_VERSION = 1;
+/**
+ * Worst-case characters of one slot (SPEC §8.1; tests/persist-size.test.ts). The hero budget is 60 K, not the
+ * SPEC's 50 K: 70 items at ≈ 630 chars are ≈ 45 K, and a full ledger (512 Ossuary rolledKeys) adds ≈ 13 K
+ * (measured 58.8 K; a lead request to update SPEC §8.1).
+ */
+export const HERO_DOC_MAX_CHARS = 60_000;
+export const ACCOUNT_DOC_MAX_CHARS = 20_000;
 
 /** Health of the profile's last writes (SPEC §7.13). 'readOnly' = a newer build owns the slots. */
 export type SaveHealth = 'ok' | 'failing' | 'readOnly';
 
-/** One hero (`hc.hero.<heroId>`, worst case 50 K chars with 70 items). */
+/**
+ * Currency and glyphs picked up in a world but not yet BANKED into AccountDoc.wallet / glyphs (C, Inc 1
+ * addition to SPEC §8.2; exactly-once rule of SPEC §8.4). The batch is written in the same HeroDoc write as
+ * the ledger whose `rolledKeys` produced it; the next account write adds every batch the stored hero holds
+ * and records `AccountDoc.banked[heroId] = seq`. A batch with `seq ≤ banked[heroId]` is already in the wallet
+ * and is ignored (reconcile drops it), so a crash between the two writes neither loses nor doubles currency.
+ */
+export interface CurrencyBatch {
+  seq: number;
+  currency: Partial<Record<CurrencyId, number>>;
+  glyphs: Partial<Record<GlyphId, number>>;
+}
+
+/** One hero (`hc.hero.<heroId>`, worst case ≈ 59 K chars with 70 items and a full ledger: HERO_DOC_MAX_CHARS). */
 export interface HeroDoc {
   heroId: string; classId: 'revenant'; createdAt: number;
   level: number;
@@ -48,6 +77,8 @@ export interface HeroDoc {
   progress: { descentsUnlocked: number; vigilKills: number[] /* per Descent */; floorsCleared: number; runs: number; deaths: number };
   /** C2 evidence: playSec of each first and the mode it came from (SPEC §4.13). */
   firsts: Partial<Record<'magic' | 'rare' | 'interestingRare' | 'legendary', { sec: number; mode: 'courtyard' | 'ossuary' }>>;
+  /** Currency / glyphs not yet banked into the account (see CurrencyBatch). Usually empty or one batch. */
+  unbanked: CurrencyBatch[];
 }
 
 /** The account (`hc.account`, 20 K). */
@@ -67,6 +98,8 @@ export interface AccountDoc {
   removedUids: string[];
   stashTabs: number;
   records: { courtyardRuns: number; expeditions: number; fastestExpeditionSec: number | null; deepestDescent: number };
+  /** heroId → the highest CurrencyBatch.seq already added to the wallet (exactly-once banking, see CurrencyBatch). */
+  banked: Record<string, number>;
 }
 
 /** Per-expedition statistics (results, stairs summary, report v3). */

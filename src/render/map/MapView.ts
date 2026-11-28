@@ -46,6 +46,16 @@ interface MapLight { def: LightDef; ix: number; iy: number; phase: number }
 
 export interface ViewRect { x0: number; y0: number; x1: number; y1: number }
 
+/** A built floor composition and its chunk grid extent (iso points). */
+interface FloorRoot {
+  root: Container;
+  outer: ReturnType<typeof buildOuterZone>;
+  sprites: { s: Sprite; x0: number; y0: number; x1: number; y1: number }[];
+  near: OuterRect;
+  ring: OuterRect;
+  x0: number; y0: number; x1: number; y1: number;
+}
+
 const hash = (x: number, y: number): number => {
   let h = (x * 374761393 + y * 668265263) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -69,10 +79,27 @@ export class MapView {
   private smoulders: { x: number; y: number; t: number }[] = [];
   /** Floor chunks baked at full / reduced resolution (diagnostics). */
   chunkStats = { full: 0, far: 0 };
+  /** M2 bake timings (ms, wall clock) of floor bakes: last, worst, and the last ≤ 32 (report v3 "Render"). */
+  readonly bakeTiming = { lastMs: 0, maxMs: 0, recent: [] as number[] };
+  /**
+   * M2 bake-probe hook (render/probe): RenderTexture byte budget of the NEXT floor bake. Chunks that would exceed
+   * it are not created and `lastBakeCapped` is set; null = unlimited (the game never sets it).
+   */
+  rtBudgetBytes: number | null = null;
+  lastBakeCapped = false;
+  /** Clock for bake timings (injectable). */
+  now: () => number = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
   constructor(private readonly bank: TextureBank, private readonly sorted: Container, private readonly emissive: Container) {}
 
   get spriteCount(): number { return this.walls.length + this.props.length + this.chunks.length; }
+
+  /** Resident floor RenderTexture memory in bytes (device pixels × 4 B per chunk). */
+  residentBytes(): number {
+    let b = 0;
+    for (const c of this.chunks) b += chunkBytes(c.rt.source.resolution);
+    return b;
+  }
 
   private walkable(m: MapData, x: number, y: number): boolean {
     if (x < 0 || y < 0 || x >= m.width || y >= m.height) return false;
@@ -105,9 +132,16 @@ export class MapView {
     if (!this.outerPlan || this.outerKey !== contentKey) { this.outerPlan = planOuterZone(map); this.outerKey = contentKey; }
     if (key !== this.floorKey || this.chunks.length === 0) {
       this.clearFloor();
+      const t0 = this.now();
       this.bakeFloor(map, renderer, floorResolution);
+      const ms = this.now() - t0;
       this.floorKey = key;
       this.floorBakes++;
+      const bt = this.bakeTiming;
+      bt.lastMs = ms;
+      bt.maxMs = Math.max(bt.maxMs, ms);
+      bt.recent.push(ms);
+      if (bt.recent.length > 32) bt.recent.shift();
     }
     for (const hz of this.outerPlan.hazes) {
       const def: LightDef = { pos: { x: hz.x, y: hz.y }, z: HAZE_LIGHT.z, radius: HAZE_LIGHT.radius, color: HAZE_LIGHT.color, intensity: HAZE_LIGHT.intensity, flicker: false };
@@ -133,7 +167,8 @@ export class MapView {
   }
 
   // ───────────────────────── floor ─────────────────────────
-  private bakeFloor(m: MapData, renderer: Renderer, res: number): void {
+  /** Build the floor composition (tiles, decals, rituals, flat props, shadows, outer zone) and its sprite bounds. */
+  private buildFloorRoot(m: MapData): FloorRoot | null {
     const root = new Container();
     const tiles = new Container();
     const decals = new Container();
@@ -203,7 +238,7 @@ export class MapView {
       minX = Math.min(minX, ix - 40); maxX = Math.max(maxX, ix + 40);
       minY = Math.min(minY, iy - 24); maxY = Math.max(maxY, iy + 70);
     }
-    if (!Number.isFinite(minX)) { outer.destroy(); root.destroy({ children: true }); return; }
+    if (!Number.isFinite(minX)) { outer.destroy(); root.destroy({ children: true }); return null; }
     minX = Math.min(minX, outer.bounds.x0); minY = Math.min(minY, outer.bounds.y0);
     maxX = Math.max(maxX, outer.bounds.x1); maxY = Math.max(maxY, outer.bounds.y1);
     // Per-chunk culling of the (thousands of) baked sprites keeps the one-off bake cheap.
@@ -220,14 +255,32 @@ export class MapView {
     collect(root);
     const near = expandRect(plan.rect, OUTER_NEAR);
     const ring = expandRect(plan.rect, plan.ring + 0.75);
+    return { root, outer, sprites, near, ring, x0: Math.floor(minX / CHUNK) * CHUNK, y0: Math.floor(minY / CHUNK) * CHUNK, x1: maxX, y1: maxY };
+  }
+
+  private destroyFloorRoot(fr: FloorRoot): void {
+    fr.root.removeChild(fr.outer.container);
+    fr.outer.destroy();
+    fr.root.destroy({ children: true });
+  }
+
+  private bakeFloor(m: MapData, renderer: Renderer, res: number): void {
+    const fr = this.buildFloorRoot(m);
+    if (!fr) return;
+    const { root, sprites, near, ring } = fr;
     this.chunkStats = { full: 0, far: 0 };
-    const x0 = Math.floor(minX / CHUNK) * CHUNK, y0 = Math.floor(minY / CHUNK) * CHUNK;
-    for (let cy = y0; cy < maxY; cy += CHUNK) {
-      for (let cx = x0; cx < maxX; cx += CHUNK) {
+    this.lastBakeCapped = false;
+    let bytes = 0;
+    for (let cy = fr.y0; cy < fr.y1; cy += CHUNK) {
+      for (let cx = fr.x0; cx < fr.x1; cx += CHUNK) {
         if (!isoRectHitsWorldRect(cx, cy, cx + CHUNK, cy + CHUNK, ring)) continue;
         const full = isoRectHitsWorldRect(cx, cy, cx + CHUNK, cy + CHUNK, near);
+        const chunkRes = full ? res : Math.max(0.5, res * FAR_CHUNK_RES);
+        const cost = chunkBytes(chunkRes);
+        if (this.rtBudgetBytes !== null && bytes + cost > this.rtBudgetBytes) { this.lastBakeCapped = true; continue; }
+        bytes += cost;
         for (const e of sprites) e.s.visible = e.x0 < cx + CHUNK && e.x1 > cx && e.y0 < cy + CHUNK && e.y1 > cy;
-        const rt = RenderTexture.create({ width: CHUNK, height: CHUNK, resolution: full ? res : Math.max(0.5, res * FAR_CHUNK_RES) });
+        const rt = RenderTexture.create({ width: CHUNK, height: CHUNK, resolution: chunkRes });
         renderer.render({ container: root, target: rt, clear: true, clearColor: [0, 0, 0, 0], transform: new Matrix(1, 0, 0, 1, -cx, -cy) });
         const sprite = new Sprite(rt);
         sprite.position.set(cx, cy);
@@ -236,9 +289,42 @@ export class MapView {
         if (full) this.chunkStats.full++; else this.chunkStats.far++;
       }
     }
-    root.removeChild(outer.container);
-    outer.destroy();
-    root.destroy({ children: true });
+    this.destroyFloorRoot(fr);
+  }
+
+  /**
+   * M2 bake probe (render/probe/bakeProbe.ts, SPEC §9): `n` single-chunk renders of this map's floor at `res`,
+   * each one 512-point RenderTexture created, rendered (per-chunk culling as in bake) and destroyed at once,
+   * cycling over the chunks a bake would create (near ones first). Returns the wall time of building the floor
+   * composition (tiles, decals, outer zone; once) and of each render in ms (`finish` runs inside the timing, e.g.
+   * gl.finish). Leaves this view untouched.
+   */
+  probeChunkRenders(m: MapData, renderer: Renderer, res: number, n: number, finish: () => void = () => {}): { buildMs: number; renders: number[] } {
+    const tb = this.now();
+    const fr = this.buildFloorRoot(m);
+    const buildMs = this.now() - tb;
+    if (!fr) return { buildMs, renders: [] };
+    const cells: { cx: number; cy: number; full: boolean }[] = [];
+    for (let cy = fr.y0; cy < fr.y1; cy += CHUNK) {
+      for (let cx = fr.x0; cx < fr.x1; cx += CHUNK) {
+        if (!isoRectHitsWorldRect(cx, cy, cx + CHUNK, cy + CHUNK, fr.ring)) continue;
+        cells.push({ cx, cy, full: isoRectHitsWorldRect(cx, cy, cx + CHUNK, cy + CHUNK, fr.near) });
+      }
+    }
+    cells.sort((a, b) => Number(b.full) - Number(a.full));
+    const out: number[] = [];
+    for (let i = 0; i < n && cells.length > 0; i++) {
+      const { cx, cy } = cells[i % cells.length];
+      const t0 = this.now();
+      for (const e of fr.sprites) e.s.visible = e.x0 < cx + CHUNK && e.x1 > cx && e.y0 < cy + CHUNK && e.y1 > cy;
+      const rt = RenderTexture.create({ width: CHUNK, height: CHUNK, resolution: res });
+      renderer.render({ container: fr.root, target: rt, clear: true, clearColor: [0, 0, 0, 0], transform: new Matrix(1, 0, 0, 1, -cx, -cy) });
+      finish();
+      rt.destroy(true);
+      out.push(this.now() - t0);
+    }
+    this.destroyFloorRoot(fr);
+    return { buildMs, renders: out };
   }
 
   private findRituals(m: MapData): { x: number; y: number; r: number }[] {
@@ -448,6 +534,15 @@ export class MapView {
     this.clearFloor();
   }
 }
+
+/** Device bytes of one 512-point chunk RenderTexture at a resolution (RGBA8). */
+export function chunkBytes(res: number): number {
+  const px = Math.ceil(CHUNK * res);
+  return px * px * 4;
+}
+
+/** Chunk edge in points (exported for the bake probe's extrapolation). */
+export const CHUNK_PT = CHUNK;
 
 function expandRect(r: OuterRect, k: number): OuterRect {
   return { x0: r.x0 - k, y0: r.y0 - k, x1: r.x1 + k, y1: r.y1 + k };

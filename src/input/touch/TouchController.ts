@@ -8,6 +8,12 @@
  *    down (channel). Aimable abilities: decided on release — tap = auto-target, drag = manual aim,
  *    back inside the inner circle = cancel — with an aim preview while dragging. Dodge / potion: down.
  *    Pause: released on (or near) the button.
+ *  - M2 loot (SPEC §4.10, §7.7): a touch that becomes 'select' is hit-tested against ground loot in onDown
+ *    (`host.hitLoot`); a veiled hit reports `buttonPressed('loot')` synchronously, inside the touch-down (the
+ *    reveal haptic). A loot hit commits on release as a pickup (`acc.pickup(gid)`) instead of a target
+ *    selection. Tap-through: while `host.tapThroughEnabled()` (outside an encounter), a joystick touch that
+ *    lifts within TAP_THROUGH_MS having moved < TAP_THROUGH_MAX_PT is hit-tested the same way on release (never
+ *    targeting). A mouse click on loot picks it up instead of attacking.
  *  - pointercancel / lostpointercapture release a control WITHOUT casting; blur, visibility and
  *    orientation changes call releaseAll().
  *  - Mouse pointers act on visible controls (desktop testing); anywhere else they are handed to the
@@ -17,7 +23,7 @@
  */
 import type { Vec2 } from '../../core/math';
 import { aimShapeFor, createAimPreview, fillAimPreview } from '../aim';
-import { JOY_DEAD_ZONE, JOY_RADIUS, JOY_SATURATION, PAUSE_RELEASE_SLACK } from '../constants';
+import { JOY_DEAD_ZONE, JOY_RADIUS, JOY_SATURATION, PAUSE_RELEASE_SLACK, TAP_THROUGH_MAX_PT, TAP_THROUGH_MS } from '../constants';
 import type { IntentAccumulator } from '../intent';
 import { cancelRadiusFor, classifyAbilityDrag, dragAimFraction, isSelectTap, type AbilityDragPhase } from '../math/gesture';
 import { createJoystick, joystickBegin, joystickEnd, joystickMove, type JoystickConfig } from '../math/joystick';
@@ -47,6 +53,10 @@ interface Track {
   wx: number;
   wy: number;
   hasDir: boolean;
+  /** M2: ground item hit in onDown (select touches), -1 = none. */
+  lootGid: number;
+  /** The pointer is a mouse. */
+  pointerMouse: boolean;
 }
 
 /** Services the controller needs from the input manager. */
@@ -80,9 +90,12 @@ export interface TouchHost {
   /**
    * M2 (SPEC §4.10, §7.7): screen-space loot hit-test (`Renderer.hitLoot`), called in onDown for a touch that
    * becomes 'select'. A hit on a veiled item lets the host fire the 'loot' haptic inside the touch-down.
-   * W0: declared, not yet called (stream F adds the call and the pickup intent).
    */
   hitLoot?(clientX: number, clientY: number): { gid: number; veiled: boolean } | null;
+  /** M2 (SPEC §4.10): tap-through is allowed now (outside an encounter). Absent = never. */
+  tapThroughEnabled?(): boolean;
+  /** M2: a loot pickup was committed from a touch ('label' tap or a joystick 'through' tap), for telemetry. */
+  lootTapped?(how: 'label' | 'through' | 'mouse', gid: number): void;
 }
 
 const CONTROL_KIND: Record<ControlId, Role> = {
@@ -198,6 +211,14 @@ export class TouchController {
       if (e.button !== 0) return;
       control = this.host.controlsVisible() ? hitTestControl(l, x, y, this.hitFilter) : null;
       if (!control) {
+        // M2: a click on ground loot picks it up (on release, like a tap) instead of attacking.
+        const loot = this.host.hitLoot?.(e.clientX, e.clientY) ?? null;
+        if (loot) {
+          const t = this.begin(e, x, y, 'select', null, -1);
+          t.lootGid = loot.gid;
+          if (loot.veiled) this.host.buttonPressed('loot');
+          return;
+        }
         if (this.host.mouseDown(e)) this.begin(e, x, y, 'mouse', null, -1);
         return;
       }
@@ -241,7 +262,15 @@ export class TouchController {
       this.requestFrame();
       return;
     }
-    this.begin(e, x, y, inRect(l.joystick.zone, x, y) ? 'ignored' : 'select', null, -1);
+    const inZone = inRect(l.joystick.zone, x, y);
+    const t = this.begin(e, x, y, inZone ? 'ignored' : 'select', null, -1);
+    if (inZone) return;
+    // M2 (SPEC §4.10, §7.7): loot hit-test inside the touch-down; a veiled hit fires the reveal haptic now.
+    const loot = this.host.hitLoot?.(e.clientX, e.clientY) ?? null;
+    if (loot) {
+      t.lootGid = loot.gid;
+      if (loot.veiled) this.host.buttonPressed('loot');
+    }
   };
 
   private readonly onMove = (e: PointerEvent): void => {
@@ -286,6 +315,8 @@ export class TouchController {
     t.wx = 0;
     t.wy = 0;
     t.hasDir = false;
+    t.lootGid = -1;
+    t.pointerMouse = e.pointerType === 'mouse';
     this.tracks.set(t.id, t);
     try { this.el.setPointerCapture(t.id); } catch { /* pointer already gone: its up/cancel still arrives or never matters */ }
     return t;
@@ -340,12 +371,25 @@ export class TouchController {
     let pause = false;
     let bag = false;
     let mouseUp = false;
+    let lootTap: 'label' | 'through' | 'mouse' | null = null;
+    let lootGid = -1;
+    let throughVeiled = false;
     switch (t.role) {
       case 'joystick':
         if (this.joystickPointer === t.id) {
           this.joystickPointer = -1;
           joystickEnd(this.joystick);
           this.requestFrame();
+        }
+        // M2 tap-through (SPEC §4.10): a quick, still joystick touch outside an encounter is a loot tap.
+        if (commit && t.maxTravel < TAP_THROUGH_MAX_PT && timeStamp - t.startT <= TAP_THROUGH_MS && this.host.tapThroughEnabled?.() === true) {
+          const hit = this.host.hitLoot?.(t.clientX, t.clientY) ?? null;
+          if (hit) {
+            this.host.acc.pickup(hit.gid);
+            lootTap = 'through';
+            lootGid = hit.gid;
+            throughVeiled = hit.veiled;
+          }
         }
         break;
       case 'ability': {
@@ -369,8 +413,15 @@ export class TouchController {
         break;
       case 'select':
         if (commit && isSelectTap(t.maxTravel, timeStamp - t.startT)) {
-          const w = this.host.screenToWorld(t.clientX, t.clientY);
-          if (w) this.host.acc.selectAt(w);
+          if (t.lootGid >= 0) {
+            // M2: a loot label tap is a pickup, never a target selection; the sim validates it.
+            this.host.acc.pickup(t.lootGid);
+            lootTap = t.pointerMouse ? 'mouse' : 'label';
+            lootGid = t.lootGid;
+          } else {
+            const w = this.host.screenToWorld(t.clientX, t.clientY);
+            if (w) this.host.acc.selectAt(w);
+          }
         }
         break;
       case 'mouse':
@@ -388,6 +439,11 @@ export class TouchController {
       this.host.pauseRequested();
     }
     if (bag) this.host.bagRequested?.();
+    if (lootTap) {
+      // The reveal haptic of a tap-through fires on pointerup, still inside the gesture (SPEC §7.7).
+      if (throughVeiled) this.host.buttonPressed('loot');
+      this.host.lootTapped?.(lootTap, lootGid);
+    }
   }
 
   private commitAbility(t: Track, aim: AimKind, l: ControlLayout): void {

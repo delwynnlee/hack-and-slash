@@ -15,6 +15,9 @@ import { IMPACT_SOUNDS } from './recipes/impacts';
 import { MELEE_SOUNDS } from './recipes/melee';
 import { RIPOSTE_SOUNDS } from './recipes/riposte';
 import { M2_STUB_SOUNDS } from './recipes/m2stubs';
+import { LOOT_SOUNDS } from './recipes/loot';
+import { DUNGEON_SOUNDS } from './recipes/dungeon';
+import { FORGE_SOUNDS } from './recipes/forge';
 
 export const SOUNDS: Readonly<Record<BankId, SoundDef>> = {
   ...MELEE_SOUNDS,
@@ -24,8 +27,11 @@ export const SOUNDS: Readonly<Record<BankId, SoundDef>> = {
   ...DEATH_SOUNDS,
   ...CUE_SOUNDS,
   ...RIPOSTE_SOUNDS,
-  // M2 ids LAST (W0 stubs, SPEC §11.3): BANK_IDS keeps every M1 id in its M1 position, so BAKE_ORDER bakes
-  // URGENT, then the M1 rest unchanged, then the M2 sounds.
+  // M2 ids LAST (SPEC §11.3): BANK_IDS keeps every M1 id in its M1 position, so BAKE_ORDER bakes URGENT, then
+  // the M1 rest unchanged, then the M2 sounds (Inc 1 real recipes first, then the remaining W0 stubs).
+  ...LOOT_SOUNDS,
+  ...DUNGEON_SOUNDS,
+  ...FORGE_SOUNDS,
   ...M2_STUB_SOUNDS,
 };
 

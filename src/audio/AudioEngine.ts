@@ -24,7 +24,7 @@ import { Ambience } from './ambience/Ambience';
 import { BakeScheduler } from './engine/BakeScheduler';
 import { ChannelPool, type Channel } from './engine/ChannelPool';
 import { createAudioContext, playSilentBuffer, preferAmbientSession, resumeContext } from './engine/context';
-import { routeFx, type FxSink } from './engine/fxRouting';
+import { createLootRouteState, routeFx, routeLootFx, type FxSink } from './engine/fxRouting';
 import { Mixer } from './engine/Mixer';
 import { SoundBank } from './engine/SoundBank';
 import { Noise } from './dsp/random';
@@ -77,6 +77,8 @@ export class AudioEngine implements FxConsumer, FxSink {
   private disposed = false;
   private recoverTimer: ReturnType<typeof setTimeout> | null = null;
   private recoverAttempt = 0;
+  /** M2 loot routing state (gather cascade pitch, bag-full throttle). */
+  private readonly lootRoute = createLootRouteState();
 
   /**
    * @param opts.seed seeds the per-play variation RNG (tests pin it; the game uses the wall clock so
@@ -116,6 +118,12 @@ export class AudioEngine implements FxConsumer, FxSink {
   }
 
   /**
+   * M2 report v3 (SPEC §9 "Audio", §11.3): milliseconds of synthesis work done so far (the boot bake once
+   * `pendingBakes` is 0; menus and the run prelude included) — the budget is M1 + 25 %.
+   */
+  get bakeBusyMs(): number { return this.scheduler.busyMs; }
+
+  /**
    * Create/resume the AudioContext and play a silent buffer. Call from user gestures (iOS requires
    * it); idempotent and cheap, so calling it on every gesture also recovers from interruptions.
    */
@@ -144,6 +152,7 @@ export class AudioEngine implements FxConsumer, FxSink {
   handleFx(events: readonly FxEvent[]): void {
     if (events.length === 0 || !this.running) return;
     routeFx(events, this);
+    routeLootFx(events, this, this.lootRoute, this.ctx ? this.ctx.currentTime : 0);
   }
 
   /** Play a catalogue sound now. `pos` (world units) pans/attenuates it relative to the listener. */

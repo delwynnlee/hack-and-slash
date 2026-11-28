@@ -43,6 +43,18 @@ const CSS = `
 .hc-ctl--potion.is-unusable .hc-ctl__body{opacity:.72}
 .hc-ctl--potion.is-unusable .hc-ctl__badge{border-color:#5a4a2a;color:#a89c84}
 .hc-input--lh .hc-ctl__badge{left:auto;right:-8%}
+.hc-ctl.is-hidden{display:none}
+.hc-ctl__badge[hidden],.hc-ctl__dot[hidden]{display:none}
+.hc-ctl__badge--bag{left:-14%;bottom:auto;top:-14%;width:52%;height:52%;background:radial-gradient(circle at 45% 38%,#34343c,#121116)}
+.hc-ctl__badge--bag.is-full{background:radial-gradient(circle at 45% 38%,#9a2226,#3a0809);border-color:#f0cf78}
+.hc-input--lh .hc-ctl__badge--bag{left:auto;right:-14%}
+.hc-ctl__dot{position:absolute;right:-4%;top:-4%;width:28%;height:28%;border-radius:50%;border:1.5px solid #0b0a0c;
+  box-shadow:0 0 6px rgba(0,0,0,.7);background:#c8c2b4}
+.hc-input--lh .hc-ctl__dot{right:auto;left:-4%}
+.hc-ctl__dot[data-rarity="magic"]{background:#6f8fd8}
+.hc-ctl__dot[data-rarity="rare"]{background:#e3c35a}
+.hc-ctl__dot[data-rarity="legendary"],.hc-ctl__dot[data-rarity="set"]{background:#e07a2a}
+.hc-ctl__dot[data-rarity="mythic"]{background:#e8e0ff;border-color:#c2304a}
 .hc-ctl__glow{position:absolute;inset:-20%;border-radius:50%;opacity:0;transition:opacity .25s;
   background:radial-gradient(circle,rgba(255,170,70,.6) 0%,rgba(255,110,40,.28) 46%,rgba(255,90,30,0) 70%)}
 .hc-ctl.is-full .hc-ctl__glow{opacity:1;animation:hc-glow 1.1s ease-in-out infinite alternate}

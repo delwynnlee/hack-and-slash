@@ -1,7 +1,7 @@
 /**
  * Intent assembly (pure, unit-tested in tests/input-intent.test.ts).
  *
- * Device handlers record EDGES (attack/ability/dodge/potion presses, target taps) into an
+ * Device handlers record EDGES (attack/ability/dodge/potion presses, target taps, M2 loot pickups) into an
  * IntentAccumulator as they happen — possibly several times between two frames. `composeIntent`
  * merges them with the CONTINUOUS state (movement, aim, held buttons) into one InputIntent and clears
  * the edges, so every edge is reported by exactly one sample().
@@ -21,6 +21,9 @@ export class IntentAccumulator {
   private dodge = false;
   private potion = false;
   private select: Vec2 | null = null;
+  /** M2 (SPEC §4.10): a loot label tap / tap-through (ground id; the latest wins) and keyboard G / gamepad pickup. */
+  private pickupGid: number | null = null;
+  private nearest = false;
 
   pressAttack(): void { this.attack = true; }
 
@@ -37,8 +40,15 @@ export class IntentAccumulator {
   /** Record an explicit target selection (world point). The latest one wins. */
   selectAt(p: Vec2): void { this.select = { x: p.x, y: p.y }; }
 
+  /** M2: pick up ground item `gid` (a label tap or a tap-through; the sim validates it). The latest wins. */
+  pickup(gid: number): void { if (Number.isInteger(gid) && gid >= 0) this.pickupGid = gid; }
+
+  /** M2: pick up the nearest visible item within 2.5 u (keyboard G, gamepad). */
+  pickupNearest(): void { this.nearest = true; }
+
   get hasPending(): boolean {
-    return this.attack || this.dodge || this.potion || this.select !== null || this.ability[0] || this.ability[1] || this.ability[2];
+    return this.attack || this.dodge || this.potion || this.select !== null || this.ability[0] || this.ability[1] || this.ability[2]
+      || this.pickupGid !== null || this.nearest;
   }
 
   /** Drop all pending edges (menus opened, focus lost). */
@@ -47,6 +57,8 @@ export class IntentAccumulator {
     this.dodge = false;
     this.potion = false;
     this.select = null;
+    this.pickupGid = null;
+    this.nearest = false;
     for (let i = 0; i < 3; i++) { this.ability[i] = false; this.abilityAim[i] = null; }
   }
 
@@ -56,6 +68,8 @@ export class IntentAccumulator {
     intent.dodgePressed = this.dodge;
     intent.potionPressed = this.potion;
     intent.selectAt = this.select;
+    intent.pickupId = this.pickupGid;
+    intent.pickupNearest = this.nearest;
     for (let i = 0; i < 3; i++) {
       intent.abilityPressed[i] = this.ability[i];
       intent.abilityAim[i] = this.ability[i] ? this.abilityAim[i] : null;
@@ -101,7 +115,7 @@ export function composeIntent(acc: IntentAccumulator, c: ContinuousInput): Input
     dodgePressed: false,
     potionPressed: false,
     selectAt: null,
-    // M2 pickup edges (SPEC §4.10): filled by stream F (label tap / tap-through / E / gamepad); none yet.
+    // M2 pickup edges (SPEC §4.10): label tap / tap-through / keyboard G / gamepad, set by drainInto.
     pickupId: null,
     pickupNearest: false,
   };
