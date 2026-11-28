@@ -1,6 +1,6 @@
 # AGENTS.md — operating instructions for any agent/session working on Hollow Covenant
 
-- Project root: `hollow-covenant/` (the rest of the repository is an unrelated financial-analyst project — do not touch it).
+- Project root: the repository root.
 - Read first: `STATUS.md` (current state, next actions) → `ARCHITECTURE.md` (contracts, layers) → `docs/M1_COMBAT_SPEC.md` / `MASTER_DESIGN.md`.
 - Commands: `npm install`, `npm run dev` (LAN dev server), `npm run typecheck`, `npm test`, `npm run build` (PWA → dist/), `npm run build:single` (single HTML → dist-single/), `npm run smoke` (Playwright headless smoke test + screenshots).
 - Rules:
