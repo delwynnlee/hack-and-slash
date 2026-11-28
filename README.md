@@ -31,9 +31,9 @@ npm run build && npm run preview     # production PWA build (dist/)
 npm run build:single                 # one self-contained HTML file (dist-single/index.html)
 ```
 
-**Play it on a phone without any commands:** once GitHub Pages is enabled (Settings → Pages →
-Source: GitHub Actions), every push to `main` publishes the game at
-`https://delwynnlee.github.io/hack-and-slash/`. Open that in Safari and use Share → Add to Home Screen.
+**Play it on a phone without any commands:** every push to `main` publishes the game at
+<https://delwynnlee.github.io/hack-and-slash/> (GitHub Pages, Source: GitHub Actions). Open that in
+Safari and use Share → Add to Home Screen.
 
 Over plain `http` on a LAN the game plays, but the service worker (offline play) and Add to Home
 Screen need `https`.
