@@ -260,6 +260,16 @@ plain flat #FF00FF background, no text, no border, no glow, no shadow, 1:1, 1024
 ```
 Downscale to 128 × 128 after chroma-key removal. Magenta keying is used because most models cannot output alpha.
 
+**Pipeline in use (2026-11-28 style exploration, `art/exploration/2026-11-28/contact.png`).** Model:
+`microsoft/mai-image-2.7-flash` (about $0.0105 per 1024 px image). It won a 7-image comparison on
+the brief (painterly brushwork, palette and lighting), and it returns images inline. Models that
+return a signed `openrouter.ai` URL cannot be downloaded from the build sessions until they run in
+an environment that allows that host (the "Hollow Covenant game" environment does). The image tool
+cannot request a transparent background, so the magenta template above is used, then
+`python3 -I scripts/art/keyicon.py in.png out.png` keys it (border-median background, soft key,
+magenta despill), crops and fits it to 128 × 128 at 84 % diagonal fill. Measured: no fringe on
+black, white or magenta; 9–26 KB per icon. Jewellery needs a smaller fill (70 %) than the default.
+
 **Character part (cut-out rig)**
 ```
 Orthographic flat texture of a {part: torso | upper arm | shin | cloak | head} of a {character},
