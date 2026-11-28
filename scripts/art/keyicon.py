@@ -37,4 +37,8 @@ def key(src, dst, fill=0.84, size=128):
     return bg.tolist(), (cw, ch)
 
 if __name__ == '__main__':
-    print(key(sys.argv[1], sys.argv[2]))
+    # usage: python3 -I scripts/art/keyicon.py in.png out.png [fill]
+    #   fill = share of the 128 px canvas diagonal the object spans (0.84 default; jewellery 0.70)
+    fill = float(sys.argv[3]) if len(sys.argv) > 3 else 0.84
+    bg, crop = key(sys.argv[1], sys.argv[2], fill=fill)
+    print({'background': [round(c) for c in bg], 'crop': crop, 'fill': fill})
