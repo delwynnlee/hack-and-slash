@@ -132,7 +132,7 @@ describe('soak report and verdicts', () => {
     expect(thermalVerdict(null).level).toBe('TOO SHORT');
     const v = thermalVerdict(windows(60, 54));
     expect(v.fpsDropPct).toBe(10);
-    expect(v.text).toContain('fps p50 60.0 (0:00–5:00) → 54.0 (25:00–30:00), −10.0 %');
+    expect(v.text).toContain('fps 60.0 (0:00–5:00) → 54.0 (25:00–30:00), −10.0 %');
   });
 
   it('checks 60 fps: p50 ≥ 58 fps and ≤ 1 % of frames over 25 ms', () => {
@@ -214,5 +214,16 @@ describe('device description', () => {
     expect(describeBrowser(IPHONE_UA)).toBe('Safari');
     expect(describeBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) CriOS/140.0 Mobile Safari/604.1')).toBe('Chrome (iOS)');
     expect(describeBrowser('Mozilla/5.0 (X11; Linux x86_64) HeadlessChrome/140.0 Safari/537.36')).toBe('Headless Chrome');
+  });
+});
+
+describe('between-wave row (iPhone playtest 2026-11-28: "1 flasks" but no wave showed one)', () => {
+  it('flasks, dodges and damage outside any wave get their own row', () => {
+    const base = report();
+    const waves = base.waves.map((w) => ({ ...w }));
+    const sum = (k: 'flasks' | 'dodges' | 'damageTaken') => waves.reduce((a, w) => a + w[k], 0);
+    const r = { ...base, waves, stats: { ...base.stats, potionsUsed: sum('flasks') + 1, dodges: sum('dodges') + 2, damageTaken: sum('damageTaken') } };
+    expect(formatReport(r)).toContain('| between waves | – | – | – | 0 | 1 | 2 | – |');
+    expect(formatReport({ ...base, waves, stats: { ...base.stats, potionsUsed: sum('flasks'), dodges: sum('dodges'), damageTaken: sum('damageTaken') } })).not.toContain('between waves');
   });
 });

@@ -1,8 +1,8 @@
 # Hollow Covenant: Status
 
-**Updated:** 2026-11-27, after Milestone 1 polish round 2.
-**Milestone:** M1 Combat Laboratory, **In progress**. Its code is complete; the device and human
-evidence is missing.
+**Updated:** 2026-11-28, after the first iPhone playtests and the fixes they led to (0.1.0-m1.3).
+**Milestone:** M1 Combat Laboratory, **In progress**. Its code is complete. Device and human
+evidence has started: three short Hollow sessions on the owner's iPhone (PLAYTEST_LOG.md).
 **Next milestone:** M2 First Treasure Hunt, Planned.
 
 ## How each claim was checked
@@ -12,23 +12,22 @@ Each line below says how it was checked. Nothing is marked done unless it was ch
 | Label | Meaning |
 |---|---|
 | **Implemented** | The code exists and runs. |
-| **Auto-tested** | Covered by Vitest unit or integration tests (75 files, 946 tests). |
+| **Auto-tested** | Covered by Vitest unit or integration tests (76 files, 957 tests). |
 | **Simulated** | Measured by the headless balance harness (`npm run sim`: 64 seeds × 3 tiers × 3 bots). |
 | **Headless browser** | Exercised by `npm run smoke` (Playwright, headless Chromium, software WebGL) or by an automated critic. This is not a frame-rate or feel measurement. |
-| **Manually tested** | A person played it. **Nothing yet.** |
-| **iPhone** | Tested on a physical iPhone. **Nothing yet.** |
+| **Manually tested** | A person played it: the owner, 3 Hollow sessions of 50–95 s each, waves 1–5. No feel scores yet. |
+| **iPhone** | On the owner's physical iPhone (402×874 pt screen, DPR 3; model and iOS not stated), Home Screen app, build c5c35d2. The 0.1.0-m1.3 fixes have **not** been re-checked there yet. |
 | **Planned** | Not built. |
 
-## Pipeline (re-run by the lead on the final round-2 code)
+## Pipeline (0.1.0-m1.3)
 
 - `npx tsc --noEmit`: clean.
-- `npx vitest run`: 75 files, 946 tests, all passing on 3 consecutive runs.
-- `npm run build`: passes; main chunk 888 kB (291 kB gzip).
-- `npm run build:single`: passes; `dist-single/index.html` is 1,228 kB (382 kB gzip).
-- `npm run sim`: every target met.
-  - TTK is within ±10 % in 54 of 54 cases; DPS is within +5 %; survival is −6 %.
-  - Output is identical to the fixer's run apart from the timing lines (deterministic).
-- `npm run smoke`: 62/62 checks pass.
+- `npx vitest run`: 76 files, 957 tests, all passing on 3 consecutive runs.
+- `npm run build` and `npm run build:single`: pass.
+- `npm run sim`: not re-run for 0.1.0-m1.3 (no simulation code changed). Last run (round 2): every
+  target met; TTK within ±10 % in 54 of 54 cases; deterministic.
+- `npm run smoke`: SMOKE_RESULT
+  - New rotation pass: boots in portrait, turns to landscape, requires the light overlay to cover the screen.
   - The run includes a real perfect dodge through the touch dodge button, spent with 3 of 3 crits.
   - The corner check shows 46 % of the frame off-map but only 2 % dead-black.
   - A 30 s soak completes.
@@ -39,18 +38,20 @@ Each line below says how it was checked. Nothing is marked done unless it was ch
 |---|---|
 | Deterministic 60 Hz sim, hit-stop, events, procs | Implemented · auto-tested (determinism hashes) · simulated |
 | Revenant: Grave Cleave combo, Leap, Gale, Earthsplitter, Grave Step, Ichor Flask, Wrath | Implemented · auto-tested · headless browser |
-| **Riposte** (perfect dodge, new this round) | Implemented · auto-tested (ghost rule, spend, expiry, death) · headless browser (a real dodge through the touch button, spent with crits) · **feel and timing on a phone untested** |
+| **Riposte** (perfect dodge) | Implemented · auto-tested · headless browser · **iPhone: landed 3 times by the owner** (sessions 2–3), 4 near misses. How it feels: not yet reported |
 | 5 enemy archetypes + dummy, elites, attack tokens, heavy lane, last stand, wall routing | Implemented · auto-tested · simulated |
 | 10-wave lab, 3 tiers, tier delivery (Risen arrival, Ascendant surge) | Implemented · auto-tested · simulated · headless browser |
 | Camera framing (relaxed at walls, controls and HUD kept clear) | Implemented · auto-tested · headless survey (dead-black mean 25 % → 3.8 %) |
 | Outer zone beyond the walls (procedural paint) | Implemented · headless browser · art is a procedural placeholder |
 | Telegraphs, husk pre-tell, damage numbers, ribbons, crack decals, rim light, flash cap | Implemented · partly auto-tested · headless screenshots |
-| Touch controls, keyboard, mouse, gamepad | Implemented · auto-tested · headless browser (CDP touch) · **not on a real touchscreen** |
+| Touch controls, keyboard, mouse, gamepad | Implemented · auto-tested · headless browser · **iPhone touch: played through waves 1–5** (17–18 dodges per session). Comfort not yet reported |
 | Procedural audio, haptics | Implemented · auto-tested · **not heard or felt on a device** (iOS may drop the riposte haptic, which fires outside a gesture) |
 | Settings, saves (dual-slot, checksummed), records | Implemented · auto-tested · headless browser |
-| PWA: manifest, service worker, offline relaunch, update at next launch | Implemented · headless browser · **Add to Home Screen not tried on iOS** |
-| Resolution governor, perf overlay, context-loss recovery | Implemented · auto-tested · headless browser |
-| Device playtest tooling: Copy playtest report, recent reports, performance soak, build id | Implemented · auto-tested · headless browser · **never run on an iPhone** |
+| PWA: manifest, service worker, offline relaunch, update at next launch | Implemented · headless browser · **iPhone: installed from GitHub Pages, launches from the Home Screen, service worker controlling.** Offline launch and update not yet tried on the phone |
+| Resolution governor, perf overlay, context-loss recovery | Implemented · auto-tested · headless browser · iPhone: the governor dropped resolution without reducing stutter → now undoes such steps (0.1.0-m1.3, not yet re-checked on the phone) |
+| Lighting (light map, darkness) after rotation | Fixed in 0.1.0-m1.3 (iPhone bug: left 46 % lit, rest unlit) · unit test + smoke rotation pass · **not yet re-checked on the phone** |
+| Device playtest tooling: Copy playtest report, recent reports, performance soak, build id | Implemented · auto-tested · headless browser · **iPhone: Copy playtest report works** (3 reports pasted). Soak not yet run on the phone |
+| Backgrounding | iPhone: the run stayed paused through a 41-minute background; audio resumed within 2 s |
 | Balance harness (naive, reactive, skilled bots) | Implemented · it is itself the simulation evidence |
 | Loot, items, inventory, crafting, dungeons, classes 2–4, regions, bosses, endgame | **Planned** (M2–M6) |
 | Generated art, icons, music | **Planned.** No OpenRouter asset has been generated, and every visual is procedural. |
@@ -60,7 +61,9 @@ Each line below says how it was checked. Nothing is marked done unless it was ch
 The detailed matrix is in ROADMAP.md (M1).
 - **Met by automated evidence:** 1, 3, 4, 5, 7, 11, 12.
 - **Logic tested, feel not judged:** 2 and 6.
-- **Simulated only:** 8.
+- **Simulated, plus partial human evidence:** 8. Hollow wave 4 cost 74 % and 8 % of life in two
+  sessions (careful at least once); 3 sessions per tier are still needed, and Risen / Ascendant are
+  untested by a person.
 - **Need the iPhone:** 9 and 10.
 
 M1 cannot be marked Done until a person runs TEST_PLAN.md §3.2 on the reference iPhone:
@@ -72,20 +75,29 @@ and logs them in PLAYTEST_LOG.md.
 
 ## Known issues, most important first
 
-1. **No human or iPhone evidence.** Criteria 2, 6, 8, 9 and 10 depend on it. Frame rate, thermal behaviour, haptics, audio, wake lock, outer-zone bake time on a device and memory are all unmeasured.
-2. **Risen is a difficulty cliff.**
+1. **Stutter on the iPhone (P2, open).** About 60 fps on average, but 5–6 % of frames take over
+   25 ms (about 3 dropped frames a second) plus a rare 300 ms freeze. It is the same at Medium
+   effects as at High and at ×0.70 resolution as at ×1.0, and the simulation costs 1 ms, so it is not
+   pixel, effects or simulation cost. Report v2 (CPU time per frame, display callback rate, hitch
+   timeline) should show whether it is the game's own CPU work or the 60 fps cap on a 120 Hz screen.
+2. **Device and human evidence is still thin.** Criteria 2, 6, 8, 9 and 10 need more: feel scores,
+   the other two tiers, the soaks, offline launch. Haptics, audio and thermal behaviour unreported.
+3. **Hollow wave 4 can be harsh by hand:** one Grave Knight Overhead Cleave took 45 % of life (session
+   2, 74 % lost in the wave). Revisit after more sessions.
+4. **End-of-wave chases confirmed by a human:** the last 3 foes took 12–16 s in Hollow waves 4–5.
+5. **Risen is a difficulty cliff.**
    - Waves 1–5 are nearly free; waves 6, 8 and 10 spike.
    - In the sim, the reactive bot loses 27 % of its life in wave 8 alone.
    - An elite Grave Knight cleave takes 54 % of Risen life.
    - Proposed fix: a parameter sweep on Risen life, fire resistance and life on hit.
-3. **Ascendant chase tails.**
+6. **Ascendant chase tails.**
    - In the critic's headless touch runs, a last Gorehound or cultist took 9–15 s to catch; the sim shows ≤ 7 s.
    - The report's new "last 3 foes" column will measure this on a device before the AI changes.
-4. **Hollow is at the edge of its target:** the skilled bot wins 59 of 64 runs (92 %) against a ≥ 90 % target.
-5. **Corners** still show about 40 % painted, dim outer zone.
-6. **Warm enemy tells** share a hue with the braziers (an art-direction call).
-7. **Smoke flake:** in 1 of 11 integrator runs, the "every gameplay moment filmed" check missed the fissure. It depends on what the bot does and predates this round.
-8. Visual nits:
+7. **Hollow is at the edge of its target:** the skilled bot wins 59 of 64 runs (92 %) against a ≥ 90 % target.
+8. **Corners** still show about 40 % painted, dim outer zone.
+9. **Warm enemy tells** share a hue with the braziers (an art-direction call).
+10. **Smoke flake:** in 1 of 11 integrator runs, the "every gameplay moment filmed" check missed the fissure. It depends on what the bot does and predates this round.
+11. Visual nits:
    - crit sparks briefly cover the Revenant at Ascendant;
    - the "Riposte" text pops over his body for about 0.1 s;
    - at the east gate, framing is 3 points worse.
@@ -103,4 +115,4 @@ and logs them in PLAYTEST_LOG.md.
 
 M2: the first treasure-hunt dungeon (ROADMAP.md M2). Inputs needed from the owner:
 - approval of the OpenRouter budget (icon set and style exploration);
-- iPhone playtest feedback on M1.
+- iPhone playtest feedback on M1: feel scores, and a re-test of the 0.1.0-m1.3 build.

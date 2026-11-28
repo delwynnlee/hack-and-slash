@@ -4,6 +4,41 @@ All notable changes to Hollow Covenant. Dates are build dates; "headless" means 
 Chromium with software WebGL, not on an iPhone. Nothing listed here has been tested on a physical
 iPhone yet unless it says so.
 
+## [0.1.0-m1.3] — 2026-11-28 — Fixes from the first iPhone playtests
+
+The first three sessions on a physical iPhone (PLAYTEST_LOG.md) found these. Checked headless (typecheck,
+Vitest, both builds, smoke); the fixes themselves have not yet been re-checked on the iPhone.
+
+### Fixed
+- **Half the screen shaded after rotating (P1):** when the app opened in portrait and was turned to
+  landscape, the darkness / light overlay kept its portrait size and covered only the left 402 pt of
+  the 874 pt screen, leaving the rest unlit. The light map now gets a fresh texture on every size
+  change. A unit test and a new smoke pass (boot in portrait, turn to landscape) both fail on the old
+  code.
+- **Report fps was wrong on iPhone:** fps was 1000 ÷ median frame time, and Safari reports frame
+  times in whole milliseconds, so a steady 60 fps read as "58.4". Fps is now frames ÷ played time.
+  This also affected the soak's 60 fps check, which would have failed on every iPhone.
+- **Flasks drunk between waves** now appear on a "between waves" row instead of in no row.
+
+### Changed
+- **Resolution governor undoes steps that do not help.** On the iPhone it dropped to ×0.70 within
+  10 s and stayed there, but the share of slow frames was the same at ×0.70 as at ×1.0 and the same
+  at Medium effects as at High: lowering the resolution only blurred the picture. Once a lower level
+  has been measured for 8 s, the governor compares the slow-frame rate with the level above; unless
+  it fell by at least a quarter, it steps back up and does not go below that level again in the
+  session.
+- **Playtest report v2:**
+  - a `cpu p95 ms` column (the game's own work per frame: simulation plus drawing commands);
+  - `display callbacks N/s` (about 120 means a 120 Hz display behind the 60 fps cap);
+  - every frame of 100 ms or more is listed on the timeline as a `hitch`, with its CPU time;
+  - a governor undo is named on the timeline.
+
+### Verification
+- `tsc` clean. 957/957 tests (76 files) on 3 consecutive runs. Both builds OK.
+- Smoke: see STATUS.md. The rotation pass fails on the previous code (overlay 394 pt wide after
+  turning to landscape) and passes on this build.
+- `npm run sim` was not re-run: no simulation code changed.
+
 ## [0.1.0-m1.2] — 2026-11-27 — Milestone 1 polish round 2
 
 Integrated and checked headless (typecheck, Vitest, both builds, `npm run sim`, `npm run smoke`).

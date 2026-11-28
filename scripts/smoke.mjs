@@ -6,7 +6,7 @@
  *   npm run smoke -- --build          rebuild dist/ first
  *   npm run smoke -- --url <base>     test an already running server instead (e.g. the dev server)
  *   npm run smoke -- --headed         show the browser
- *   npm run smoke -- --only staged,soak   run only these passes (mobile, staged, soak, desktop; development aid)
+ *   npm run smoke -- --only staged,soak   run only these passes (mobile, staged, soak, rotate, desktop; development aid)
  *
  * Every page is opened with `?noGovernor` (the renderer's adaptive-resolution governor would otherwise
  * step the resolution down under software WebGL and make screenshots blurry and runs incomparable).
@@ -31,6 +31,8 @@
  *      window is retried with another real dodge), a player damage number and a Sundering Slam crack.
  *   1c. `?soak=1&soakMinutes=0.5`: a 30 s performance soak starts at boot, ends by itself and opens
  *      its report (thermal verdict, 60 fps check); soak loops are not lab records.
+ *   1d. Rotation: an autoplay run boots in portrait, the viewport turns to landscape, and the light /
+ *      darkness overlay must cover the whole new screen (iPhone playtest 2026-11-28).
  *   2. Desktop keyboard + mouse (1280 x 720): WASD + mouse aim + held click, Q/E/R, Space, F, Esc
  *      pause / resume, a (stubbed) gamepad: a dodge tapped inside a hit-stop is kept and an A held
  *      through the pause menu does not attack; then sandbox-summoned elites overwhelm an idle
@@ -744,6 +746,36 @@ async function soakPass(browser, baseUrl, errors) {
   await ctx.close();
 }
 
+// ───────────────────────── pass 1d: rotation (portrait launch, then landscape) ─────────────────────────
+
+/**
+ * Playtest 2026-11-28: the Home Screen app launched in portrait and was turned to landscape; the
+ * light map kept its portrait size and darkened only the left 402 pt of the screen. Boot an autoplay
+ * run in portrait (so frames are drawn at that size), turn to landscape, and require the light
+ * overlay to cover the whole new viewport.
+ */
+async function rotatePass(browser, baseUrl, errors) {
+  console.log('\n== Rotation (portrait launch → landscape) ==');
+  const ctx = await browser.newContext({ ...MOBILE, viewport: { width: 393, height: 852 } });
+  const page = await ctx.newPage();
+  collectErrors(page, 'rotate', errors);
+  await page.goto(withQuery(baseUrl, 'noGovernor&soak=1&soakMinutes=0.5'));
+  await page.waitForFunction(() => window.__hc && window.__hc.game.soakActive, null, { timeout: 30000 });
+  await sleep(2500);
+  const lightRect = () => page.evaluate(() => {
+    const b = window.__hc.game.renderer.sys.lighting.sprite.getBounds();
+    return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height), vw: innerWidth, vh: innerHeight };
+  });
+  const before = await lightRect();
+  await page.setViewportSize({ width: 852, height: 393 });
+  await sleep(2500);
+  const after = await lightRect();
+  await shot(page, 'mobile-24-after-rotation');
+  const covers = (r) => r.x <= 1 && r.y <= 1 && r.x + r.w >= r.vw - 1 && r.y + r.h >= r.vh - 1;
+  check('rotation: portrait → landscape, the light / darkness overlay covers the whole new screen', covers(before) && covers(after), { before, after });
+  await ctx.close();
+}
+
 // ───────────────────────── pass 2: desktop keyboard + mouse ─────────────────────────
 
 async function desktopPass(browser, url, errors) {
@@ -889,10 +921,11 @@ async function main() {
   const errors = [];
   let summary = null;
   try {
-    const only = (option('--only') ?? 'mobile,staged,soak,desktop').split(',');
+    const only = (option('--only') ?? 'mobile,staged,soak,rotate,desktop').split(',');
     if (only.includes('mobile')) summary = await mobilePass(browser, url, errors);
     if (only.includes('staged')) await stagedPass(browser, url, errors);
     if (only.includes('soak')) await soakPass(browser, url, errors);
+    if (only.includes('rotate')) await rotatePass(browser, url, errors);
     if (only.includes('desktop')) await desktopPass(browser, url, errors);
   } catch (err) {
     check('smoke run completed without exceptions', false, String(err && err.stack ? err.stack : err));

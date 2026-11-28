@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_GOVERNOR, ResolutionGovernor } from '../src/render/governor';
+import { DEFAULT_GOVERNOR, ResolutionGovernor, STEP_GAIN_REQUIRED } from '../src/render/governor';
 
 const GOOD = 1 / 60;
 const SLOW = 1 / 30;
@@ -36,8 +36,8 @@ describe('ResolutionGovernor', () => {
     const t2 = run(g, 10, 3);
     expect(t2).toBeGreaterThan(1.8);
     expect(g.scale).toBe(DEFAULT_GOVERNOR.levels[2]);
-    // Bottom level holds.
-    expect(run(g, 10, 2)).toBe(-1);
+    // Bottom level holds (the steps helped: 33 % misses above, 17 % here, still over the 10 % line).
+    expect(run(g, 20, 6)).toBe(-1);
     expect(g.scale).toBe(0.7);
   });
 
@@ -91,5 +91,59 @@ describe('ResolutionGovernor', () => {
     expect(g.scale).toBe(1);
     expect(run(g, 10, 2)).toBe(-1);
     expect(g.scale).toBe(1);
+  });
+
+  /** Feed `seconds` of frames whose miss rate depends on the current level: every `missEvery[level]`-th is slow. */
+  function runByLevel(g: ResolutionGovernor, seconds: number, missEvery: number[]): number[] {
+    const changes: number[] = [];
+    let t = 0;
+    const counters = missEvery.map(() => 0);
+    while (t < seconds) {
+      const lv = g.level;
+      const k = missEvery[lv];
+      const slow = k > 0 && counters[lv]++ % k === 0;
+      const dt = slow ? SLOW : GOOD;
+      t += dt;
+      if (g.sample(dt)) changes.push(g.level);
+    }
+    return changes;
+  }
+
+  it('undoes steps that do not reduce misses and never goes below that level again (iPhone 2026-11-28)', () => {
+    const g = new ResolutionGovernor();
+    // 12.5 % misses at every resolution: the cost is not pixels.
+    const changes = runByLevel(g, 40, [8, 8, 8]);
+    expect(changes.slice(0, 2)).toEqual([1, 2]); // the noisy window still triggers the first steps…
+    expect(g.level).toBe(0); // …but both are undone once measured
+    expect(g.lowestAllowed).toBe(0);
+    expect(g.missRate(0)).toBeGreaterThan(0.1);
+    // Locked at full resolution: another minute of the same load changes nothing.
+    expect(runByLevel(g, 60, [8, 8, 8])).toEqual([]);
+    expect(g.scale).toBe(1);
+  });
+
+  it('keeps a step that cuts misses by at least a quarter', () => {
+    const g = new ResolutionGovernor();
+    // 20 % misses at full resolution, 5 % one level down (a genuinely GPU-bound load).
+    runByLevel(g, 30, [5, 20, 20]);
+    expect(g.level).toBe(1);
+    expect(g.lowestAllowed).toBe(2);
+    expect(g.missRate(1)).toBeLessThan(g.missRate(0) * STEP_GAIN_REQUIRED);
+  });
+
+  it('an undo marks itself (for the playtest report) and reset() clears the lock', () => {
+    const g = new ResolutionGovernor();
+    let undoSeen = false;
+    let t = 0, i = 0;
+    while (t < 30) {
+      const dt = i++ % 8 === 0 ? SLOW : GOOD;
+      t += dt;
+      if (g.sample(dt) && g.undone) undoSeen = true;
+    }
+    expect(undoSeen).toBe(true);
+    g.reset();
+    expect(g.lowestAllowed).toBe(DEFAULT_GOVERNOR.levels.length - 1);
+    expect(g.undone).toBe(false);
+    expect(Number.isNaN(g.missRate(0))).toBe(true);
   });
 });

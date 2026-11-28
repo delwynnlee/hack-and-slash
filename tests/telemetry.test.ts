@@ -418,3 +418,56 @@ describe('frame histogram layout', () => {
     expect(h.percentile(1)).toBe(2500);
   });
 });
+
+describe('device findings (iPhone playtests 2026-11-28)', () => {
+  it('fps is frames ÷ played time, not 1000 / p50 (Safari reports whole milliseconds)', () => {
+    const { t } = telemetry();
+    // 60 fps as Safari timestamps it: 16, 17, 17, 16, 17, 17 … (mean 16.67 ms).
+    for (let i = 0; i < 3600; i++) t.frame(i % 3 === 0 ? 16 : 17, 0.5, 12, 4);
+    const r = t.report();
+    expect(r.frames.p50).toBeCloseTo(17, 0);
+    expect(r.frames.fps).toBeCloseTo(60, 0); // was 58.8 under 1000 / p50
+    expect(r.frames.fps).toBeGreaterThanOrEqual(59.5);
+  });
+
+  it('records the shell CPU time per frame (p95 and max) per window', () => {
+    const { t } = telemetry();
+    for (let i = 0; i < 100; i++) t.frame(16.7, 0.5, 12, i < 90 ? 3 : 9);
+    const r = t.report();
+    expect(r.frames.cpuP95).toBeCloseTo(9, 0);
+    expect(r.frames.cpuMax).toBeCloseTo(9, 1);
+    expect(r.buckets[0].cpuP95).toBeCloseTo(9, 0);
+    expect(formatReport(r)).toContain('| cpu p95 ms |');
+  });
+
+  it('logs every frame ≥ 100 ms as a hitch on the timeline, with its CPU time', () => {
+    const { t, advance } = telemetry();
+    t.frame(16.7, 0.5, 12, 3);
+    advance(5000);
+    t.frame(308, 0.5, 12, 41);
+    t.frame(99, 0.5, 12, 3);
+    const hitches = t.report().timeline.filter((e) => e.kind === 'hitch');
+    expect(hitches).toEqual([{ t: 5, kind: 'hitch', detail: '308 ms, cpu 41 ms' }]);
+  });
+
+  it('counts display callbacks: 120 per second means a 120 Hz display behind the 60 fps cap', () => {
+    const { t } = telemetry();
+    for (let i = 0; i < 600; i++) {
+      t.rafCall();
+      t.rafCall();
+      t.frame(16.67, 0.5, 12, 3);
+    }
+    const r = t.report();
+    expect(r.frames.rafPerSec).toBeCloseTo(120, 0);
+    expect(formatReport(r)).toContain('120 Hz display');
+  });
+
+  it('a governor undo is named on the timeline', () => {
+    const { t } = telemetry();
+    t.governor(1, true);
+    t.governor(0.85, true);
+    t.governor(1, true, true);
+    const g = t.report().timeline.filter((e) => e.kind === 'governor').map((e) => e.detail);
+    expect(g).toEqual(['×1.00 → ×0.85', '×0.85 → ×1.00, undo: lower resolution did not reduce stutter']);
+  });
+});

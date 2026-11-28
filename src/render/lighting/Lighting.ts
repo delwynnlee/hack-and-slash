@@ -59,12 +59,26 @@ export class Lighting {
 
   setAmbient(color: number): void { this.fill = liftAmbient(color, 0.235); }
 
+  /** Light-map size in pixels (tests). */
+  get mapSize(): { w: number; h: number } { return { w: this.w, h: this.h }; }
+
+  /**
+   * Size the light map to the viewport.
+   *
+   * A fresh RenderTexture is made on every size change. Resizing the existing one in place is not
+   * enough: a Sprite only re-reads its texture's frame when the texture is `dynamic` or when it is
+   * handed a different texture object, so after the first rendered frame the multiply overlay kept
+   * its old size. On an iPhone that launched in portrait and was then turned to landscape, the
+   * darkness covered only the left 402 pt of the 874 pt screen (playtest 2026-11-28).
+   */
   resize(viewW: number, viewH: number): void {
     const w = Math.max(4, Math.ceil(viewW * RT_SCALE)), h = Math.max(4, Math.ceil(viewH * RT_SCALE));
     if (w === this.w && h === this.h) return;
     this.w = w; this.h = h;
-    this.rt.resize(w, h, 1);
+    const old = this.rt;
+    this.rt = RenderTexture.create({ width: w, height: h, resolution: 1 });
     this.sprite.texture = this.rt;
+    old.destroy(true);
   }
 
   render(renderer: Renderer, cam: Camera, lights: LightBuffer): void {

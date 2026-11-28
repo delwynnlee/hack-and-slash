@@ -46,6 +46,7 @@ Single test file: `npx vitest run tests/<file>.test.ts`.
 | Combat FX (D3 / D7 / D8) | `render-rig-tell.test.ts`, `render-telegraph.test.ts`, `render-fx-flashcap.test.ts`, `render-fx-struck.test.ts`, `render-numbers-style.test.ts`, `render-entities-nameplate.test.ts` | Husk raised-claw pose and eye-flare curve, telegraph fill from 40 % with a midpoint pulse and an above-bodies outline, flash cap near the player, crack cooling, connecting-swing ribbon, number outline and player-damage contrast, elite nameplate rule |
 | HUD (D6 / D8) | `ui-offscreen.test.ts`, `ui-banner-countdown.test.ts`, `ui-banner-duck.test.ts`, `ui-hud.test.ts` | Edge-arrow placement (72 directions, both hands, spacing, clear of controls), live banner countdown, banner fades when the Revenant stands under it, wave counter keeps the count at victory / defeat |
 | Playtest tooling (D9) | `telemetry.test.ts`, `telemetry-report.test.ts`, `persist-reports.test.ts`, `app-soak.test.ts` | Histogram percentiles and buckets, timeline, death attribution (telegraphed or not), per-wave logs, report formatting and soak verdicts, recent-report storage (cap 10, corrupt slot, refused writes), soak URL parsing, wake-lock states, the autoplay bot clearing a real wave 10 |
+| iPhone playtest fixes (0.1.0-m1.3) | `render-lighting-resize.test.ts`, `render-governor.test.ts`, `telemetry.test.ts`, `telemetry-report.test.ts` | Light overlay covers the viewport after portrait → landscape (fails on the old in-place resize); governor undoes a step that did not cut misses by a quarter and locks above it, keeps one that did, reset clears; fps = frames ÷ played time (16/17 ms Safari timestamps read 60, not 58.8); cpu p95 / max; hitch ≥ 100 ms on the timeline; display callbacks per second (120 Hz); between-waves row |
 | **Planned M2** | `loot-roll`, `affix-eligibility`, `item-powers`, `forge`, `xp-curve`, `dungeon-gen` | Cascade rarity odds (χ² on 100k rolls), TF formula, pity counter, exclusive groups, tier gates by ilvl, each named power, Mark limits, xpToNext table |
 
 ### 2.2 Integration tests (`tests/helpers/combatHarness.ts`)
@@ -87,13 +88,14 @@ Serves `dist/` with `vite preview` on port 5180 (`--build` rebuilds first); ever
    - a blow on the Revenant (player damage number) and a Sundering Slam hit (crack decal + dust ring).
    Life is topped up during the staging so it never ends in a defeat.
 6. **Performance soak** `?soak=1&soakMinutes=0.5`: starts at boot, ends by itself after 30 s of played time and opens its report (thermal verdict, 60 fps check, loops); soak loops are not lab records.
-7. **Desktop (1280 × 720).** WASD + mouse + held click, Q/E/R, Space, F, Esc pause / resume; stubbed gamepad: a dodge tapped inside a hit-stop is kept, an A held through the pause menu does not attack; sandbox elites → defeat → results → records persisted.
+7. **Rotation:** an autoplay run boots in portrait (393 × 852), the viewport turns to landscape, and the light / darkness overlay must cover the whole new screen (iPhone playtest 2026-11-28: it stayed at portrait size).
+8. **Desktop (1280 × 720).** WASD + mouse + held click, Q/E/R, Space, F, Esc pause / resume; stubbed gamepad: a dodge tapped inside a hit-stop is kept, an A held through the pause menu does not attack; sandbox elites → defeat → results → records persisted.
 
-`npm run smoke -- --only staged,soak` runs a subset of the passes (mobile, staged, soak, desktop) while developing; `SMOKE_DEBUG=1` logs the staged moments.
+`npm run smoke -- --only staged,soak` runs a subset of the passes (mobile, staged, soak, rotate, desktop) while developing; `SMOKE_DEBUG=1` logs the staged moments.
 
 Short moments (a wind-up, a sweep, a spin, a fissure) are filmed through an in-page "moment freezer" (scripts/smoke/probe.mjs): after every simulation step it checks the wanted moments and, when one happens, holds the simulation with the game's own hit-stop until the screenshot is taken. Software WebGL renders ~4 fps, so without it a screenshot lands too late.
 
-Screenshots (`test-results/smoke/`): mobile-01-title, 02-hollow-fight-closeup (wave 1, else 2), 03-mid-swing, 04-enemy-telegraph, 05-earthsplitter-aim, 06-fissure, 07-leap, 08-reaping-gale, 09-pause, 10-ascendant-swing, 11-ascendant-fight, 12-banner-combat, 13-knight-heavy-telegraph, 14-results, 15-context-restored, 16-arena-corner, 17-husk-claw-early, 18-riposte-ready, 19-riposte-spent, 20-offscreen-arrows, 21-player-damage, 22-slam-crack, 23-soak-report; desktop-01-title, 02-combat, 03-pause, 04-defeat, 05-results.
+Screenshots (`test-results/smoke/`): mobile-01-title, 02-hollow-fight-closeup (wave 1, else 2), 03-mid-swing, 04-enemy-telegraph, 05-earthsplitter-aim, 06-fissure, 07-leap, 08-reaping-gale, 09-pause, 10-ascendant-swing, 11-ascendant-fight, 12-banner-combat, 13-knight-heavy-telegraph, 14-results, 15-context-restored, 16-arena-corner, 17-husk-claw-early, 18-riposte-ready, 19-riposte-spent, 20-offscreen-arrows, 21-player-damage, 22-slam-crack, 23-soak-report, 24-after-rotation; desktop-01-title, 02-combat, 03-pause, 04-defeat, 05-results.
 
 ## 3. Manual
 
@@ -157,7 +159,7 @@ off the phone: paste into Notes / Mail / Messages and send it to the computer.
 3. Let the phone cool for at least 10 minutes.
 4. Settings → Display: Visual effects **Medium**. Device tests → **30 min** → **Start soak**.
    Note when the phone feels warm.
-5. Copy the report. Pass: `Thermal STABLE` (fps p50 of the last 5 minutes within 3 % of the first 5,
+5. Copy the report. Pass: `Thermal STABLE` (fps of the last 5 minutes within 3 % of the first 5,
    no p95 rise over 25 %, no resolution-governor step down in the second half). `DRIFT` or
    `THROTTLED`: file a P1 with the report.
 6. The soak keeps the screen awake through the Screen Wake Lock. If the report's timeline shows

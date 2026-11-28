@@ -387,7 +387,7 @@ export class Game {
     t.attach(world);
     t.audioState(this.audio.contextState);
     const ds = this.renderer.debugStats();
-    t.governor(ds.resolutionScale, ds.governor);
+    t.governor(ds.resolutionScale, ds.governor, ds.governorUndone);
     this.lastContextRestores = ds.contextRestores;
     this.slowPollAt = Number.NEGATIVE_INFINITY;
     this.telemetry = t;
@@ -434,7 +434,7 @@ export class Game {
     if (now - this.slowPollAt < SLOW_POLL_MS) return;
     this.slowPollAt = now;
     const ds = this.renderer.debugStats();
-    t.governor(ds.resolutionScale, ds.governor);
+    t.governor(ds.resolutionScale, ds.governor, ds.governorUndone);
     if (ds.contextRestores !== this.lastContextRestores) {
       this.lastContextRestores = ds.contextRestores;
       t.mark('contextRestored');
@@ -653,6 +653,10 @@ export class Game {
 
   private readonly frame = (now: number): void => {
     this.raf = this.win.requestAnimationFrame(this.frame);
+    if (this.modeValue === 'playing') {
+      const tc = this.telemetry;
+      if (tc && !tc.finished) tc.rafCall();
+    }
     if (!this.pacer.shouldRender(now, this.settings.frameRateCap)) return;
     const intervalMs = this.lastFrameAt < 0 ? SIM_DT * 1000 : now - this.lastFrameAt;
     this.lastFrameAt = now;
@@ -666,7 +670,7 @@ export class Game {
       if (!this.drawCounter.attached) this.drawCounter.attach(this.gameRoot.querySelector('canvas'));
       const draws = this.drawCounter.attached ? this.drawCounter.take() : -1;
       const t = this.telemetry;
-      if (t && !t.finished) t.frame(intervalMs, this.lastSimMs, draws);
+      if (t && !t.finished) t.frame(intervalMs, this.lastSimMs, draws, work);
       if (this.perfOverlay.shown) {
         const ps = this.perfSample;
         ps.now = now;

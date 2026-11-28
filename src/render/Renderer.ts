@@ -450,10 +450,11 @@ export class Renderer implements CameraView, FxConsumer {
 
   getPlayerScreenPos(): ScreenPoint { return { x: this.playerScreen.x, y: this.playerScreen.y }; }
 
-  debugStats(): { fps?: number; sprites: number; particles: number; resolutionScale: number; resolution: number; governor: boolean; floorBakes: number; contextRestores: number } {
+  debugStats(): { fps?: number; sprites: number; particles: number; resolutionScale: number; resolution: number; governor: boolean; governorUndone: boolean; floorBakes: number; contextRestores: number } {
     const s = this.sys;
     const gov = {
       resolutionScale: this.governor.scale, resolution: s ? s.app.renderer.resolution : this.renderResolution(), governor: this.governor.enabled,
+      governorUndone: this.governor.undone,
       contextRestores: this.contextRestores,
     };
     if (!s) return { sprites: 0, particles: 0, floorBakes: 0, ...gov };

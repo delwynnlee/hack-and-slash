@@ -77,7 +77,71 @@ Issues filed: <P0–P3 ids>
 
 ## Log
 
-_No human or physical-iPhone sessions recorded yet._
+The three sessions below are the first on a physical iPhone. Each is the owner's in-game report,
+condensed: measured fields kept, the empty tester template dropped. The owner sent no feel scores
+yet; "Notes" are the lead's reading of the measured fields, not the tester's words unless quoted.
+
+### 2026-11-28 16:00 — owner — The Hollow · in progress (wave 5/10, paused) — build c5c35d2 · 2026-11-28 03:16 UTC
+**Run** game time 1:22 · 22 kills · 1238 damage dealt · 146 taken · highest hit 43 · 0 flasks · 17 dodges · ripostes 2 (2 landed) · near misses 2 early / 1 late
+**Device** iPhone (screen 402×874, DPR 3 → iPhone 16 Pro / 17 Pro class; model not stated) · iOS as UA "18.7" (frozen; real version not stated) · Home Screen app · viewport 874×402 · service worker controlling
+**Settings** effects **medium** · resolution ≤2× · 60 fps cap · otherwise defaults
+
+| window | frames | fps* | p50 ms | p95 ms | p99 ms | max ms | >25 ms | >50 ms | sim p95 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| whole run | 4884 | 58.4 | 17.1 | 29.1 | 31.1 | 365.0 | 288 | 2 | 1.01 |
+| 0:00–1:00 | 3396 | 58.4 | 17.1 | 26.1 | 31.1 | 365.0 | 176 | 2 | 1.01 |
+| 1:00–2:00 (partial) | 1488 | 58.4 | 17.1 | 30.1 | 31.1 | 43.0 | 112 | 0 | 1.01 |
+
+Draw calls p95 17 · sim max 7 ms · governor ×0.70 for the whole run (carried over from the previous run).
+
+| wave | clear s | last 3 foes s | damage taken | dodges | ripostes (landed) |
+|---:|---:|---:|---:|---:|---|
+| 1 | 9.7 | 9.7 | 21 | 0 | 0 (0) |
+| 2 | 10.1 | 3.1 | 10 | 2 | 0 (0) |
+| 3 | 12.7 | 5.2 | 59 | 3 | 0 (0) |
+| 4 | 11.0 | 4.2 | 10 | 3 | 1 (1) |
+| 5 | 21.6 | 16.1 | 46 | 9 | 1 (1) |
+
+Hits taken: husk claw 5 (52, 5/5 telegraphed) · Gorehound charge 2 (32, 2/2) · ember bolt 2 (24, 2/2) · Ash Ring 1 (18, 1/1) · Gorehound bite 3 (14, 3/3) · burn 7 (7).
+**Tester:** "There is a shaded portion on the left half that obscure everything."
+**Notes:** the shaded half is the light-map rotation bug (P1, fixed in 0.1.0-m1.3: the darkness
+overlay kept its portrait size after the app was turned to landscape). Stutter is the same at Medium
+as at High and at ×0.70 resolution as at ×1.0, so it is not pixel or effects cost (open, P2).
+*fps here is 1000 / p50 and misreads Safari's whole-millisecond timer: true rate ≈ 4884 frames /
+82 s ≈ 59.6 fps.
+
+### 2026-11-28 15:57 — owner — The Hollow · in progress (wave 6/10, paused) — build c5c35d2 · 2026-11-28 03:16 UTC
+**Run** game time 1:35 · 22 kills · 1155 damage dealt · 130 taken · highest hit 39 · 1 flask · 18 dodges · ripostes 1 (1 landed) · near misses 0 early / 1 late
+**Device / settings** as above, effects **high**, viewport 874×402 · screenshot sent: lit left 46 % of the screen, unlit right side
+
+| window | frames | fps* | p50 ms | p95 ms | p99 ms | max ms | >25 ms | >50 ms | sim p95 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| whole run | 5676 | 58.4 | 17.1 | 26.1 | 31.1 | 308.0 | 291 | 1 | 1.01 |
+| 0:00–1:00 | 3430 | 58.4 | 17.1 | 24.1 | 31.1 | 308.0 | 146 | 1 | 1.01 |
+| 1:00–2:00 | 2246 | 58.4 | 17.1 | 29.1 | 31.1 | 43.0 | 145 | 0 | 1.00 |
+
+Governor: 0:08 ×1.00 → ×0.85 · 0:09 → ×0.70 · 0:53 → ×0.85 · 0:58 → ×0.70.
+
+| wave | clear s | last 3 foes s | damage taken | dodges | ripostes (landed) |
+|---:|---:|---:|---:|---:|---|
+| 1 | 12.2 | 12.3 | 21 | 2 | 0 (0) |
+| 2 | 12.3 | 0.9 | 0 | 3 | 1 (1) |
+| 3 | 10.2 | 2.9 | 0 | 2 | 0 (0) |
+| 4 | 24.9 | 16.0 | 89 | 6 | 0 (0) |
+| 5 | 15.9 | 12.0 | 21 | 5 | 0 (0) |
+
+Hits taken: Grave Knight Overhead Cleave 1 (54, 1/1) · husk claw 5 (52, 5/5) · Shield Bash 2 (25, 2/2).
+**Notes:** first Riposte landed by a human on a phone. Wave 4 cost 74 % of life (one cleave = 45 %);
+end-of-wave chases 16 s (wave 4) and 12 s (wave 5). The flask was drunk between waves (the report
+did not show it in any wave row; fixed in 0.1.0-m1.3).
+
+### 2026-11-28 11:18 — owner — The Hollow · in progress (wave 4/10, paused) — build c5c35d2 · 2026-11-28 03:16 UTC
+**Run** game time 0:50 · 14 kills · 681 damage dealt · 88 taken · highest hit 41 · 1 flask · 2 dodges · ripostes 0
+**Device / settings** as above, effects **high**, viewport **874×340** (62 pt short; not seen again)
+**Frames** 3070 · p50 17.1 · p95 24.1 · p99 32.1 · max 162 ms · >25 ms 138 · >50 ms 3 · sim p95 1.01 ms · governor ×1.00 → ×0.70 by 0:22
+**Waves** 1: 10.2 s, 21 damage · 2: 9.3 s, 31 · 3: 15.4 s (last 3 foes 9.4 s), 37
+**Hits taken** husk claw 7 (72, 7/7) · ember bolt 1 (12, 1/1) · burn 4 (4)
+**Platform** paused on the menu, backgrounded twice (once ~41 min): stayed paused, audio resumed in 2 s each time.
 
 ---
 

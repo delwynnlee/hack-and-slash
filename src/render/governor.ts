@@ -11,6 +11,13 @@
  * Under vsync the interval of a frame that fits the budget is the display period whatever the GPU
  * load, so "headroom" can only be observed as an absence of misses; the backoff covers the case
  * where the higher level is genuinely too expensive.
+ *
+ * A step down must pay for itself. The governor keeps the share of missed frames at every level, and
+ * once a lower level has been measured for `evalAfter` seconds it compares the two: if the lower
+ * resolution did not cut the miss rate by at least a quarter, the misses are not caused by pixel cost
+ * (on the 2026-11-28 iPhone sessions they stayed at ~5-6 % at ×0.70, the same as at ×1.0), so the
+ * governor steps back up and never goes below that level again until reset(). A blurrier picture
+ * that does not run smoother is not a trade worth making.
  */
 
 export interface GovernorOptions {
@@ -24,6 +31,8 @@ export interface GovernorOptions {
   upAfter: number;
   /** Longest wait before stepping up after repeated failures. */
   upAfterMax: number;
+  /** Seconds measured at a lower level before judging whether the step down helped. */
+  evalAfter: number;
 }
 
 /** 60 fps target: 16.7 ms with 20 % tolerance (one missed vsync at 60 or 120 Hz exceeds it). */
@@ -33,7 +42,13 @@ export const DEFAULT_GOVERNOR: GovernorOptions = {
   downAfter: 2,
   upAfter: 6,
   upAfterMax: 48,
+  evalAfter: 8,
 };
+
+/** A step down is kept only if it cut the miss rate to at most this fraction of the level above. */
+export const STEP_GAIN_REQUIRED = 0.75;
+/** Seconds of samples the level above needs before a step can be judged against it. */
+const EVAL_MIN_ABOVE = 1.5;
 
 /** Fraction of frames over budget that means "p90 over budget". */
 const MISS_SHARE = 0.1;
@@ -61,10 +76,32 @@ export class ResolutionGovernor {
   private headroom = 0;
   private upWait: number;
   private lastChangeWasUp = false;
+  /** Played seconds and missed frames measured at each level since reset(). */
+  private readonly levelTime: Float64Array;
+  private readonly levelMiss: Float64Array;
+  private readonly levelFrames: Float64Array;
+  /** Deepest level allowed; lowered by an ineffective step (cleared by reset()). */
+  private floorLevel: number;
+  /** True when the latest change was an undo of a step down that did not help. */
+  undone = false;
 
   constructor(opts: Partial<GovernorOptions> = {}) {
     this.o = { ...DEFAULT_GOVERNOR, ...opts };
     this.upWait = this.o.upAfter;
+    const n = this.o.levels.length;
+    this.levelTime = new Float64Array(n);
+    this.levelMiss = new Float64Array(n);
+    this.levelFrames = new Float64Array(n);
+    this.floorLevel = n - 1;
+  }
+
+  /** Deepest level the governor may still step down to (levels.length - 1 unless a step failed). */
+  get lowestAllowed(): number { return this.floorLevel; }
+
+  /** Share of frames over budget measured at `level` since reset() (NaN when unmeasured). */
+  missRate(level: number): number {
+    const f = this.levelFrames[level];
+    return f > 0 ? this.levelMiss[level] / f : NaN;
   }
 
   /** Current resolution multiplier (1 when disabled). */
@@ -88,6 +125,11 @@ export class ResolutionGovernor {
     this.headroom = 0;
     this.upWait = this.o.upAfter;
     this.lastChangeWasUp = false;
+    this.levelTime.fill(0);
+    this.levelMiss.fill(0);
+    this.levelFrames.fill(0);
+    this.floorLevel = this.o.levels.length - 1;
+    this.undone = false;
   }
 
   /** Feed one gameplay frame interval (seconds). Returns true when the scale changed. */
@@ -95,10 +137,26 @@ export class ResolutionGovernor {
     if (!this.enabledValue || !(interval > 0) || interval > IGNORE_ABOVE) return false;
     this.push(interval);
     this.sinceChange += interval;
+    const lv = this.levelValue;
+    this.levelTime[lv] += interval;
+    this.levelFrames[lv]++;
+    if (interval > this.o.budget) this.levelMiss[lv]++;
+
+    // Judge a step down once the lower level has been measured long enough.
+    if (lv > 0 && this.levelTime[lv] >= this.o.evalAfter && this.levelTime[lv - 1] >= EVAL_MIN_ABOVE) {
+      const above = this.missRate(lv - 1), here = this.missRate(lv);
+      if (above > 0 && here >= above * STEP_GAIN_REQUIRED) {
+        this.floorLevel = lv - 1;
+        this.change(lv - 1, true);
+        this.undone = true;
+        return true;
+      }
+    }
+
     const missShare = this.n > 0 ? this.over / this.n : 0;
     const windowFull = this.sum >= this.o.downAfter * 0.95;
 
-    if (windowFull && missShare > MISS_SHARE && this.levelValue < this.o.levels.length - 1) {
+    if (windowFull && missShare > MISS_SHARE && this.levelValue < this.floorLevel) {
       if (this.lastChangeWasUp && this.sinceChange < FAILED_UP_WITHIN) this.upWait = Math.min(this.o.upAfterMax, this.upWait * 2);
       this.change(this.levelValue + 1, false);
       return true;
@@ -113,6 +171,7 @@ export class ResolutionGovernor {
   }
 
   private change(level: number, up: boolean): void {
+    this.undone = false;
     this.levelValue = level;
     this.lastChangeWasUp = up;
     this.sinceChange = 0;

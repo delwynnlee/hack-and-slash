@@ -45,6 +45,10 @@ const MAX_BUCKETS = 240;
 const MAX_EVENTS = 400;
 const MAX_WAVES = 500;
 const MAX_DEATHS = 200;
+/** A frame interval this long (ms) is a visible freeze: it gets its own timeline entry. */
+export const HITCH_MS = 100;
+/** At most this many hitch entries per record (the rest are counted). */
+const MAX_HITCH_MARKS = 40;
 
 export type RunKind = 'run' | 'soak';
 export type RunStatus = 'in progress' | 'victory' | 'defeat' | 'abandoned' | 'completed' | 'stopped';
@@ -69,7 +73,7 @@ export interface RunMeta {
 }
 
 export type TimelineKind =
-  | 'pause' | 'resume' | 'hidden' | 'shown' | 'contextLost' | 'contextRestored' | 'audio' | 'governor' | 'loop' | 'wakeLock' | 'note';
+  | 'pause' | 'resume' | 'hidden' | 'shown' | 'contextLost' | 'contextRestored' | 'audio' | 'governor' | 'loop' | 'wakeLock' | 'hitch' | 'note';
 
 export interface TimelineEvent { t: number; kind: TimelineKind; detail: string }
 
@@ -140,11 +144,17 @@ export interface FrameWindow {
   p95: number;
   p99: number;
   max: number;
-  /** 1000 / p50. */
+  /**
+   * Rendered frames per played second (frames ÷ played time). Not 1000 / p50: Safari reports frame
+   * times in whole milliseconds, so a perfect 60 fps (16.7 ms) reads as a 17 ms median = "58.4 fps"
+   * (iPhone playtests 2026-11-28).
+   */
   fps: number;
   long25: number;
   long50: number;
   simP95: number;
+  /** p95 of the shell's CPU time per frame (sim + render submission, ms); 0 or absent when not measured (reports before v2). */
+  cpuP95?: number;
 }
 
 export interface BucketRow extends FrameWindow {
@@ -169,7 +179,15 @@ export interface TelemetryReport {
   loops: number;
   loopsCleared: number;
   loopsDied: number;
-  frames: FrameWindow & { simMax: number; drawP95: number | null; drawMax: number | null };
+  frames: FrameWindow & {
+    simMax: number; drawP95: number | null; drawMax: number | null;
+    /** Longest shell CPU time of one frame (ms). */
+    cpuMax?: number;
+    /** requestAnimationFrame callbacks per played second (null when not counted). */
+    rafPerSec?: number | null;
+    /** Hitches beyond the ones logged on the timeline. */
+    hitchesUnmarked?: number;
+  };
   bucketSec: number;
   buckets: BucketRow[];
   timeline: TimelineEvent[];
@@ -213,6 +231,7 @@ export interface TelemetryWorld {
 class Bucket {
   readonly frames = frameHistogram();
   readonly sim = simHistogram();
+  readonly work = simHistogram();
   long25 = 0;
   long50 = 0;
   playedMs = 0;
@@ -223,7 +242,7 @@ const r1 = (v: number): number => Math.round(v * 10) / 10;
 const r2 = (v: number): number => Math.round(v * 100) / 100;
 
 /** Frame-window statistics from histograms (pure). */
-export function frameWindow(frames: Histogram, sim: Histogram, long25: number, long50: number, playedMs: number): FrameWindow {
+export function frameWindow(frames: Histogram, sim: Histogram, long25: number, long50: number, playedMs: number, work?: Histogram): FrameWindow {
   const p50 = frames.percentile(0.5);
   return {
     frames: frames.count,
@@ -232,10 +251,11 @@ export function frameWindow(frames: Histogram, sim: Histogram, long25: number, l
     p95: r2(frames.percentile(0.95)),
     p99: r2(frames.percentile(0.99)),
     max: r2(frames.count ? frames.max : 0),
-    fps: p50 > 0 ? r1(1000 / p50) : 0,
+    fps: playedMs > 0 ? r1((frames.count * 1000) / playedMs) : 0,
     long25,
     long50,
     simP95: r2(sim.percentile(0.95)),
+    cpuP95: work && work.count ? r2(work.percentile(0.95)) : 0,
   };
 }
 
@@ -248,7 +268,12 @@ export class RunTelemetry {
   // frames
   private readonly frames = frameHistogram();
   private readonly sim = simHistogram();
+  private readonly work = simHistogram();
   private readonly draws = drawHistogram();
+  /** requestAnimationFrame callbacks while playing, including the ones the frame pacer skipped. */
+  private rafCalls = 0;
+  private hitchMarks = 0;
+  private hitchesUnmarked = 0;
   private long25 = 0;
   private long50 = 0;
   private playedMs = 0;
@@ -387,17 +412,25 @@ export class RunTelemetry {
   // ───────────────────────── frames ─────────────────────────
 
   /**
-   * One rendered gameplay frame. `draws` < 0 when draw calls are not counted. Never allocates
-   * except when a new bucket of played time begins.
+   * One rendered gameplay frame. `draws` < 0 when draw calls are not counted; `workMs` (the shell's
+   * CPU time for the frame: sim + render submission) < 0 when not measured. Never allocates except
+   * when a new bucket of played time begins or a hitch is logged.
    */
-  frame(intervalMs: number, simMs: number, draws: number): void {
+  frame(intervalMs: number, simMs: number, draws: number, workMs = -1): void {
     if (!(intervalMs >= 0) || !Number.isFinite(intervalMs)) return;
     this.frames.add(intervalMs);
     this.sim.add(simMs);
+    if (workMs >= 0) this.work.add(workMs);
     if (draws >= 0) this.draws.add(draws);
     const l25 = intervalMs > LONG_FRAME_MS, l50 = intervalMs > VERY_LONG_FRAME_MS;
     if (l25) this.long25++;
     if (l50) this.long50++;
+    if (intervalMs >= HITCH_MS) {
+      if (this.hitchMarks < MAX_HITCH_MARKS) {
+        this.hitchMarks++;
+        this.mark('hitch', `${Math.round(intervalMs)} ms${workMs >= 0 ? `, cpu ${Math.round(workMs)} ms` : ''}`);
+      } else this.hitchesUnmarked++;
+    }
     const start = this.playedMs;
     this.playedMs += intervalMs;
     const idx = Math.min(MAX_BUCKETS - 1, Math.floor(start / this.bucketMs));
@@ -409,10 +442,18 @@ export class RunTelemetry {
     }
     b.frames.add(intervalMs);
     b.sim.add(simMs);
+    if (workMs >= 0) b.work.add(workMs);
     b.playedMs += intervalMs;
     if (l25) b.long25++;
     if (l50) b.long50++;
   }
+
+  /**
+   * One requestAnimationFrame callback while playing, before the frame pacer decides whether to
+   * render it. Calls ÷ played time is the browser's callback rate: ~60 on a 60 Hz display, ~120
+   * when a 120 Hz display (ProMotion) runs the page at full rate and the 60 fps cap skips every other.
+   */
+  rafCall(): void { this.rafCalls++; }
 
   // ───────────────────────── timeline ─────────────────────────
 
@@ -436,8 +477,11 @@ export class RunTelemetry {
     this.mark('audio', first ? `${state} at start` : state);
   }
 
-  /** Resolution-governor scale (call ~1×/s; logs changes only). */
-  governor(scale: number, enabled: boolean): void {
+  /**
+   * Resolution-governor scale (call ~1×/s; logs changes only). `undone`: the latest change undid a
+   * step down that did not reduce missed frames (the governor then never goes below that level).
+   */
+  governor(scale: number, enabled: boolean, undone = false): void {
     this.govEnabled = enabled;
     if (this.govInitial < 0) {
       this.govInitial = this.govLast = scale;
@@ -446,7 +490,7 @@ export class RunTelemetry {
     }
     if (scale === this.govLast) return;
     if (scale < this.govLast) this.govDownAtMs.push(this.playedMs);
-    this.mark('governor', `×${this.govLast.toFixed(2)} → ×${scale.toFixed(2)}`);
+    this.mark('governor', `×${this.govLast.toFixed(2)} → ×${scale.toFixed(2)}${undone && scale > this.govLast ? ', undo: lower resolution did not reduce stutter' : ''}`);
     this.govLast = scale;
     if (scale < this.govMin) this.govMin = scale;
   }
@@ -488,7 +532,7 @@ export class RunTelemetry {
       stats.dodges += live.dodges;
     }
     const wall = this.endedAt !== null ? (this.endedAt - this.meta.startedAt) / 1000 : this.wallSec();
-    const whole = frameWindow(this.frames, this.sim, this.long25, this.long50, this.playedMs);
+    const whole = frameWindow(this.frames, this.sim, this.long25, this.long50, this.playedMs, this.work);
     const victory = this.statusValue === 'victory';
     return {
       meta: this.meta,
@@ -508,10 +552,13 @@ export class RunTelemetry {
         simMax: r2(this.sim.count ? this.sim.max : 0),
         drawP95: this.draws.count ? this.draws.percentile(0.95) : null,
         drawMax: this.draws.count ? this.draws.max : null,
+        cpuMax: r2(this.work.count ? this.work.max : 0),
+        rafPerSec: this.playedMs > 0 && this.rafCalls > 0 ? r1((this.rafCalls * 1000) / this.playedMs) : null,
+        hitchesUnmarked: this.hitchesUnmarked,
       },
       bucketSec: this.bucketMs / 1000,
       buckets: this.buckets.map((b) => ({
-        ...frameWindow(b.frames, b.sim, b.long25, b.long50, b.playedMs),
+        ...frameWindow(b.frames, b.sim, b.long25, b.long50, b.playedMs, b.work),
         index: b.index,
         startSec: (b.index * this.bucketMs) / 1000,
         complete: b.playedMs >= this.bucketMs * 0.5,
@@ -543,11 +590,11 @@ export class RunTelemetry {
     if (complete.length < 2) return null;
     const per = Math.max(1, Math.min(Math.round(300_000 / this.bucketMs), Math.floor(complete.length / 2)));
     const win = (list: Bucket[]): FrameWindow & { fromSec: number; toSec: number } => {
-      const f = frameHistogram(), s = simHistogram();
+      const f = frameHistogram(), s = simHistogram(), wk = simHistogram();
       let l25 = 0, l50 = 0, played = 0;
-      for (const b of list) { f.merge(b.frames); s.merge(b.sim); l25 += b.long25; l50 += b.long50; played += b.playedMs; }
+      for (const b of list) { f.merge(b.frames); s.merge(b.sim); wk.merge(b.work); l25 += b.long25; l50 += b.long50; played += b.playedMs; }
       return {
-        ...frameWindow(f, s, l25, l50, played),
+        ...frameWindow(f, s, l25, l50, played, wk),
         fromSec: (list[0].index * this.bucketMs) / 1000,
         toSec: ((list[list.length - 1].index + 1) * this.bucketMs) / 1000,
       };

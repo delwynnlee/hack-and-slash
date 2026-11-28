@@ -13,7 +13,7 @@ import type { Settings } from '../contracts';
 import { describeBrowser, describeDevice, describeLaunch, describeOs, type DeviceInfo } from './device';
 import type { BucketRow, FrameWindow, TelemetryReport, ThermalWindows, TimelineEvent, WaveLog } from './RunTelemetry';
 
-export const REPORT_VERSION = 1;
+export const REPORT_VERSION = 2;
 
 /** Fps drop (first → last window, %) above which a soak counts as drifting / throttled. */
 export const THERMAL_DRIFT_PCT = 3;
@@ -71,7 +71,7 @@ export function thermalVerdict(t: ThermalWindows | null): ThermalVerdict {
   let level: ThermalLevel = 'STABLE';
   if (drop > THERMAL_THROTTLED_PCT) level = 'THROTTLED';
   else if (drop > THERMAL_DRIFT_PCT || rise > THERMAL_P95_RISE_PCT || t.governorDownLate) level = 'DRIFT';
-  const text = `${level} — fps p50 ${f1(t.first.fps)} (${clock(t.first.fromSec)}–${clock(t.first.toSec)}) → ${f1(t.last.fps)} `
+  const text = `${level} — fps ${f1(t.first.fps)} (${clock(t.first.fromSec)}–${clock(t.first.toSec)}) → ${f1(t.last.fps)} `
     + `(${clock(t.last.fromSec)}–${clock(t.last.toSec)}), ${signedPct(drop)}; p95 ${f1(t.first.p95)} → ${f1(t.last.p95)} ms; `
     + `${t.governorDownLate ? 'the resolution governor stepped down in the second half' : 'no governor step down in the second half'}.`
     // The verdict sees frame rate only: a phone held at its 60 fps cap with headroom can heat and
@@ -80,14 +80,14 @@ export function thermalVerdict(t: ThermalWindows | null): ThermalVerdict {
   return { level, fpsDropPct: Math.round(drop * 10) / 10, p95RisePct: Math.round(rise * 10) / 10, text };
 }
 
-/** 60 fps check over a window: p50 ≥ FPS_TARGET fps and ≤ 1 % of frames over 25 ms (pure). */
+/** 60 fps check over a window: ≥ FPS_TARGET frames per played second and ≤ 1 % of frames over 25 ms (pure). */
 export function fpsCheck(w: FrameWindow): { pass: boolean; text: string } {
   const share = w.frames > 0 ? w.long25 / w.frames : 0;
   const pass = w.frames > 0 && w.fps >= FPS_TARGET && share <= LONG_SHARE_MAX;
   return {
     pass,
-    text: `${pass ? 'PASS' : 'FAIL'} — p50 ${f1(w.fps)} fps, ${(share * 100).toFixed(2)} % of frames over 25 ms`
-      + ` (pass: p50 ≥ ${FPS_TARGET} fps and ≤ ${LONG_SHARE_MAX * 100} % over 25 ms)`,
+    text: `${pass ? 'PASS' : 'FAIL'} — ${f1(w.fps)} fps, ${(share * 100).toFixed(2)} % of frames over 25 ms`
+      + ` (pass: ≥ ${FPS_TARGET} fps and ≤ ${LONG_SHARE_MAX * 100} % over 25 ms)`,
   };
 }
 
@@ -114,11 +114,12 @@ function timelineText(events: readonly TimelineEvent[], dropped: number): string
   return parts.join(' · ') + (dropped > 0 ? ` · … ${dropped} more` : '');
 }
 
-const PERF_HEAD = '| window | frames | fps | p50 ms | p95 ms | p99 ms | max ms | >25 ms | >50 ms | sim p95 ms |\n'
-  + '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|';
+const PERF_HEAD = '| window | frames | fps | p50 ms | p95 ms | p99 ms | max ms | >25 ms | >50 ms | sim p95 ms | cpu p95 ms |\n'
+  + '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|';
 
 function perfRow(label: string, w: FrameWindow): string {
-  return `| ${label} | ${w.frames} | ${f1(w.fps)} | ${f1(w.p50)} | ${f1(w.p95)} | ${f1(w.p99)} | ${f1(w.max)} | ${w.long25} | ${w.long50} | ${f2(w.simP95)} |`;
+  const cpu = w.cpuP95 !== undefined && w.cpuP95 > 0 ? f2(w.cpuP95) : '–';
+  return `| ${label} | ${w.frames} | ${f1(w.fps)} | ${f1(w.p50)} | ${f1(w.p95)} | ${f1(w.p99)} | ${f1(w.max)} | ${w.long25} | ${w.long50} | ${f2(w.simP95)} | ${cpu} |`;
 }
 
 function bucketLabel(b: BucketRow, bucketSec: number): string {
@@ -136,16 +137,27 @@ function performanceSection(r: TelemetryReport, lines: string[]): void {
   const gov = !g.enabled ? 'resolution governor off (pinned)'
     : g.min < g.initial ? `resolution governor ×${g.initial.toFixed(2)} → lowest ×${g.min.toFixed(2)}, final ×${g.final.toFixed(2)}`
       : `resolution governor ×${g.initial.toFixed(2)}, never stepped down`;
+  const cpu = f.cpuMax !== undefined && (f.cpuP95 ?? 0) > 0 ? ` · cpu max ${f1(f.cpuMax)} ms` : '';
+  const raf = f.rafPerSec ? ` · display callbacks ${f1(f.rafPerSec)}/s${f.rafPerSec > 90 ? ' (120 Hz display, 60 fps cap skips every other)' : ''}` : '';
+  const hitches = f.hitchesUnmarked ? ` · ${f.hitchesUnmarked} more hitches ≥ 100 ms not on the timeline` : '';
   lines.push('');
-  lines.push(`${draws} · sim max ${f2(f.simMax)} ms · ${gov}`);
+  lines.push(`fps = frames ÷ played time · cpu = the game's own work per frame (sim + drawing commands), not GPU time`);
+  lines.push(`${draws} · sim max ${f2(f.simMax)} ms${cpu}${raf} · ${gov}${hitches}`);
   lines.push(`Timeline (wall clock since start): ${timelineText(r.timeline, r.droppedTimeline)}`);
 }
 
-function waveRows(waves: readonly WaveLog[]): string[] {
+function waveRows(waves: readonly WaveLog[], stats?: { damageTaken: number; potionsUsed: number; dodges: number }): string[] {
   const out = ['| wave | result | clear s | last 3 foes s | damage taken | flasks | dodges | ripostes (landed) |', '|---:|---|---:|---:|---:|---:|---:|---|'];
+  let dmg = 0, flasks = 0, dodges = 0;
   for (const w of waves) {
     const tail = w.tailSec === null || w.tailSec === undefined ? '–' : f1(w.tailSec);
     out.push(`| ${w.wave} | ${w.result} | ${w.clearSec === null ? '–' : f1(w.clearSec)} | ${tail} | ${w.damageTaken} | ${w.flasks} | ${w.dodges} | ${w.ripostes} (${w.ripostesLanded}) |`);
+    dmg += w.damageTaken; flasks += w.flasks; dodges += w.dodges;
+  }
+  // Flasks drunk (and dodges, damage) between waves belong to no wave's fight: show them on their own row.
+  if (stats) {
+    const bf = stats.potionsUsed - flasks, bd = stats.dodges - dodges, bdmg = stats.damageTaken - dmg;
+    if (bf > 0 || bd > 0 || bdmg > 1) out.push(`| between waves | – | – | – | ${Math.max(0, bdmg)} | ${Math.max(0, bf)} | ${Math.max(0, bd)} | – |`);
   }
   return out;
 }
@@ -228,7 +240,7 @@ function formatRun(r: TelemetryReport): string {
   lines.push('');
   lines.push('#### Waves');
   if (r.waves.length === 0) lines.push('No wave was fought.');
-  else lines.push(...waveRows(r.waves));
+  else lines.push(...waveRows(r.waves, r.stats));
   lines.push('');
   hitsSection(r, lines);
   lines.push('');
