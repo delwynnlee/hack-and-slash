@@ -13,6 +13,7 @@ import { cascadeProbabilities, rarityChances, rollRarity } from '../src/sim/loot
 import type { CascadeOpts } from '../src/sim/loot/cascade';
 import { rollDrops } from '../src/sim/loot/drops';
 import { createLedger } from '../src/sim/loot/ledger';
+import { baseDef } from '../src/sim/items/catalog';
 import type { Drop, LootRollCtx } from '../src/sim/loot/types';
 import type { Rarity } from '../src/sim/items/types';
 
@@ -23,7 +24,7 @@ type R5 = (typeof RARITIES)[number];
 
 const ctxOf = (o: Partial<LootRollCtx> = {}): LootRollCtx => ({
   areaId: 'ossuary', areaLevel: 40, descent: 5, floor: 3, classId: 'revenant', playSecAtWorldStart: 0, knownVerses: [], firstRuns: false,
-  playSec: 3 * 3600, heroLevel: 20, tf: 0, loadout: { weaponHands: 2, offhand: null, slotsEmpty: [] }, ...o,
+  playSec: 3 * 3600, heroLevel: 20, tf: 0, loadout: { weaponHands: 2, offhand: null, slotsEmpty: [], slotsCommon: [] }, ...o,
 });
 
 /** Counts of N cascade decisions on the real per-item streams (rollIndex 0 of N distinct source keys). */
@@ -190,6 +191,49 @@ describe('rollDrops end to end', () => {
       rollDrops({ kind: 'urn', key: `cy:${k}:urn`, pos: { x: 0, y: 0 }, roomId: 0 }, ctxOf({ areaId: 'courtyard', areaLevel: 2, firstRuns: true }), ledger, urn);
       for (const d of [...out, ...urn]) if (d.kind === 'item') expect(d.item.rarity).not.toBe('common');
     }
+  });
+
+  it('opening urn, first 5 runs (SPEC §1.3): always Magic or better, for a slot that is empty or holds a Common', () => {
+    const ledger = createLedger(SEED);
+    // Every slot holds a Magic except the helm (empty) and the gloves (a Common): the urn item is a helm or gloves.
+    const loadout = { weaponHands: 1 as const, offhand: 'shield' as const, slotsEmpty: ['helm' as const], slotsCommon: ['gloves' as const] };
+    const seen = new Set<string>();
+    for (let k = 0; k < 400; k++) {
+      const out: Drop[] = [];
+      rollDrops({ kind: 'urn', key: `cy:${k}:urn`, pos: { x: 0, y: 0 }, roomId: 0 }, ctxOf({ areaId: 'courtyard', areaLevel: 2, descent: 0, floor: 1, firstRuns: true, loadout }), ledger, out);
+      const items = out.filter((d) => d.kind === 'item');
+      expect(items).toHaveLength(1);
+      const it0 = items[0];
+      if (it0.kind !== 'item') continue;
+      expect(it0.item.rarity).toBe('magic');
+      expect(it0.item.itemLevel).toBe(3);
+      seen.add(baseDef(it0.item.baseId)!.slot);
+    }
+    expect([...seen].sort()).toEqual(['gloves', 'helm']);
+    // The starter loadout (a Common two-hander, everything else empty): any slot but the off-hand.
+    const starter = { weaponHands: 2 as const, offhand: null, slotsEmpty: ['offhand', 'helm', 'chest', 'gloves', 'boots', 'belt', 'amulet', 'ring1', 'ring2'] as const, slotsCommon: ['weapon'] as const };
+    const slots = new Set<string>();
+    for (let k = 0; k < 400; k++) {
+      const out: Drop[] = [];
+      rollDrops({ kind: 'urn', key: `cy:s${k}:urn`, pos: { x: 0, y: 0 }, roomId: 0 }, ctxOf({ areaId: 'courtyard', areaLevel: 2, descent: 0, floor: 1, firstRuns: true, loadout: starter }), ledger, out);
+      for (const d of out) if (d.kind === 'item') { expect(d.item.rarity).toBe('magic'); slots.add(baseDef(d.item.baseId)!.slot); }
+    }
+    expect(slots.has('offhand')).toBe(false);
+    expect(slots.has('weapon') && slots.has('ring') && slots.has('helm')).toBe(true);
+  });
+
+  it('opening urn after the first 5 runs: an ordinary chest-row roll (Commons appear, any slot)', () => {
+    const ledger = createLedger(SEED);
+    const loadout = { weaponHands: 2 as const, offhand: null, slotsEmpty: ['helm' as const], slotsCommon: [] };
+    let commons = 0;
+    const slots = new Set<string>();
+    for (let k = 0; k < 400; k++) {
+      const out: Drop[] = [];
+      rollDrops({ kind: 'urn', key: `cy:${k}:urn`, pos: { x: 0, y: 0 }, roomId: 0 }, ctxOf({ areaId: 'courtyard', areaLevel: 2, descent: 0, floor: 1, firstRuns: false, loadout }), ledger, out);
+      for (const d of out) if (d.kind === 'item') { if (d.item.rarity === 'common') commons++; slots.add(baseDef(d.item.baseId)!.slot); }
+    }
+    expect(commons).toBeGreaterThan(200);
+    expect(slots.size).toBeGreaterThan(5);
   });
 
   it('the Vigil: 4 rolls + 1 first-kill bonus per Descent, Tears only on the first Vigil kill ever', () => {

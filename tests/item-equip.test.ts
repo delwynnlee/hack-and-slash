@@ -98,9 +98,10 @@ describe('compare targets and loadout summary', () => {
     expect(displacedBy({ weapon: sword, offhand: shield }, make('mace'), 'weapon')).toEqual([sword]);
     expect(displacedBy({}, make('kettle_hat'), 'helm')).toEqual([]);
   });
-  it('loadoutSummary: hands, off-hand category, empty slots', () => {
+  it('loadoutSummary: hands, off-hand category, empty slots, Common slots', () => {
     expect(loadoutSummary({ weapon: starterWeapon('s0000000000003') })).toEqual({
       weaponHands: 2, offhand: null, slotsEmpty: ['offhand', 'helm', 'chest', 'gloves', 'boots', 'belt', 'amulet', 'ring1', 'ring2'],
+      slotsCommon: ['weapon'],
     });
     expect(loadoutSummary({ weapon: make('arming_sword'), offhand: make('heater') })).toMatchObject({ weaponHands: 1, offhand: 'shield' });
   });

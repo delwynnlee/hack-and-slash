@@ -23,6 +23,7 @@ export function heroEquipped(e: Entity): EquippedMap | undefined {
 const STARTER_SUMMARY: LoadoutSummary = Object.freeze({
   weaponHands: 2, offhand: null,
   slotsEmpty: Object.freeze(['offhand', 'helm', 'chest', 'gloves', 'boots', 'belt', 'amulet', 'ring1', 'ring2']) as LoadoutSummary['slotsEmpty'],
+  slotsCommon: Object.freeze(['weapon']) as LoadoutSummary['slotsCommon'],
 }) as LoadoutSummary;
 
 /** Loadout summary of the hero (starter kit when the entity does not publish its equipped map). */

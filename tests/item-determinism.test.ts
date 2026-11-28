@@ -12,7 +12,7 @@ import type { Drop, DropRef, LootRollCtx } from '../src/sim/loot/types';
 
 const ctx = (o: Partial<LootRollCtx> = {}): LootRollCtx => ({
   areaId: 'ossuary', areaLevel: 8, descent: 2, floor: 2, classId: 'revenant', playSecAtWorldStart: 0, knownVerses: [], firstRuns: false,
-  playSec: 1800, heroLevel: 8, tf: 0.2, loadout: { weaponHands: 2, offhand: null, slotsEmpty: ['helm'] }, ...o,
+  playSec: 1800, heroLevel: 8, tf: 0.2, loadout: { weaponHands: 2, offhand: null, slotsEmpty: ['helm'], slotsCommon: ['weapon'] }, ...o,
 });
 const ref = (kind: DropRef['kind'], key: string): DropRef => ({ kind, key, pos: { x: 3, y: 4 }, roomId: 2, descent: 2 });
 

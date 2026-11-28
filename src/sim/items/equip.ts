@@ -151,7 +151,10 @@ export function refusalText(r: EquipRefusal): string {
   }
 }
 
-/** What the loot anchors need of a loadout (SPEC §4.6 "usable with the current loadout"). */
+/**
+ * What the loot anchors need of a loadout (SPEC §4.6 "usable with the current loadout") and what the opening
+ * urn's first-runs floor needs (SPEC §1.3: the slots that are empty or hold a Common).
+ */
 export function loadoutSummary(equipped: EquippedMap): LoadoutSummary {
   const w = equipped.weapon;
   const off = equipped.offhand ? baseDef(equipped.offhand.baseId) : undefined;
@@ -160,5 +163,6 @@ export function loadoutSummary(equipped: EquippedMap): LoadoutSummary {
     weaponHands: w && !isTwoHandedItem(w) && baseDef(w.baseId)?.weapon ? 1 : 2,
     offhand,
     slotsEmpty: EQUIP_SLOTS.filter((s) => !equipped[s]),
+    slotsCommon: EQUIP_SLOTS.filter((s) => equipped[s]?.rarity === 'common'),
   };
 }

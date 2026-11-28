@@ -16,7 +16,7 @@ import type { Drop, DropRef, LootLedger, LootRollCtx } from '../src/sim/loot/typ
 
 const ctx = (o: Partial<LootRollCtx> = {}): LootRollCtx => ({
   areaId: 'ossuary', areaLevel: 5, descent: 1, floor: 2, classId: 'revenant', playSecAtWorldStart: 0, knownVerses: [], firstRuns: false,
-  playSec: 600, heroLevel: 5, tf: 0, loadout: { weaponHands: 2, offhand: null, slotsEmpty: [] }, ...o,
+  playSec: 600, heroLevel: 5, tf: 0, loadout: { weaponHands: 2, offhand: null, slotsEmpty: [], slotsCommon: [] }, ...o,
 });
 let keyN = 0;
 const ref = (kind: DropRef['kind'], o: Partial<DropRef> = {}): DropRef => ({ kind, key: `o:1:d1:f2:r${keyN}:s${keyN++}`, pos: { x: 0, y: 0 }, roomId: 1, ...o });
@@ -135,7 +135,7 @@ describe('first-Legendary anchor (playedTime mode)', () => {
     const count = (hands: 1 | 2): Record<string, number> => {
       const c: Record<string, number> = {};
       for (let s = 0; s < 20000; s++) {
-        const n = pickAnchorLegendary(new Rng(s * 2654435761), ctx({ loadout: { weaponHands: hands, offhand: null, slotsEmpty: [] } }), 'inc3')!;
+        const n = pickAnchorLegendary(new Rng(s * 2654435761), ctx({ loadout: { weaponHands: hands, offhand: null, slotsEmpty: [], slotsCommon: [] } }), 'inc3')!;
         c[n.id] = (c[n.id] ?? 0) + 1;
       }
       return c;

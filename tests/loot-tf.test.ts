@@ -12,7 +12,7 @@ import type { Drop, DropRef, LootRollCtx } from '../src/sim/loot/types';
 
 const ctx = (tf: number, o: Partial<LootRollCtx> = {}): LootRollCtx => ({
   areaId: 'ossuary', areaLevel: 8, descent: 2, floor: 2, classId: 'revenant', playSecAtWorldStart: 0, knownVerses: [], firstRuns: false,
-  playSec: 3600, heroLevel: 8, tf, loadout: { weaponHands: 1, offhand: null, slotsEmpty: [] }, ...o,
+  playSec: 3600, heroLevel: 8, tf, loadout: { weaponHands: 1, offhand: null, slotsEmpty: [], slotsCommon: [] }, ...o,
 });
 
 /** GAME_BALANCE §8.3 table (percent bonus; Legendary/Set share a column). */

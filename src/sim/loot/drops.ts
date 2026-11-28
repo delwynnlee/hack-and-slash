@@ -63,20 +63,21 @@ export function pickNamed(rng: Rng, cands: readonly NamedItemDef[], ref: DropRef
   });
 }
 
-/** Base slots of the opening urn's upgrade rule: equip slots that are empty or hold a Common (SPEC §1.3). */
-function urnSlots(ctx: LootRollCtx, pool: LootPoolId): BaseSlot[] | undefined {
-  const all: EquipSlot[] = ['weapon', 'offhand', 'helm', 'chest', 'gloves', 'boots', 'belt', 'amulet', 'ring1', 'ring2'];
-  const ok = (s: EquipSlot): boolean => {
-    if (ctx.equipped) { const it = ctx.equipped[s]; return !it || it.rarity === 'common'; }
-    return s === 'weapon' || ctx.loadout.slotsEmpty.includes(s);
-  };
+/**
+ * Base slots of the opening urn's first-runs rule (SPEC §1.3): base slots with an equip slot that is empty or
+ * holds a Common (`loadout.slotsEmpty` ∪ `loadout.slotsCommon`), so the urn's Magic compares as an upgrade (▲).
+ * The off-hand is skipped while a two-hander is worn (it could not be equipped). Undefined = no restriction
+ * (every slot holds a Magic or better: the floor still applies, any slot may roll).
+ */
+export function urnSlots(ctx: Pick<LootRollCtx, 'loadout'>, pool: LootPoolId): BaseSlot[] | undefined {
+  const l = ctx.loadout;
+  const open = (s: EquipSlot): boolean => l.slotsEmpty.includes(s) || (l.slotsCommon ?? []).includes(s);
   const out: BaseSlot[] = [];
   for (const [bs, eqs] of Object.entries(EQUIP_SLOTS_OF) as [BaseSlot, readonly EquipSlot[]][]) {
-    if (bs === 'offhand' && ctx.loadout.weaponHands === 2) continue;
-    if (eqs.some((s) => all.includes(s) && ok(s))) out.push(bs);
+    if (bs === 'offhand' && l.weaponHands === 2) continue;
+    if (eqs.some(open) && droppableBases(pool, [bs]).length > 0) out.push(bs);
   }
-  const live = out.filter((s) => droppableBases(pool, [s]).length > 0);
-  return live.length > 0 ? live : undefined;
+  return out.length > 0 ? out : undefined;
 }
 
 /** The pure roll of one source (see module doc). */

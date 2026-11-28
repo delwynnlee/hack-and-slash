@@ -63,8 +63,13 @@ export interface LootContext {
   debugForce?: Rarity;
 }
 
-/** What the hero wears that matters to anchors ("usable with the current loadout", SPEC §4.6). */
-export interface LoadoutSummary { weaponHands: 1 | 2; offhand: BaseCategory | null; slotsEmpty: readonly EquipSlot[] }
+/**
+ * What the hero wears that matters to anchors ("usable with the current loadout", SPEC §4.6) and to the opening
+ * urn's first-5-runs Magic floor ("a slot that is empty or holds a Common", SPEC §1.3). `slotsCommon` (lead
+ * ruling on stream B's request 2, Inc 1): the equip slots whose worn item is a Common. Built by A's
+ * `sim/items/equip.ts loadoutSummary`; never by hand outside tests.
+ */
+export interface LoadoutSummary { weaponHands: 1 | 2; offhand: BaseCategory | null; slotsEmpty: readonly EquipSlot[]; slotsCommon: readonly EquipSlot[] }
 
 /** Built per roll by the runtime (live values) and passed to the pure `rollDrops`; the harness builds the same. */
 export interface LootRollCtx extends LootContext {
