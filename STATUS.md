@@ -26,7 +26,8 @@ Each line below says how it was checked. Nothing is marked done unless it was ch
 - `npm run build` and `npm run build:single`: pass.
 - `npm run sim`: not re-run for 0.1.0-m1.3 (no simulation code changed). Last run (round 2): every
   target met; TTK within ±10 % in 54 of 54 cases; deterministic.
-- `npm run smoke`: SMOKE_RESULT
+- `npm run smoke`: 62/63 on the full run. The miss was the known fissure-filming flake (item 10); a re-run of
+  the mobile pass gave 39/39 with the fissure filmed.
   - New rotation pass: boots in portrait, turns to landscape, requires the light overlay to cover the screen.
   - The run includes a real perfect dodge through the touch dodge button, spent with 3 of 3 crits.
   - The corner check shows 46 % of the frame off-map but only 2 % dead-black.

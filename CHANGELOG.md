@@ -35,7 +35,8 @@ Vitest, both builds, smoke); the fixes themselves have not yet been re-checked o
 
 ### Verification
 - `tsc` clean. 957/957 tests (76 files) on 3 consecutive runs. Both builds OK.
-- Smoke: see STATUS.md. The rotation pass fails on the previous code (overlay 394 pt wide after
+- Smoke 62/63: the miss was the known fissure-filming flake; the mobile pass re-run gave 39/39.
+  The rotation pass fails on the previous code (overlay 394 pt wide after
   turning to landscape) and passes on this build.
 - `npm run sim` was not re-run: no simulation code changed.
 
