@@ -514,7 +514,16 @@ export async function spoilsPass(browser, baseUrl, errors, h) {
     await waitSealed();
     await zoneTap();
     let cleared = 0;
-    await fight(page, device, { seconds: 70, tickMs: 50, until: () => cleared >= 2, onTick: async () => { await keepAlive(); cleared = (await page.evaluate(lootState)).cleared; } });
+    // Hold the sim the moment encounter 2 clears (as encounter 1 does): on a slow runner the fight loop noticed the
+    // clear late and the 4 s window had sealed encounter 3 before the tap-through ran (1 of 5 runs).
+    await fight(page, device, {
+      seconds: 70, tickMs: 50, until: () => cleared >= 2,
+      onTick: async () => {
+        await keepAlive();
+        cleared = (await page.evaluate(lootState)).cleared;
+        if (cleared >= 2) await page.evaluate(() => { window.__hc.world.hitstop = 600; });
+      },
+    });
     await device.releaseAll();
     if ((await page.evaluate(lootState)).mode === 'playing') {
       await page.evaluate(() => { window.__hc.world.hitstop = 600; });
