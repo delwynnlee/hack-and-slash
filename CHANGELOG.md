@@ -31,6 +31,8 @@ phone's size and safe-area insets with three serif fonts. Not yet re-checked on 
 - On a slow runner the tap-through check could take a Common and leave the urn's Magic on the ground (CI build
   2066288, 82/83); the tap-through now prefers the urn's Magic once the label tap is done, and the Magic is picked
   up before the ▲ check if neither tap took it.
+- "Hide Magics below 5" is set right after the run starts instead of after the forced-Rare and zone checks: on a
+  slow runner those outlasted encounter 1, the filter was never set, and the next step timed out (1 of 3 runs).
 
 ## [Unreleased — m2-inc1 fix round 2] — 2026-11-29 — M2 Increment 1: second adversarial QA
 

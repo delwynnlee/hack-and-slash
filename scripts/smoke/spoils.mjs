@@ -338,6 +338,30 @@ export async function spoilsPass(browser, baseUrl, errors, h) {
     if (p && p.alive && p.health && p.health.hp < p.health.max * 0.5) p.health.hp = p.health.max;
   });
 
+  // ── The loot filter, part 1 (in the run, before the first fight): Settings → Loot "Hide Magics below 5" — the urn's
+  // Magic (item level ≤ 4) must drop hidden: no beam, no label, not tappable. Set at once: on a slow runner the
+  // forced-Rare and zone checks below could outlast encounter 1, and a filter set after the clear tested nothing.
+  const pauseAndOpenLoot = async () => {
+    const p = rects.pause;
+    touch.tap(8, p.cx, p.cy);
+    await touch.flush();
+    await waitMode(page, 'paused');
+    await page.getByRole('button', { name: 'Settings' }).first().tap();
+    await page.getByRole('tab', { name: 'Loot' }).tap();
+  };
+  const stepMagic = async (label, n) => {
+    const group = page.getByRole('group', { name: 'Hide Magics below' });
+    for (let i = 0; i < n; i++) await group.getByRole('button', { name: label }).tap();
+  };
+  const backAndResume = async () => {
+    await page.locator('.is-open .hc-back').first().tap();
+    await page.getByRole('button', { name: 'Resume' }).tap();
+    await waitMode(page, 'playing');
+  };
+  await pauseAndOpenLoot();
+  await stepMagic('Increase', 5);
+  await backAndResume();
+
   // ── Fight until the forced Rare drops (the first kill), then film its beam and label.
   let rare = null;
   await fight(page, device, {
@@ -383,30 +407,6 @@ export async function spoilsPass(browser, baseUrl, errors, h) {
 
   await zoneTap();
 
-  // ── The loot filter, part 1 (inside encounter 1): Settings → Loot "Hide Magics below 5" — the urn's Magic (item
-  // level ≤ 4) must drop hidden: no beam, no label, not tappable.
-  const pauseAndOpenLoot = async () => {
-    const p = rects.pause;
-    touch.tap(8, p.cx, p.cy);
-    await touch.flush();
-    await waitMode(page, 'paused');
-    await page.getByRole('button', { name: 'Settings' }).first().tap();
-    await page.getByRole('tab', { name: 'Loot' }).tap();
-  };
-  const stepMagic = async (label, n) => {
-    const group = page.getByRole('group', { name: 'Hide Magics below' });
-    for (let i = 0; i < n; i++) await group.getByRole('button', { name: label }).tap();
-  };
-  const backAndResume = async () => {
-    await page.locator('.is-open .hc-back').first().tap();
-    await page.getByRole('button', { name: 'Resume' }).tap();
-    await waitMode(page, 'playing');
-  };
-  if ((await page.evaluate(lootState)).cleared === 0) {
-    await pauseAndOpenLoot();
-    await stepMagic('Increase', 5);
-    await backAndResume();
-  }
 
   // ── Clear encounter 1: the opening urn breaks into a Magic within 60 s of play (SPEC §1.3), dropped hidden.
   let magic = null;
