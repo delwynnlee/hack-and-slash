@@ -14,6 +14,11 @@
  *   (▲, SPEC §1.3) → the bag badge counts the unseen Magic+ → the bag control opens the inventory with the newest
  *   unseen Magic+ preselected → Equip in ≤ 2 taps after the bag → the hero's stat sheet changed (mid-run loadout)
  *   → close resumes → report v3 counts the bag open and the taps → reload: the hero still wears the item.
+ *   First, in a context of its own, the results fit check (`resultsFitPass`; owner report after Inc 1: the courtyard
+ *   results card ran under the iPhone's screen bottom): worst-case results and the owner's own run shown through the
+ *   game's UiManager with the smoke's own Liberation Serif and with DejaVu Serif (wider than the iPhone's Iowan), at
+ *   insets 0 (the card must still fit in the height less a 21 pt home-indicator inset) and at emulated 59 / 59 / 0 /
+ *   21 pt insets; the best find must be shown in full there and in an Iowan stand-in (Times metrics at 120 %).
  *
  * Test scaffolding (no game code is changed for it): the courtyard leaves 4 s of play between encounters and the
  * software-rendered page runs ~5 frames a second, so before each asserted tap the simulation is HELD with the
@@ -27,6 +32,9 @@ import { layoutRects } from './probe.mjs';
 import { TouchScreen } from './touch.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** The longest item title the content can roll (= src/ui/previewData.ts WORST_FIND_NAME; tests/ui-results-fit). */
+const LONGEST_TITLE = 'Exsanguinating Gravesteel Greatsword of the Keen Eye';
 /** Joystick zone share of the width (input/constants JOY_ZONE_FRACTION). */
 const ZONE = 0.45;
 
@@ -93,8 +101,160 @@ function releaseHold() {
   window.__hc.world.hitstop = 0;
 }
 
+/**
+ * In-page (owner report after Inc 1; the ui-preview twin is `__hcUi.resultsCheck`): show results variants through
+ * the game's UiManager with worst-case content (every rarity found, the longest title the content can roll as the
+ * best find — previewData `WORST_FIND_NAME`, kept longest by tests/ui-results-fit —, 4–6 digit numbers, three
+ * currencies, levels gained) and with the owner's own run, and measure each card against the safe area: inside it,
+ * at most the height less a 21 pt bottom inset tall (the smoke runs with insets 0), the stats list not scrolling, its
+ * last row visible, no stat label on two lines, the thumb-column / lab buttons inside, and the best find shown in
+ * full (no clamp or ellipsis) in the page's serif and in an Iowan stand-in: Times metrics at 120 % (Iowan Old Style
+ * is ≈ 9 % wider than Liberation; round 2: the one-line find cut the owner's "Mauling Watch Halberd of the Breaker").
+ * `serif` and `insets` override `--hc-serif` and `--hc-safe-*` (the ui-preview island technique) for the run.
+ */
+async function resultsFitInPage({ serif, insets, LONGEST_TITLE }) {
+  const ui = window.__hc.game.ui;
+  const st = document.documentElement.style;
+  if (serif) st.setProperty('--hc-serif', `'${serif}', serif`);
+  if (insets) for (const [k, v] of Object.entries(insets)) st.setProperty(`--hc-safe-${k}`, `${v}px`);
+  await document.fonts.ready;
+  const settle = () => new Promise((r) => setTimeout(r, 480));
+  const r1 = (v) => Math.round(v * 10) / 10;
+  const it = (uid, rarity, name, upgrade = false) => ({ uid, rarity, name, upgrade });
+  const spoils = () => ({
+    items: [
+      it('fit-l', 'legendary', 'Reliquary Helm of the Iron Saint', true), it('fit-y', 'mythic', 'Covenant-Breaker Ossuary Warplate of the Hollow'),
+      it('fit-s', 'set', "Vigil-Keeper's Penitent Gauntlets"), it('fit-r', 'rare', 'Mauling Watch Halberd of the Breaker', true),
+      it('fit-m1', 'magic', LONGEST_TITLE, true), it('fit-m2', 'magic', 'Grave Maul of the Ossuary'),
+      it('fit-c1', 'common', 'Kettle Hat'), it('fit-c2', 'common', 'Riding Boots'), it('fit-c3', 'common', 'Iron Signet'),
+    ],
+    currency: { ash: 1248, embers: 37, tears: 12 }, xp: 12480, levelsGained: 2, bestFindUid: 'fit-m1',
+  });
+  const base = { timeSec: 3734, kills: 1204, damageDealt: 48215, damageTaken: 12870, highestHit: 4912, potionsUsed: 26, dodges: 287, tier: 'hollow', newRecord: false };
+  const courtyard = (outcome) => ({
+    ...base, outcome, wave: outcome === 'victory' ? 6 : 4, totalWaves: 6, encountersCleared: outcome === 'victory' ? 6 : 3,
+    kind: 'courtyard', spoils: spoils(), runId: 'smoke-fit', areaLevel: 12,
+  });
+  const lab = (outcome) => ({ ...base, outcome, wave: outcome === 'victory' ? 10 : 7, totalWaves: 10, damageDealt: 148215, tier: 'risen', newRecord: outcome === 'victory' });
+  // The owner's Inc 1 iPhone run (their screenshot): area 2, fallen in encounter 4 of 6, one Magic best find.
+  const owner = {
+    outcome: 'defeat', wave: 4, totalWaves: 6, encountersCleared: 3, timeSec: 89, kills: 17, damageDealt: 1256, damageTaken: 259, highestHit: 61,
+    potionsUsed: 1, dodges: 9, tier: 'hollow', newRecord: false, kind: 'courtyard', runId: 'smoke-owner', areaLevel: 2,
+    spoils: { items: [it('owner-find', 'magic', 'Mauling Watch Halberd of the Breaker')], currency: { ash: 8 }, xp: 78, levelsGained: 0, bestFindUid: 'owner-find' },
+  };
+  const variants = [
+    { name: 'courtyard victory', lh: false, run: courtyard('victory') },
+    { name: 'courtyard defeat', lh: false, run: courtyard('defeat') },
+    { name: 'courtyard defeat, left-handed', lh: true, run: courtyard('defeat') },
+    { name: "courtyard defeat, owner's run", lh: false, run: owner },
+    { name: 'lab victory, record', lh: false, run: lab('victory') },
+    { name: 'lab defeat', lh: false, run: lab('defeat') },
+  ];
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;padding:var(--hc-safe-top) var(--hc-safe-right) var(--hc-safe-bottom) var(--hc-safe-left)';
+  document.body.appendChild(probe);
+  const pcs = getComputedStyle(probe);
+  const ins = { top: parseFloat(pcs.paddingTop) || 0, right: parseFloat(pcs.paddingRight) || 0, bottom: parseFloat(pcs.paddingBottom) || 0, left: parseFloat(pcs.paddingLeft) || 0 };
+  probe.remove();
+  const lines = (el) => {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    return new Set([...r.getClientRects()].filter((b) => b.width > 0).map((b) => Math.round(b.top))).size;
+  };
+  // The best find: lines of its name and whether any of it is cut, in the page's serif and in the Iowan stand-in.
+  const findFit = (card) => {
+    const v = card.querySelector('.hc-cy__v--find');
+    if (!v) return null;
+    const name = [...v.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim() !== '') || v;
+    const cut = () => v.scrollWidth > v.clientWidth + 0.5 || v.scrollHeight > v.clientHeight + 0.5;
+    const res = { lines: lines(name), cut: cut() };
+    const size = parseFloat(getComputedStyle(v).fontSize);
+    v.style.fontFamily = "'Liberation Serif', 'Times New Roman', Tinos, Times, serif";
+    v.style.fontSize = `${size * 1.2}px`;
+    Object.assign(res, { proxyLines: lines(name), proxyCut: cut() });
+    v.style.fontFamily = '';
+    v.style.fontSize = '';
+    return res;
+  };
+  const W = innerWidth, H = innerHeight;
+  const limit = { top: ins.top, bottom: H - ins.bottom, left: ins.left, right: W - ins.right };
+  const inside = (b) => b.top >= limit.top - 0.5 && b.bottom <= limit.bottom + 0.5 && b.left >= limit.left - 0.5 && b.right <= limit.right + 0.5;
+  const s0 = ui.settings;
+  const out = [];
+  for (const v of variants) {
+    ui.setSettings({ ...s0, leftHanded: v.lh });
+    ui.showResults(v.run);
+    await settle();
+    const root = document.querySelector('.hc-screen--results');
+    const cy = root.classList.contains('is-courtyard');
+    const card = root.querySelector(cy ? '.hc-cy__stats' : '.hc-results__stats');
+    const list = (cy && card.querySelector('.hc-cy__list')) || card;
+    const cb = card.getBoundingClientRect(), lb = list.getBoundingClientRect();
+    const rows = card.querySelectorAll('.hc-cy__row, tr');
+    const last = rows.length ? rows[rows.length - 1].getBoundingClientRect() : null;
+    const visBottom = Math.min(lb.bottom, cb.bottom - (parseFloat(getComputedStyle(card).borderBottomWidth) || 0), limit.bottom);
+    const lastRowSlack = last ? r1(visBottom - last.bottom) : 0;
+    const overflow = Math.max(list.scrollHeight - list.clientHeight, card.scrollHeight - card.clientHeight);
+    const maxH = H - ins.top - Math.max(ins.bottom, 21);
+    const wrapped = [...card.querySelectorAll('.hc-cy__k, .hc-stats__label')].filter((el) => lines(el) > 1).map((el) => el.textContent);
+    const outside = [...root.querySelectorAll(cy ? '.hc-cy__thumb button' : '.hc-results__verdict button')]
+      .filter((b) => !b.hidden && b.getBoundingClientRect().width > 0 && !inside(b.getBoundingClientRect())).map((b) => b.textContent);
+    const find = cy ? findFit(card) : null;
+    out.push({
+      variant: v.name, card: [r1(cb.left), r1(cb.top), r1(cb.right), r1(cb.bottom)], height: r1(cb.height), maxH, overflow, lastRowSlack, wrapped, outside, find,
+      ok: inside(cb) && cb.height <= maxH + 0.5 && overflow <= 1 && lastRowSlack >= -0.5 && wrapped.length === 0 && outside.length === 0
+        && (!find || (!find.cut && !find.proxyCut)),
+    });
+  }
+  ui.setSettings(s0);
+  const fontAvailable = serif ? document.fonts.check(`13px "${serif}"`) : true;
+  st.removeProperty('--hc-serif');
+  for (const k of ['top', 'right', 'bottom', 'left']) st.removeProperty(`--hc-safe-${k}`);
+  return { insets: ins, serif: serif || 'default', fontAvailable, rows: out };
+}
+
+/**
+ * The results fit check (owner report after Inc 1), in a context of its own so the courtyard flow below is untouched:
+ * Liberation Serif (the smoke's serif) and DejaVu Serif, each at insets 0 and at emulated 59 / 59 / 0 / 21 pt.
+ */
+export async function resultsFitPass(browser, baseUrl, errors, h) {
+  const { check, shot, withQuery, MOBILE, collectErrors, openTitle } = h;
+  const ctx = await browser.newContext(MOBILE);
+  const page = await ctx.newPage();
+  collectErrors(page, 'results-fit', errors);
+  await openTitle(page, withQuery(baseUrl, 'noGovernor&devSave=1'));
+  const island = { left: 59, right: 59, top: 0, bottom: 21 };
+  for (const cfg of [{ serif: null, insets: null }, { serif: 'DejaVu Serif', insets: null }, { serif: null, insets: island }, { serif: 'DejaVu Serif', insets: island }]) {
+    const r = await page.evaluate(resultsFitInPage, { ...cfg, LONGEST_TITLE });
+    const bad = r.rows.filter((x) => !x.ok);
+    const tag = `${r.serif}${r.fontAvailable ? '' : ' (not installed)'}, insets ${r.insets.left}/${r.insets.right}/${r.insets.top}/${r.insets.bottom}`;
+    check(`spoils: results fit (${tag}): every courtyard / lab results card fits the safe area and ≤ height − 21 pt, no scroll, last row visible, labels on one line, best find in full (also in the Iowan stand-in)`,
+      bad.length === 0, bad.length ? bad : r.rows.map((x) => `${x.variant} ${x.card[1]}-${x.card[3]} h${x.height}/${x.maxH}${x.find ? ` find ${x.find.lines}/${x.find.proxyLines} lines` : ''}`));
+    if (cfg.serif && cfg.insets) {
+      await page.evaluate(({ serif, insets }) => {
+        const st = document.documentElement.style;
+        st.setProperty('--hc-serif', `'${serif}', serif`);
+        for (const [k, v] of Object.entries(insets)) st.setProperty(`--hc-safe-${k}`, `${v}px`);
+      }, cfg);
+      await page.evaluate((LONGEST_TITLE) => window.__hc.game.ui.showResults({
+        outcome: 'defeat', wave: 4, totalWaves: 6, encountersCleared: 3, timeSec: 3734, kills: 1204, damageDealt: 48215, damageTaken: 12870, highestHit: 4912,
+        potionsUsed: 26, dodges: 287, tier: 'hollow', newRecord: false, kind: 'courtyard', runId: 'smoke-fit', areaLevel: 12,
+        spoils: {
+          items: ['magic', 'mythic', 'set', 'rare', 'legendary', 'common'].map((r, i) => ({ uid: `fit-${i}`, rarity: r, name: i === 0 ? LONGEST_TITLE : `Fit ${r}`, upgrade: false })),
+          currency: { ash: 1248, embers: 37, tears: 12 }, xp: 12480, levelsGained: 2, bestFindUid: 'fit-0',
+        },
+      }), LONGEST_TITLE);
+      await sleep(500);
+      await shot(page, 'spoils-00-results-fit-dejavu-island');
+    }
+  }
+  await ctx.close();
+}
+
 export async function spoilsPass(browser, baseUrl, errors, h) {
   const { check, shot, withQuery, MOBILE, collectErrors, openTitle, waitMode } = h;
+  console.log('\n== Courtyard results fit (852 x 393, 3x; Liberation / DejaVu Serif; insets 0 and 59 / 59 / 0 / 21) ==');
+  await resultsFitPass(browser, baseUrl, errors, h);
   console.log('\n== Courtyard Spoils (852 x 393, touch, 3x; ?devSave=1&courtyardSeed=7&forceDrop=rare) ==');
   const url = withQuery(baseUrl, 'noGovernor&devSave=1&courtyardSeed=7&forceDrop=rare');
   const ctx = await browser.newContext(MOBILE);

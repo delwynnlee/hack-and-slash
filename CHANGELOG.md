@@ -4,6 +4,22 @@ All notable changes to Hollow Covenant. Dates are build dates; "headless" means 
 Chromium with software WebGL, not on an iPhone. Nothing listed here has been tested on a physical
 iPhone yet unless it says so.
 
+## [Unreleased — owner report 1] — 2026-11-29 — fixes from the first M2 iPhone session
+
+The owner played build 2066288 on the iPhone and reported two bugs; both are fixed and checked headless at the
+phone's size and safe-area insets with three serif fonts. Not yet re-checked on the iPhone.
+
+### Fixed
+- **Results card spillover** (PT-M2-1): on the iPhone the courtyard results labels wrapped onto two lines and the
+  card's bottom edge cut the last row. Every label is now one line, values wrap only between their parts, the best
+  find shows its rarity and wraps to at most two lines, and the card fits inside the safe area at both reference
+  sizes, including with the longest item name and a wider fallback font. Currency amounts are grouped ("+1 248").
+  New checks: `ui-results-fit` tests, `__hcUi.resultsCheck()` in ui-preview and four results-fit smoke checks run
+  with the iPhone's insets emulated.
+- **Worn items can be tapped** (PT-M2-2): a tap on an equipped item in the doll strip shows its full details and
+  offers Unequip, exactly like the Worn tab; a tap on an empty slot filters the bag to items that fit it. The worn
+  weapon's "never empty" note is no longer shown in warning red.
+
 ## [Unreleased — m2-inc1 fix round 2] — 2026-11-29 — M2 Increment 1: second adversarial QA
 
 A second, independent QA round (4 reviewers, each finding reproduced or refuted by a separate skeptic) found no

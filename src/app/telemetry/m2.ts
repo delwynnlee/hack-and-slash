@@ -19,7 +19,8 @@
  *    a second equip of the same visit counts from its own selection. (Inc 1 fixer: the bag press used to be left
  *    out, so a 3-tap flow passed the ≤ 2 gate.)
  *  - dead taps: inventory pointer-downs inside the thumb column that hit no control (E reports them as
- *    `target: null`; the read-only far side is never reported);
+ *    `target: null`; the far side's wallet and detail are never reported; a doll square is a tap `doll:<slot>`,
+ *    counted like a chip tap inside a bag→equip count, never starting one);
  *  - decisions: E's C7 decision metrics (SPEC §9 r2 definition), ≤ 20 lines; navigation ≤ 20 lines.
  */
 import type { ProfileSaveStats } from '../profile/types';

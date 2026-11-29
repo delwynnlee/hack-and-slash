@@ -1,7 +1,8 @@
 /**
  * Inventory layout (SPEC §7.1, §7.4; criterion C5): at both reference sizes (874 × 402, the owner's 6.3" phone;
- * 852 × 393, the 6.1" class) and both hands, every interactive rect is inside the thumb column, ≥ 44 × 44 pt,
- * overlaps nothing, and nothing is below the usable bottom; the far side holds no interactive element; the
+ * 852 × 393, the 6.1" class) and both hands, every thumb-column control is inside the thumb column, ≥ 44 × 44 pt,
+ * overlaps nothing, and nothing is below the usable bottom; the far side's only controls are the 10 doll squares
+ * (tappable since the owner's Inc 1 iPhone session; tests/ui-inventory-worn-doll.test.ts checks them); the
  * x ranges are the SPEC's. Also: the grid model (chips, Worn, markers, preselection) on the fixture profile, and the
  * two-tap path (cell → Equip) from the bag control.
  */
@@ -12,7 +13,7 @@ import { primaryAction } from '../src/ui/items/compare';
 import {
   dollSquares, gridCells, groupOf, junkUids, preselectUid, RECOVERED_FIRST_CELL, targetSlot, unseenSummary, WORN_ORDER,
 } from '../src/ui/items/grid';
-import { CHIP_IDS, INV, interactiveRects, inventoryLayout, overlaps, type Rect } from '../src/ui/items/layout';
+import { CHIP_IDS, dollRects, INV, interactiveRects, inventoryLayout, overlaps, type Rect } from '../src/ui/items/layout';
 import { sampleProfileView, starterProfileView } from './fixtures/profileView';
 
 const SIZES = [
@@ -72,12 +73,20 @@ describe('inventory layout: thumb column, both reference sizes, both hands', () 
         expect(l.status.y + l.status.h).toBeLessThanOrEqual(usableBottom);
       });
 
-      it(`${s.name}, ${hand}: the far side holds only read-only boxes (wallet, doll strip, detail) and none touch the column`, () => {
+      it(`${s.name}, ${hand}: the far side holds the wallet, the doll strip (its only controls) and the detail, none touching the column`, () => {
         for (const [name, r] of [['wallet', l.wallet], ['doll', l.doll], ['detail', l.detail]] as const) {
           expect(inside(r, l.far), `${name} inside the far side`).toBe(true);
           expect(overlaps(r, l.thumb), name).toBe(false);
           expect(r.y + r.h, name).toBeLessThanOrEqual(usableBottom);
         }
+        // The doll squares are the strip's 10 pitch squares and the far side's only controls.
+        const dolls = dollRects(l);
+        expect(dolls.length).toBe(10);
+        for (const { id, r } of dolls) {
+          expect(inside(r, l.doll), id).toBe(true);
+          expect([r.w, r.h], id).toEqual([INV.PITCH, INV.PITCH]);
+        }
+        for (const { id, r } of interactiveRects(l, false)) expect(overlaps(r, l.far), `${id} stays off the far side`).toBe(false);
         expect([l.doll.w, l.doll.h]).toEqual([88, 220]);
         expect([l.doll.y, l.doll.y + l.doll.h]).toEqual([52, 272]);
         expect(l.detail.w).toBe(240);

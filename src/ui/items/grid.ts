@@ -7,18 +7,22 @@
  *    when `recovered` is non-empty, the recovered items from row 3.
  *  - Markers come from `ProfileView.markers(uid)` (▲ / ▲▼ / ember dot / red bar / skull / ★).
  *  - Preselection: the bag control opens the inventory with the newest unseen Magic+ item selected.
+ *  - Doll strip (owner, Inc 1 iPhone session: "cannot tap on equipped item to view details"): its squares are
+ *    buttons. A worn item's square selects it exactly as the Worn chip's cell does (`dollTap`); an empty one
+ *    switches the bag filter to the chip that holds that slot's items and highlights the slot.
  */
 import type { CellMarkers, ProfileView } from '../../meta/types';
 import { BAG_SIZE } from '../../meta/types';
 import { baseDef } from '../../sim/items/catalog';
+import { itemTitle } from '../../sim/items/describe';
 import { equipSlotsFor } from '../../sim/items/equip';
 import type { BaseCategory, EquipSlot, ItemInstance, Rarity } from '../../sim/items/types';
-import type { ChipId } from './layout';
+import { DOLL_ORDER, type ChipId } from './layout';
 
 /** Worn slots in grid order (rows 1–2 of the Worn view). */
 export const WORN_ORDER: readonly EquipSlot[] = ['weapon', 'offhand', 'helm', 'chest', 'gloves', 'boots', 'belt', 'amulet', 'ring1', 'ring2'];
-/** Doll strip squares, row-major 2 × 5. */
-export const DOLL_ORDER: readonly EquipSlot[] = ['weapon', 'offhand', 'helm', 'amulet', 'chest', 'belt', 'gloves', 'boots', 'ring1', 'ring2'];
+/** Doll strip squares, row-major 2 × 5 (defined with the strip's geometry in layout.ts). */
+export { DOLL_ORDER };
 /** First cell of the recovered rows in the Worn view (row 3). */
 export const RECOVERED_FIRST_CELL = 16;
 
@@ -115,12 +119,71 @@ export function gridCells(view: ProfileView, chip: ChipId): CellModel[] {
   return out;
 }
 
-/** The doll strip: one square per slot in DOLL_ORDER; `highlight` marks the slot a selected bag item goes to. */
-export function dollSquares(view: ProfileView, highlight: EquipSlot | null): { slot: EquipSlot; item: ItemInstance | null; silhouette: Silhouette; highlight: boolean }[] {
+export interface DollSquare {
+  slot: EquipSlot;
+  item: ItemInstance | null;
+  silhouette: Silhouette;
+  /** The slot a selected bag item goes to, or the empty slot just tapped. */
+  highlight: boolean;
+  /** This square's worn item is the selection (tapped here or under the Worn chip). */
+  selected: boolean;
+  /** Accessible name: "Weapon: Mauling Watch Halberd of the Breaker" / "Ring 2: empty". */
+  label: string;
+}
+
+/** Accessible name of a doll square: "<slot>: <item name>" or "<slot>: empty". */
+export function dollLabel(slot: EquipSlot, item: ItemInstance | null): string {
+  return `${SLOT_LABELS[slot]}: ${item ? itemTitle(item) : 'empty'}`;
+}
+
+/**
+ * The doll strip: one square per slot in DOLL_ORDER; `highlight` marks the slot a selected bag item goes to (or the
+ * empty slot just tapped); `selectedUid` marks the square whose worn item is selected.
+ */
+export function dollSquares(view: ProfileView, highlight: EquipSlot | null, selectedUid: string | null = null): DollSquare[] {
   return DOLL_ORDER.map((slot) => {
     const it = view.equipped[slot] ?? null;
-    return { slot, item: it, silhouette: silhouetteOf(it ? categoryOf(it) : null, slot), highlight: slot === highlight };
+    return {
+      slot, item: it, silhouette: silhouetteOf(it ? categoryOf(it) : null, slot), highlight: slot === highlight,
+      selected: !!it && it.uid === selectedUid, label: dollLabel(slot, it),
+    };
   });
+}
+
+/** The filter chip that holds a slot's items (the chips filter by `groupOf`, i.e. by the base's slot). */
+export function chipForSlot(slot: EquipSlot): ItemGroup {
+  switch (slot) {
+    case 'weapon': case 'offhand': return 'weapons';
+    case 'amulet': case 'ring1': case 'ring2': return 'jewellery';
+    default: return 'armour';
+  }
+}
+
+/** True when `item` can be worn in `slot`. */
+export function fitsSlot(item: Pick<ItemInstance, 'baseId'>, slot: EquipSlot): boolean {
+  return equipSlotsFor(item).includes(slot);
+}
+
+/** What a doll-square tap does to the screen state (the screen applies it, then re-renders). */
+export interface DollTap {
+  selected: string | null;
+  chip: ChipId;
+  /** The empty slot tapped (highlighted on the strip until the selection or chip changes), else null. */
+  focusSlot: EquipSlot | null;
+}
+
+/**
+ * A tap on the doll square of `slot`. A worn item: it becomes the selection, exactly as selecting its cell under the
+ * Worn chip (tooltip, "Worn in …", Unequip), and the chip stays so the bag remains one tap away. An empty slot: the
+ * filter switches to the chip that holds that slot's items and the slot is highlighted; a selected bag item that
+ * fits the slot stays selected (its compare is about this slot), anything else is cleared.
+ */
+export function dollTap(view: ProfileView, slot: EquipSlot, chip: ChipId, selected: string | null): DollTap {
+  const worn = view.equipped[slot] ?? null;
+  if (worn) return { selected: worn.uid, chip, focusSlot: null };
+  const loc = selected ? locate(view, selected) : null;
+  const keep = !!loc && loc.where === 'bag' && fitsSlot(loc.item, slot);
+  return { selected: keep ? selected : null, chip: chipForSlot(slot), focusSlot: slot };
 }
 
 const RANK: Readonly<Record<Rarity, number>> = { common: 0, magic: 1, rare: 2, legendary: 3, set: 3, mythic: 4 };

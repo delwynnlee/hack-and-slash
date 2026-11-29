@@ -141,7 +141,7 @@ Capture the device bake/swap baseline that decides the dungeon render architectu
 - **All 46 base and 62 affix families are authored as data in Inc 1** (pool-gated); `content-docparity` checks them
   from Inc 2 (SPEC §12.2).
 - **Hero:** created on first entry; Lv 1–20 XP curve; +12/+2/+1 growth; all four abilities; starter Rusted Greatsword.
-- **Inventory:** SPEC §7.4 (thumb-column layout: bag 40 at a 44 pt pitch, read-only doll strip, Worn chip, compare,
+- **Inventory:** SPEC §7.4 (thumb-column layout: bag 40 at a 44 pt pitch, tappable doll strip (r2.5), Worn chip, compare,
   markers, Equip / Salvage / Junk / ★ / Junk all, Sort); wallet line "Ash and Embers are spent at the Forge in a
   later build".
 - **Saves:** `hc.account`, `hc.hero.<id>`; save-failure UX; reports cap (150 K per slot); frame-spread safe-point

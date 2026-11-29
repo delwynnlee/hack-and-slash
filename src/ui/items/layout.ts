@@ -4,20 +4,29 @@
  *
  * Right-handed at 874 × 402 (insets 62 / 62 / 21; 852 × 393 with 59 / 59 / 21 shifts the column to x 413–793):
  *
- *   far side, read-only (x 62–424)                          | thumb column (x 432–812), every control
+ *   far side: wallet, doll strip (10 buttons), detail       | thumb column (x 432–812), every other control
+ *   (x 62–424)                                              |
  *    wallet                                       y 4–48    | row 1 (y 4–48): chips All · Weapons · Armour · Jewellery · Worn
- *    doll strip 2 × 5 at pitch 44 (88 × 220)      y 52–272  |                 (5 × 50) · Sort (56) · ✕ (44) = 370 pt
+ *    doll strip: 2 × 5 buttons, pitch 44          y 52–272  |                 (5 × 50) · Sort (56) · ✕ (44) = 370 pt
  *    detail 240 pt: tooltip (scrolls) · compare   y 52–377  | bag grid 8 × 5 at pitch 44 (352 × 220)     y 54–274
  *      (doll strip at the outer edge, detail beside it)     | action bar (52 pt, y 280–332): Primary 120 · Salvage 60 ·
  *                                                           |   Junk 60 · ★ 60 · Junk all 60 = 376 pt;  status line below
  *
  * Left-handed mirrors everything (thumb column at the left inset: 874 → x 62–442, 852 → x 59–439). Every
- * interactive rect lies inside the thumb column; the far side holds only read-only content.
+ * control lies inside the thumb column (`interactiveRects`) except the 10 doll squares (`dollRects`): since the
+ * owner's Inc 1 iPhone session ("cannot tap on equipped item to view details") a worn item's square is a button
+ * that shows its details. They sit at the screen edge of the far side, ≥ 240 pt (the detail panel) from the
+ * thumb column, so they never crowd a thumb-column control; the Worn chip stays the one-handed way in.
  */
+
+import type { EquipSlot } from '../../sim/items/types';
 
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface Insets { top: number; right: number; bottom: number; left: number }
 export interface InventoryLayoutInput { width: number; height: number; safe: Insets; leftHanded: boolean }
+
+/** Doll strip squares, row-major 2 × 5: weapon offhand / helm amulet / chest belt / gloves boots / ring1 ring2. */
+export const DOLL_ORDER: readonly EquipSlot[] = ['weapon', 'offhand', 'helm', 'amulet', 'chest', 'belt', 'gloves', 'boots', 'ring1', 'ring2'];
 
 /** Chip ids of row 1, in display order. */
 export const CHIP_IDS = ['all', 'weapons', 'armour', 'jewellery', 'worn'] as const;
@@ -197,6 +206,11 @@ export function interactiveRects(l: InventoryLayout, rings = false): { id: strin
   else out.push({ id: 'primary', r: l.primary });
   out.push({ id: 'salvage', r: l.salvage }, { id: 'junk', r: l.junk }, { id: 'favourite', r: l.favourite }, { id: 'junkAll', r: l.junkAll });
   return out;
+}
+
+/** The doll strip's 10 squares (far side, outer edge), each a full 44 × 44 pt pitch square, as `doll:<slot>`. */
+export function dollRects(l: InventoryLayout): { id: string; r: Rect }[] {
+  return l.dollCells.map((r, i) => ({ id: `doll:${DOLL_ORDER[i]}`, r }));
 }
 
 /** True when `p` lies inside `r` (edges inclusive). */

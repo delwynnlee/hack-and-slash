@@ -1,7 +1,8 @@
 # Hollow Covenant: Status
 
 **Updated:** 2026-11-29, M2 Increment 1 ("Courtyard Spoils") integrated, through two QA / critic fix rounds, verified
-by the lead and merged to `main` (GitHub Pages deploys from that push). Nothing in Inc 1 has been run on the iPhone yet.
+by the lead and deployed (build 2066288). **First owner iPhone session logged** (PLAYTEST_LOG 2026-11-29): two UI bugs
+reported and fixed in the following build (results card spillover, worn items not tappable).
 **Milestone:** M1 Combat Laboratory, **In progress**. Its code is complete. Device and human
 evidence has started: four short Hollow sessions on the owner's iPhone (PLAYTEST_LOG.md). The M1 closure tasks ride
 along with every M2 owner playtest (docs/M2_PLAN.md §1.6).
@@ -184,6 +185,14 @@ and logs them in PLAYTEST_LOG.md.
 | Shell, input, audio, telemetry (F): CourtyardSession, bag control, loot taps + tap-through, `G` / gamepad / `I`, 15 procedural SFX (placeholders), report v3, spoils smoke pass | Implemented · auto-tested · headless browser · haptics and audio not heard or felt on a device |
 | Lab | Unchanged: lab golden hashes · every M1 smoke check (see Pipeline) · `npm run sim` TTK 54/54 with identical lab tables |
 
+### Owner report 1 (first M2 iPhone session, 2026-11-29)
+
+| Area | Status |
+|---|---|
+| Courtyard Spoils on the iPhone (build 2066288): one run, defeat in encounter 4, 59.5 fps, p95 21 ms, saves ok, chamber bake 77 ms, RT 27 MB | **iPhone: played once by the owner** (PLAYTEST_LOG). Prompt not answered; no feel scores |
+| PT-M2-1 results card spillover (labels wrapped, last row cut) | **Fixed** · auto-tested (`ui-results-fit`, smoke results-fit with emulated insets, ui-preview `resultsCheck`) · headless browser at both sizes with insets, Liberation / DejaVu / an Iowan stand-in · **not yet re-checked on the iPhone** |
+| PT-M2-2 worn items not tappable (doll strip was read-only by SPEC §7.4) | **Fixed**: doll squares select worn items like the Worn chip; empty squares filter the bag · auto-tested (`ui-inventory-worn-doll`, `ui-first-open`) · headless browser both sizes and hands · **not yet re-checked on the iPhone** |
+
 ### Increment 1 fix round 2 (second adversarial QA, 2026-11-29)
 
 | Area | Status |
@@ -214,6 +223,10 @@ and logs them in PLAYTEST_LOG.md.
    predecessor's starter uid. Low impact: if the predecessor salvaged it, reconcile removes it on load and re-issues
    the next starter (`k + 1`), so the hero always holds a weapon.
 7. A stale second tab shows "Read only" with no explanation of why; reloading it fixes it.
+7b. From the owner's session: 3 flasks unused at death (the flask may be easy to forget under pressure); 17 kills
+   gave no items (8 % kill chance), so the urn's Magic was the run's only item; taps bag→equip p50 5.5 against the
+   ≤ 2 target while browsing 10 items. Inventory chips "Weapons" / "Armour" may touch their 50 pt borders in Iowan
+   (≈ 1 pt, estimated; fine in Liberation).
 8. While an off-screen Rare's edge arrow is shown, the HUD arrow path still allocates about 565 B per frame (M1
    pattern); the no-arrow case is allocation-free since fix round 2.
 9. A quit during the run-end banner before the next frame does not count that run's banked currency in report v3.

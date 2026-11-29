@@ -25,10 +25,21 @@
  *   toasts=1 (cyhud) sample pickup toasts;  sealed=0 (cyhud) between encounters
  *   fill=rare  every bag item a Courtyard Rare (item level 4–6, every base; weapons compare against the worn Magic)
  *   elitename=…  (cyhud) the targeted elite's name (default "Frenzied Grave Knight")
+ *   worst=1  (cyresults / cydefeat / victory / defeat) worst-case results content: every rarity found, the longest
+ *            best-find title the content can roll, 5-digit numbers, three currencies, levels gained (`worstSpoils`)
+ *   owner=1  (cydefeat) the owner's Inc 1 iPhone run: area 2, fallen in encounter 4 of 6, one Magic best find
+ *            "Mauling Watch Halberd of the Breaker" (`ownerRunSpoils`)
+ *   serif=…  override the serif family (e.g. serif=DejaVu%20Serif, wider than the iPhone's Iowan Old Style)
  * `window.__hcUi` exposes the manager, the world and a log of callbacks for automated checks, and `fitCheck()`
  * (inventory screen): selects every bag item in turn and reports where its last affix row ends against the tooltip's
  * visible bottom less the 18 pt scroll fade (TEST_PLAN tooltip pre-check; fix round 2 UI-2), and `hudCheck()`
- * (cyhud): the horizontal gap between the room label and the target name ink (fix round 2 UI-1).
+ * (cyhud): the horizontal gap between the room label and the target name ink (fix round 2 UI-1), and `resultsCheck()`
+ * (any screen; async): shows every results variant in turn (courtyard victory / defeat / left-handed, each with the
+ * preview spoils and with `worstSpoils`, the owner's run, and the lab results) and reports whether each card, its last
+ * row and the thumb-column buttons lie inside the safe area, the stats list does not scroll, no stat label wraps, and
+ * the best find is shown in full (≤ 2 lines, no clamp) in the page's serif and in the Iowan stand-in: Times metrics at
+ * 120 % (Iowan Old Style is ≈ 9 % wider than Liberation / Times, so ≈ 10 % to spare) (owner report after Inc 1: the
+ * results card ran under the screen bottom on the iPhone; then the one-line best find cut the owner's own find).
  */
 import type { Settings } from '../app/contracts';
 import { InputManager } from '../input/InputManager';
@@ -39,7 +50,7 @@ import { ENEMIES } from '../content/enemies';
 import type { DirectorState, EnemyBehaviour, EnemyDef, Entity, FxEvent, PlayerState, Rarity, StatusInstance } from '../sim/types';
 import { UiManager, type RunSummary } from './UiManager';
 import { m2CallbackStubs } from './callbackStubs';
-import { previewProfile, PreviewIcons } from './previewData';
+import { ownerRunSpoils, previewProfile, PreviewIcons, worstSpoils } from './previewData';
 import type { PreviewFeatureRow } from '../app/contracts';
 import type { DungeonHudState } from '../sim/types';
 import '../style.css';
@@ -59,6 +70,9 @@ if (q.has('island') && q.get('island') !== '0') {
   r.setProperty('--hc-safe-right', `${side}px`);
   r.setProperty('--hc-safe-bottom', '21px');
 }
+// serif=<family>: a different serif in front of the stack (fit checks with a wider face than the device's Iowan).
+if (q.get('serif')) document.documentElement.style.setProperty('--hc-serif', `'${(q.get('serif') as string).replace(/['\\]/g, '')}', serif`);
+const worst = flag('worst');
 
 // ───────── stand-in arena backdrop ─────────
 const canvas = document.createElement('canvas');
@@ -227,11 +241,12 @@ const records = applyRun(applyRun(defaultRecords(), { tier: 'hollow', wave: 7, v
   { tier: 'risen', wave: 10, victory: true, timeSec: 731, kills: 140 }).records;
 ui.setRecords(records);
 
-const summary = (outcome: RunSummary['outcome']): RunSummary => ({
+const summary = (outcome: RunSummary['outcome'], w = worst): RunSummary => ({
   outcome, wave: outcome === 'victory' ? 10 : 7, totalWaves: 10, timeSec: outcome === 'victory' ? 702.4 : 388.9,
   kills: outcome === 'victory' ? 143 : 58, damageDealt: outcome === 'victory' ? 48215 : 9120, damageTaken: outcome === 'victory' ? 3870 : 1466,
   highestHit: outcome === 'victory' ? 912 : 141, potionsUsed: outcome === 'victory' ? 6 : 4, dodges: outcome === 'victory' ? 87 : 39,
   tier: outcome === 'victory' ? 'risen' : 'hollow', newRecord: flag('record'),
+  ...(w ? { timeSec: 3734, kills: 1204, damageDealt: 148_215, damageTaken: 23_870, highestHit: 4912, potionsUsed: 26, dodges: 287 } : {}),
 });
 
 // M2 wiring the shell (F) does in the game.
@@ -239,11 +254,19 @@ ui.setFeatures({ enabled: (id) => featureRows().some((r) => r.id === id && r.ena
 if (q.get('icons') !== '0') ui.setItemIcons(new PreviewIcons(num('iconDelay', 0)));
 ui.setPlaySecSource(() => 600);
 
-const courtyardSummary = (outcome: RunSummary['outcome']): RunSummary => ({
+const courtyardSummary = (outcome: RunSummary['outcome'], w = worst): RunSummary => (flag('owner') && outcome === 'defeat' && w === worst ? ownerRun() : {
   outcome, wave: outcome === 'victory' ? 6 : 4, totalWaves: 6, timeSec: outcome === 'victory' ? 214.6 : 131.2,
   kills: outcome === 'victory' ? 47 : 26, damageDealt: outcome === 'victory' ? 6120 : 2930, damageTaken: outcome === 'victory' ? 840 : 1210,
   highestHit: 88, potionsUsed: 3, dodges: 22, tier: 'hollow', newRecord: false,
-  kind: 'courtyard', spoils: profile.spoils(), runId: 'run-preview-1', areaLevel: 3,
+  kind: 'courtyard', spoils: w ? worstSpoils() : profile.spoils(), runId: 'run-preview-1', areaLevel: 3,
+  ...(w ? { timeSec: 3734, kills: 1204, damageDealt: 48_215, damageTaken: 12_870, areaLevel: 12 } : {}),
+});
+
+/** The owner's Inc 1 iPhone run (their screenshot of the results card): see previewData `ownerRunSpoils`. */
+const ownerRun = (): RunSummary => ({
+  outcome: 'defeat', wave: 4, totalWaves: 6, encountersCleared: 3, timeSec: 89, kills: 17, damageDealt: 1256, damageTaken: 259,
+  highestHit: 61, potionsUsed: 1, dodges: 9, tier: 'hollow', newRecord: false,
+  kind: 'courtyard', spoils: ownerRunSpoils(), runId: 'run-owner-inc1', areaLevel: 2,
 });
 
 const hudState = (): DungeonHudState => {
@@ -407,4 +430,149 @@ function hudCheck(): { label: string; name: string; gapPx: number; nameEllipsize
   return { label: label.textContent ?? '', name: name.textContent ?? '', gapPx: Math.round(gap * 10) / 10, nameEllipsized: name.scrollWidth > name.clientWidth, frameW: Math.round(fb.width) };
 }
 
-(window as unknown as { __hcUi: unknown }).__hcUi = { ui, world, player, foe, dummy, log, fx, settings: () => settings, profile, fitCheck, hudCheck };
+/** The resolved safe-area insets (`--hc-safe-*`: env() on a device, the island override here). */
+function safeInsets(): { top: number; right: number; bottom: number; left: number } {
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;'
+    + 'padding:var(--hc-safe-top) var(--hc-safe-right) var(--hc-safe-bottom) var(--hc-safe-left)';
+  document.body.appendChild(probe);
+  const cs = getComputedStyle(probe);
+  const r = { top: parseFloat(cs.paddingTop) || 0, right: parseFloat(cs.paddingRight) || 0, bottom: parseFloat(cs.paddingBottom) || 0, left: parseFloat(cs.paddingLeft) || 0 };
+  probe.remove();
+  return r;
+}
+
+/** Line boxes a text element's contents occupy (distinct line tops of its client rects). */
+function lineCount(el: Element): number {
+  const r = document.createRange();
+  r.selectNodeContents(el);
+  const tops = new Set<number>();
+  for (const b of r.getClientRects()) if (b.width > 0) tops.add(Math.round(b.top));
+  return tops.size;
+}
+
+interface ResultsFitRow {
+  variant: string; size: string; insets: string;
+  /** Card edges and the safe-area limits (px; viewport coordinates). */
+  card: { top: number; bottom: number; left: number; right: number };
+  limit: { top: number; bottom: number; left: number; right: number };
+  /** Card height against the viewport height less the top inset and max(bottom inset, 21 pt). */
+  heightPx: number; maxHeightPx: number;
+  /** Stats list scrollHeight − clientHeight (> 0: the default content does not fit without scrolling). */
+  listOverflowPx: number;
+  /** The last stats row's bottom against the list's and the safe area's bottom (px; ≥ 0 = visible). */
+  lastRowSlackPx: number;
+  wrappedLabels: string[];
+  /** Buttons (thumb column / lab actions) outside the safe area. */
+  buttonsOutside: string[];
+  /** Courtyard best find (null: no find row): see `findFit`. */
+  find: FindFit | null;
+  ok: boolean;
+}
+
+/**
+ * The best find's text against its value box: the lines it needs, and whether any of it is cut (the 2-line clamp or
+ * an ellipsis), in the page's serif and in the Iowan stand-in (Times metrics at IOWAN_PROXY × the size; owner report
+ * after Inc 1 round 2: the one-line find cut the owner's "Mauling Watch Halberd of the Breaker" on the iPhone).
+ */
+interface FindFit { text: string; lines: number; clipped: boolean; proxyLines: number; proxyClipped: boolean; widthPx: number }
+
+/**
+ * Iowan Old Style (the iPhone's serif) is ≈ 9 % wider than Liberation Serif / Times New Roman (same metrics): the
+ * owner's "Mauling Watch Halberd of the Breaker" at 600 13 px is 239.0 pt on their screenshot and 218.7 px in
+ * Liberation. 1.2 × Times leaves ≈ 10 % over Iowan.
+ */
+const IOWAN_PROXY = 1.2;
+const TIMES_METRICS = "'Liberation Serif', 'Times New Roman', Tinos, Times, serif";
+
+function findFit(card: Element): FindFit | null {
+  const v = card.querySelector('.hc-cy__v--find') as HTMLElement | null;
+  if (!v) return null;
+  const cut = (): boolean => v.scrollWidth > v.clientWidth + 0.5 || v.scrollHeight > v.clientHeight + 0.5;
+  // Lines of the name's text node only (the rarity shape before it is an inline-block with its own box top).
+  const name = [...v.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim() !== '') ?? v;
+  const text = name.textContent ?? '';
+  const lineCount = (): number => {
+    const r = document.createRange();
+    r.selectNodeContents(name);
+    return new Set([...r.getClientRects()].filter((b) => b.width > 0).map((b) => Math.round(b.top))).size;
+  };
+  const lines = lineCount(), clipped = cut(), widthPx = Math.round(v.getBoundingClientRect().width * 10) / 10;
+  const size = parseFloat(getComputedStyle(v).fontSize);
+  v.style.fontFamily = TIMES_METRICS;
+  v.style.fontSize = `${size * IOWAN_PROXY}px`;
+  const proxyLines = lineCount(), proxyClipped = cut();
+  v.style.fontFamily = '';
+  v.style.fontSize = '';
+  return { text, lines, clipped, proxyLines, proxyClipped, widthPx };
+}
+
+const round1 = (v: number): number => Math.round(v * 10) / 10;
+
+/** Measure the open results screen against the safe area. */
+function measureResults(variant: string): ResultsFitRow {
+  const root = document.querySelector('.hc-screen--results') as HTMLElement;
+  const courtyard = root.classList.contains('is-courtyard');
+  const ins = safeInsets();
+  const W = window.innerWidth, H = window.innerHeight;
+  const limit = { top: ins.top, bottom: H - ins.bottom, left: ins.left, right: W - ins.right };
+  const card = root.querySelector(courtyard ? '.hc-cy__stats' : '.hc-results__stats') as HTMLElement;
+  const list = (courtyard ? card.querySelector('.hc-cy__list') as HTMLElement | null : null) ?? card;
+  const cb = card.getBoundingClientRect(), lb = list.getBoundingClientRect();
+  const rows = card.querySelectorAll('.hc-cy__row, tr');
+  const last = rows.length > 0 ? rows[rows.length - 1].getBoundingClientRect() : null;
+  // Clipped by the card (overflow hidden / scrolled) or by the screen: whichever bottom is highest.
+  const visBottom = Math.min(lb.bottom, cb.bottom - (parseFloat(getComputedStyle(card).borderBottomWidth) || 0), limit.bottom);
+  const lastRowSlackPx = last ? round1(visBottom - last.bottom) : 0;
+  const listOverflowPx = Math.max(list.scrollHeight - list.clientHeight, card.scrollHeight - card.clientHeight);
+  const wrappedLabels = [...card.querySelectorAll('.hc-cy__k, .hc-stats__label')]
+    .filter((el) => lineCount(el) > 1).map((el) => el.textContent ?? '');
+  const inside = (b: DOMRect): boolean => b.top >= limit.top - 0.5 && b.bottom <= limit.bottom + 0.5 && b.left >= limit.left - 0.5 && b.right <= limit.right + 0.5;
+  const buttonsOutside = [...root.querySelectorAll(courtyard ? '.hc-cy__thumb button' : '.hc-results__verdict button')]
+    .filter((b) => !(b as HTMLElement).hidden && b.getBoundingClientRect().width > 0 && !inside(b.getBoundingClientRect()))
+    .map((b) => b.textContent ?? '');
+  // With insets 0 (a desktop browser) the card must still fit the height less the iPhone's 21 pt home-indicator inset.
+  const maxHeight = H - ins.top - Math.max(ins.bottom, 21);
+  // The best find is shown in full: no clamp or ellipsis in the page's serif nor in the Iowan stand-in.
+  const find = courtyard ? findFit(card) : null;
+  const ok = inside(cb) && cb.height <= maxHeight + 0.5 && listOverflowPx <= 1 && lastRowSlackPx >= -0.5 && wrappedLabels.length === 0
+    && buttonsOutside.length === 0 && (find === null || (!find.clipped && !find.proxyClipped));
+  return {
+    variant, size: `${W}x${H}`, insets: `${ins.left}/${ins.right}/${ins.top}/${ins.bottom}`,
+    card: { top: round1(cb.top), bottom: round1(cb.bottom), left: round1(cb.left), right: round1(cb.right) },
+    limit, heightPx: round1(cb.height), maxHeightPx: maxHeight, listOverflowPx, lastRowSlackPx, wrappedLabels, buttonsOutside, find, ok,
+  };
+}
+
+/**
+ * Every results variant in turn (owner report after Inc 1: the courtyard results card ran under the iPhone's screen
+ * bottom): courtyard victory / defeat / left-handed defeat with the preview spoils and with `worstSpoils`, the owner's
+ * run (both hands), and the lab victory (new record) / defeat, worst numbers. Waits out the screen's open transition
+ * before each measurement.
+ */
+async function resultsCheck(): Promise<ResultsFitRow[]> {
+  const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 480));
+  const s0 = ui.settings;
+  const variants: { name: string; lh: boolean; run: () => RunSummary }[] = [
+    { name: 'courtyard victory', lh: false, run: () => courtyardSummary('victory', false) },
+    { name: 'courtyard defeat', lh: false, run: () => courtyardSummary('defeat', false) },
+    { name: 'courtyard victory, worst', lh: false, run: () => courtyardSummary('victory', true) },
+    { name: 'courtyard defeat, worst', lh: false, run: () => courtyardSummary('defeat', true) },
+    { name: 'courtyard defeat, worst, left-handed', lh: true, run: () => courtyardSummary('defeat', true) },
+    { name: "courtyard defeat, owner's run", lh: false, run: ownerRun },
+    { name: "courtyard defeat, owner's run, left-handed", lh: true, run: ownerRun },
+    { name: 'lab victory, record, worst', lh: false, run: () => ({ ...summary('victory', true), newRecord: true }) },
+    { name: 'lab defeat, worst', lh: false, run: () => summary('defeat', true) },
+  ];
+  const out: ResultsFitRow[] = [];
+  for (const v of variants) {
+    ui.setSettings({ ...s0, leftHanded: v.lh });
+    ui.showResults(v.run());
+    await settle();
+    out.push(measureResults(v.name));
+  }
+  ui.setSettings(s0);
+  return out;
+}
+
+(window as unknown as { __hcUi: unknown }).__hcUi = { ui, world, player, foe, dummy, log, fx, settings: () => settings, profile, fitCheck, hudCheck, resultsCheck };

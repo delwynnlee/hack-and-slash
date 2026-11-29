@@ -128,25 +128,56 @@
   background: rgba(61, 10, 11, 0.8);
 }
 
+/* Doll strip: 10 buttons (a tap shows the worn item; an empty slot filters the bag), each its full 44 pt pitch
+   square like a bag cell; the visible 42 pt square is drawn by ::before. */
 .hc-inv__doll {
   display: grid;
   grid-template-columns: repeat(2, 44px);
   grid-auto-rows: 44px;
-  pointer-events: none;
 }
 
 .hc-doll {
+  appearance: none;
+  -webkit-appearance: none;
   position: relative;
-  margin: 1px;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--hc-bone-faint);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.hc-doll::before {
+  content: '';
+  position: absolute;
+  inset: 1px;
   border: 1px solid rgba(184, 145, 58, 0.25);
   border-radius: 2px;
   background: rgba(14, 12, 10, 0.8);
-  color: var(--hc-bone-faint);
 }
 
-.hc-doll[data-r] { border-color: var(--r); color: var(--r); }
+.hc-doll .hc-ic { inset: 3px; width: 38px; height: 38px; }
+.hc-doll .hc-sil { inset: 9px; }
+.hc-doll[data-r] { color: var(--r); }
+.hc-doll[data-r]::before { border-color: var(--r); }
 .hc-doll.is-empty .hc-sil { opacity: 0.22; }
-.hc-doll.is-hl { box-shadow: 0 0 0 2px var(--hc-gold-hi), 0 0 10px rgba(227, 196, 124, 0.5); }
+.hc-doll.is-hl::before { box-shadow: 0 0 0 2px var(--hc-gold-hi), 0 0 10px rgba(227, 196, 124, 0.5); }
+.hc-doll:active::before { background: rgba(40, 33, 24, 0.9); }
+/* The selected worn item: the same ring as a selected bag cell. */
+.hc-doll.is-sel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--hc-gold-hi);
+  border-radius: 3px;
+  box-shadow: 0 0 10px rgba(227, 196, 124, 0.55);
+  pointer-events: none;
+}
 
 .hc-inv__detail {
   display: flex;

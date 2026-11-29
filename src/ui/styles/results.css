@@ -279,18 +279,31 @@
 
 .hc-cy__stats {
   align-self: center;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   max-height: 100%;
   overflow: hidden;
   margin: 0 8px 0 12px;
-  padding: 12px 18px 10px;
+  padding: 10px 16px 8px;
   text-align: left;
 }
 
+/*
+ * The card fits the safe area without scrolling (owner report after Inc 1: 874 × 402 with 62 / 62 / 0 / 21 insets,
+ * Iowan Old Style). One line per label; values wrap only between their parts; the best find wraps to at most two
+ * lines, so the owner's "Mauling Watch Halberd of the Breaker" (239 pt in Iowan; one line leaves ≈ 215–231 pt) and
+ * the longest title the content can roll are shown in full. Budget at 852 × 393 / 59 pt with DejaVu Serif (wider than
+ * Iowan), every rarity found, a two-line find: see tests/ui-results-fit.
+ */
+.hc-cy__eyebrow { flex: none; letter-spacing: 0.16em; }
+
 .hc-cy__title {
-  margin: 4px 0 2px;
-  font: 600 25px/1.1 var(--hc-serif);
+  flex: none;
+  margin: 2px 0 0;
+  font: 600 23px/1.1 var(--hc-serif);
   font-variant-caps: small-caps;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: var(--hc-bone);
 }
 
@@ -298,15 +311,69 @@
 .is-defeat .hc-cy__title { color: #d85a4b; }
 
 .hc-cy__sub {
-  margin: 0 0 6px;
-  font: italic 400 13px/1.3 var(--hc-serif);
+  flex: none;
+  margin: 0 0 1px;
+  font: italic 400 13px/1.25 var(--hc-serif);
   color: var(--hc-bone-dim);
 }
 
-.hc-cy__table .hc-stats__label, .hc-cy__table .hc-stats__value { padding: 4px 0; font-size: 13px; }
+/* Safety net only: the list scrolls inside the card if a device still runs out of height. */
+.hc-cy__list {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 
-.hc-cy__rc { display: inline-flex; align-items: center; margin-left: 8px; color: var(--r); }
-.hc-cy__rc:first-child { margin-left: 0; }
+.hc-cy__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+}
+
+.hc-cy__row + .hc-cy__row { border-top: 1px solid rgba(184, 145, 58, 0.13); }
+
+.hc-cy__k {
+  flex: none;
+  margin: 0;
+  white-space: nowrap;
+  font: 400 13px/1.2 var(--hc-serif);
+  color: var(--hc-bone-dim);
+}
+
+.hc-cy__v {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  text-align: right;
+  font: 600 13px/1.2 var(--hc-serif);
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--hc-bone);
+}
+
+.hc-cy__part { display: inline-block; white-space: nowrap; }
+.hc-cy__v--list .hc-cy__part + .hc-cy__part::before { content: '\00b7\00a0'; color: var(--hc-bone-dim); }
+
+.hc-cy__rc { color: var(--r); }
+.hc-cy__rc .hc-shape { margin-right: 4px; }
+.hc-cy__rc + .hc-cy__rc { margin-left: 3px; }
+
+/* At most two lines (balanced where the browser can), right-aligned under each other; a clamp only past two. */
+.hc-cy__v--find {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  text-wrap: balance;
+  color: var(--r, var(--hc-bone));
+}
+
+.hc-cy__v--find .hc-shape { margin-right: 5px; vertical-align: -1px; }
 
 .hc-cy__thumb {
   display: flex;
@@ -320,7 +387,8 @@
 .hc-cy__q { margin: 0; font: italic 400 12px/1.2 var(--hc-serif); color: var(--hc-bone-dim); }
 .hc-cy__q[hidden], .hc-cy__finds[hidden] { display: none; }
 
-.hc-cy__finds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+/* minmax(0, 1fr): a long first word ("Exsanguinating …") must not widen its tile and push the third past the inset. */
+.hc-cy__finds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 
 .hc-cy__find {
   min-height: 56px;
@@ -360,6 +428,8 @@
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  hyphens: auto;
   font: 600 11px/1.2 var(--hc-serif);
   color: var(--r, var(--hc-bone));
 }

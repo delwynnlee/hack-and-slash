@@ -1,19 +1,26 @@
 /**
- * Inventory (SPEC §7.4; criterion C5): the 40-cell bag, a read-only doll strip of the 10 worn items, tooltip and
- * compare on the far side, and every control in the thumb column (mirrored when left-handed). Geometry comes from
+ * Inventory (SPEC §7.4; criterion C5): the 40-cell bag, a doll strip of the 10 worn items, tooltip and compare on
+ * the far side, and every other control in the thumb column (mirrored when left-handed). Geometry comes from
  * the pure `ui/items/layout.ts` (tested at 874 × 402 and 852 × 393, both hands); cell contents from
  * `ui/items/grid.ts`, words from `ui/items/tooltip.ts` and `ui/items/compare.ts`.
  *
  * Two taps: tap a bag cell (tap 1: selected, tooltip and compare shown) → Equip (tap 2). Opened from the bag
  * control, the newest unseen Magic+ item is preselected, so a fresh upgrade is bag + Equip.
  *
+ * Doll strip (owner, Inc 1 iPhone session: "cannot tap on equipped item to view details"; it used to be a
+ * read-only picture): each square is a button. A worn item's square selects it exactly as its cell under the Worn
+ * chip does (tooltip, "Worn in …", Unequip, the square marked selected) while the chip stays, so the bag is still
+ * one tap away; an empty square switches the filter to the chip holding that slot's items, highlights the slot and
+ * says how many bag items fit it (`grid.ts` dollTap). The Worn chip stays the one-handed way in.
+ *
  * Every operation goes through `InventoryActions` (C's ProfileService; equip rules are A's equip.ts) and the
  * screen then re-reads the ProfileView. Salvage and Junk all are armed two-press buttons. Cells are built once and
  * updated in place; icons are painted after the open in frame slices (IconHub), never inside it, and a cell
  * without its bitmap shows the category silhouette.
  *
- * Metrics (report v3, SPEC §9): every pointer-down on a control is a `tap` with its id; one in the thumb column that
- * hits no control is a dead tap (`target: null`); the read-only far side is never counted. Equipping or salvaging an
+ * Metrics (report v3, SPEC §9): every pointer-down on a control is a `tap` with its id (a doll square:
+ * `doll:<slot>`, filled or empty); one in the thumb column that hits no control is a dead tap (`target: null`); the
+ * rest of the far side (wallet, detail) is never counted. Equipping or salvaging an
  * item after viewing a mixed compare, or closing with one viewed and kept, logs a C7 `decision`.
  */
 import type { CompareModel, ProfileView } from '../../meta/types';
@@ -25,7 +32,8 @@ import {
   compareBlock, decisionText, isDecision, primaryAction, wornName, type PrimaryAction,
 } from '../items/compare';
 import {
-  bagCount, categoryOf, dollSquares, gridCells, junkUids, locate, preselectUid, silhouetteOf, SLOT_LABELS, targetSlot, type CellModel,
+  bagCount, categoryOf, DOLL_ORDER, dollLabel, dollSquares, dollTap, fitsSlot, gridCells, junkUids, locate, preselectUid, silhouetteOf,
+  SLOT_LABELS, targetSlot, type CellModel,
 } from '../items/grid';
 import { IconHub, makeIconTarget, type IconTarget } from '../items/icons';
 import { CHIP_IDS, contains, inventoryLayout, type ChipId, type InventoryLayout, type Rect } from '../items/layout';
@@ -56,7 +64,7 @@ export const SAVE_FAILED_TEXT = 'Could not save — storage is full or blocked. 
 const READ_ONLY_TEXT = 'A newer version of the game owns this save';
 
 interface CellEl { el: HTMLButtonElement; icon: IconTarget; mark: HTMLElement; sig: string }
-interface DollEl { el: HTMLElement; icon: IconTarget; sig: string }
+interface DollEl { el: HTMLButtonElement; icon: IconTarget; sig: string }
 
 const place = (el: HTMLElement, r: Rect): void => {
   el.style.left = `${r.x}px`;
@@ -101,6 +109,8 @@ export class InventoryScreen extends Screen {
   private model: CellModel[] = [];
   private chip: ChipId = 'all';
   private selected: string | null = null;
+  /** An empty doll slot just tapped: highlighted until the selection or the chip changes. */
+  private focusSlot: EquipSlot | null = null;
   private primary: PrimaryAction = primaryAction(nullView(), null);
   private detailKey = '';
   /** Mixed compares viewed this open (C7 'keep' on close). */
@@ -122,9 +132,10 @@ export class InventoryScreen extends Screen {
     this.walletNote = h('span', { class: 'hc-inv__wallet-note' });
     this.wallet = h('div', { class: 'hc-inv__wallet', id: this.titleId }, [h('span', { class: 'hc-inv__wallet-row' }, [this.walletMain, this.seal]), this.walletNote]);
 
-    this.doll = h('div', { class: 'hc-inv__doll', 'aria-label': 'Worn items' });
-    for (let i = 0; i < 10; i++) {
-      const el = h('div', { class: 'hc-doll is-empty' });
+    // Doll strip: one real button per worn slot (each its full 44 × 44 pt pitch square, like a bag cell).
+    this.doll = h('div', { class: 'hc-inv__doll', role: 'group', 'aria-label': 'Worn items' });
+    for (const slot of DOLL_ORDER) {
+      const el = button('hc-doll is-empty', '', () => this.tapDoll(slot), { 'data-m': `doll:${slot}`, 'aria-label': dollLabel(slot, null), 'aria-pressed': 'false' });
       const icon = makeIconTarget(doc, el, 'hc-ic');
       el.append(h('i', { class: 'hc-sil', 'aria-hidden': 'true' }));
       this.doll.appendChild(el);
@@ -198,6 +209,7 @@ export class InventoryScreen extends Screen {
     this.opens++;
     this.viewedMixed.clear();
     this.chip = 'all';
+    this.focusSlot = null;
     this.view = this.host.view();
     this.selected = via === 'bag' && this.view ? preselectUid(this.view) : null;
     this.setStatus('');
@@ -292,17 +304,20 @@ export class InventoryScreen extends Screen {
     this.model = v ? gridCells(v, this.chip) : [];
     for (let i = 0; i < this.cells.length; i++) this.renderCell(this.cells[i], this.model[i] ?? null);
     const sel = v && this.selected ? locate(v, this.selected) : null;
-    const highlight = v && sel && sel.where !== 'worn' ? targetSlot(v, sel.item) : sel?.slot ?? null;
-    const squares = v ? dollSquares(v, highlight) : null;
+    // Highlight: the empty slot just tapped, else the slot a selected bag / recovered item goes to. A selected worn
+    // item marks its own square selected instead (is-sel, like a selected cell).
+    const highlight = this.focusSlot ?? (v && sel && sel.where !== 'worn' ? targetSlot(v, sel.item) : null);
+    const squares = v ? dollSquares(v, highlight, this.selected) : null;
     this.dollEls.forEach((d, i) => {
       const s = squares?.[i];
-      const sig = s ? `${s.item?.uid ?? ''}|${s.highlight}|${s.silhouette}` : '';
+      const sig = s ? `${s.item?.uid ?? ''}|${s.highlight}|${s.selected}|${s.silhouette}|${s.label}` : '';
       if (sig === d.sig) return;
       d.sig = sig;
-      d.el.className = `hc-doll${s?.item ? '' : ' is-empty'}${s?.highlight ? ' is-hl' : ''}`;
+      d.el.className = `hc-doll${s?.item ? '' : ' is-empty'}${s?.highlight ? ' is-hl' : ''}${s?.selected ? ' is-sel' : ''}`;
       d.el.dataset.sil = s?.silhouette ?? 'chest';
       if (s?.item) d.el.dataset.r = s.item.rarity; else delete d.el.dataset.r;
-      d.el.title = s ? (s.item ? `${SLOT_LABELS[s.slot]}: ${itemTitle(s.item)}` : `${SLOT_LABELS[s.slot]}: empty`) : '';
+      d.el.setAttribute('aria-label', s?.label ?? dollLabel(DOLL_ORDER[i], null));
+      d.el.setAttribute('aria-pressed', s?.selected ? 'true' : 'false');
       this.host.icons.assign(d.icon, s?.item ?? null);
     });
     this.renderDetail(v, sel?.item ?? null);
@@ -488,10 +503,12 @@ export class InventoryScreen extends Screen {
     this.junkAllBtn.disabled = n === 0 || failing || lockAll;
     if (!this.junkAllBtn.classList.contains('hc-btn--armed')) this.junkAllBtn.textContent = n > 0 ? `Junk all ${n}` : 'Junk all';
     this.sortBtn.disabled = !v || lockAll;
-    // The status line explains a disabled Primary (level, bag full …) unless a result message is showing.
+    // The status line explains a disabled Primary (level, bag full …) unless a result message is showing. Looking at
+    // the worn weapon (doll square or Worn chip) is not a failed attempt: its "never empty" note is neutral, not red.
     if (!this.statusSticky) {
       const reason = lockAll ? READ_ONLY_TEXT : failing && inBag ? SAVE_FAILED_TEXT : it ? (p.reason ?? '') : '';
-      this.writeStatus(reason, reason ? 'warn' : '');
+      const note = !lockAll && sel?.where === 'worn' && sel.slot === 'weapon' && reason === p.reason;
+      this.writeStatus(reason, reason && !note ? 'warn' : '');
     }
   }
 
@@ -513,6 +530,7 @@ export class InventoryScreen extends Screen {
   private tapCell(i: number): void {
     const m = this.model[i];
     this.statusSticky = false;
+    this.focusSlot = null;
     for (const a of this.armed) a.disarm();
     if (!m || !m.uid) {
       this.selected = null;
@@ -524,9 +542,33 @@ export class InventoryScreen extends Screen {
     this.render();
   }
 
+  /**
+   * A doll square (see the module doc): a worn item becomes the selection as under the Worn chip; an empty slot
+   * switches the filter to its chip, highlights it and says how many bag items fit it.
+   */
+  private tapDoll(slot: EquipSlot): void {
+    const v = this.view;
+    for (const a of this.armed) a.disarm();
+    this.statusSticky = false;
+    if (!v) return;
+    const t = dollTap(v, slot, this.chip, this.selected);
+    this.chip = t.chip;
+    this.selected = t.selected;
+    this.focusSlot = t.focusSlot;
+    if (t.focusSlot) {
+      let n = 0;
+      for (const it of v.bag) if (it && fitsSlot(it, slot)) n++;
+      this.statusSticky = true;
+      this.writeStatus(`${SLOT_LABELS[slot]} slot is empty · ${n === 0 ? 'nothing in the bag fits it' : `${n} bag ${n === 1 ? 'item fits' : 'items fit'} it`}`, '');
+    }
+    if (t.selected) this.markSeen(t.selected);
+    this.render();
+  }
+
   private setChip(id: ChipId): void {
     if (id === this.chip) return;
     this.chip = id;
+    this.focusSlot = null;
     this.statusSticky = false;
     if (this.view && this.selected) {
       const loc = locate(this.view, this.selected);
@@ -604,6 +646,7 @@ export class InventoryScreen extends Screen {
   /** Apply an action's result: re-read the view, show the outcome in the status line. */
   private run(r: OpResult, okText: string, clearSelection = false): void {
     for (const a of this.armed) a.disarm();
+    this.focusSlot = null;
     if (!r.ok) {
       this.statusSticky = true;
       this.writeStatus(r.reason ?? 'Not possible', 'warn');

@@ -7,10 +7,18 @@
  * encounters cleared, kills, damage dealt / taken, items by rarity, currency, best find, XP and levels gained) on the
  * far side, and in the thumb column the optional 3-tap prompt (best find · excitement 1–5 · Again / Rest, the real
  * navigation buttons; ui/results/prompt.ts) plus Copy playtest report. The lab results are unchanged.
+ *
+ * The courtyard card fits the iPhone safe area without scrolling (owner report after Inc 1: on a Dynamic Island phone,
+ * 874 × 402 with 62 pt side and 21 pt bottom insets, the long best-find name squeezed the table's label column so four
+ * labels wrapped and the last row ran under the card's bottom edge). Each row is its own flex line: the label never
+ * wraps, a multi-part value (items by rarity, currency, XP) wraps between its parts, and the best find wraps to at
+ * most two lines (clamped only past two; a one-line ellipsis cut the owner's own 239 pt find on the device). The list
+ * scrolls inside the card only as a safety net. Checked by tests/ui-results-fit.test.ts, `__hcUi.resultsCheck()` in
+ * ui-preview.html and the smoke's spoils pass.
  */
 import type { LabRecords } from '../../persist/records';
 import type { ItemInstance } from '../../sim/items/types';
-import type { PowerTierId } from '../../sim/types';
+import type { PowerTierId, Rarity } from '../../sim/types';
 import { button, h, ornamentRule } from '../dom';
 import { formatDuration, formatInt, plural } from '../format';
 import { categoryOf, silhouetteOf } from '../items/grid';
@@ -53,6 +61,62 @@ export function courtyardEncounters(s: RunSummary): { cleared: number; at: numbe
 
 const RARITY_WORD: Readonly<Record<string, string>> = { common: 'Common', magic: 'Magic', rare: 'Rare', legendary: 'Legendary', mythic: 'Mythic', set: 'Set' };
 
+/**
+ * One row of the courtyard results card. `kind`: 'stat' one short value; 'list' parts separated by a dot, wrapping
+ * between parts; 'rarity' item counts by rarity with their shapes (colour is never alone), wrapping between parts;
+ * 'find' the best find's name, at most two lines.
+ */
+export interface CourtyardRow {
+  label: string;
+  kind: 'stat' | 'list' | 'rarity' | 'find';
+  parts: { text: string; rarity?: Rarity }[];
+}
+
+/** The courtyard results rows in SPEC §7.11 order (pure: tests and the fit checks use it). */
+export function courtyardRows(s: RunSummary): CourtyardRow[] {
+  const sp = s.spoils;
+  const one = (label: string, text: string): CourtyardRow => ({ label, kind: 'stat', parts: [{ text }] });
+  const { cleared } = courtyardEncounters(s);
+  const rows: CourtyardRow[] = [
+    one('Time', formatDuration(s.timeSec)),
+    one('Encounters cleared', `${cleared} of ${s.totalWaves}`),
+    one('Foes slain', formatInt(s.kills)),
+    one('Damage dealt', formatInt(s.damageDealt)),
+    one('Damage taken', formatInt(s.damageTaken)),
+  ];
+  const byR = countByRarity(sp);
+  rows.push(byR.length > 0
+    ? { label: 'Items found', kind: 'rarity', parts: byR.map((r) => ({ text: `${r.count} ${RARITY_WORD[r.rarity]}`, rarity: r.rarity })) }
+    : one('Items found', 'None'));
+  const cur = sp ? (Object.keys(sp.currency) as (keyof typeof CURRENCY_NAMES)[]).filter((k) => (sp.currency[k] ?? 0) > 0) : [];
+  if (sp && cur.length > 0) rows.push({ label: 'Currency', kind: 'list', parts: cur.map((k) => ({ text: `+${formatInt(sp.currency[k] ?? 0)} ${CURRENCY_NAMES[k]}` })) });
+  const best = sp?.bestFindUid ? sp.items.find((i) => i.uid === sp.bestFindUid) : undefined;
+  if (best) rows.push({ label: 'Best find', kind: 'find', parts: [{ text: best.name, rarity: best.rarity }] });
+  const xp = [{ text: `+${formatInt(sp?.xp ?? 0)} XP` }];
+  if (sp && sp.levelsGained > 0) xp.push({ text: `${plural(sp.levelsGained, 'level')} gained` });
+  rows.push({ label: 'Experience', kind: 'list', parts: xp });
+  return rows;
+}
+
+/** A row's DOM: <div class="hc-cy__row"><dt>label</dt><dd>parts</dd></div> (a <dl> row group; exported for tests). */
+export function courtyardRowEl(r: CourtyardRow): HTMLElement {
+  const v = h('dd', { class: `hc-cy__v hc-cy__v--${r.kind}` });
+  if (r.kind === 'find') {
+    const p = r.parts[0];
+    if (p.rarity) v.dataset.r = p.rarity;
+    v.append(h('i', { class: 'hc-shape', 'aria-hidden': 'true' }), p.text);
+  } else {
+    // Parts are unbreakable; the spaces between them are the only line-break opportunities.
+    r.parts.forEach((p, i) => {
+      if (i > 0) v.append(' ');
+      v.append(p.rarity
+        ? h('span', { class: 'hc-cy__part hc-cy__rc', 'data-r': p.rarity }, [h('i', { class: 'hc-shape', 'aria-hidden': 'true' }), p.text])
+        : h('span', { class: 'hc-cy__part', text: p.text }));
+    });
+  }
+  return h('div', { class: 'hc-cy__row', 'data-kind': r.kind }, [h('dt', { class: 'hc-cy__k', text: r.label }), v]);
+}
+
 interface FindTile { el: HTMLButtonElement; icon: IconTarget; name: HTMLElement; mark: HTMLElement; uid: string | null }
 
 const STAT_ROWS: readonly { label: string; value: (s: RunSummary) => string }[] = [
@@ -82,7 +146,7 @@ export class ResultsScreen extends Screen {
   private readonly cyEyebrow: HTMLElement;
   private readonly cyHeading: HTMLElement;
   private readonly cySub: HTMLElement;
-  private readonly cyRows: HTMLElement;
+  private readonly cyList: HTMLElement;
   private readonly finds: FindTile[] = [];
   private readonly findRow: HTMLElement;
   private readonly findHint: HTMLElement;
@@ -137,14 +201,11 @@ export class ResultsScreen extends Screen {
     this.labEl = h('div', { class: 'hc-results' }, [verdict, stats]);
 
     // ───── M2 courtyard results ─────
-    this.cyEyebrow = h('span', { class: 'hc-eyebrow' });
+    this.cyEyebrow = h('span', { class: 'hc-eyebrow hc-cy__eyebrow' });
     this.cyHeading = h('h2', { class: 'hc-cy__title' });
     this.cySub = h('p', { class: 'hc-cy__sub' });
-    this.cyRows = h('tbody');
-    const cyStats = h('div', { class: 'hc-panel hc-grain hc-cy__stats' }, [
-      this.cyEyebrow, this.cyHeading, this.cySub,
-      h('table', { class: 'hc-stats hc-cy__table' }, [h('caption', { class: 'hc-visually-hidden', text: 'Run statistics and spoils' }), this.cyRows]),
-    ]);
+    this.cyList = h('dl', { class: 'hc-cy__list', 'aria-label': 'Run statistics and spoils' });
+    const cyStats = h('div', { class: 'hc-panel hc-grain hc-cy__stats' }, [this.cyEyebrow, this.cyHeading, this.cySub, this.cyList]);
     this.findHint = h('p', { class: 'hc-cy__q', text: 'Best find? (optional)' });
     this.findRow = h('div', { class: 'hc-cy__finds' });
     for (let i = 0; i < 3; i++) {
@@ -229,31 +290,12 @@ export class ResultsScreen extends Screen {
     const sp = s.spoils;
     this.cyEyebrow.textContent = `Courtyard Spoils${s.areaLevel ? ` · Area ${s.areaLevel}` : ''}`;
     this.cyHeading.textContent = victory ? 'The courtyard is quiet' : 'Fallen';
-    const { cleared, at } = courtyardEncounters(s);
+    const { at } = courtyardEncounters(s);
     this.cySub.textContent = victory
       ? `${s.totalWaves} of ${s.totalWaves} encounters cleared in ${formatDuration(s.timeSec)}.`
       : `The courtyard claims you in encounter ${at} of ${s.totalWaves}. Everything you picked up is kept.`;
-    const rows: [string, string][] = [
-      ['Time', formatDuration(s.timeSec)],
-      ['Encounters cleared', `${cleared} of ${s.totalWaves}`],
-      ['Foes slain', formatInt(s.kills)],
-      ['Damage dealt', formatInt(s.damageDealt)],
-      ['Damage taken', formatInt(s.damageTaken)],
-    ];
-    const byR = countByRarity(sp);
-    rows.push(['Items found', byR.length > 0 ? byR.map((r) => `${r.count} ${RARITY_WORD[r.rarity]}`).join(' · ') : 'None']);
-    const cur = sp ? (Object.keys(sp.currency) as (keyof typeof CURRENCY_NAMES)[]).filter((k) => (sp.currency[k] ?? 0) > 0) : [];
-    if (cur.length > 0) rows.push(['Currency', cur.map((k) => `+${sp!.currency[k]} ${CURRENCY_NAMES[k]}`).join(' · ')]);
-    const best = sp?.bestFindUid ? sp.items.find((i) => i.uid === sp.bestFindUid) : undefined;
-    if (best) rows.push(['Best find', best.name]);
-    rows.push(['Experience', `+${formatInt(sp?.xp ?? 0)} XP${sp && sp.levelsGained > 0 ? ` · ${plural(sp.levelsGained, 'level')} gained` : ''}`]);
-    this.cyRows.replaceChildren(...rows.map(([k, v]) => h('tr', {}, [h('th', { scope: 'row', class: 'hc-stats__label', text: k }), h('td', { class: 'hc-stats__value', text: v })])));
-    // Items-by-rarity shapes beside the count row (colour is never alone).
-    const itemsRow = this.cyRows.children[5] as HTMLElement | undefined;
-    const valueCell = itemsRow?.lastElementChild as HTMLElement | null | undefined;
-    if (valueCell && byR.length > 0) {
-      valueCell.replaceChildren(...byR.map((r) => h('span', { class: 'hc-cy__rc', 'data-r': r.rarity }, [h('i', { class: 'hc-shape', 'aria-hidden': 'true' }), `${r.count} ${RARITY_WORD[r.rarity]}`])));
-    }
+    this.cyList.replaceChildren(...courtyardRows(s).map(courtyardRowEl));
+    this.cyList.scrollTop = 0;
 
     const choices = bestCandidates(sp);
     this.prompt = new ResultsPrompt(s.runId ?? '', choices);

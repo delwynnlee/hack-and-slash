@@ -213,6 +213,46 @@ export function previewProfile(o: PreviewProfileOptions): PreviewProfile {
   return { view, actions, spoils };
 }
 
+/** The longest item title the content can roll (Magic; tests/ui-results-fit.test.ts recomputes it from content). */
+export const WORST_FIND_NAME = 'Exsanguinating Gravesteel Greatsword of the Keen Eye';
+
+/**
+ * Worst-case courtyard spoils for the results fit check (owner report, iPhone results card overflow): every rarity in
+ * "Items found" (3 Common · 2 Magic · Rare · Legendary · Mythic · Set), the longest best-find title the content can
+ * roll (a Magic "<longest prefix> <longest base> <longest suffix>"; tests/ui-results-fit keeps it the longest), all
+ * three currencies and two levels gained. Item uids are not in the preview profile, so the find tiles show silhouettes.
+ */
+export function worstSpoils(): SpoilsSummary {
+  const it = (uid: string, rarity: Rarity, name: string, upgrade = false): SpoilsSummary['items'][number] => ({ uid, rarity, name, upgrade });
+  return {
+    items: [
+      it('worst-l', 'legendary', 'Reliquary Helm of the Iron Saint', true),
+      it('worst-y', 'mythic', 'Covenant-Breaker Ossuary Warplate of the Hollow'),
+      it('worst-s', 'set', "Vigil-Keeper's Penitent Gauntlets"),
+      it('worst-r', 'rare', 'Mauling Watch Halberd of the Breaker', true),
+      it('worst-m1', 'magic', WORST_FIND_NAME, true),
+      it('worst-m2', 'magic', 'Grave Maul of the Ossuary'),
+      it('worst-c1', 'common', 'Kettle Hat'),
+      it('worst-c2', 'common', 'Riding Boots'),
+      it('worst-c3', 'common', 'Iron Signet'),
+    ],
+    currency: { ash: 1248, embers: 37, tears: 12 },
+    xp: 12_480, levelsGained: 2, bestFindUid: 'worst-m1',
+  };
+}
+
+/**
+ * The owner's run from the Inc 1 iPhone report ("end game screen spillover"): area 2, fallen in encounter 4 of 6
+ * after 1:29, 17 foes, 1 256 dealt, 259 taken, one Magic ("Mauling Watch Halberd of the Breaker", the best find),
+ * +8 Grave Ash, +78 XP. On the device (Iowan Old Style) the name is 239 pt wide at 13 px 600.
+ */
+export function ownerRunSpoils(): SpoilsSummary {
+  return {
+    items: [{ uid: 'owner-find', rarity: 'magic', name: 'Mauling Watch Halberd of the Breaker', upgrade: false }],
+    currency: { ash: 8 }, xp: 78, levelsGained: 0, bestFindUid: 'owner-find',
+  };
+}
+
 /**
  * Preview stand-in for the render/icons providers: loads the generated tier-I PNG of each base (content/items/
  * iconManifest.ts) and reports it ready; null (silhouette) until loaded or when a base has no PNG.

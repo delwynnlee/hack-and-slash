@@ -1804,10 +1804,13 @@ export function dungeonLayout(map: MapData): DungeonLayout | undefined;    // We
 - `touch-action: manipulation`, `-webkit-touch-callout: none`, `user-select: none` on menus.
 - **One-handed:** every interactive element of a menu sits in the **thumb column**, the 380 pt next to the
   thumb-side inset (right-handed: 874 → x 432–812, 852 → x 413–793; mirrored when `leftHanded`: 874 → x 62–442,
-  852 → x 59–439). The far side holds only read-only content (tooltip, compare, doll strip, wallet); a tap there
-  does nothing and is not counted as a dead tap.
+  852 → x 59–439). The far side holds read-only content (tooltip, compare, wallet), where a tap does nothing and is
+  not counted as a dead tap, plus one exception [r2.5, owner report]: the inventory's 10 doll squares are real
+  buttons at the far side's outer edge (≥ 240 pt from the thumb column). They are a two-handed convenience; the
+  **Worn** chip stays the one-handed path to worn items.
 - Layout logic lives in pure `ui/items/layout.ts`, tested DOM-free (`ui-inventory-layout`, `ui-stash-layout`,
-  `ui-chapel`, `ui-forge`: every interactive rect inside the thumb column, ≥ 44 × 44 pt, no overlaps, nothing below
+  `ui-chapel`, `ui-forge`: every thumb-column control inside the thumb column (the doll squares are checked by
+  `ui-inventory-worn-doll`), ≥ 44 × 44 pt, no overlaps, nothing below
   the usable bottom, at both reference sizes × both hands); DOM is exercised by smoke and `ui-preview.html`.
 
 ### 7.2 Title, Chapel and flows
@@ -1852,7 +1855,7 @@ left-handed mirrors everything):
 ```
 far side, read-only (x 62–424)                         | thumb column (x 432–812), every control
  wallet: Ash · Embers · Tears · "Not saved" seal  y 4–48 | row 1 (44 pt, y 4–48): chips All · Weapons · Armour · Jewellery · Worn (5 × 50)
- doll strip 2 × 5 at pitch 44 (88 × 220), inert   y 52–272|                        · Sort (56) · ✕ (44)                    = 370 pt
+ doll strip 2 × 5 buttons at pitch 44 (88 × 220)   y 52–272|                        · Sort (56) · ✕ (44)                    = 370 pt
  detail 240 pt: tooltip (scrolls) · compare block  y 52–377| bag grid 8 × 5 at pitch 44 (352 × 220)            y 54–274
    (doll strip at the outer edge, detail beside it:        | action bar (52 pt, y 280–332): [Primary 120] [Salvage 60] [Junk 60]
     88 + 10 + 240 = 338 ≤ 362 / 346 pt)                     |                               [★ 60] [Junk all (n) 60]  = 376 pt
@@ -1865,9 +1868,14 @@ far side, read-only (x 62–424)                         | thumb column (x 432�
 - **Two taps:** tap a bag cell → selected, tooltip and compare shown on the far side (tap 1) → **Equip** (tap 2); the
   replaced item takes the vacated cell. Bag control → inventory opens with the newest unseen Magic+ preselected, so a
   fresh upgrade is also bag + Equip.
-- The doll strip is a read-only picture of what is worn. **Worn** (chip) swaps the grid's contents to the 10 worn
-  items (and, when `HeroDoc.recovered` is non-empty, the recovered items in the rows below); selecting a worn item
-  filters nothing and offers Unequip; selecting a bag item highlights its slot on the doll strip.
+- **Worn** (chip) swaps the grid's contents to the 10 worn items (and, when `HeroDoc.recovered` is non-empty, the
+  recovered items in the rows below); selecting a worn item filters nothing and offers Unequip; selecting a bag item
+  highlights its slot on the doll strip.
+- [r2.5, owner report "Cannot tap on equipped item to view details"] The doll squares are buttons labelled
+  "<slot>: <item name>". A worn square selects that item exactly as **Worn** does (tooltip, "Worn in <slot>",
+  Unequip; the weapon's Unequip is disabled with the neutral note "The weapon slot is never empty"); the chip stays.
+  An empty square switches the filter to Weapons, Armour or Jewels, highlights the slot and shows "<Slot> slot is
+  empty · n bag items fit it"; a selected bag item that fits stays selected.
 - Two-handers compare against weapon + off-hand together and show "Unequips: <off-hand>".
 - Items above the hero's level: red bar, Equip disabled with "Requires Lv N".
 - **Grid markers:** ▲ green = clear upgrade (Strike or Toughness ≥ +3 % and neither below −3 %); ▲▼ amber = mixed
@@ -1887,8 +1895,8 @@ far side, read-only (x 62–424)                         | thumb column (x 432�
 - **Recovered items** (only when `HeroDoc.recovered` is non-empty): items saved from a version mismatch (§8.5),
   shown under **Worn**; "Take" moves one to the bag. The **Worn** chip then shows a count badge.
 - `ui-inventory-layout` asserts the x ranges above (both sizes, both hands), that the Primary, Salvage, Junk, ★ and
-  Junk all buttons and every grid cell are ≥ 44 × 44 pt inside the thumb column, and that the far side has no
-  interactive element.
+  Junk all buttons and every grid cell are ≥ 44 × 44 pt inside the thumb column, and that the far side's only
+  controls are the doll squares (r2.5).
 
 ### 7.5 Tooltip (C4; pure model `sim/items/describe.ts` [A], strings `ui/items/tooltip.ts` [E]; snapshot tests)
 
@@ -2015,6 +2023,13 @@ the screen ships in Inc 4.
 - Rows: time, rooms/encounters cleared, kills, damage dealt/taken, items by rarity (icons), best find, XP and levels gained.
   [r2.4] "Encounters cleared" counts every clear, also when the hero dies between encounters or at the reliquary
   (`RunSummary.encountersCleared`); the defeat sub-line names encounter min(6, cleared + 1), as the sim's defeat banner does.
+- **Fit** [r2.5, owner report "End game screen spillover": the stat labels wrapped and the last row was cut by the
+  card on the iPhone]: every label is one line; values wrap only between their parts (items by rarity, currency,
+  XP); the best find shows its rarity shape and colour and wraps to at most two lines, clamped with an ellipsis only
+  beyond that. The owner's run and the longest title the content can roll show in full, and the whole card fits the
+  usable area (insets included) at both §7.1 reference sizes with Liberation Serif, DejaVu Serif and an Iowan
+  stand-in; the list may scroll inside the card only as a safety net. Checked by `ui-results-fit`,
+  `__hcUi.resultsCheck()` in `ui-preview.html` and the spoils smoke's results-fit checks.
 - **Prompt (optional, skippable, ≤ 3 taps):** (1) **Best find** — tap one of the 3 best items, or skip; (2)
   **Excitement** — 5 pips 1–5; (3) **Again** / **Rest** — the actual navigation buttons, so "one more run" is
   recorded as behaviour. Stored in the report (§9) as `PromptAnswer`.
@@ -2239,7 +2254,8 @@ Navigation: 3:40 entered treasure branch after seeing the exit · 4:51 stairs: D
 ```
 - **Taps bag→equip:** UI pointer-downs from the bag press (or the first selection) to Equip, **both included** (bag +
   Equip = 2; r2.3: the Inc 1 build left the bag press out, so a 3-tap flow passed "≤ 2"). **Dead taps:** inventory
-  pointer-downs that hit no control (read-only far-side areas excluded).
+  pointer-downs that hit no control (read-only far-side areas excluded). A doll tap is a tap `doll:<slot>`, never
+  dead; inside a bag→equip count it counts as one tap, never starts a count and is not "viewed" [r2.5].
 - **C7 decision** (the only thing that counts for C7; r2 definition): an **item or Forge choice with a real
   alternative**: (a) equipping, keeping or salvaging an item after viewing a compare with **mixed deltas** (one axis
   ≥ +1 %, the other ≤ −1 %); (b) **two competing upgrades** for one slot found on the same floor (both beat the
@@ -2480,3 +2496,4 @@ numeric ones against code.
 | r2.2 | 2026-11-28 | Inc 1 integration write-backs: opening-urn ▲ rebuild (§1.3); `LoadoutSummary.slotsCommon` and the optional ProfileService members incl. `firsts` (§2.9); `courtyard` on (§2.6); weaponless HeroSpec fallback (§3.5); open Grave Ash rate question (§4.12); template legend bones `u` / candles `v` (§6.3); courtyard spawn distance, defeat signal and measured bot clear rates (§6.11); inventory chip "Jewels", 10 pt ring sub-labels, definitions "i" deferred (§7.4); hero worst case 60 K, total ≈ 1.87 M (§8.1, §8.6); `HeroDoc.unbanked`, `AccountDoc.banked`, account-first new hero (§8.2, §8.4); Inc 1 probe extrapolation on a synthetic 13-room layout (§9) |
 | r2.3 | 2026-11-29 | Inc 1 fix pass (QA + critic): item uid salted with the ledger seed (§2.7, §3.x step 11); gather hold 1 s for fresh drops, filter-hidden items leave the gather queue, bag-full refusals counted once per item (§4.10); the courtyard breath (+1 flask, +25 % life per clear) with 24-seed bot rates, "Open the reliquary" sub line (§6.11); tooltip order, potency note, no reach in Inc 1, grey small deltas, "vs starter gear" (§7.5); `item.preserved` for newer-build values, unknown-base weapon = no weapon, two-instance write refusal (§8.3); taps bag→equip include the bag press (§9) |
 | r2.4 | 2026-11-29 | Inc 1 fix round 2 (second adversarial QA, 10 confirmed minor findings): a held fresh drop stays `ground` (labelled, tappable) through `GATHER_HOLD_SEC`, filter-hidden items leave the gather queue, the ground cap skips queued Commons, run-end currency piles emit pickup FX (§4.8, §4.10); the breath heal goes through `heal()` (§6.11); dungeon target frame reserve and room label spacing (§7.3); affixes right after the rarity line, one-row compare line (§7.5); label fade uses the control's touch hit radius (§7.6); encounters cleared on death between encounters (§7.11); the missing-hero-doc two-instance case (§8.3); malformed debug escapes (§8.7) |
+| r2.5 | 2026-11-29 | Owner iPhone report 1 (build 2066288): results card fit rules, labels one line, best find up to two lines (§7.11); doll squares are buttons that select worn items, empty squares filter to their chip (§7.1, §7.4); doll taps in the metrics (§9) |
