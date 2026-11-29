@@ -180,7 +180,9 @@ export async function spoilsPass(browser, baseUrl, errors, h) {
   });
   await device.releaseAll();
   st = await page.evaluate(lootState);
-  check('spoils: ?forceDrop=rare: the first kill dropped a Rare', !!rare && st.debugForced === 1, { rare: rare && rare.gid, debugForced: st.debugForced, ground: st.ground.length });
+  // mode / phase / time / hero tell a failure under a loaded runner (6 fps) apart from a loot fault.
+  check('spoils: ?forceDrop=rare: the first kill dropped a Rare', !!rare && st.debugForced === 1,
+    { rare: rare && rare.gid, debugForced: st.debugForced, ground: st.ground.length, mode: st.mode, phase: st.phase, time: Math.round(st.time * 10) / 10, heroAlive: st.hero ? st.hero.alive : null });
   if (rare) {
     await sleep(300);
     st = await page.evaluate(lootState);
