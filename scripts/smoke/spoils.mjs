@@ -331,12 +331,18 @@ export async function spoilsPass(browser, baseUrl, errors, h) {
   /** Hold the sim and bring item `gid` to the wanted side of the screen (placeAt); release with `release()`. */
   const placeItem = async (gid, side) => page.evaluate(placeAt, { gid, side, zoneX });
   const release = async () => { await page.evaluate(releaseHold); await sleep(700); };
+  // Scaffolding: this pass tests the loot flow, not survival (the lab passes test combat). The touch bot at a few
+  // frames per second sometimes died in encounter 1, which ended the pass early; below half life it is topped up.
+  const keepAlive = async () => page.evaluate(() => {
+    const p = window.__hc.world && window.__hc.world.player();
+    if (p && p.alive && p.health && p.health.hp < p.health.max * 0.5) p.health.hp = p.health.max;
+  });
 
   // ── Fight until the forced Rare drops (the first kill), then film its beam and label.
   let rare = null;
   await fight(page, device, {
     seconds: 45, tickMs: 60, until: () => !!rare,
-    onTick: async () => { if (!rare) rare = (await page.evaluate(lootState)).ground.find((g) => g.rarity === 'rare' && g.landed && !g.hidden) ?? null; },
+    onTick: async () => { await keepAlive(); if (!rare) rare = (await page.evaluate(lootState)).ground.find((g) => g.rarity === 'rare' && g.landed && !g.hidden) ?? null; },
   });
   await device.releaseAll();
   st = await page.evaluate(lootState);
@@ -407,9 +413,12 @@ export async function spoilsPass(browser, baseUrl, errors, h) {
   await fight(page, device, {
     seconds: 60, tickMs: 50, until: () => !!magic,
     onTick: async () => {
+      await keepAlive();
       if (magic) return;
       const s = await page.evaluate(lootState);
-      if (s.cleared >= 1) magic = s.ground.find((g) => g.rarity === 'magic') ?? null;
+      // The urn's own item (source 'urn'): a Magic dropped by an encounter-1 kill can lie on the ground too (walk-over
+      // and gather are off here), and kill drops carry no first-runs ▲ rule.
+      if (s.cleared >= 1) magic = s.ground.find((g) => g.rarity === 'magic' && g.source === 'urn') ?? null;
       if (!magic) return;
       magic.at = s.time;
       // Hold the sim at once: the between-encounter window (4 s of play) is spent only on the taps themselves.
@@ -442,9 +451,12 @@ export async function spoilsPass(browser, baseUrl, errors, h) {
   const tryTapThrough = async () => {
     let s = await page.evaluate(lootState);
     if (s.sealed || s.mode !== 'playing') return;
-    // Any item the camera can bring into the zone (the arena's camera bounds can keep an edge item out of it); the
-    // urn Magic last, so it stays for the label tap when another item can take the tap-through.
-    const cands = visible(s).sort((a, b) => (magic && a.gid === magic.gid ? 1 : 0) - (magic && b.gid === magic.gid ? 1 : 0));
+    // Any item the camera can bring into the zone (the arena's camera bounds can keep an edge item out of it). Until
+    // the label tap is done the urn Magic goes last, so it stays for the label tap; once the label tap has taken
+    // another item (the slow path: no zone item in encounter 1), the urn Magic goes first, so it reaches the bag
+    // for the ▲ check below (a CI runner at 3 fps once took a Common here and left the Magic on the ground).
+    const isMagic = (g) => (magic && g.gid === magic.gid ? 1 : 0);
+    const cands = visible(s).sort((a, b) => (labelOk ? isMagic(b) - isMagic(a) : isMagic(a) - isMagic(b)));
     let pick = null, it = null;
     for (const c of cands) {
       it = await placeItem(c.gid, 'zone');
@@ -502,7 +514,7 @@ export async function spoilsPass(browser, baseUrl, errors, h) {
     await waitSealed();
     await zoneTap();
     let cleared = 0;
-    await fight(page, device, { seconds: 70, tickMs: 50, until: () => cleared >= 2, onTick: async () => { cleared = (await page.evaluate(lootState)).cleared; } });
+    await fight(page, device, { seconds: 70, tickMs: 50, until: () => cleared >= 2, onTick: async () => { await keepAlive(); cleared = (await page.evaluate(lootState)).cleared; } });
     await device.releaseAll();
     if ((await page.evaluate(lootState)).mode === 'playing') {
       await page.evaluate(() => { window.__hc.world.hitstop = 600; });
@@ -514,6 +526,14 @@ export async function spoilsPass(browser, baseUrl, errors, h) {
   check('spoils: a label tap (or the item circle) outside the joystick zone picked an item up', labelOk, labelInfo);
   if (!zoneChecked) check('spoils: during an encounter a tap on loot inside the joystick zone does nothing', false, 'the fight never left a visible item in the zone');
   await shot(page, 'spoils-03-picked-up');
+  // Safety net, not a check: if neither tap took the urn Magic (both windows went to other items), pick it up with a
+  // label tap now, as a player would, so the ▲ check below tests the item and not the scaffolding's tap order.
+  if (magic && (await page.evaluate(lootState)).ground.some((g) => g.gid === magic.gid && g.state === 'ground')) {
+    const saved = { labelOk, labelInfo };
+    await page.evaluate(() => { window.__hc.world.hitstop = 600; });
+    await tryLabelTap();
+    ({ labelOk, labelInfo } = saved);
+  }
   const magicUid = magic ? magic.uid : null;
   const mark = await page.evaluate((uid) => {
     const v = window.__hc.game.profileService.view();
@@ -523,6 +543,10 @@ export async function spoilsPass(browser, baseUrl, errors, h) {
       inBag: !!item, compare: item ? v.markers(uid)?.compare ?? null : null, base: item && item.baseId, slot: c && c.slot,
       strike: c && Math.round(c.strikeDelta * 1000) / 10, toughness: c && Math.round(c.toughnessDelta * 1000) / 10, verdict: c && c.verdict,
       affixes: item && item.affixes ? item.affixes.map((a) => a.familyId ?? a.family ?? a.id) : null,
+      // Diagnostics for a miss: the first-runs flag and urn rebuild counters of this run, the hero's run count.
+      firstRuns: window.__hc.game.courtyard ? window.__hc.game.courtyard.info.firstRuns : null,
+      run: window.__hc.game.courtyard ? window.__hc.game.courtyard.info.run : null,
+      urn: (() => { const d = window.__hc.game.lootDiag(); const r = d && d.stats && d.stats.roll; return r ? { rebuilt: r.urnRebuilt, fallbacks: r.urnFallbacks, forced: r.debugForced } : null; })(),
     };
   }, magicUid);
   check('spoils: the opening urn Magic is in the bag and compares as an upgrade (▲) for the first runs', mark.inBag && mark.compare === 'upgrade', mark);

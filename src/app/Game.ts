@@ -323,13 +323,13 @@ export class Game {
    * M2 diagnostics for the smoke spoils pass: the ground items of the current world with their screen point and
    * drawn label rect (canvas points = client points: the canvas fills the viewport), and the loot counters.
    */
-  lootDiag(): { ground: { gid: number; uid: string; rarity: string; hidden: boolean; landed: boolean; state: string; roomId: number; x: number; y: number; screen: { x: number; y: number } | null; label: { x: number; y: number; w: number; h: number; faded: boolean } | null }[]; stats: ReturnType<typeof lootStats> } | null {
+  lootDiag(): { ground: { gid: number; uid: string; rarity: string; source: string; hidden: boolean; landed: boolean; state: string; roomId: number; x: number; y: number; screen: { x: number; y: number } | null; label: { x: number; y: number; w: number; h: number; faded: boolean } | null }[]; stats: ReturnType<typeof lootStats> } | null {
     const w = this.world;
     const v = w ? lootView(w) : null;
     if (!w || !v) return null;
     return {
       ground: v.ground.map((g) => ({
-        gid: g.gid, uid: g.item.uid, rarity: g.item.rarity, hidden: g.hidden, landed: w.time >= g.landAt, state: g.state, roomId: g.roomId,
+        gid: g.gid, uid: g.item.uid, rarity: g.item.rarity, source: g.item.acquired.source, hidden: g.hidden, landed: w.time >= g.landAt, state: g.state, roomId: g.roomId,
         x: g.pos.x, y: g.pos.y, screen: this.renderer.lootScreenPoint(g.gid), label: this.renderer.lootLabelRect(g.gid),
       })),
       stats: lootStats(w),

@@ -20,6 +20,18 @@ phone's size and safe-area insets with three serif fonts. Not yet re-checked on 
   offers Unequip, exactly like the Worn tab; a tap on an empty slot filters the bag to items that fit it. The worn
   weapon's "never empty" note is no longer shown in warning red.
 
+### Test tooling
+- The spoils smoke pass identified "the urn's Magic" as any Magic on the ground after encounter 1; with walk-over
+  and gather off, a Magic dropped by a kill could be tested instead (kill drops carry no first-runs ▲ rule), which
+  failed 2 of 6 local runs. It now selects the item whose source is the urn (`lootDiag` reports each ground item's
+  source). A probe through the real courtyard session (80 heroes, with and without `?forceDrop`) and 4 000 random
+  ledger seeds found no urn item that misses ▲.
+- The pass keeps the touch bot's hero above half life (scaffolding: it tests loot, not survival); a slow runner's
+  bot died in encounter 1 in 3 of 10 runs and ended the pass early. Diagnostics added to two checks.
+- On a slow runner the tap-through check could take a Common and leave the urn's Magic on the ground (CI build
+  2066288, 82/83); the tap-through now prefers the urn's Magic once the label tap is done, and the Magic is picked
+  up before the ▲ check if neither tap took it.
+
 ## [Unreleased — m2-inc1 fix round 2] — 2026-11-29 — M2 Increment 1: second adversarial QA
 
 A second, independent QA round (4 reviewers, each finding reproduced or refuted by a separate skeptic) found no
