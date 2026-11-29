@@ -81,6 +81,31 @@ The four sessions below are the first on a physical iPhone. Each is the owner's 
 condensed: measured fields kept, the empty tester template dropped. The owner sent no feel scores
 yet; "Notes" are the lead's reading of the measured fields, not the tester's words unless quoted.
 
+### 2026-11-29 15:29 — owner — Courtyard Spoils · defeat (encounter 4/6) — build 2066288 · 2026-11-29 02:17 UTC (report v3)
+First M2 session on the phone. iPhone, iOS 18.7 (UA), Home Screen app, viewport 874×402, DPR 3, 4 cores, effects **medium**; save slot a #7.
+**Run** game time 1:29 · wall 2:36 · hero Lv 1 (95/200 xp) · 17 kills · 1256 damage dealt · 259 taken · highest hit 54 · **0 flasks used** · 13 dodges · ripostes 1 (1 landed)
+
+| window | frames | fps | p50 ms | p95 ms | p99 ms | max ms | >25 ms | >50 ms | sim p95 ms | cpu p95 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| whole run | 5392 | 59.5 | 17.1 | 21.1 | 30.1 | 391.0 | 166 | 4 | 1.01 | 3.01 |
+| 0:00–1:00 | 3561 | 59.3 | 17.1 | 20.1 | 31.1 | 391.0 | 108 | 4 | 1.01 | 3.01 |
+| 1:00–2:00 | 1831 | 59.9 | 17.1 | 21.1 | 30.1 | 43.0 | 58 | 0 | 1.01 | 3.01 |
+
+draw calls p95 17 · cpu max 29 ms · display callbacks 59.5/s · hitches 391 ms and 121 ms at 0:00 (cpu 1 ms, first frames) · governor: 0:02 ×1.00 → ×0.85 · 0:15 → ×0.70 · 0:23 → ×0.85 (undo) · 0:29 → ×1.00 · 1:12 → ×0.85 · 1:17 → ×1.00 (undo); final ×1.00.
+
+| # | encounter | result | clear s | kills | damage taken | flasks | drops C/M/R/L |
+|---:|---|---|---:|---:|---:|---:|---|
+| 1 | Pyre Cell | cleared | 16.9 | 4 | 31 | 0 | 0/1/0/0 (the urn) |
+| 2 | Hound Run | cleared | 25.8 | 4 | 57 | 0 | 0/0/0/0 |
+| 3 | Hound Run | cleared | 20.3 | 5 | 30 | 0 | 0/0/0/0 |
+| 4 | Husk Choir | died | – | 4 | 141 | 0 | 0/0/0/0 |
+
+Loot: 17 kill rolls → 0 items, 5 Ash; urn → 1 Magic + 3 Ash. Pickups: gather 1, drop→pickup 1.4 s. Inventory: opened 2 (bag 1, pause 1), first open 30 ms, open 1:01 in total, 10 items viewed, 2 equips, **taps bag→equip p50 5.5 / max 9**, dead taps 0. Saves: 8 autosaves, max write 2.0 ms, failures 0, storage 54.8 K chars. Render: chamber bake 77 ms, resident RT 27.0 MB. Audio boot bake 344 ms. Prompt not answered.
+Hits taken: Ironclad Grave Knight cleave 1 (104, telegraphed) · Gorehound charge 3 (58) · husk claw 3 (37) · Grave Knight bash 1 (25) · Gorehound bite 3 (17) · ember bolt 1 (14) · burn 4 (4); every hit telegraphed.
+Death: encounter 4 at 1:29 — elite Ironclad Grave Knight bash, 24.6 damage at 9.8/120 life, **3 flasks unused**, dodge charges 2/2.
+**Tester:** "End game screen spillover. Cannot tap on equipped item to view details." (screenshot: the results card's labels wrap to two lines and the Experience row is cut by the card's bottom edge.)
+**Notes (lead):** two UI bugs, both fixed in the next build (issues PT-M2-1 results card overflow, P2; PT-M2-2 worn items not tappable, P2). Headless checks missed PT-M2-1 because they run with no safe-area insets and Liberation Serif; the fix adds a fit check with the iPhone's insets and a wider worst-case font. Frame pacing is good: 59.5 fps, p95 21 ms (was 29 ms in the M1 session before the pacer fix). The elite cleave (104 of 120 life) dominated the death; the 3 unused flasks suggest the flask is easy to forget under pressure. Loot was thin: 17 kills gave no items (8 % kill chance), so the run's only item was the urn's. The bag→equip taps (5.5) are far over the ≤ 2 target; with 10 items viewed in a minute of browsing this looks like exploration, partly the worn items that could not be tapped.
+
 ### 2026-11-28 16:22 — owner — The Hollow · in progress (wave 5/10, paused) — build ee2352e · 2026-11-28 08:20 UTC (report v2)
 **Run** game time 1:20 · 22 kills · 1210 damage dealt · 82 taken · highest hit 41 · 0 flasks · 12 dodges · ripostes 1 (0 landed, 1 expired) · near misses 1 early / 0 late
 **Device / settings** as below (Home Screen app, viewport 874×402), effects **medium**
