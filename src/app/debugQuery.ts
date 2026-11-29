@@ -27,7 +27,10 @@ const DEBUG_KEYS = ['forceDrop', 'courtyardSeed', 'heroLevel', 'dungeonSeed', 'd
 
 function param(search: string, key: string): string | null {
   const m = new RegExp(`[?&]${key}=([^&#]*)`).exec(search);
-  return m ? decodeURIComponent(m[1]) : null;
+  if (!m) return null;
+  // A malformed escape (`?forceDrop=%`, a truncated link) must not throw in the Game constructor (QA LIFE-3). The
+  // raw value keeps the key present, so the run stays on the in-memory debug hero; the validators reject it.
+  try { return decodeURIComponent(m[1]); } catch { return m[1]; }
 }
 
 /** Parse the M2 debug parameters of a location search string ("?a=1&b=2"). */

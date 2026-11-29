@@ -6,13 +6,18 @@
  *    newer pickups and currency;
  *  - one HeroDoc encode per hero write (SPEC §8.8): the record size comes from the store, not a second encode;
  *  - played seconds accumulate without a HeroDoc copy per frame and still reach the stored hero, also across a
- *    rolled-back operation.
+ *    rolled-back operation;
+ *  - fix 2 (QA saves-1): when the account names a hero whose document is missing or unusable, load() keeps the
+ *    hero store it loaded (its known seq), so a second instance's first hero write is refused instead of
+ *    replacing the first instance's saved hero.
  */
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/rng';
 import { createProfileService } from '../src/app/profile/ProfileService';
+import { createAccountStore } from '../src/persist/account';
 import { createHeroStore } from '../src/persist/hero';
 import { docChars } from '../src/persist/quota';
+import { encodeSlot } from '../src/persist/saveCodec';
 import { MemoryStorage } from '../src/persist/storage';
 import { rollItem } from '../src/sim/items/roll';
 import { cloneLedger } from '../src/sim/loot/ledger';
@@ -97,6 +102,74 @@ describe('two app instances on one storage', () => {
     s.plan = {};
     expect(p.savePoint('menu')).toBe(true);
     expect(p.saveHealth).toBe('ok');
+  });
+});
+
+/** The account names hero X but X has no document (registration landed, the hero write was refused). */
+function orphanAccount(s: FaultyStorage): string {
+  const p0 = createProfileService({ storage: s, seed: () => 11, now: () => 1 });
+  p0.load();
+  const id = p0.view().heroId;
+  s.plan = { failKeys: /hc\.hero\./ };
+  expect(p0.savePoint('menu')).toBe(false);
+  s.plan = {};
+  expect(createAccountStore({ storage: s }).load()!.activeHero).toBe(id);
+  expect(createHeroStore(id, { storage: s }).load()).toBe(null);
+  return id;
+}
+
+describe('two instances on an account whose hero document is missing (fix 2, QA saves-1)', () => {
+  const race = (s: FaultyStorage, id: string) => {
+    const a = createProfileService({ storage: s, seed: () => 21, now: () => 2 });
+    const b = createProfileService({ storage: s, seed: () => 22, now: () => 3 });
+    expect(a.load().heroId).toBe(id);
+    expect(b.load().heroId).toBe(id);
+    a.lootSink().addCurrency('ash', 40);
+    expect(a.lootSink().tryTakeItem(drop('aRare00000001'))).toBe(true);
+    expect(a.savePoint('menu')).toBe(true);
+    expect(a.saveHealth).toBe('ok');
+    b.lootSink().addCurrency('ash', 1);
+    // B's first write is the hero write (the account already names X): it must be refused, not adopt A's seq.
+    expect(b.savePoint('menu')).toBe(false);
+    expect(b.saveHealth).toBe('readOnly');
+    expect(createHeroStore(id, { storage: s }).load()!.ledger.seed).toBe(21);   // A's hero, not B's fresh one
+    const r = createProfileService({ storage: s, seed: () => 99, now: () => 9 });
+    expect(r.load().heroId).toBe(id);
+    const v = r.view();
+    expect(v.bag.filter(Boolean).map((i) => i!.uid)).toContain('aRare00000001');
+    expect(v.wallet.ash).toBe(40);
+  };
+
+  it("missing document: B is refused (read only) and A's saved Rare and Ash survive", () => {
+    const s = new FaultyStorage();
+    race(s, orphanAccount(s));
+  });
+
+  it("unusable document (valid envelope, invalid hero): the same, A's data survives", () => {
+    const s = new FaultyStorage();
+    const id = orphanAccount(s);
+    s.setItem(`hc.hero.${id}.a`, encodeSlot(5, 1, JSON.stringify({ junk: true })));
+    expect(createHeroStore(id, { storage: s }).load()).toBe(null);
+    race(s, id);
+  });
+
+  it('one instance alone after the orphan state never trips the guard and reloads its data', () => {
+    const s = new FaultyStorage();
+    const id = orphanAccount(s);
+    const a = createProfileService({ storage: s, seed: () => 21, now: () => 2 });
+    a.load();
+    for (let i = 0; i < 20; i++) {
+      a.lootSink().addCurrency('ash', 1);
+      if (i % 4 === 0) a.onVisible();
+      if (i === 10) a.lootSink().tryTakeItem(drop('aRare00000002'));
+      expect(a.savePoint('menu')).toBe(true);
+      expect(a.saveHealth).toBe('ok');
+    }
+    const r = createProfileService({ storage: s, seed: () => 99, now: () => 9 });
+    expect(r.load().heroId).toBe(id);
+    const v = r.view();
+    expect(v.wallet.ash).toBe(20);
+    expect(v.bag.filter(Boolean).map((i) => i!.uid)).toContain('aRare00000002');
   });
 });
 

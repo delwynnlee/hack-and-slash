@@ -31,6 +31,11 @@ export interface PreviewProfileOptions {
   saveHealth?: SaveHealth;
   recovered?: number;
   seed?: number;
+  /**
+   * Every bag item of this rarity at Courtyard item levels 4–6, every base in turn, no starter weapon (the ui-preview
+   * fit check, fix round 2 UI-2: `fill=rare` puts 4-affix two-hander Rares next to the worn Magic weapon).
+   */
+  fill?: Rarity;
 }
 
 export interface PreviewProfile {
@@ -62,15 +67,15 @@ export function previewProfile(o: PreviewProfileOptions): PreviewProfile {
   };
   let bag: (ItemInstance | null)[] = new Array<ItemInstance | null>(BAG_SIZE).fill(null);
   for (let k = 0; k < Math.min(BAG_SIZE, o.bag); k++) {
-    const b = bases[(k * 7 + 3) % bases.length];
-    const ilvl = 1 + ((k * 5) % 10);
-    const it = roll(seed, k, RARITIES[k % RARITIES.length], ilvl, b.id, t0 + k * 1000);
+    const b = o.fill ? bases[k % bases.length] : bases[(k * 7 + 3) % bases.length];
+    const ilvl = o.fill ? 4 + (k % 3) : 1 + ((k * 5) % 10);
+    const it = roll(seed, k, o.fill ?? RARITIES[k % RARITIES.length], ilvl, b.id, t0 + k * 1000);
     bag[k] = {
       ...it, acquired: { ...it.acquired, at: t0 + k * 1000 },
       flags: { favourite: k === 4, junk: k === 2 || k === 8, seen: k < Math.max(0, o.bag - 5) },
     };
   }
-  if (o.bag > 0) bag[o.bag > 1 ? 1 : 0] = { ...starterWeapon(hashString64(`preview:start:${seed}`)), flags: { favourite: false, junk: false, seen: true } };
+  if (o.bag > 0 && !o.fill) bag[o.bag > 1 ? 1 : 0] = { ...starterWeapon(hashString64(`preview:start:${seed}`)), flags: { favourite: false, junk: false, seen: true } };
   let recovered: ItemInstance[] = [];
   for (let k = 0; k < (o.recovered ?? 0); k++) recovered.push(roll(seed, 500 + k, 'magic', 5, bases[k % bases.length].id, t0));
   const wallet = { ash: 47, embers: 2, tears: 0 };

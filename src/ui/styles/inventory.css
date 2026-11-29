@@ -203,6 +203,8 @@
 .hc-tip__rarity { margin-top: 2px !important; font: 600 11px/1.2 var(--hc-serif); letter-spacing: 0.14em; text-transform: uppercase; color: var(--r); }
 .hc-tip__kind { margin-top: 5px !important; font: 400 11px/1.35 var(--hc-serif); color: var(--hc-bone-dim); }
 .hc-tip__kind.is-unmet { color: #ff9b8a; }
+/* After the affix block (fix round 2, UI-2: affixes first) the kind line opens the item's base facts. */
+.hc-tip__affixes + .hc-tip__kind { margin-top: 6px !important; padding-top: 5px; border-top: 1px solid rgba(184, 145, 58, 0.22); }
 .hc-tip__base { margin-top: 4px !important; font: 400 13px/1.35 var(--hc-serif); color: var(--hc-bone); }
 .hc-tip__hint { margin-top: 8px !important; font: 400 12px/1.4 var(--hc-serif); color: var(--hc-bone-dim); }
 
@@ -234,6 +236,9 @@
 
 .hc-cmp:empty { display: none; }
 .hc-cmp p { margin: 0; }
+/* One row: "vs equipped <long Magic name> (Magic, item level 4)" wrapped to 3 rows and pushed a Rare's 4th affix
+   below the fold (fix round 2, UI-2). The full text stays in the DOM (screen readers) and in the title attribute. */
+.hc-cmp__against { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hc-cmp__deltas { margin-top: 2px !important; font: 600 13px/1.35 var(--hc-serif); color: var(--hc-bone); }
 .hc-cmp__deltas b { font-weight: 700; }
 .hc-cmp b.is-up { color: var(--hc-up); }

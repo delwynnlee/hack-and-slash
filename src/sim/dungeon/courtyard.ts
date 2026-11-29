@@ -29,6 +29,7 @@ import {
   COURTYARD_URN_POS,
 } from '../../content/dungeons/courtyard';
 import { arenaLayout } from '../arena/map';
+import { heal } from '../combat';
 import { rollEliteModifier } from '../enemies/elites';
 import { dropFrom } from '../loot/runtime';
 import type { ArrivalCursor } from '../spawn';
@@ -257,14 +258,19 @@ function onClear(w: WorldLike, rt: CourtyardRuntime): void {
   }
 }
 
-/** Between encounters: refill flask charges and heal a little (COURTYARD_PACING.clearFlaskRefill / clearHealFrac). */
+/**
+ * Between encounters: refill flask charges and heal a little (COURTYARD_PACING.clearFlaskRefill / clearHealFrac).
+ * The heal goes through combat `heal()`, so it is seen (FX 'heal': motes, flash, light) and fires 'healed'; a refill
+ * that fills the flask drops its progress, as addPotionFill does (fix 2, QA LOOT-V2-3).
+ */
 function breath(w: WorldLike): void {
   const hero = w.player();
   const st = hero?.player;
   if (!hero || !st || !hero.alive) return;
   st.potionCharges = Math.min(st.potionMax, st.potionCharges + COURTYARD_PACING.clearFlaskRefill);
+  if (st.potionCharges >= st.potionMax) st.potionFill = 0;
   const h = hero.health;
-  if (h && COURTYARD_PACING.clearHealFrac > 0) h.hp = Math.min(h.max, h.hp + h.max * COURTYARD_PACING.clearHealFrac);
+  if (h && COURTYARD_PACING.clearHealFrac > 0) heal(w, hero, h.max * COURTYARD_PACING.clearHealFrac);
 }
 
 function openChest(w: WorldLike, rt: CourtyardRuntime): void {

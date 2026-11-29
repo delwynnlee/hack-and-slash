@@ -401,12 +401,13 @@ export class InventoryScreen extends Screen {
       ]),
     );
     if (!m.veiled) {
+      // The affixes (the rolled values and tiers C4 is about) come right after the rarity line, before the kind and
+      // base lines, then the implicits and drawbacks: every Inc 1 Rare has 4 affixes, and with the kind and weapon
+      // lines first the 4th fell below the fold next to a worn item at 874 × 402 and 852 × 393 (fix round 2, UI-2).
+      if (m.affixes.length > 0) body.append(h('ul', { class: 'hc-tip__lines hc-tip__affixes' }, m.affixes.map((l) => lineEl(l))));
       const kind = h('p', { class: `hc-tip__kind${m.levelUnmet ? ' is-unmet' : ''}`, text: m.kind });
       body.append(kind);
       if (m.base) body.append(h('p', { class: 'hc-tip__base', text: m.base }));
-      // Affixes first (the rolled values and tiers C4 is about), then implicits and drawbacks: with both an
-      // implicit and a drawback the affixes no longer fall below the fold at 852 × 393 (Inc 1 fixer).
-      if (m.affixes.length > 0) body.append(h('ul', { class: 'hc-tip__lines hc-tip__affixes' }, m.affixes.map((l) => lineEl(l))));
       const fixed = [...m.implicits, ...m.drawbacks];
       if (fixed.length > 0) body.append(h('ul', { class: 'hc-tip__lines hc-tip__fixed' }, fixed.map((l) => lineEl(l))));
       if (m.power) {
@@ -436,7 +437,7 @@ export class InventoryScreen extends Screen {
     if (b.unequips) extra.push(h('p', { class: 'hc-cmp__note', text: b.unequips }));
     if (b.blocked) extra.push(h('p', { class: 'hc-cmp__blocked', text: b.blocked }));
     this.cmp.append(
-      h('p', { class: 'hc-cmp__against', text: b.against }),
+      h('p', { class: 'hc-cmp__against', text: b.against, title: b.against }),
       h('p', { class: 'hc-cmp__deltas' }, [
         'Strike ', h('b', { class: `is-${b.strike.tone}`, text: b.strike.text }),
         ' · Toughness ', h('b', { class: `is-${b.toughness.tone}`, text: b.toughness.text }),

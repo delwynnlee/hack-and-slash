@@ -421,6 +421,7 @@ describe('suppression, debugForce, cap, run end', () => {
     const rank: Record<string, number> = { mythic: 5, legendary: 4, set: 3, rare: 2, magic: 1, common: 0 };
     const expected = lootView(s.w)!.ground.filter((g) => !g.hidden && g.state !== 'taken')
       .sort((a, b) => rank[b.item.rarity] - rank[a.item.rarity] || b.gid - a.gid).slice(0, 2).map((g) => g.item.uid);
+    s.w.drainFx();
     const r = collectGround(s.w);
     expect(r.taken).toBe(2);
     expect(r.lost).toBeGreaterThanOrEqual(2); // two of the three restored Commons and the urn item
@@ -429,6 +430,11 @@ describe('suppression, debugForce, cap, run end', () => {
     expect(s.sink.uids()).toEqual(expected);
     expect(expected).not.toContain(items[0].uid); // the oldest Common is the one lost
     expect(lootStats(s.w)!.pickups.runEnd).toBe(2);
+    // Fix 2 (QA LIFE-2): every banked pile emits the magnet path's currency pickup FX (report v3 counts currency
+    // from it), so the run-end Ash reaches the report's "currency +N" as it reaches the wallet.
+    expect(ash).toBeGreaterThan(0);
+    const fxAsh = s.w.drainFx().filter((f) => f.type === 'currency' && f.phase === 'pickup').reduce((a, f) => a + (f as { amount: number }).amount, 0);
+    expect(fxAsh).toBe(r.currency);
   });
 });
 

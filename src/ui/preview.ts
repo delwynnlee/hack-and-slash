@@ -23,7 +23,12 @@
  *   icons=0  no icon provider (category silhouettes);  iconDelay=MS  icons arrive late (cold-cache check)
  *   lv=N     hero level (default 6);  nohero=1  title without a hero;  recovered=N  recovered items
  *   toasts=1 (cyhud) sample pickup toasts;  sealed=0 (cyhud) between encounters
- * `window.__hcUi` exposes the manager, the world and a log of callbacks for automated checks.
+ *   fill=rare  every bag item a Courtyard Rare (item level 4–6, every base; weapons compare against the worn Magic)
+ *   elitename=…  (cyhud) the targeted elite's name (default "Frenzied Grave Knight")
+ * `window.__hcUi` exposes the manager, the world and a log of callbacks for automated checks, and `fitCheck()`
+ * (inventory screen): selects every bag item in turn and reports where its last affix row ends against the tooltip's
+ * visible bottom less the 18 pt scroll fade (TEST_PLAN tooltip pre-check; fix round 2 UI-2), and `hudCheck()`
+ * (cyhud): the horizontal gap between the room label and the target name ink (fix round 2 UI-1).
  */
 import type { Settings } from '../app/contracts';
 import { InputManager } from '../input/InputManager';
@@ -31,7 +36,7 @@ import { applyRun, defaultRecords } from '../persist/records';
 import { loadSettings } from '../persist/settings';
 import { emptyMap, makeEntity, World } from '../sim/world';
 import { ENEMIES } from '../content/enemies';
-import type { DirectorState, EnemyBehaviour, EnemyDef, Entity, FxEvent, PlayerState, StatusInstance } from '../sim/types';
+import type { DirectorState, EnemyBehaviour, EnemyDef, Entity, FxEvent, PlayerState, Rarity, StatusInstance } from '../sim/types';
 import { UiManager, type RunSummary } from './UiManager';
 import { m2CallbackStubs } from './callbackStubs';
 import { previewProfile, PreviewIcons } from './previewData';
@@ -129,7 +134,7 @@ const player = world.spawn(makeEntity(world, {
 }));
 const elite = flag('elite');
 const foe = world.spawn(makeEntity(world, {
-  kind: 'enemy', team: 'enemy', name: elite ? 'Frenzied Grave Knight' : 'Grave Knight', pos: { x: 14, y: 12 },
+  kind: 'enemy', team: 'enemy', name: elite ? q.get('elitename') ?? 'Frenzied Grave Knight' : 'Grave Knight', pos: { x: 14, y: 12 },
   health: { hp: elite ? 180 : 74, max: elite ? 300 : 120, barrier: 0, lastDamagedAt: 0 },
   statuses: [status('bleed', 3, 2.1, 3), status('vulnerable', 1, 3.2, 4), status('slow', 1, 0.8, 2)],
   vis: { rig: 'grave_knight', anim: 'idle', animStart: 0, animDur: 1, hitFlash: 0, tint: null, scale: 1, elite, equipment: {} },
@@ -170,6 +175,7 @@ if (flag('install')) {
 // M2 preview profile and feature rows.
 const profile = previewProfile({
   level: num('lv', 6), bag: num('bag', 34), saveHealth: flag('failing') ? 'failing' : 'ok', recovered: num('recovered', 0),
+  fill: (q.get('fill') as Rarity | null) ?? undefined,
 });
 const noHero = flag('nohero');
 let courtyardOptIn = q.get('courtyard') !== '0';
@@ -357,4 +363,48 @@ if (!flag('bare')) {
   document.body.appendChild(bar);
 }
 
-(window as unknown as { __hcUi: unknown }).__hcUi = { ui, world, player, foe, dummy, log, fx, settings: () => settings, profile };
+// ───────── fit pre-checks (fix round 2; automated help for the manual checklist, not a substitute) ─────────
+
+/** Height of the tooltip's sticky scroll fade (inventory.css `.hc-tip::after`). */
+const TIP_FADE_PX = 18;
+
+interface FitRow { cell: number; title: string; rarity: string; affixes: number; againstRows: number; slackPx: number | null; ok: boolean }
+
+/** Select every bag item in turn; slackPx = room between the last affix row and the fade (negative = under it). */
+function fitCheck(): FitRow[] {
+  const root = document.querySelector('.hc-screen--inventory');
+  if (!root) return [];
+  const rows: FitRow[] = [];
+  const cells = [...root.querySelectorAll('.hc-cell')] as HTMLButtonElement[];
+  cells.forEach((cell, i) => {
+    if (!cell.dataset.r) return;
+    cell.click();
+    const tip = root.querySelector('.hc-tip') as HTMLElement;
+    tip.scrollTop = 0;
+    const visBottom = tip.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(tip).borderBottomWidth) || 0);
+    const aff = tip.querySelectorAll('.hc-tip__affixes .hc-tip__line');
+    const last = aff.length > 0 ? aff[aff.length - 1].getBoundingClientRect() : null;
+    const against = root.querySelector('.hc-cmp__against') as HTMLElement | null;
+    const lh = against ? parseFloat(getComputedStyle(against).lineHeight) || 16 : 16;
+    const slack = last ? Math.round((visBottom - TIP_FADE_PX - last.bottom) * 10) / 10 : null;
+    rows.push({
+      cell: i, title: tip.querySelector('.hc-tip__title')?.textContent ?? '', rarity: cell.dataset.r, affixes: aff.length,
+      againstRows: against ? Math.round(against.getBoundingClientRect().height / lh) : 0, slackPx: slack, ok: slack === null || slack >= 0,
+    });
+  });
+  return rows;
+}
+
+/** Room label ink vs target-name ink (cyhud): gapPx > 0 when they do not overlap horizontally. */
+function hudCheck(): { label: string; name: string; gapPx: number; nameEllipsized: boolean; frameW: number } | null {
+  const label = document.querySelector('.hc-room__label'), name = document.querySelector('.hc-target__name') as HTMLElement | null;
+  const frame = document.querySelector('.hc-target');
+  if (!label || !name || !frame) return null;
+  const ink = (el: Element): DOMRect => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
+  const lb = ink(label), nb = ink(name), fb = frame.getBoundingClientRect();
+  const left = (lb.left + lb.right) / 2 < (nb.left + nb.right) / 2;
+  const gap = left ? Math.max(nb.left, fb.left) - lb.right : lb.left - Math.min(nb.right, fb.right);
+  return { label: label.textContent ?? '', name: name.textContent ?? '', gapPx: Math.round(gap * 10) / 10, nameEllipsized: name.scrollWidth > name.clientWidth, frameW: Math.round(fb.width) };
+}
+
+(window as unknown as { __hcUi: unknown }).__hcUi = { ui, world, player, foe, dummy, log, fx, settings: () => settings, profile, fitCheck, hudCheck };

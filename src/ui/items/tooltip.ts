@@ -7,12 +7,16 @@
  *
  * Layout (InventoryScreen renders it; values 13 pt, ranges and tiers 11 pt):
  *   <title>                                         <RARITY> (frame shape)
+ *   ───
+ *   Grave-forged   T5   +27% weapon damage (this item)   [20–33%]     (affixes first: they are what C4 is about)
+ *   ───
  *   <kind line: Two-handed · Iron · Item level 7 · Requires Lv 4>
  *   <base line: Weapon damage 19.6–32.7 (avg 26.2) · 1.00 attacks/s | Armour 34 | Block …>
- *   Grave-forged   T5   +27% weapon damage (this item)   [20–33%]     (affixes first: they are what C4 is about)
  *   ───
  *   Implicit  +8% area of effect          Drawback  −5% stagger power
  *   ───
+ * The affixes come before the kind and base lines (fix round 2, UI-2): every Inc 1 Rare has 4 affixes, and below the
+ * kind and weapon lines the 4th fell under the fold next to a worn item at both reference sizes.
  * A Magic item's ranges already include its ×1.3 potency; the rarity line says so once ("ranges include ×1.3").
  * Weapon reach is not shown in Inc 1: nothing consumes WeaponFeel yet (Grave Cleave keeps 2.3 u for every weapon,
  * SPEC §3.2 "Feel lands in Inc 2"), so a per-base reach would disagree with combat (Inc 1 fixer).
@@ -163,16 +167,16 @@ export function tooltipModel(item: ItemInstance, heroLevel: number | null = null
   };
 }
 
-/** Plain-text rendering (the snapshot of tests/ui-tooltip.test.ts; also the screen reader label). */
+/** Plain-text rendering, in the screen's line order (the snapshot of tests/ui-tooltip.test.ts; also the screen reader label). */
 export function tooltipText(m: TooltipModel): string {
   const out: string[] = [`${m.title}  [${m.rarityLabel.toUpperCase()} ${m.shape}]${m.potency ? `  (${m.potency})` : ''}`];
   if (m.veiled) {
     out.push(`  ${m.found}`);
     return out.join('\n');
   }
+  for (const l of m.affixes) out.push(`  ${l.label}  ${l.tier ?? ''}  ${l.value}  ${l.range ?? ''}${l.note ? ` ${l.note}` : ''}`);
   out.push(`  ${m.kind}${m.levelUnmet ? '  (level unmet)' : ''}`);
   if (m.base) out.push(`  ${m.base}`);
-  for (const l of m.affixes) out.push(`  ${l.label}  ${l.tier ?? ''}  ${l.value}  ${l.range ?? ''}${l.note ? ` ${l.note}` : ''}`);
   for (const l of [...m.implicits, ...m.drawbacks]) out.push(`  ${l.label}  ${l.value}${l.note ? ` ${l.note}` : ''}`);
   if (m.power) {
     out.push(`  Power  ${m.power.text}`);

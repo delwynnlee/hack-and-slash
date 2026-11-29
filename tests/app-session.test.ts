@@ -14,6 +14,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { debugFromQuery } from '../src/app/debugQuery';
+import { GROUND_CONVERT_ASH } from '../src/content/loot/rules';
 import { DEFAULT_SETTINGS, type Settings } from '../src/app/contracts';
 import { createProfileService } from '../src/app/profile/ProfileService';
 import { bagViewOf, bestFind, CourtyardSession } from '../src/app/session/CourtyardSession';
@@ -22,11 +23,14 @@ import { SoakSession } from '../src/app/session/SoakSession';
 import type { GameSession, LaunchOpts, SessionHost, TelemetryEnd, TelemetryMeta } from '../src/app/session/types';
 import { RunTelemetry } from '../src/app/telemetry/RunTelemetry';
 import { MemoryStorage } from '../src/persist/storage';
+import { courtyardStage } from '../src/sim/dungeon/courtyard';
 import { dungeonHud } from '../src/sim/dungeon/director';
 import { lootStats, lootView } from '../src/sim/loot/runtime';
 import { SIM_DT, stepWorld } from '../src/sim/step';
+import { applyStatus } from '../src/sim/status';
 import { emptyIntent, type FxEvent } from '../src/sim/types';
 import type { World } from '../src/sim/world';
+import { courtyardEncounters } from '../src/ui/screens/ResultsScreen';
 import type { RunSummary } from '../src/ui/types';
 import { skilledBot, withRoomNav } from './balance/bots';
 
@@ -295,6 +299,98 @@ describe('CourtyardSession run end vs a quit during the banner (Inc 1 fixer, QA 
   });
 });
 
+describe('death after a clear: the results count the encounters cleared (fix 2, QA LIFE-1)', () => {
+  /** Play (immortal bot) until `armAt`, then leave the hero at 1 life, flasks spent, a source-less burn ticking. */
+  function dieAfter(armAt: (s: CourtyardSession) => boolean): { s: CourtyardSession; host: FakeHost; banner: string; roomsCleared: number } {
+    const { s, host } = newCourtyard();
+    s.start(host);
+    const bot = withRoomNav(skilledBot(4), { loot: true });
+    play(s, host, 400, { immortal: true, bot, until: () => armAt(s) });
+    expect(armAt(s)).toBe(true);
+    const hero = s.world.player()!;
+    hero.health!.hp = 1;
+    hero.player!.potionCharges = 0;
+    applyStatus(s.world, hero, null, 'burn', 2, 2);
+    let banner = '';
+    let roomsCleared = -1;
+    const w = s.world;
+    let now = 1_000_000;
+    for (let i = 0; i < 60 * 30 && host.results.length === 0; i++) {
+      stepWorld(w, emptyIntent(), SIM_DT);
+      if (i % 4 !== 3) continue;
+      const fx = w.drainFx();
+      for (const f of fx) if (f.type === 'announce' && f.style === 'defeat') { banner = f.sub ?? ''; roomsCleared = dungeonHud(w)?.roomsCleared ?? -1; }
+      host.telemetry?.handleFx(fx, w.playerId);
+      host.telemetry?.observe(w);
+      now += 66;
+      s.afterFrame(now, 66, fx);
+    }
+    expect(host.results).toHaveLength(1);
+    return { s, host, banner, roomsCleared };
+  }
+
+  it('dying between encounters after 2 clears: 2 of 6 cleared, "encounter 3", as the banner and the report say', () => {
+    const { host, banner, roomsCleared } = dieAfter((s) => courtyardStage(s.world) === 'between' && (dungeonHud(s.world)?.roomsCleared ?? 0) === 2);
+    const r = host.results[0];
+    expect(r.outcome).toBe('defeat');
+    expect(roomsCleared).toBe(2);
+    expect(r.encountersCleared).toBe(2);
+    expect(courtyardEncounters(r)).toEqual({ cleared: 2, at: 3 });
+    expect(banner).toContain(`encounter ${courtyardEncounters(r).at} of 6`);
+    expect(host.telemetry!.report().m2!.rooms.filter((x) => x.result === 'cleared')).toHaveLength(2);
+  }, 60_000);
+
+  it('dying at the reliquary after all 6 clears: 6 of 6 cleared, "encounter 6"', () => {
+    const { host, banner } = dieAfter((s) => courtyardStage(s.world) === 'chest');
+    const r = host.results[0];
+    expect(r.outcome).toBe('defeat');
+    expect(r.encountersCleared).toBe(6);
+    expect(courtyardEncounters(r)).toEqual({ cleared: 6, at: 6 });
+    expect(banner).toContain('encounter 6 of 6');
+  }, 60_000);
+
+  it('courtyardEncounters: victory, a death mid-fight, and summaries without the field (wave fallback)', () => {
+    const base = { totalWaves: 6, timeSec: 1, kills: 0, damageDealt: 0, damageTaken: 0, highestHit: 0, potionsUsed: 0, dodges: 0, tier: 'hollow', newRecord: false, kind: 'courtyard' } as const;
+    expect(courtyardEncounters({ ...base, outcome: 'victory', wave: 6, encountersCleared: 6 })).toEqual({ cleared: 6, at: 6 });
+    expect(courtyardEncounters({ ...base, outcome: 'defeat', wave: 4, encountersCleared: 3 })).toEqual({ cleared: 3, at: 4 });
+    expect(courtyardEncounters({ ...base, outcome: 'defeat', wave: 4 })).toEqual({ cleared: 3, at: 4 });
+    expect(courtyardEncounters({ ...base, outcome: 'defeat', wave: 1 })).toEqual({ cleared: 0, at: 1 });
+  });
+});
+
+describe('report v3 currency vs the results screen (fix 2, QA LIFE-2)', () => {
+  it("the run-end collection's Ash reaches the report's pickups.currency (Game frame order)", () => {
+    const { s, host } = newCourtyard({ runSeed: 3 });
+    s.start(host);
+    const w = s.world;
+    const bot = withRoomNav(skilledBot(7), { loot: false });
+    let now = 0;
+    let atEnd = -1;
+    for (let i = 0; i < 60 * 400 && host.results.length === 0; i++) {
+      const hero = w.player();
+      if (hero?.health) hero.health.hp = hero.health.max;
+      stepWorld(w, bot.intent(w), SIM_DT);
+      if (i % 4 !== 3) continue;
+      // Game.playFrame: drainFx → telemetry.handleFx → session.afterFrame
+      const fx = w.drainFx();
+      host.telemetry?.handleFx(fx, w.playerId);
+      host.telemetry?.observe(w);
+      const ground = lootView(w)?.currency.filter((c) => c.id === 'ash').reduce((a, c) => a + c.amount, 0) ?? 0;
+      const ended = (s as unknown as { endedAt: number }).endedAt >= 0;
+      now += 66;
+      s.afterFrame(now, 66, fx);
+      if (!ended && (s as unknown as { endedAt: number }).endedAt >= 0) atEnd = ground;   // the run-end frame
+    }
+    expect(host.results).toHaveLength(1);
+    const r = host.results[0];
+    expect(r.outcome).toBe('victory');
+    expect(atEnd).toBeGreaterThan(0);   // some Ash was still on the ground at the run end
+    const m2 = host.telemetry!.report().m2!;
+    const resultsAsh = r.spoils!.currency.ash ?? 0;
+    expect(m2.pickups.currency.ash + m2.loot!.converted * GROUND_CONVERT_ASH).toBe(resultsAsh);
+  }, 60_000);
+});
+
 describe('courtyard helpers', () => {
   it('bagViewOf: unseen Magic+ count, best unseen rarity, full', () => {
     const it = (rarity: 'common' | 'magic' | 'rare', seen: boolean) => ({ uid: `${rarity}${seen}`, rarity, itemLevel: 1, flags: { seen, junk: false, favourite: false } });
@@ -324,6 +420,21 @@ describe('debug URL parameters (SPEC §8.7)', () => {
     expect(debugFromQuery('?heroLevel=99').heroLevel).toBe(20);
     expect(debugFromQuery('?forceDrop=banana').forceDrop).toBeUndefined();
     expect(debugFromQuery('?dungeonSeed=3').mode).toBe('debug');
+  });
+
+  it('fix 2 (QA LIFE-3): a malformed percent-escape never throws; the key still selects the in-memory hero', () => {
+    for (const q of ['?forceDrop=%', '?heroLevel=%E0%A4%A', '?floor=%', '?forceDrop=rare%']) {
+      expect(() => debugFromQuery(q), q).not.toThrow();
+      const d = debugFromQuery(q);
+      expect(d.mode, q).toBe('debug');          // never 'normal': a broken debug link must not open the owner's hero
+      expect(d.forceDrop, q).toBeUndefined();   // the validators reject the raw value
+      expect(d.heroLevel, q).toBeUndefined();
+      expect(d.debugDrops, q).toBe(true);
+    }
+    expect(debugFromQuery('?devSave=%zz')).toEqual({ mode: 'normal', debugDrops: false });
+    expect(debugFromQuery('?devSave=1&forceDrop=%')).toEqual({ mode: 'devSave', debugDrops: false });
+    expect(debugFromQuery('?utm=%&x=1')).toEqual({ mode: 'normal', debugDrops: false });
+    expect(debugFromQuery('?forceDrop=%72are')).toEqual({ mode: 'debug', forceDrop: 'rare', debugDrops: true });
   });
 });
 

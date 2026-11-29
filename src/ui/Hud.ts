@@ -280,7 +280,9 @@ export class Hud implements FxConsumer {
         offs.push(r);
       }
     } else {
-      this.lootRarity.clear();
+      // Only when it holds entries: Map.clear() allocates a new table even on an empty map (V8; JSC once it has
+      // ever held one), and this branch runs every frame of an intermission (fix round 2, UI-4).
+      if (this.lootRarity.size > 0) this.lootRarity.clear();
       const view = lootView(world);
       const ground = view ? view.ground : null;
       const roomId = d.dungeon ? d.dungeon.roomId : -1;

@@ -380,3 +380,20 @@ Additive only; no lead-owned contract file changed.
 - **CourtyardSession** closes the run recorder on the frame after the run end; `end()` during the banner keeps the result.
 - **UI:** tooltip affixes first, potency note once, no reach in Inc 1; grey compare deltas under ±3 %; ▲-first
   preselection; `RoomLabel` compares fields (no key string per frame). Report v3 taps bag→equip count the bag press.
+
+## Milestone 2 Increment 1 fix round 2 (2026-11-29, second adversarial QA)
+
+Additive only; no lead-owned contract file changed except the optional `RunSummary.encountersCleared` (`ui/types.ts`).
+- **Gather hold:** a queued fresh drop stays `ground` (labelled, tappable, walk-over) until `landAt + GATHER_HOLD_SEC`,
+  then `updateGather` sets it `gathering` with a view version bump; the queue drops only `taken` heads. `refilter`
+  removes newly hidden items from `gatherQueue`; `enforceCap` skips queued Commons. `collectAll` emits a `currency`
+  pickup FX per banked pile.
+- **Courtyard breath** heals through `combat.heal()` (heal FX, `healed` event); a refill to full sets `potionFill = 0`.
+- **ProfileService.load:** when the account names a hero with no usable document, the store loaded in the same call is
+  kept (its known sequence makes a second instance's first hero write a conflict).
+- **Results:** `RunSummary.encountersCleared` (courtyard: `roomsCleared`); `ResultsScreen.courtyardEncounters(s)`.
+- **debugQuery.param:** a malformed escape returns the raw value (never throws).
+- **Camera / labels:** `FramingCircle.hit` and `ZoneCircle.hit` carry each control's touch hit radius; label fading and
+  item-circle offering use `max(r, hit)`; camera framing still uses `r` only.
+- **HUD / tooltip:** dungeon-mode target frame reserves 106 pt either side of centre; affixes follow the rarity line;
+  one-row compare line with ellipsis; `Hud.updateEdgeArrows` clears its rarity map only when non-empty.

@@ -8,7 +8,7 @@
  *    beam, no label, no 'drop' / 'land' FX, not gathered, not walked over, not tappable, not collected at run end;
  *    GameEvent `itemDropped` still fires for telemetry); a max-socket Common is never hidden
  *    (a base whose maximum is 0 has no "max-socket" Commons).
- *  - Cap: ≤ 24 live items per chamber world; beyond it the oldest Common becomes a fixed 2 Grave Ash through
+ *  - Cap: ≤ 24 live items per chamber world; beyond it the oldest Common (not queued for gather) becomes a fixed 2 Grave Ash through
  *    `sink.addCurrency('ash', 2)` with FX `currency/convert` (no RNG: the sim has no Forge stream).
  */
 import { hashString } from '../../core/rng';
@@ -55,7 +55,8 @@ function enforceCap(st: LootState): void {
   let count = 0;
   for (const g of st.view.ground) if (live(g)) count++;
   while (count > GROUND_CAP) {
-    const i = st.view.ground.findIndex((g) => g.state === 'ground' && g.item.rarity === 'common');
+    // Never a Common queued for gather-on-clear (a held fresh drop is still 'ground'): it would reach the bag as well.
+    const i = st.view.ground.findIndex((g) => g.state === 'ground' && g.item.rarity === 'common' && !st.gatherQueue.includes(g));
     if (i < 0) return;
     const g = st.view.ground[i];
     st.view.ground.splice(i, 1);
@@ -125,8 +126,10 @@ export function refilter(st: LootState): void {
   for (const g of st.view.ground) {
     const h = isFilteredOut(g.item, st.filter);
     if (h !== g.hidden) { g.hidden = h; changed = true; }
-    // Queued for gather-on-clear but now filtered: back on the ground, never gathered (SPEC §4.11).
+    // Queued for gather-on-clear but now filtered: back on the ground, never gathered (SPEC §4.11) — also when it
+    // is shown again later. A held item (still 'ground' through its gather hold) leaves the queue the same way.
     if (h && g.state === 'gathering') g.state = 'ground';
+    if (h) { const i = st.gatherQueue.indexOf(g); if (i >= 0) st.gatherQueue.splice(i, 1); }
   }
   if (changed) st.view.version++;
 }

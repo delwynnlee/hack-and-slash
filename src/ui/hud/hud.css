@@ -731,6 +731,13 @@
   --hud-clear-r: 0px;
 }
 
+/* The room label ("ASHEN COURTYARD · 3/6", ~185–192 pt) is wider than the 160 pt the target frame leaves at the centre
+   for M1's wave counter: reserve its half-width so a long elite name ellipsizes instead of running under it
+   (fix round 2, UI-1; tests/ui-fix2-hud-label). Left-handed the frame keeps 240 pt; the lab never sets --dungeon. */
+.hc-hud.hc-hud--dungeon .hc-target {
+  width: clamp(150px, calc(50vw - 106px - var(--hc-edge-right) - var(--hud-clear-r)), 240px);
+}
+
 /* 3 pt XP bar under the vitals (profile heroes only; the lab has no XP). */
 .hc-vitals .hc-bar--xp {
   display: none;
@@ -787,7 +794,7 @@
 
 .hc-room__label {
   font: 600 14px/1.1 var(--hc-serif);
-  letter-spacing: 0.08em;
+  letter-spacing: 0.05em; /* 0.08em before fix round 2 (UI-1): ~9 pt narrower, clear of the target frame */
   text-transform: uppercase;
   color: var(--hc-bone);
   text-shadow: var(--hud-halo);

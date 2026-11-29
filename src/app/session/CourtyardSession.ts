@@ -382,6 +382,8 @@ export class CourtyardSession implements GameSession {
       outcome: victory ? 'victory' : 'defeat',
       wave: victory ? d.totalWaves : Math.max(1, d.wave),
       totalWaves: d.totalWaves,
+      // d.wave is the last encounter begun, so a death after a clear needs the real count (QA LIFE-1).
+      encountersCleared: hud?.roomsCleared ?? Math.max(0, d.wave - 1),
       timeSec: d.elapsed,
       kills: s?.kills ?? 0,
       damageDealt: s?.damageDealt ?? 0,

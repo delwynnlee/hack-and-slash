@@ -385,7 +385,10 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
         h = newHeroDoc(id, seed, now());
         if (isDebug && opts.debugHeroLevel !== undefined) h = { ...h, level: Math.max(1, Math.min(20, Math.floor(opts.debugHeroLevel))) };
         acc = withHero(acc, h);
-        heroStore = createHeroStore(id, { storage, prefix });
+        // Same id: keep the store loaded above, whose known seq (0 for an empty slot, else the rejected slots'
+        // max) makes another instance's newer hero write refuse this one (QA saves-1). A fresh store would adopt
+        // any stored seq and silently replace that instance's saved hero.
+        if (id !== heroId) heroStore = createHeroStore(id, { storage, prefix });
         dirty.add('hero');
         dirty.add('account');
         if (heroId) notes.push(`a fresh hero was created under ${id}`);

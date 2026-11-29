@@ -441,4 +441,33 @@ describe('the breath between encounters (Inc 1 fixer, critic "encounter 4 wall")
     }
     expect(seenRefill).toBe(5);
   });
+
+  it('fix 2 (QA LOOT-V2-3): the breath heal is seen (heal FX + healed event, via combat heal); a refill to full drops the flask progress', () => {
+    const dr = driver({ seed: 5 });
+    const st = dr.hero.player!;
+    const h = dr.hero.health!;
+    const healed: number[] = [];
+    dr.w.events.on('healed', (p) => { if (p.target === dr.hero) healed.push(p.amount); });
+    runUntil(dr, () => dr.w.director.phase === 'fighting', 10, 1e9);
+    const clears = dr.cleared.length;
+    let clearFx: FxEvent[] = [];
+    for (let n = 0; n < 6000 && dr.cleared.length === clears; n++) {
+      killAll(dr);
+      st.potionCharges = st.potionMax - 1;   // the breath's +1 tops the flask up to max
+      st.potionFill = 0.5;
+      h.hp = h.max * 0.3;
+      healed.length = 0;
+      stepWorld(dr.w, idle, SIM_DT);
+      clearFx = dr.w.drainFx();
+      dr.w.hitstop = 0;
+    }
+    expect(dr.cleared.length).toBe(clears + 1);
+    expect(h.hp / h.max).toBeCloseTo(0.55, 2);
+    const healFx = clearFx.filter((f) => f.type === 'heal' && f.entityId === dr.hero.id);
+    expect(healFx).toHaveLength(1);
+    expect((healFx[0] as { amount: number }).amount).toBeCloseTo(h.max * COURTYARD_PACING.clearHealFrac, 6);
+    expect(healed).toEqual([expect.closeTo(h.max * COURTYARD_PACING.clearHealFrac, 6)]);
+    expect(st.potionCharges).toBe(st.potionMax);
+    expect(st.potionFill).toBe(0);   // addPotionFill's rule: a full flask keeps no progress
+  });
 });

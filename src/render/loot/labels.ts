@@ -11,7 +11,8 @@
  *  - During a sealed encounter only Rare+ labels (compact); after the clear every unfiltered label.
  *  - Placement in priority order (rarity, then distance to the hero), ≤ 3 upward nudges of label height
  *    + 2 pt to avoid earlier labels, at most 12 labels, then a "+N" badge.
- *  - A label inside a control hull or the top HUD band is drawn at 30 % and is not hit-testable there.
+ *  - A label inside a control hull (visual radius + pad, or the larger touch hit radius: a touch there is the
+ *    control's) or the top HUD band is drawn at 30 % and is not hit-testable there.
  *  - Taps: the label rect inflated to ≥ 44 pt (both axes), or a 56 pt circle around the item; during a
  *    sealed encounter only items ≤ 3 u from the hero, otherwise any item of the current room.
  *
@@ -190,9 +191,13 @@ export function rarityRank(r: Rarity): number { return RARITY_STYLE[r].rank; }
 // ───────────────────────────── placement ─────────────────────────────
 
 export interface Rect { x: number; y: number; w: number; h: number }
-/** A screen circle (points) labels must keep out of; circles sharing a group are merged into their hull. */
-export interface ZoneCircle { x: number; y: number; r: number; group?: string }
-/** Screen zones of the HUD: control circles (+ pad) and the bottom of the top HUD band. */
+/**
+ * A screen circle (points) labels must keep out of; circles sharing a group are merged into their hull. `hit`: the
+ * control's touch hit radius (camera.ts framingZonesFromLayout); labels fade inside max(r, hit), so no full-opacity
+ * label overlaps a point TouchController gives to the control (fix round 2, UI-3).
+ */
+export interface ZoneCircle { x: number; y: number; r: number; group?: string; hit?: number }
+/** Screen zones of the HUD: control circles (+ pad, with their hit radii) and the bottom of the top HUD band. */
 export interface LabelZones { circles: readonly ZoneCircle[]; hudBottom: number; width: number; height: number }
 
 /** One label candidate (filled by LootLayer each layout; reused, no allocation). */
@@ -286,9 +291,13 @@ export function placeLabels(slots: LabelSlot[], n: number, zones: LabelZones, ou
 /** The button cluster's group name in camera.ts `framingZonesFromLayout` (merged into one hull). */
 const CLUSTER_GROUP = 'cluster';
 
+/** Fade radius of a zone circle: the visual radius + pad, or the touch hit radius where that is larger. */
+function zoneRadius(c: ZoneCircle): number { return c.hit !== undefined && c.hit > c.r ? c.hit : c.r; }
+
 function rectHitsCircle(x: number, y: number, w: number, h: number, c: ZoneCircle): boolean {
   const nx = Math.max(x, Math.min(x + w, c.x)), ny = Math.max(y, Math.min(y + h, c.y));
-  return (nx - c.x) * (nx - c.x) + (ny - c.y) * (ny - c.y) < c.r * c.r;
+  const r = zoneRadius(c);
+  return (nx - c.x) * (nx - c.x) + (ny - c.y) * (ny - c.y) < r * r;
 }
 
 /** Point inside the convex hull of a group's circle centres (the thumb sweeps the gaps between buttons). */
@@ -325,7 +334,10 @@ export function rectInZones(x: number, y: number, w: number, h: number, z: Label
 /** True when a screen point lies in a control circle or the top HUD band. */
 export function pointInZones(x: number, y: number, z: LabelZones): boolean {
   if (y < z.hudBottom) return true;
-  for (const c of z.circles) if ((x - c.x) * (x - c.x) + (y - c.y) * (y - c.y) < c.r * c.r) return true;
+  for (const c of z.circles) {
+    const r = zoneRadius(c);
+    if ((x - c.x) * (x - c.x) + (y - c.y) * (y - c.y) < r * r) return true;
+  }
   return false;
 }
 

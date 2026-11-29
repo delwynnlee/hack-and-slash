@@ -422,7 +422,7 @@ export class LootLayer {
       const s = this.slots[i];
       if (!s.placed) continue;
       const iv = this.viewOf(s.gid);
-      // Queued by gather-on-clear (state 'gathering', changed in place without a version bump): no label.
+      // Gathering (set when its GATHER_HOLD_SEC hold ends, with a version bump): no label. A held item is 'ground'.
       if (!iv || !iv.g || iv.g.state !== 'ground') continue;
       // Follow the item between layouts (the camera moved < 4 pt): keep the placed offsets.
       s.sx = iv.sx; s.sy = iv.sy;

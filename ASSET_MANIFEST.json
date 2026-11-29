@@ -1279,7 +1279,7 @@
     {
       "id": "icons.items.base",
       "family": "icons",
-      "status": "integrated in the Inc 1 build (ManifestIcons, flag manifestIcons 'on'; labelled generated in STATUS); not yet deployed to the phone",
+      "status": "integrated in the Inc 1 build (ManifestIcons, flag manifestIcons 'on'; labelled generated in STATUS); deployed with Inc 1 to GitHub Pages on 2026-11-29; not yet seen on the iPhone",
       "description": "46 tier-I base item icons (ITEM_DESIGN §3 families 1-46), 128x128 RGBA PNG, magenta-keyed (scripts/art/keyicon.py). Post-fixes: arbalest rotated 16 degrees before keying; Grave Lantern flame recoloured from reserved Necro green to a warm candle ramp (scripts/art/warmflame.py).",
       "source": [
         "public/icons/items/base/"

@@ -193,4 +193,9 @@ export interface RunSummary {
   runId?: string;
   /** The courtyard / floor area level (the results screen names it, SPEC §6.11). W0 addition. */
   areaLevel?: number;
+  /**
+   * Courtyard / expedition: encounters cleared (also when the hero dies after a clear, between encounters or at
+   * the reliquary, where `wave - 1` is one short). Absent: the results screen uses `wave - 1`. Fix 2, QA LIFE-1.
+   */
+  encountersCleared?: number;
 }

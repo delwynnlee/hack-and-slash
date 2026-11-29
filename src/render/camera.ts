@@ -86,8 +86,10 @@ export const REFERENCE_INSETS = { top: 0, right: 62, bottom: 21, left: 62 } as c
 /**
  * A circular screen zone (points) the Revenant's body must never cover. Circles sharing a `group`
  * (the button cluster) are merged into their convex hull: the thumb sweeps the gaps between buttons too.
+ * `hit` (fix round 2, UI-3): the control's touch hit radius (absent for the joystick). The camera never reads it;
+ * the loot labels fade inside max(r, hit), because TouchController gives any touch inside a hit circle to the control.
  */
-export interface FramingCircle { x: number; y: number; r: number; group?: string }
+export interface FramingCircle { x: number; y: number; r: number; group?: string; hit?: number }
 
 /** Screen-space framing constraints derived from the touch layout (points). */
 export interface FramingZones {
@@ -109,10 +111,10 @@ export interface FramingZones {
  * the lab never shows it, so its zones (and framing) are exactly M1's.
  */
 export function framingZonesFromLayout(l: ControlLayout, hudBottom = HUD_BAND_BOTTOM, withBag = false): FramingZones {
-  const circles: FramingCircle[] = [l.attack, ...l.abilities, l.dodge, l.potion].map((c) => ({ x: c.x, y: c.y, r: c.r + CONTROL_PAD, group: 'cluster' }));
-  circles.push({ x: l.pause.x, y: l.pause.y, r: l.pause.r + CONTROL_PAD, group: 'pause' });
+  const circles: FramingCircle[] = [l.attack, ...l.abilities, l.dodge, l.potion].map((c) => ({ x: c.x, y: c.y, r: c.r + CONTROL_PAD, group: 'cluster', hit: c.hit }));
+  circles.push({ x: l.pause.x, y: l.pause.y, r: l.pause.r + CONTROL_PAD, group: 'pause', hit: l.pause.hit });
   circles.push({ x: l.joystick.ghostX, y: l.joystick.ghostY, r: l.joystick.radius + l.joystick.knobRadius + CONTROL_PAD, group: 'joystick' });
-  if (withBag) circles.push({ x: l.bag.x, y: l.bag.y, r: l.bag.r + CONTROL_PAD, group: 'pause' });
+  if (withBag) circles.push({ x: l.bag.x, y: l.bag.y, r: l.bag.r + CONTROL_PAD, group: 'pause', hit: l.bag.hit });
   return { width: l.width, height: l.height, hudBottom, circles, leftHanded: l.leftHanded };
 }
 

@@ -1,7 +1,7 @@
 # Hollow Covenant: Status
 
-**Updated:** 2026-11-29, M2 Increment 1 ("Courtyard Spoils") integrated and through its QA / critic fix pass on branch
-`m2-inc1` (the fix pass is uncommitted; nothing is merged or deployed: the phone still runs 0.1.0-m1.4).
+**Updated:** 2026-11-29, M2 Increment 1 ("Courtyard Spoils") integrated, through two QA / critic fix rounds, verified
+by the lead and merged to `main` (GitHub Pages deploys from that push). Nothing in Inc 1 has been run on the iPhone yet.
 **Milestone:** M1 Combat Laboratory, **In progress**. Its code is complete. Device and human
 evidence has started: four short Hollow sessions on the owner's iPhone (PLAYTEST_LOG.md). The M1 closure tasks ride
 along with every M2 owner playtest (docs/M2_PLAN.md §1.6).
@@ -22,7 +22,22 @@ Each line below says how it was checked. Nothing is marked done unless it was ch
 | **iPhone** | On the owner's physical iPhone (402×874 pt screen, DPR 3; model and iOS not stated), Home Screen app, build c5c35d2. The 0.1.0-m1.3 fixes have **not** been re-checked there yet. |
 | **Planned** | Not built. |
 
-## Pipeline (M2 Inc 1 fix pass, 2026-11-29, uncommitted working tree on `m2-inc1`)
+## Pipeline (M2 Inc 1 fix round 2, lead verification, 2026-11-29)
+
+Run by the lead on the final tree, not by the fixers:
+- `npx tsc --noEmit`: clean.
+- `CI=true npx vitest run` ×3 (CI mode: snapshots are not written): 148 files, 1 815 tests passed, 2 skipped, 4 todo,
+  on each run.
+- `npm run build` and `npm run build:single` (1 566.8 kB): pass.
+- `npm run sim`: lab tables identical to `docs/SIM_REPORT.md` apart from the date, wall time and per-step cost;
+  TTK 54/54.
+- `npm run smoke`: 83/83 (63 M1 checks plus 20 spoils checks). An earlier full run during the second QA round gave
+  68/70: the forced-Rare check timed out while other agents' browsers loaded the machine (6 fps); that pass then gave
+  21/21 three times on its own, and the check now logs mode, phase, game time and hero state if it fails again.
+- Second adversarial QA round (4 reviewers, each finding reproduced or refuted by a separate skeptic with a probe):
+  no critical or major findings; 10 minor confirmed and fixed (fix round 2), 2 refuted.
+
+## Pipeline (M2 Inc 1 fix pass, 2026-11-29)
 
 - `npx tsc --noEmit`: clean.
 - `npx vitest run` ×3: 143 files, 1 781 tests passed, 2 skipped, 4 todo, on each run.
@@ -88,7 +103,7 @@ Each line below says how it was checked. Nothing is marked done unless it was ch
 | Balance harness (naive, reactive, skilled bots) | Implemented · it is itself the simulation evidence |
 | Loot, items, inventory, crafting, dungeons (M2) | **In progress.** Increment 1 "Courtyard Spoils" is implemented, auto-tested and played end to end in a headless browser (see "M2 progress"); Ossuary, Forge, stash: planned (Inc 2–4) |
 | Classes 2–4, regions, endgame | **Planned** (M3–M6) |
-| Generated item icons | **Generated (OpenRouter, logged), wired in the Inc 1 build, not yet shipped.** 46 tier-I base icons (ASSET_MANIFEST `icons.items.base`) in `public/icons/items/base/`, drawn by ManifestIcons behind flag `manifestIcons` (on, owner Q1 = yes) in the inventory, results and gather flights; procedural icons (placeholders) are the per-key fallback and the only icons in the single-file build. Seen in headless screenshots only. Known issues: #14 Hunting Bow faint, #11 / #17 silhouettes close, #24 flame recoloured, no tier II/III |
+| Generated item icons | **Generated (OpenRouter, logged), shipped with the Inc 1 build (2026-11-29), not yet seen on the iPhone.** 46 tier-I base icons (ASSET_MANIFEST `icons.items.base`) in `public/icons/items/base/`, drawn by ManifestIcons behind flag `manifestIcons` (on, owner Q1 = yes) in the inventory, results and gather flights; procedural icons (placeholders) are the per-key fallback and the only icons in the single-file build. Seen in headless screenshots only. Known issues: #14 Hunting Bow faint, #11 / #17 silhouettes close, #24 flame recoloured, no tier II/III |
 | Other generated art, music | **Planned.** Every other visual and every sound is procedural. |
 
 ## M1 acceptance criteria
@@ -152,7 +167,7 @@ and logs them in PLAYTEST_LOG.md.
 
 ## M2 progress
 
-### Increment 1 "Courtyard Spoils" — streams A–F integrated (2026-11-28; not yet committed, merged or deployed)
+### Increment 1 "Courtyard Spoils" — streams A–F integrated (2026-11-28)
 
 | Area | Status |
 |---|---|
@@ -169,7 +184,13 @@ and logs them in PLAYTEST_LOG.md.
 | Shell, input, audio, telemetry (F): CourtyardSession, bag control, loot taps + tap-through, `G` / gamepad / `I`, 15 procedural SFX (placeholders), report v3, spoils smoke pass | Implemented · auto-tested · headless browser · haptics and audio not heard or felt on a device |
 | Lab | Unchanged: lab golden hashes · every M1 smoke check (see Pipeline) · `npm run sim` TTK 54/54 with identical lab tables |
 
-### Increment 1 fix pass (QA + critic, 2026-11-29; uncommitted)
+### Increment 1 fix round 2 (second adversarial QA, 2026-11-29)
+
+| Area | Status |
+|---|---|
+| 10 minor findings: urn item label during the gather hold, breath heal FX, missing-hero-doc two-instance write, encounters cleared on death between encounters, run-end currency in report v3, malformed debug escapes, room label vs elite name, Rare tooltip fit, label fade by touch hit radius, HUD arrow map clear | **Fixed** · auto-tested (each with a regression test seen failing first) · headless browser for the label hold, the tooltip fit (150 Rares, both sizes) and the room label geometry (Chromium with Liberation Serif, not the iPhone's Iowan Old Style) |
+
+### Increment 1 fix pass (QA + critic, 2026-11-29)
 
 | Area | Status |
 |---|---|
@@ -181,8 +202,11 @@ and logs them in PLAYTEST_LOG.md.
 1. No device evidence for anything in Inc 1 (frame rate with loot, haptics, audio, the bake probe, thumb reach).
 2. The elite encounter (4) is still where weak play dies: with the breath the naive bot clears 16/24 at Lv 1 and all
    its failures are in encounter 4. A level gate or a softer area-2 elite is the next lever (`curve.sim`, Inc 2).
-3. Tooltip: a Rare with 5–6 affixes still scrolls for its last affix at 852 × 393; implicit, drawback, sockets and
-   provenance always need a scroll. The manual tooltip checklist (TEST_PLAN §3.4) has not been run.
+3. Tooltip: since fix round 2 all 4 affixes of every Inc 1 Rare fit above the fold at both sizes (headless
+   measurement); 5–6 affix Rares (item level ≥ 24, beyond Inc 1) may still scroll; kind, base, implicit, drawback,
+   sockets and provenance may need a scroll; the kind line can wrap leaving "1" of "Requires Lv 1" alone on a line.
+   The manual tooltip checklist (TEST_PLAN §3.4) has not been run. With the bag shown, long elite names in the
+   target frame ellipsize ("Ironclad Grave K…"). The long "vs equipped …" name ellipsizes (rarity and level hidden).
 4. Grave Ash rate (≈ 540 / h in the harness vs ≈ 240 in SPEC §4.12): lead decision.
 5. No off-screen arrow to the reliquary (the sub line names it); no level-up in a first 2-minute session (by design);
    the room label counts cleared encounters ("1/6" while fighting the second).
@@ -190,6 +214,9 @@ and logs them in PLAYTEST_LOG.md.
    predecessor's starter uid. Low impact: if the predecessor salvaged it, reconcile removes it on load and re-issues
    the next starter (`k + 1`), so the hero always holds a weapon.
 7. A stale second tab shows "Read only" with no explanation of why; reloading it fixes it.
+8. While an off-screen Rare's edge arrow is shown, the HUD arrow path still allocates about 565 B per frame (M1
+   pattern); the no-arrow case is allocation-free since fix round 2.
+9. A quit during the run-end banner before the next frame does not count that run's banked currency in report v3.
 
 ### Increment 1 "Courtyard Spoils" — W0 contract step (2026-11-28)
 
@@ -222,10 +249,10 @@ and logs them in PLAYTEST_LOG.md.
 
 ## Next objective
 
-M2 Increment 1 "Courtyard Spoils" (docs/M2_PLAN.md §2): integrated and fix-passed on `m2-inc1`; the lead commits,
-merges to `main`, confirms the Pages build and sends the owner the Inc 1 playtest steps (M2_PLAN §2.9) for
-2026-12-02. Open lead decisions: the Grave Ash rate (SPEC §4.12 note), confirming the courtyard breath (SPEC §6.11
-r2.3), the manual tooltip checklist (TEST_PLAN §3.4). Inputs needed from the owner:
+M2 Increment 1 "Courtyard Spoils" (docs/M2_PLAN.md §2) is merged to `main`. Next: confirm the Pages build, then the
+owner's Inc 1 playtest (M2_PLAN §2.9; steps sent with the merge). Open decisions put to the owner: the Grave Ash rate
+(SPEC §4.12 note) and the courtyard breath (SPEC §6.11 r2.3/r2.4). Lead: the manual tooltip checklist (TEST_PLAN
+§3.4). Then Increment 2 (the Ossuary) per M2_PLAN. Inputs needed from the owner:
 - Q2 (played-time Legendary anchor), Q4 (testers' phones), Q5 (testers, dates, a 6.1" iPhone) — being asked by the lead;
   Q1 = yes (generated icons) and Q3 (named items on tier-I bases) keep their answers / defaults;
 - iPhone playtest feedback on M1: feel scores, and a re-test of the 0.1.0-m1.4 build.

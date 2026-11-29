@@ -103,12 +103,17 @@ describe('gather hold (Inc 1 fixer, critic "the urn moment is invisible")', () =
     fresh.landAt = w.time + LAND_SEC;
     w.events.emit('roomCleared', { roomId: 0 });
     let freshTakenAt = -1;
+    // Fix 2 (QA LOOT-V2-1): through the hold the fresh item stays state 'ground', so render labels it and a tap
+    // can take it (LootLayer labels / hits only 'ground' items); it turns 'gathering' only when the hold ends.
+    const heldStates = new Set<string>();
     for (let i = 0; i < 300 && freshTakenAt < 0; i++) {
       stepWorld(w, emptyIntent(), SIM_DT);
       if (sink.bag.some((it) => it.uid === 'fresh00000001')) freshTakenAt = w.time;
+      else if (w.time >= fresh.landAt && w.time < fresh.landAt + GATHER_HOLD_SEC) heldStates.add(fresh.state);
     }
     expect(sink.bag[0].uid).toBe('old0000000001');
     expect(freshTakenAt).toBeGreaterThanOrEqual(fresh.landAt + GATHER_HOLD_SEC - 1e-9);
     expect(freshTakenAt).toBeLessThan(fresh.landAt + GATHER_HOLD_SEC + 0.2);
+    expect([...heldStates]).toEqual(['ground']);
   });
 });

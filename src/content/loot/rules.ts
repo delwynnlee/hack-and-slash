@@ -150,8 +150,9 @@ export const ENCOUNTER_TAP_RADIUS = 3;
 export const GATHER_EVERY_STEPS = 3;
 /**
  * A freshly landed item stays on the ground this long before the gather takes it, so its beam, ring and label are
- * seen (the opening urn's Magic used to fly to the bag 0.4 s after the clear; Inc 1 fixer, critic). Items that
- * landed earlier (mid-fight drops) are gathered at once.
+ * seen (the opening urn's Magic used to fly to the bag 0.4 s after the clear; Inc 1 fixer, critic). Through the
+ * hold it keeps state 'ground' (labelled, tappable, walk-over takes it) and only then turns 'gathering' (fix 2,
+ * QA LOOT-V2-1). Items that landed earlier (mid-fight drops) are gathered at once.
  */
 export const GATHER_HOLD_SEC = 1;
 /** Minimum seconds between two 'bagFull' FX (the toast is throttled to 5 s). */

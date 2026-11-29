@@ -41,6 +41,16 @@ export interface ResultsActions {
   leftHanded?(): boolean;
 }
 
+/**
+ * Courtyard results: encounters cleared and the encounter the run ended in. A death after a clear (between
+ * encounters, or at the reliquary after all six) counts that clear, and names the encounter as the defeat banner
+ * does (min(total, cleared + 1); fix 2, QA LIFE-1). Summaries without `encountersCleared` fall back to `wave - 1`.
+ */
+export function courtyardEncounters(s: RunSummary): { cleared: number; at: number } {
+  const cleared = s.outcome === 'victory' ? s.totalWaves : (s.encountersCleared ?? Math.max(0, s.wave - 1));
+  return { cleared, at: Math.min(s.totalWaves, cleared + 1) };
+}
+
 const RARITY_WORD: Readonly<Record<string, string>> = { common: 'Common', magic: 'Magic', rare: 'Rare', legendary: 'Legendary', mythic: 'Mythic', set: 'Set' };
 
 interface FindTile { el: HTMLButtonElement; icon: IconTarget; name: HTMLElement; mark: HTMLElement; uid: string | null }
@@ -219,10 +229,10 @@ export class ResultsScreen extends Screen {
     const sp = s.spoils;
     this.cyEyebrow.textContent = `Courtyard Spoils${s.areaLevel ? ` · Area ${s.areaLevel}` : ''}`;
     this.cyHeading.textContent = victory ? 'The courtyard is quiet' : 'Fallen';
-    const cleared = victory ? s.totalWaves : Math.max(0, s.wave - 1);
+    const { cleared, at } = courtyardEncounters(s);
     this.cySub.textContent = victory
       ? `${s.totalWaves} of ${s.totalWaves} encounters cleared in ${formatDuration(s.timeSec)}.`
-      : `The courtyard claims you in encounter ${Math.max(1, s.wave)} of ${s.totalWaves}. Everything you picked up is kept.`;
+      : `The courtyard claims you in encounter ${at} of ${s.totalWaves}. Everything you picked up is kept.`;
     const rows: [string, string][] = [
       ['Time', formatDuration(s.timeSec)],
       ['Encounters cleared', `${cleared} of ${s.totalWaves}`],

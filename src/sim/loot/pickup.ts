@@ -4,7 +4,7 @@
  * | Route | Rule |
  * |---|---|
  * | Walk-over (`autoPickup`) | landed, not hidden, within 0.9 u of the hero's centre |
- * | Gather on clear (`lootGather`) | on `roomCleared` every visible, non-veiled item of that room is queued and transferred 1 per 3 steps (FX 'gather', then 'pickup' method 'gather'); an item that landed less than GATHER_HOLD_SEC (1 s) ago waits on the ground first |
+ * | Gather on clear (`lootGather`) | on `roomCleared` every visible, non-veiled item of that room is queued and transferred 1 per 3 steps (FX 'gather', then 'pickup' method 'gather'); an item that landed less than GATHER_HOLD_SEC (1 s) ago waits on the ground first, state 'ground' (labelled, tappable, walk-over still takes it) |
  * | Currency magnet | always, within 2.5 u of a landed pile |
  * | Label tap (`intent.pickupId`) | exists, landed, not hidden, same room; during an encounter only ≤ 3 u from the hero |
  * | Keyboard G / gamepad (`intent.pickupNearest`) | the nearest visible landed item within 2.5 u (method 'tap') |
@@ -95,17 +95,22 @@ export function compact(st: LootState): void {
   if (wi !== g.length) { g.length = wi; st.view.version++; }
 }
 
-/** Queue the gather of a cleared room (called from the roomCleared listener's pending list, at step 6a). */
+/**
+ * Queue the gather of a cleared room (called from the roomCleared listener's pending list, at step 6a). An item
+ * still inside its hold (landed < GATHER_HOLD_SEC ago, or not landed yet) is queued but stays state 'ground', so
+ * render keeps its label and tap target and walk-over can still take it; updateGather marks it 'gathering' when
+ * the hold ends (QA LOOT-V2-1).
+ */
 function queueGather(st: LootState, roomId: number): void {
-  let queued = 0;
+  let marked = 0;
   for (const g of st.view.ground) {
     if (g.roomId !== roomId || g.state !== 'ground' || g.hidden || g.item.veiled) continue;
-    g.state = 'gathering';
+    if (st.gatherQueue.includes(g)) continue; // already queued by an earlier clear, still in its hold
+    if (isLanded(st, g) && st.w.time >= g.landAt + GATHER_HOLD_SEC) { g.state = 'gathering'; marked++; }
     st.gatherQueue.push(g);
-    queued++;
   }
   // 'gathering' items lose their label: bump the view so render re-lays labels at once (integration, D request 4).
-  if (queued > 0) st.view.version++;
+  if (marked > 0) st.view.version++;
   st.gatherStep = 0;
 }
 
@@ -113,12 +118,15 @@ function updateGather(st: LootState, hero: Entity): void {
   while (st.gatherPending.length > 0) queueGather(st, st.gatherPending.shift() as number);
   if (st.gatherQueue.length === 0) return;
   const head = st.gatherQueue[0];
-  if (head.state !== 'gathering') { st.gatherQueue.shift(); return; }
+  // Taken meanwhile (walk-over or a tap during its hold): drop it from the queue.
+  if (head.state === 'taken') { st.gatherQueue.shift(); return; }
   // Hidden by Settings → Loot after it was queued: filtered items are never gathered (SPEC §4.11).
   if (head.hidden) { head.state = 'ground'; st.gatherQueue.shift(); return; }
   if (!isLanded(st, head)) return;
-  // A fresh drop (the urn's item, the last kill's) is shown on the ground for a beat before it flies to the bag.
+  // A fresh drop (the urn's item, the last kill's) waits on the ground, state 'ground' (labelled, tappable), for a
+  // beat before it flies to the bag; then it turns 'gathering' and loses its label (SPEC §4.10 r2.3).
   if (st.w.time < head.landAt + GATHER_HOLD_SEC) return;
+  if (head.state === 'ground') { head.state = 'gathering'; st.view.version++; }
   if (st.gatherStep++ % GATHER_EVERY_STEPS !== 0) return;
   st.gatherQueue.shift();
   if (!takeItem(st, hero, head, 'gather')) {
@@ -194,9 +202,9 @@ const RANK: Record<string, number> = { mythic: 5, legendary: 4, set: 3, rare: 2,
 
 /**
  * Courtyard run end (SPEC §4.8): every live item goes into the bag while space remains (veiled ones revealed,
- * filtered ones left), then the rest is lost; every pile goes to the wallet. Returns counts. With few free
- * cells the best items win: highest rarity first, then the newest drop (the reliquary's, which no clear
- * gathers), never simply the oldest leftovers.
+ * filtered ones left), then the rest is lost; every pile goes to the wallet (FX 'currency' 'pickup', as the magnet
+ * emits). Returns counts. With few free cells the best items win: highest rarity first, then the newest drop (the
+ * reliquary's, which no clear gathers), never simply the oldest leftovers.
  */
 export function collectAll(st: LootState): { taken: number; lost: number; currency: number } {
   const hero = st.w.player();
@@ -208,7 +216,12 @@ export function collectAll(st: LootState): { taken: number; lost: number; curren
     if (hero && st.sink.bagFree() > 0 && takeItem(st, hero, g, 'gather', 'runEnd')) taken++;
     else lost++;
   }
-  for (const c of st.view.currency) { st.sink.addCurrency(c.id, c.amount); currency += c.amount; }
+  // The same FX as the magnet path: report v3 counts currency pickups from it (QA LIFE-2), and the toast shows it.
+  for (const c of st.view.currency) {
+    st.sink.addCurrency(c.id, c.amount);
+    st.w.emitFx({ type: 'currency', phase: 'pickup', gid: c.gid, id: c.id, amount: c.amount, pos: { x: c.pos.x, y: c.pos.y } });
+    currency += c.amount;
+  }
   st.view.currency.length = 0;
   st.gatherQueue.length = 0;
   compact(st);

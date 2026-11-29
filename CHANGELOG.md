@@ -4,6 +4,31 @@ All notable changes to Hollow Covenant. Dates are build dates; "headless" means 
 Chromium with software WebGL, not on an iPhone. Nothing listed here has been tested on a physical
 iPhone yet unless it says so.
 
+## [Unreleased — m2-inc1 fix round 2] — 2026-11-29 — M2 Increment 1: second adversarial QA
+
+A second, independent QA round (4 reviewers, each finding reproduced or refuted by a separate skeptic) found no
+critical or major bugs; 10 minor findings were confirmed and fixed, each with a regression test seen failing first
+(2 claims were refuted). Not on the phone yet.
+
+### Fixed
+- The opening urn's item now shows its **name label** during its 1 s hold and can be tapped or walked over; it turns
+  into a gather flight only when the hold ends. An item hidden by the loot filter during its hold is never gathered,
+  and the ground cap never converts a Common already queued for gather.
+- The breath heal between courtyard encounters shows the heal effect and counts as a heal; a flask refilled to full
+  drops its leftover progress.
+- Two app instances on one storage: when the account names a hero whose save is missing or unreadable, the second
+  instance's first write is refused instead of replacing the first instance's hero.
+- Results: dying between encounters or at the reliquary counts every encounter cleared ("encounter 3 of 6" after 2
+  clears), matching the defeat banner.
+- Report v3 "currency +N" includes the piles banked at run end (they now show their "+N Grave Ash" toast and sound).
+- A malformed percent-escape in a debug link no longer stops the app from starting.
+- The room label no longer runs under a long elite name in the target frame (the frame reserves the label's width
+  in the courtyard; long elite names ellipsize, e.g. "Ironclad Grave K…").
+- Rare tooltips: the affix list now comes right after the rarity line and the "vs equipped" line is one row, so all
+  4 affixes of every Inc 1 Rare are above the fold next to a worn item at both phone sizes (measured headless).
+- A loot label inside a control's touch circle now fades and cannot be tapped (a tap there used to attack).
+- No per-frame map clear in the HUD's edge arrows while no Rare is off screen.
+
 ## [Unreleased — m2-inc1 fix pass] — 2026-11-29 — M2 Increment 1 "Courtyard Spoils": QA and critic fixes
 
 Every QA finding of the Inc 1 review was verified and fixed, each with a regression test that fails on the
