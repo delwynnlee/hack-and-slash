@@ -4,7 +4,7 @@
  * | Route | Rule |
  * |---|---|
  * | Walk-over (`autoPickup`) | landed, not hidden, within 0.9 u of the hero's centre |
- * | Gather on clear (`lootGather`) | on `roomCleared` every visible, non-veiled item of that room is queued and transferred 1 per 3 steps (FX 'gather', then 'pickup' method 'gather') |
+ * | Gather on clear (`lootGather`) | on `roomCleared` every visible, non-veiled item of that room is queued and transferred 1 per 3 steps (FX 'gather', then 'pickup' method 'gather'); an item that landed less than GATHER_HOLD_SEC (1 s) ago waits on the ground first |
  * | Currency magnet | always, within 2.5 u of a landed pile |
  * | Label tap (`intent.pickupId`) | exists, landed, not hidden, same room; during an encounter only ≤ 3 u from the hero |
  * | Keyboard G / gamepad (`intent.pickupNearest`) | the nearest visible landed item within 2.5 u (method 'tap') |
@@ -14,7 +14,7 @@
  * (an interesting Rare → anchors.interestingRare; a Legendary → anchors.firstLegendary; named → namedFound).
  */
 import {
-  BAG_FULL_FX_SEC, ENCOUNTER_TAP_RADIUS, GATHER_EVERY_STEPS, MAGNET_RADIUS, NEAREST_PICKUP_RADIUS, WALK_PICKUP_RADIUS,
+  BAG_FULL_FX_SEC, ENCOUNTER_TAP_RADIUS, GATHER_EVERY_STEPS, GATHER_HOLD_SEC, MAGNET_RADIUS, NEAREST_PICKUP_RADIUS, WALK_PICKUP_RADIUS,
 } from '../../content/loot/rules';
 import { isInterestingRare } from '../items/interesting';
 import type { Entity, InputIntent, WorldLike } from '../types';
@@ -43,7 +43,8 @@ const isLanded = (st: LootState, g: GroundItem | GroundCurrency): boolean => st.
 
 function bagFullFx(st: LootState, g: GroundItem): void {
   const w = st.w;
-  st.stats.bagFull++;
+  // Report v3 "pickups refused, bag full": each item once per full-bag episode (walk-over retries every step).
+  if (!st.bagFullRefused.has(g)) { st.bagFullRefused.add(g); st.stats.bagFull++; }
   if (w.time - st.lastBagFullAt < BAG_FULL_FX_SEC && st.lastBagFullAt > -Infinity) return;
   st.lastBagFullAt = w.time;
   w.emitFx({ type: 'loot', phase: 'bagFull', gid: g.gid, uid: g.item.uid, rarity: g.item.rarity, veiled: g.item.veiled, pos: { x: g.pos.x, y: g.pos.y } });
@@ -113,7 +114,11 @@ function updateGather(st: LootState, hero: Entity): void {
   if (st.gatherQueue.length === 0) return;
   const head = st.gatherQueue[0];
   if (head.state !== 'gathering') { st.gatherQueue.shift(); return; }
+  // Hidden by Settings → Loot after it was queued: filtered items are never gathered (SPEC §4.11).
+  if (head.hidden) { head.state = 'ground'; st.gatherQueue.shift(); return; }
   if (!isLanded(st, head)) return;
+  // A fresh drop (the urn's item, the last kill's) is shown on the ground for a beat before it flies to the bag.
+  if (st.w.time < head.landAt + GATHER_HOLD_SEC) return;
   if (st.gatherStep++ % GATHER_EVERY_STEPS !== 0) return;
   st.gatherQueue.shift();
   if (!takeItem(st, hero, head, 'gather')) {
@@ -149,7 +154,7 @@ function walkPickup(st: LootState, hero: Entity): void {
   for (const g of st.view.ground) {
     if (g.state !== 'ground' || g.hidden || !isLanded(st, g)) continue;
     if (dist2(g.pos, hero.pos) > r2) continue;
-    if (st.sink.bagFree() <= 0) { bagFullFx(st, g); return; }
+    if (st.sink.bagFree() <= 0) { bagFullFx(st, g); continue; }
     takeItem(st, hero, g, 'walk');
   }
 }
@@ -176,6 +181,7 @@ function magnet(st: LootState, hero: Entity): void {
 export function updatePickup(st: LootState, w: WorldLike, intent: InputIntent): void {
   const hero = w.player();
   if (!hero || !hero.alive) return;
+  if (st.bagFullRefused.size > 0 && st.sink.bagFree() > 0) st.bagFullRefused.clear();
   updateGather(st, hero);
   if (intent.pickupId !== null && intent.pickupId !== undefined) tapPickup(st, hero, intent.pickupId);
   if (intent.pickupNearest) nearestPickup(st, hero);
@@ -184,14 +190,20 @@ export function updatePickup(st: LootState, w: WorldLike, intent: InputIntent): 
   compact(st);
 }
 
+const RANK: Record<string, number> = { mythic: 5, legendary: 4, set: 3, rare: 2, magic: 1, common: 0 };
+
 /**
  * Courtyard run end (SPEC §4.8): every live item goes into the bag while space remains (veiled ones revealed,
- * filtered ones left), then the rest is lost; every pile goes to the wallet. Returns counts.
+ * filtered ones left), then the rest is lost; every pile goes to the wallet. Returns counts. With few free
+ * cells the best items win: highest rarity first, then the newest drop (the reliquary's, which no clear
+ * gathers), never simply the oldest leftovers.
  */
 export function collectAll(st: LootState): { taken: number; lost: number; currency: number } {
   const hero = st.w.player();
   let taken = 0, lost = 0, currency = 0;
-  for (const g of st.view.ground) {
+  const order = st.view.ground.filter((g) => g.state !== 'taken' && !g.hidden)
+    .sort((a, b) => (RANK[b.item.rarity] ?? 0) - (RANK[a.item.rarity] ?? 0) || b.gid - a.gid);
+  for (const g of order) {
     if (g.state === 'taken' || g.hidden) continue;
     if (hero && st.sink.bagFree() > 0 && takeItem(st, hero, g, 'gather', 'runEnd')) taken++;
     else lost++;

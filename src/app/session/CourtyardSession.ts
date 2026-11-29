@@ -133,6 +133,8 @@ export class CourtyardSession implements GameSession {
   /** rAF time of the run end (-1 = still running). */
   private endedAt = -1;
   private endStatus: 'victory' | 'defeat' = 'victory';
+  /** The run ended last frame: the recorder closes this frame, once the run-end gather's FX were counted. */
+  private closePending = false;
   private ended = false;
   private summaryValue: RunSummary | null = null;
   private bagCache: BagView = { badge: 0, rarity: null, full: false };
@@ -241,6 +243,9 @@ export class CourtyardSession implements GameSession {
       if (over) this.recordEnd(over, now);
       return 'continue';
     }
+    // Close the recorder on the frame after the run end (its FX — the run-end gather — are counted by then), not
+    // after the banner: a quit or an app kill during the banner must not turn a finished run into 'abandoned'.
+    if (this.closePending) { this.closePending = false; this.closeRecorder(host); }
     if (now - this.endedAt < RESULTS_DELAY_MS) return 'continue';
     this.finishRun(host);
     return 'end';
@@ -259,7 +264,8 @@ export class CourtyardSession implements GameSession {
     const host = this.host;
     if (!host) return;
     host.detach(this);
-    host.closeTelemetry(status === 'rest' ? 'abandoned' : status);
+    // Quit during the run-end banner: the run already ended; its result stands (Game ignores a second close).
+    host.closeTelemetry(this.endedAt >= 0 ? this.endStatus : status === 'rest' ? 'abandoned' : status);
     this.profile.savePoint('runEnd');
     this.profile.attachWorld?.(null);
   }
@@ -321,17 +327,23 @@ export class CourtyardSession implements GameSession {
     collectGround(this.world);
     this.bagDirty = true;
     this.telemetry?.observe(this.world);
+    this.closePending = true;
     this.profile.savePoint('roomClear');
   }
 
-  /** After the banner: close the recorder, flush the saves, show the results. */
-  private finishRun(host: SessionHost): void {
-    this.ended = true;
+  /** Close the run recorder with the run's result (once; Game.closeTelemetry ignores a finished recorder). */
+  private closeRecorder(host: SessionHost): void {
     const t = this.telemetry;
     if (t && !t.finished) {
       t.observe(this.world);
       host.closeTelemetry(this.endStatus);
     }
+  }
+
+  /** After the banner: close the recorder (if still open), flush the saves, show the results. */
+  private finishRun(host: SessionHost): void {
+    this.ended = true;
+    this.closeRecorder(host);
     this.profile.savePoint('runEnd');
     this.summaryValue = this.buildSummary();
     this.profile.attachWorld?.(null);

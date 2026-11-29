@@ -30,6 +30,10 @@ describe('delta wording', () => {
     expect(deltaTone(0.03)).toBe('up');
     expect(deltaTone(-0.03)).toBe('down');
     expect(deltaTone(0.001)).toBe('flat');
+    // below the ▲ threshold a delta is grey, not red / green (Inc 1 fixer)
+    expect(deltaTone(-0.006)).toBe('flat');
+    expect(deltaTone(0.029)).toBe('flat');
+    expect(deltaTone(-0.031)).toBe('down');
     expect(VERDICT_MARK).toEqual({ upgrade: '▲', mixed: '▲▼', downgrade: '▼', same: '' });
   });
 });
@@ -47,7 +51,7 @@ describe('compare block', () => {
 
   it('an empty slot says so; a two-hander lists the evicted off-hand', () => {
     const chest = view.compare(bagByRarity((i) => view.compare(i.uid)?.slot === 'chest' && view.compare(i.uid)!.replaces.length === 0))!;
-    expect(compareBlock(chest).against).toBe('Chest slot is empty');
+    expect(compareBlock(chest).against).toBe('Chest slot is empty · vs starter gear');
     const shield = sampleItem('bastion');
     const c: CompareModel = { ...chest, slot: 'weapon', unequips: shield, replaces: [sampleItem('magicGreatsword'), shield] };
     const b = compareBlock(c);

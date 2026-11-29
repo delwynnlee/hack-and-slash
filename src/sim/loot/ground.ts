@@ -125,6 +125,8 @@ export function refilter(st: LootState): void {
   for (const g of st.view.ground) {
     const h = isFilteredOut(g.item, st.filter);
     if (h !== g.hidden) { g.hidden = h; changed = true; }
+    // Queued for gather-on-clear but now filtered: back on the ground, never gathered (SPEC §4.11).
+    if (h && g.state === 'gathering') g.state = 'ground';
   }
   if (changed) st.view.version++;
 }

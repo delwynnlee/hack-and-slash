@@ -131,12 +131,31 @@ function newer(a: ItemInstance, b: ItemInstance): number {
   return (b.acquired.at - a.acquired.at) || (b.acquired.playSec - a.acquired.playSec) || (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0);
 }
 
-/** The newest unseen Magic-or-better bag item (the bag control's preselection), or null. */
+const COMPARE_RANK = { upgrade: 2, mixed: 1 } as const;
+const compareRank = (view: ProfileView, it: ItemInstance): number => {
+  const c = view.markers(it.uid)?.compare;
+  return c ? COMPARE_RANK[c] : 0;
+};
+
+/**
+ * The bag control's preselection (bag + Equip = 2 taps): among unseen Magic-or-better bag items, a clear upgrade
+ * (▲) first, then a mixed one (▲▼), then any; within a class the newest, then the opening urn's item (two items
+ * taken in the same step tie on time). Null when there is none. (Inc 1 fixer, critic: a same-step kill drop that
+ * happened to sort first by uid could take the preselection from the urn's ▲.)
+ */
 export function preselectUid(view: ProfileView): string | null {
   let best: ItemInstance | null = null;
+  let bestRank = -1;
   for (const it of view.bag) {
     if (!it || it.flags.seen || RANK[it.rarity] < RANK.magic) continue;
-    if (!best || newer(it, best) < 0) best = it;
+    const r = compareRank(view, it);
+    if (best && r < bestRank) continue;
+    if (!best || r > bestRank) { best = it; bestRank = r; continue; }
+    const n = (it.acquired.at - best.acquired.at) || (it.acquired.playSec - best.acquired.playSec);
+    if (n < 0) continue;
+    if (n > 0) { best = it; continue; }
+    const urn = +(it.acquired.source === 'urn') - +(best.acquired.source === 'urn');
+    if (urn > 0 || (urn === 0 && newer(it, best) < 0)) best = it;
   }
   return best?.uid ?? null;
 }

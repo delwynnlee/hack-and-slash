@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { computeLayout } from '../src/input/math/layout';
 import type { DungeonHudState } from '../src/sim/types';
 import { edgeFrame } from '../src/ui/hud/offscreen';
-import { roman, roomKey, roomView } from '../src/ui/hud/roomText';
+import { newRoomKeyState, roman, roomKey, roomKeyChanged, roomView } from '../src/ui/hud/roomText';
 import { TOAST_MAX, TOAST_SEC, ToastQueue } from '../src/ui/hud/toastQueue';
 import { courtyardHud, courtyardHud3of6, courtyardHudBetween, courtyardHudCleared } from './fixtures/dungeonHud';
 
@@ -32,6 +32,27 @@ describe('room label', () => {
     expect(roman(5)).toBe('V');
     expect(roomKey(courtyardHud3of6())).not.toBe(roomKey(courtyardHud({ cleared: 3, sealed: true, remaining: 4, areaLevel: 3 })));
     expect(roomKey(courtyardHud3of6())).toBe(roomKey(courtyardHud3of6()));
+  });
+
+  it('6/6 with the reliquary still closed: "Open the reliquary" until the hero opens it (Inc 1 fixer)', () => {
+    const waiting: DungeonHudState = { ...courtyardHud({ cleared: 6, areaLevel: 3 }), exit: null };
+    expect(roomView(waiting)).toMatchObject({ label: 'Ashen Courtyard · 6/6', sub: 'Open the reliquary', tone: 'open' });
+    expect(roomView(courtyardHudCleared()).sub).toBe('Cleared');
+  });
+
+  it('roomKeyChanged: field-by-field (no key string per frame), true exactly when roomKey changes', () => {
+    const k = newRoomKeyState();
+    const states: DungeonHudState[] = [
+      courtyardHud3of6(), courtyardHud3of6(), courtyardHud({ cleared: 3, sealed: true, remaining: 4, areaLevel: 3 }),
+      courtyardHudBetween(), courtyardHudBetween(), { ...courtyardHud({ cleared: 6, areaLevel: 3 }), exit: null }, courtyardHudCleared(),
+      { ...courtyardHud3of6(), areaId: 'ossuary', descent: 2, floor: 2, roomsCleared: 7, roomsTotal: 13 },
+    ];
+    let prev = '';
+    for (const d of states) {
+      const key = roomKey(d);
+      expect(roomKeyChanged(d, k), key).toBe(key !== prev);
+      prev = key;
+    }
   });
 
   it('reuses its output object (no allocation per frame)', () => {

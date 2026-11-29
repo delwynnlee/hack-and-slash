@@ -356,3 +356,27 @@ What the integration wired or changed beyond the streams' own reports (additive 
 - **Frozen ids:** `tests/fixtures/content-ids.json` refreshed (additions only): bases, affixes, named items, loot
   sources, courtyard motifs and encounters, and the storage keys `hc.account` / `hc.hero.<id>`.
 - **Flag:** `FEATURES.courtyard = 'on'`; the spoils smoke pass no longer opts in through `hc.preview`.
+
+## Milestone 2 Increment 1 fix pass (2026-11-29, QA + critic)
+
+Additive only; no lead-owned contract file changed.
+- **Item uid** = `itemUid(ledger.seed, ref.key, rollIndex)` = `hashString64(seed + ':' + key + ':' + i)` (`sim/loot/drops.ts`,
+  SPEC §2.7 r2.3). The seed salt keeps uids unique across heroes, devices and a hero re-created under a kept id.
+- **SaveStore `refuseExternalWrites`** (`persist/save.ts`; on for `hc.hero.<id>` and `hc.account`): the store remembers
+  the highest sequence number it loaded or wrote; when a save's full read finds a higher one (another tab wrote), it
+  refuses this and every later write (`conflict`), and ProfileService turns read only. Settings / records / reports
+  keep last-writer-wins. `SaveStore.lastWriteChars` gives the written record's size (no second encode).
+- **ProfileService:** a failed write leaves its document dirty (retried at every safe point); a rolled-back
+  operation resets the ledger signature; play time accumulates in a number and enters the doc at write time.
+- **`persist/items.ts sanitizeItem`:** unknown rarity / condition / source values are kept in `item.preserved` and
+  restored by a build that knows them; unknown flags are kept.
+- **`sim/hero/sheet.ts hasUsableWeapon`:** a worn weapon of an unknown base counts as no weapon (applyLoadout too).
+- **LootLayer icon textures** go through `render/loot/iconCache.ts` (LRU, 16; a texture an active flight draws is never
+  destroyed; cleared entries are retired until their flight lands).
+- **Loot runtime:** gather waits `GATHER_HOLD_SEC` (1 s) after a fresh drop lands; filter-hidden items leave the gather
+  queue; `collectAll` takes the best items first; bag-full refusals count once per item (`LootState.bagFullRefused`).
+- **Courtyard:** `COURTYARD_PACING.clearFlaskRefill` / `clearHealFrac` (the breath after each clear but the last);
+  the room label reads "Open the reliquary" while it waits.
+- **CourtyardSession** closes the run recorder on the frame after the run end; `end()` during the banner keeps the result.
+- **UI:** tooltip affixes first, potency note once, no reach in Inc 1; grey compare deltas under ±3 %; ▲-first
+  preselection; `RoomLabel` compares fields (no key string per frame). Report v3 taps bag→equip count the bag press.

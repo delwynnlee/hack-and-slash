@@ -72,7 +72,9 @@ export function equipItem(hero: Readonly<HeroDoc>, uid: string, slot: EquipSlot 
   const loc = locateItem(hero, uid);
   if (!loc) return fail('Unknown item');
   if (loc.where === 'equipped') return fail('Already equipped');
-  const item = withFlags(loc.item, { seen: true });
+  // Worn items cannot be junk (markJunk refuses them): equipping clears the mark, so an unequipped item never
+  // goes back to the bag still in "Junk all" (Inc 1 fixer).
+  const item = withFlags(loc.item, { seen: true, junk: false });
   let target = slot;
   if (target === undefined && equipSlotsFor(item).length > 1) target = weakerRingSlot(hero.level, hero.equipped, ctx.areaLevel);
   const fromBag = loc.where === 'bag';

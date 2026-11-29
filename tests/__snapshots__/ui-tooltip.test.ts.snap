@@ -3,61 +3,61 @@
 exports[`tooltip: 40 fixed items, every number from itemStatLines > typeset text of the 40 items (snapshot) 1`] = `
 "Rusted Greatsword  [COMMON plain]
   Two-handed · Iron · Item level 1 · Requires Lv 1
-  Weapon damage 9–15 (avg 12) · 1.00 attacks/s · reach 2.3
+  Weapon damage 9–15 (avg 12) · 1.00 attacks/s
   Implicit  +8% area of effect
   Drawback  −5% stagger power
   No sockets · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 0:00
 
-Grave Maul of Litanies  [MAGIC notch]
+Grave Maul of Litanies  [MAGIC notch]  (ranges include ×1.3)
   Two-handed · Iron · Item level 4 · Requires Lv 1
-  Weapon damage 15.3–23 (avg 19.2) · 0.85 attacks/s · reach 2.1
+  Weapon damage 15.3–23 (avg 19.2) · 0.85 attacks/s
+  of Litanies  T5  +7% cast speed  [5–8%] (no effect for the Revenant)
   Implicit  +30% stagger power
   Implicit  +25% knockback
   Drawback  −10% area of effect
-  of Litanies  T5  +7% cast speed  [5–8% ×1.3] (no effect for the Revenant)
   No sockets · Marks 6/6 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 1:00
 
 Watch Halberd  [RARE double]
   Two-handed · Ashwood · Item level 7 · Requires Lv 4  (level unmet)
-  Weapon damage 15.1–28.2 (avg 21.7) · 1.04 attacks/s · reach 2.7
-  Implicit  +12% area of effect
-  Drawback  −2% critical chance
+  Weapon damage 15.1–28.2 (avg 21.7) · 1.04 attacks/s
   of Litanies  T5  +6% cast speed  [4–6%] (no effect for the Revenant)
   of the Flurry  T5  +4% attack speed (this item)  [3–5%]
   Sawtoothed  T5  Adds 1–2 weapon damage  [2–5]
   Wrathful  T5  +1 Rage on hit  [1]
+  Implicit  +12% area of effect
+  Drawback  −2% critical chance
   Sockets ○ (no glyphs found yet) · Marks 3/3 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 2:00
 
 Harvest Scythe  [COMMON plain]
   Two-handed · Bone · Item level 12 · Requires Lv 9  (level unmet)
-  Weapon damage 18.1–33.7 (avg 25.9) · 1.05 attacks/s · reach 2.4
+  Weapon damage 18.1–33.7 (avg 25.9) · 1.05 attacks/s
   Implicit  +4 life on kill
   Implicit  +8% damage over time
   Drawback  −10% poise
   Sockets ○ ○ ○ (no glyphs found yet) · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 3:00
 
-Hunter's Glaive of Slaughter  [MAGIC notch]
+Hunter's Glaive of Slaughter  [MAGIC notch]  (ranges include ×1.3)
   Two-handed · Ashwood · Item level 15 · Requires Lv 12  (level unmet)
-  Weapon damage 23.4–39 (avg 31.2) · 1.10 attacks/s · reach 2.5
+  Weapon damage 23.4–39 (avg 31.2) · 1.10 attacks/s
+  of Slaughter  T5  +0.09 critical multiplier  [0.07–0.1]
   Implicit  +4% movement speed
   Drawback  −15% stagger power
-  of Slaughter  T5  +0.09 critical multiplier  [0.07–0.1 ×1.3]
   Sockets ○ (no glyphs found yet) · Marks 6/6 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 4:00
 
 Bucket Greathelm  [RARE double]
   Helm · Iron · Item level 19 · Requires Lv 16  (level unmet)
   Armour 41.6
-  Implicit  +8 poise
-  Drawback  +6% dodge recharge time
   of the Keen Eye  T5  +1.4% critical chance  [1–1.5%]
   of Winter  T5  +8% cold resistance  [6–10%]
   Hale  T4  +20 maximum life  [13–28]
   Iron-bound  T5  +10 armour (this item)  [6–15]
+  Implicit  +8 poise
+  Drawback  +6% dodge recharge time
   No sockets · Marks 3/3 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 5:00
 
@@ -68,24 +68,24 @@ Kettle Hat  [COMMON plain]
   Sockets ○ (no glyphs found yet) · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 6:00
 
-Executioner's Hollow Hood of the Grounded  [MAGIC notch]
+Executioner's Hollow Hood of the Grounded  [MAGIC notch]  (ranges include ×1.3)
   Helm · Cloth · Item level 18 · Requires Lv 15  (level unmet)
   Armour 9.1
+  Executioner's  T4  +29% damage to staggered enemies  [21–31%]
+  of the Grounded  T4  +20% lightning resistance  [14–21%]
   Implicit  −6% dodge recharge time
-  Executioner's  T4  +29% damage to staggered enemies  [21–31% ×1.3]
-  of the Grounded  T4  +20% lightning resistance  [14–21% ×1.3]
   No sockets · Marks 6/6 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 7:00
 
 Bone Circlet  [RARE double]
   Helm · Relic · Item level 1 · Requires Lv 1
   Armour 17
-  Implicit  +5% cooldown recovery
-  Drawback  −5 poise
   Iron-bound  T5  +15 armour (this item)  [6–15]
   Hale  T5  +9 maximum life  [6–12]
   of the Deep Well  T5  +6 maximum Rage  [4–6]
   of Purity  T5  +7% poison resistance  [6–10%]
+  Implicit  +5% cooldown recovery
+  Drawback  −5 poise
   No sockets · Marks 3/3 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 8:00
 
@@ -97,30 +97,30 @@ Scrap Plate  [COMMON plain]
   No sockets · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 9:00
 
-Reinforced Studded Jack of Winter  [MAGIC notch]
+Reinforced Studded Jack of Winter  [MAGIC notch]  (ranges include ×1.3)
   Chest · Hide · Item level 7 · Requires Lv 4  (level unmet)
   Armour 22.7
+  Reinforced  T5  +20% armour (this item)  [20–33%]
+  of Winter  T5  +13% cold resistance  [8–13%]
   Implicit  +5% fire resistance
   Implicit  +5% cold resistance
   Implicit  +5% lightning resistance
   Implicit  +5% void resistance
   Implicit  +5% poison resistance
   Drawback  −2% movement speed
-  Reinforced  T5  +20% armour (this item)  [20–33% ×1.3]
-  of Winter  T5  +13% cold resistance  [8–13% ×1.3]
   Sockets ○ (no glyphs found yet) · Marks 6/6 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 10:00
 
 Hunter's Leathers  [RARE double]
   Chest · Hide · Item level 12 · Requires Lv 9  (level unmet)
   Armour 18.2
-  Implicit  −10% dodge recharge time
-  Implicit  +3% movement speed
-  Drawback  −5% maximum life
   of Cinderward  T4  +14% fire resistance  [11–16%]
   of the Undying  T4  +6% maximum life  [5–6%]
   Unbowed  T4  +14 poise  [9–14]
   Reinforced  T4  +31% armour (this item)  [26–40%]
+  Implicit  −10% dodge recharge time
+  Implicit  +3% movement speed
+  Drawback  −5% maximum life
   No sockets · Marks 3/3 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 11:00
 
@@ -137,24 +137,24 @@ Pilgrim Robe  [COMMON plain]
   Sockets ○ ○ (no glyphs found yet) · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 12:00
 
-Mauling Iron Gauntlets of Cinderward  [MAGIC notch]
+Mauling Iron Gauntlets of Cinderward  [MAGIC notch]  (ranges include ×1.3)
   Gloves · Iron · Item level 19 · Requires Lv 16  (level unmet)
   Armour 22.1
+  Mauling  T4  +16% melee damage  [14–21%]
+  of Cinderward  T4  +18% fire resistance  [14–21%]
   Implicit  +8% stagger power
   Drawback  −3% attack speed
-  Mauling  T4  +16% melee damage  [14–21% ×1.3]
-  of Cinderward  T4  +18% fire resistance  [14–21% ×1.3]
   No sockets · Marks 6/6 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 13:00
 
 Leather Bracers  [RARE double]
   Gloves · Hide · Item level 9 · Requires Lv 6  (level unmet)
   Armour 7.8
-  Implicit  +3% attack speed
   Executioner's  T5  +10% damage to staggered enemies  [10–15%]
   of the Restless  T5  −4% dodge recharge time  [4–6%]
   of the Flurry  T5  +5% attack speed  [3–5%]
   of the Breaker  T5  +7% stagger power  [5–8%]
+  Implicit  +3% attack speed
   No sockets · Marks 3/3 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 14:00
 
@@ -166,22 +166,22 @@ Linen Wraps  [COMMON plain]
   No sockets · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 15:00
 
-Riding Boots of Winter  [MAGIC notch]
+Riding Boots of Winter  [MAGIC notch]  (ranges include ×1.3)
   Boots · Hide · Item level 1 · Requires Lv 1
   Armour 4
+  of Winter  T5  +12% cold resistance  [8–13%]
   Implicit  +3% movement speed
-  of Winter  T5  +12% cold resistance  [8–13% ×1.3]
   No sockets · Marks 6/6 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 16:00
 
 Soft Treads  [RARE double]
   Boots · Cloth · Item level 4 · Requires Lv 1
   Armour 20.1
-  Implicit  −10% dodge recharge time
   Iron-bound  T5  +14 armour (this item)  [6–15]
   of the Restless  T5  −6% dodge recharge time  [4–6%]
   Reinforced  T5  +20% armour (this item)  [15–25%]
   of Purity  T5  +9% poison resistance  [6–10%]
+  Implicit  −10% dodge recharge time
   No sockets · Marks 3/3 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 17:00
 
@@ -193,24 +193,24 @@ Leather Girdle  [COMMON plain]
   No sockets · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 18:00
 
-Unbowed Cord Sash of Purity  [MAGIC notch]
+Unbowed Cord Sash of Purity  [MAGIC notch]  (ranges include ×1.3)
   Belt · Cloth · Item level 12 · Requires Lv 9  (level unmet)
   Armour 2.3
+  of Purity  T4  +17% poison resistance  [14–21%]
+  Unbowed  T4  +13 poise  [12–18]
   Implicit  +10 maximum Rage
   Drawback  −5% maximum life
-  of Purity  T4  +17% poison resistance  [14–21% ×1.3]
-  Unbowed  T4  +13 poise  [12–18 ×1.3]
   No sockets · Marks 6/6 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 19:00
 
 Flask Bandolier  [RARE double]
   Belt · Hide · Item level 15 · Requires Lv 12  (level unmet)
   Armour 14.4
-  Implicit  +15% flask effect
   Iron-bound  T5  +9 armour (this item)  [6–15]
   of Cinderward  T4  +16% fire resistance  [11–16%]
   of the Grounded  T5  +8% lightning resistance  [6–10%]
   Hale  T4  +17 maximum life  [13–28]
+  Implicit  +15% flask effect
   No sockets · Marks 3/3 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 20:00
 
@@ -222,19 +222,19 @@ Bone Talisman  [COMMON plain]
   No sockets · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 21:00
 
-Tin Locket of the Keen Eye  [MAGIC notch]
+Tin Locket of the Keen Eye  [MAGIC notch]  (ranges include ×1.3)
   Amulet · Relic · Item level 9 · Requires Lv 6  (level unmet)
-  of the Keen Eye  T5  +1.8% critical chance  [1.3–2% ×1.3]
+  of the Keen Eye  T5  +1.8% critical chance  [1.3–2%]
   Sockets ○ (no glyphs found yet) · Marks 6/6 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 22:00
 
 Iron Band  [RARE double]
   Ring · Relic · Item level 18 · Requires Lv 15  (level unmet)
-  Implicit  +6 maximum life
   Whetted  T5  +7% physical damage  [6–10%]
   of Winter  T4  +16% cold resistance  [11–16%]
   Blazing  T5  +10% fire damage  [8–12%]
   Thundering  T5  +10% lightning damage  [8–12%]
+  Implicit  +6 maximum life
   No sockets · Marks 3/3 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 23:00
 
@@ -245,55 +245,55 @@ Wax Signet  [COMMON plain]
   No sockets · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 24:00
 
-Rusted Greatsword of the Flurry  [MAGIC notch]
+Rusted Greatsword of the Flurry  [MAGIC notch]  (ranges include ×1.3)
   Two-handed · Iron · Item level 4 · Requires Lv 1
-  Weapon damage 12.2–20.3 (avg 16.3) · 1.07 attacks/s · reach 2.3
+  Weapon damage 12.2–20.3 (avg 16.3) · 1.07 attacks/s
+  of the Flurry  T5  +7% attack speed (this item)  [4–7%]
   Implicit  +8% area of effect
   Drawback  −5% stagger power
-  of the Flurry  T5  +7% attack speed (this item)  [4–7% ×1.3]
   No sockets · Marks 6/6 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 25:00
 
 Grave Maul  [RARE double]
   Two-handed · Iron · Item level 7 · Requires Lv 4  (level unmet)
-  Weapon damage 23.5–35.3 (avg 29.4) · 0.85 attacks/s · reach 2.1
-  Implicit  +30% stagger power
-  Implicit  +25% knockback
-  Drawback  −10% area of effect
+  Weapon damage 23.5–35.3 (avg 29.4) · 0.85 attacks/s
   Grave-forged  T5  +21% weapon damage (this item)  [15–25%]
   of Force  T5  +11% knockback  [10–15%]
   Thundering  T5  +10% lightning damage  [8–12%]
   Wrathful  T5  +1 Rage on hit  [1]
+  Implicit  +30% stagger power
+  Implicit  +25% knockback
+  Drawback  −10% area of effect
   Sockets ○ (no glyphs found yet) · Marks 3/3 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 26:00
 
 Watch Halberd  [COMMON plain]
   Two-handed · Ashwood · Item level 12 · Requires Lv 9  (level unmet)
-  Weapon damage 19.3–35.9 (avg 27.6) · 1.00 attacks/s · reach 2.7
+  Weapon damage 19.3–35.9 (avg 27.6) · 1.00 attacks/s
   Implicit  +12% area of effect
   Drawback  −2% critical chance
   Sockets ○ ○ (no glyphs found yet) · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 27:00
 
-Harvest Scythe of the Wide Arc  [MAGIC notch]
+Harvest Scythe of the Wide Arc  [MAGIC notch]  (ranges include ×1.3)
   Two-handed · Bone · Item level 15 · Requires Lv 12  (level unmet)
-  Weapon damage 21.1–39.3 (avg 30.2) · 1.05 attacks/s · reach 2.4
+  Weapon damage 21.1–39.3 (avg 30.2) · 1.05 attacks/s
+  of the Wide Arc  T4  +9% area of effect  [8–10%]
   Implicit  +4 life on kill
   Implicit  +8% damage over time
   Drawback  −10% poise
-  of the Wide Arc  T4  +9% area of effect  [8–10% ×1.3]
   Sockets ○ ○ (no glyphs found yet) · Marks 6/6 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 28:00
 
 Hunter's Glaive  [RARE double]
   Two-handed · Ashwood · Item level 19 · Requires Lv 16  (level unmet)
-  Weapon damage 33.9–57.6 (avg 45.8) · 1.14 attacks/s · reach 2.5
-  Implicit  +4% movement speed
-  Drawback  −15% stagger power
+  Weapon damage 33.9–57.6 (avg 45.8) · 1.14 attacks/s
   Sweeping  T5  +8% area damage  [6–10%]
   Sawtoothed  T4  Adds 6–11 weapon damage  [5–11]
   Glacial  T5  +8% cold damage  [8–12%]
   of the Flurry  T5  +4% attack speed (this item)  [3–5%]
+  Implicit  +4% movement speed
+  Drawback  −15% stagger power
   No sockets · Marks 3/3 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 29:00
 
@@ -305,23 +305,23 @@ Bucket Greathelm  [COMMON plain]
   Sockets ○ (no glyphs found yet) · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 30:00
 
-Unbowed Kettle Hat of the Grounded  [MAGIC notch]
+Unbowed Kettle Hat of the Grounded  [MAGIC notch]  (ranges include ×1.3)
   Helm · Iron · Item level 18 · Requires Lv 15  (level unmet)
   Armour 18.2
+  of the Grounded  T4  +16% lightning resistance  [14–21%]
+  Unbowed  T4  +16 poise  [12–18]
   Implicit  +1% critical chance
-  of the Grounded  T4  +16% lightning resistance  [14–21% ×1.3]
-  Unbowed  T4  +16 poise  [12–18 ×1.3]
   No sockets · Marks 6/6 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 31:00
 
 Hollow Hood  [RARE double]
   Helm · Cloth · Item level 1 · Requires Lv 1
   Armour 12
-  Implicit  −6% dodge recharge time
   Unbowed  T5  +7 poise  [4–8]
   of the Grounded  T5  +10% lightning resistance  [6–10%]
   of the Deep Well  T5  +5 maximum Rage  [4–6]
   Iron-bound  T5  +9 armour (this item)  [6–15]
+  Implicit  −6% dodge recharge time
   No sockets · Marks 3/3 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 32:00
 
@@ -333,29 +333,29 @@ Bone Circlet  [COMMON plain]
   No sockets · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 33:00
 
-Reinforced Scrap Plate of Renewal  [MAGIC notch]
+Reinforced Scrap Plate of Renewal  [MAGIC notch]  (ranges include ×1.3)
   Chest · Iron · Item level 7 · Requires Lv 4  (level unmet)
   Armour 37.8
+  of Renewal  T5  +1 life per second  [0.7–1.3]
+  Reinforced  T5  +22% armour (this item)  [20–33%]
   Implicit  +20 poise
   Drawback  −4% movement speed
-  of Renewal  T5  +1 life per second  [0.7–1.3 ×1.3]
-  Reinforced  T5  +22% armour (this item)  [20–33% ×1.3]
   No sockets · Marks 6/6 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 34:00
 
 Studded Jack  [RARE double]
   Chest · Hide · Item level 12 · Requires Lv 9  (level unmet)
   Armour 30.6
+  of the Undying  T5  +3% maximum life  [3–4%]
+  Reinforced  T5  +20% armour (this item)  [15–25%]
+  of Purity  T5  +9% poison resistance  [6–10%]
+  of Renewal  T5  +1 life per second  [0.5–1]
   Implicit  +5% fire resistance
   Implicit  +5% cold resistance
   Implicit  +5% lightning resistance
   Implicit  +5% void resistance
   Implicit  +5% poison resistance
   Drawback  −2% movement speed
-  of the Undying  T5  +3% maximum life  [3–4%]
-  Reinforced  T5  +20% armour (this item)  [15–25%]
-  of Purity  T5  +9% poison resistance  [6–10%]
-  of Renewal  T5  +1 life per second  [0.5–1]
   No sockets · Marks 3/3 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 35:00
 
@@ -368,9 +368,10 @@ Hunter's Leathers  [COMMON plain]
   Sockets ○ ○ (no glyphs found yet) · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 36:00
 
-Unbowed Pilgrim Robe  [MAGIC notch]
+Unbowed Pilgrim Robe  [MAGIC notch]  (ranges include ×1.3)
   Chest · Cloth · Item level 19 · Requires Lv 16  (level unmet)
   Armour 9.5
+  Unbowed  T4  +17 poise  [12–18]
   Implicit  +1 Rage per second
   Implicit  +8% fire resistance
   Implicit  +8% cold resistance
@@ -378,19 +379,18 @@ Unbowed Pilgrim Robe  [MAGIC notch]
   Implicit  +8% void resistance
   Implicit  +8% poison resistance
   Drawback  −10 poise
-  Unbowed  T4  +17 poise  [12–18 ×1.3]
   Sockets ○ (no glyphs found yet) · Marks 6/6 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 37:00
 
 Iron Gauntlets  [RARE double]
   Gloves · Iron · Item level 9 · Requires Lv 6  (level unmet)
   Armour 13.7
-  Implicit  +8% stagger power
-  Drawback  −3% attack speed
   of the Flurry  T5  +4% attack speed  [3–5%]
   of Slaughter  T5  +0.08 critical multiplier  [0.05–0.08]
   of the Grounded  T5  +10% lightning resistance  [6–10%]
   Hale  T5  +7 maximum life  [6–12]
+  Implicit  +8% stagger power
+  Drawback  −3% attack speed
   No sockets · Marks 3/3 · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 38:00
 

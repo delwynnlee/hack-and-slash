@@ -26,6 +26,13 @@
  * slot signatures are compared with storage (a string compare, no checksum, no JSON parse); any difference (an
  * external edit: another tab, a test, a newer build) falls back to the full read above. The cache is dropped
  * after a failed write and by `invalidate()` (the app calls it on visibilitychange → visible).
+ *
+ * Two instances on one storage (two Safari tabs; Inc 1 fixer): with `refuseExternalWrites` (the M2 hero and account
+ * stores) the store remembers the highest sequence number it has seen (load) or written (save). When the full read
+ * of a save finds a HIGHER one, another instance wrote since: the store refuses this write and every later one
+ * (`conflict` = true; nothing is kept in memory for load(), which reads the other instance's data) instead of
+ * overwriting the other instance's newer document with its stale copy. A later `load()` clears it. Without the
+ * option (settings, records, reports: M1 behaviour) the last writer wins, as before.
  */
 import { decodeExport, decodeSlot, encodeExport, encodeSlot, type ExportDecodeError } from './saveCodec';
 import { defaultStorage, safeGet, safeRemove, safeSet, type KeyValueStorage } from './storage';
@@ -46,6 +53,8 @@ export interface SaveStoreOptions<T> {
   storage?: KeyValueStorage;
   /** Key of a pre-slot (version 0) document; null disables the legacy lookup. Default: `key`. */
   legacyKey?: string | null;
+  /** Refuse to overwrite a newer write of another instance (see module doc). Default false. */
+  refuseExternalWrites?: boolean;
 }
 
 export type LoadSource = 'newest' | 'fallback' | 'legacy' | 'defaults';
@@ -116,6 +125,13 @@ export class SaveStore<T> {
   private cache: SlotCache | null = null;
   /** Saves that went through the full read (diagnostics and tests). */
   fullReads = 0;
+  /** Characters of the last successful write (slot key + record, as WebKit counts it): no re-encode needed. */
+  lastWriteChars = 0;
+  /** Another instance wrote a newer record since this one loaded or saved: writes are refused (module doc). */
+  conflict = false;
+  private readonly refuseExternal: boolean;
+  /** Highest sequence number this instance loaded or wrote (null = none yet). */
+  private knownSeq: number | null = null;
 
   constructor(opts: SaveStoreOptions<T>) {
     if (!Number.isInteger(opts.version) || opts.version < 1) throw new Error(`SaveStore(${opts.key}): version must be an integer >= 1`);
@@ -126,6 +142,7 @@ export class SaveStore<T> {
     this.migrations = opts.migrations ?? {};
     this.storage = opts.storage ?? defaultStorage();
     this.legacyKey = opts.legacyKey === undefined ? opts.key : opts.legacyKey;
+    this.refuseExternal = opts.refuseExternalWrites === true;
   }
 
   slotKey(slot: SlotId): string { return `${this.key}.${slot}`; }
@@ -138,6 +155,8 @@ export class SaveStore<T> {
     }
     const state = this.read();
     this.lastLoad = state.report;
+    this.knownSeq = state.maxSeq;
+    this.conflict = false;
     return state.value;
   }
 
@@ -146,14 +165,24 @@ export class SaveStore<T> {
    * newer build (read-only for this build); the value is still kept in memory for the session.
    */
   save(value: T): boolean {
+    if (this.conflict) return false;
     const json = JSON.stringify(value);
     let c = this.cache;
     if (c && !this.cacheValid(c)) c = null;
     let readReport: LoadReport | null = null;
     if (!c) {
-      readReport = this.read().report;
+      const known = this.knownSeq;
+      const state = this.read();
+      readReport = state.report;
       this.fullReads++;
       c = this.cache as SlotCache;
+      if (this.refuseExternal && known !== null && state.maxSeq > known) {
+        // Another instance wrote a newer record: never overwrite it with this instance's stale copy.
+        this.conflict = true;
+        this.lastLoad = readReport;
+        return false;
+      }
+      if (known === null) this.knownSeq = state.maxSeq;
     }
     let target: SlotId = c.current === 'a' ? 'b' : 'a';
     // Never destroy a newer build's save (rollback / stale cached build): use the other slot.
@@ -171,6 +200,8 @@ export class SaveStore<T> {
       return this.refuse(json);
     }
     this.unsynced = null;
+    this.knownSeq = seq;
+    this.lastWriteChars = this.slotKey(target).length + record.length;
     c.current = target;
     c.maxSeq = seq;
     c.sigs[target] = sigOf(record);
@@ -218,6 +249,8 @@ export class SaveStore<T> {
     if (this.legacyKey) safeRemove(this.storage, this.legacyKey);
     this.unsynced = null;
     this.cache = null;
+    this.knownSeq = null;
+    this.conflict = false;
     this.lastLoad = { source: 'defaults', slot: null, seq: 0, migratedFrom: null, rejectedSlots: 0 };
   }
 

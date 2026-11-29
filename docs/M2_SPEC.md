@@ -485,7 +485,7 @@ export interface FeatureView { enabled(id: FeatureId): boolean }   // 'on', or '
 | Anchor draws | `new Rng(hash32(ledger.seed, 0xA7C4))` once at hero creation | `rareAnchorAtSec`, `legendaryAnchorAtSec` | ledger |
 | Anchor item construction | `new Rng(hash32(ledger.seed, ledger.run, hashString(ref.key), rollIndex, 0xA2C1 + k))`, k = 0..7 | the interesting-Rare anchor's rerolls (§4.6) | no |
 | Forge | `AccountDoc.forgeRng` (uint32 state) | salvage amounts | account |
-| uid | `hashString64(ref.key + ':' + rollIndex)` (§2.3; two independent 32-bit lanes, 14 chars) | item uids | in the item |
+| uid | `hashString64(ledger.seed + ':' + ref.key + ':' + rollIndex)` (§2.3; two independent 32-bit lanes, 14 chars; `itemUid` in `sim/loot/drops.ts`) [r2.3: *salted with the hero's ledger seed: without it every hero and device got the same uids, so a hero re-created under the account's kept id re-dropped uids its predecessor had salvaged (`AccountDoc.removedUids`) and they were suppressed silently; multi-hero and the account stash would collide the same way*] | item uids | in the item |
 
 **Drop keys** name a source once per run and never carry the death attempt: `'cy:<run>:p<pack>:e<spawn>'`,
 `'o:<run>:d<descent>:f<floor>:r<room>:s<spawn>'`, `'o:<run>:d1:f2:r9:chest1'`, `'o:<run>:d1:f1:urn'`,
@@ -775,7 +775,7 @@ greatsword, which contradicts its feel text. W0 writes "half-angle" into the ITE
    Heart has 1 socket [M2 decision: *the base's defining property wins over the rarity rule*].
 9. **Marks:** Magic 6, Rare 3, Legendary 2, Mythic 0, Common 0. **Veiled** = rarity ∈ {legendary, mythic}.
 10. **Named items:** power rolls uniform in each range, rounded to `step`.
-11. **uid** = `hashString64(ref.key + ':' + rollIndex)` (§2.7); `defVersion = ITEM_DATA_VERSION`.
+11. **uid** = `hashString64(ledger.seed + ':' + ref.key + ':' + rollIndex)` (§2.7, r2.3); `defVersion = ITEM_DATA_VERSION`.
 
 ### 3.5 Item stats: one source for tooltip, modifiers and compare
 
@@ -1202,7 +1202,9 @@ glyphs or first-kill guarantees (one test each).
   with a toast. The sim has no access to the account Forge stream (§4.9), so the conversion never draws RNG.
 - Unpicked items persist in cleared rooms for the floor (≤ 16 per room, Rare+ first, ≤ 40 per floor in `RunDoc`).
   Leaving a floor with visible Rare+ items unpicked asks "Leave it?" (Leave / Go back); left items are lost.
-- Courtyard: items left at run end are gathered automatically into the bag while space remains, then lost.
+- Courtyard: items left at run end are gathered automatically into the bag while space remains, then lost. With few
+  free cells the best go first: highest rarity, then the newest drop (the reliquary's) [r2.3]. The run recorder closes
+  with the result on the frame after the run end, so a quit or an app kill during the banner keeps it [r2.3].
 
 ### 4.9 Currency and salvage (ITEM_DESIGN §5)
 
@@ -1215,12 +1217,12 @@ cannot be salvaged; equipped items must be unequipped first. Amounts use the acc
 | Route | Rule |
 |---|---|
 | Walk-over (`autoPickup`, default on) | Within **0.9 u** of the hero's centre, landed, not hidden by the filter |
-| Gather on clear (`lootGather`, default on) | On `roomCleared` (courtyard: each pack clear) every visible, non-veiled item in the room is queued and transferred 1 per 3 steps with a rising `loot_gather` cascade; icons fly to the bag control (0.6 s) |
+| Gather on clear (`lootGather`, default on) | On `roomCleared` (courtyard: each pack clear) every visible, non-veiled item in the room is queued and transferred 1 per 3 steps with a rising `loot_gather` cascade; icons fly to the bag control (0.6 s). An item that landed less than `GATHER_HOLD_SEC` = 1 s ago waits on the ground first, so the opening urn's item and the last kill's drop are seen with their beam, ring and label [r2.3]. An item the filter hides after it was queued goes back to the ground and is never gathered (§4.11) |
 | Currency magnet | Always, within 2.5 u |
 | Label tap | `Renderer.hitLoot(clientX, clientY)` in screen space: the label rect inflated to ≥ 44 pt tall, or a 56 pt circle around the item. Only touches that start **outside** the joystick zone (right 55 %). During a sealed encounter only items ≤ 3 u from the hero are hit-testable; outside encounters any item in the current room. `TouchController.onDown` calls `host.hitLoot` when the touch becomes `'select'` (so a veiled hit fires the reveal haptic inside the touch-down, §7.7); the tap commits on pointerup as every select does and sets `intent.pickupId`; the sim validates (exists, not hidden, same room, the encounter rule) |
 | Tap-through [M2 decision] | *Reason: the left 45 % starts the joystick.* Outside an encounter, a joystick touch that lifts within 200 ms having moved < 8 pt is re-emitted as a select tap for loot hit-testing only (never targeting). Smoke asserts both the tap-through and that a label tap in the zone during an encounter does nothing |
 | Keyboard `G`, gamepad (a free face button chosen by F); both added to How to Play when they work | `pickupNearest`: nearest visible item within 2.5 u. [W0 lead ruling: *r2 said `E`, which is M1's Reaping Gale key (`input/keyboard.ts`); rebinding it would change the lab and break the desktop smoke check "Q / E / R cast abilities", so E stays and pickup takes the free `G`*] |
-| Bag full | The item stays; FX `bagFull`, toast "Bag full — open bag" (throttled 5 s), bag badge "!" |
+| Bag full | The item stays; FX `bagFull`, toast "Bag full — open bag" (throttled 5 s), bag badge "!". Report v3 counts each refused item once per full-bag episode (r2.3) |
 | Veiled items | Never gathered. Walk-over or tap reveals (§7.7) |
 
 ### 4.11 Loot filter (ITEM_DESIGN §9, as written)
@@ -1692,6 +1694,14 @@ export function dungeonLayout(map: MapData): DungeonLayout | undefined;    // We
 - Measured at the Inc 1 integration (B's `runCourtyard`, the real Lv-scaled hero with the starter weapon, 12 seeds):
   skilled and reactive bots clear 12/12 at Lv 1 and Lv 3; the naive bot clears 2/12 at Lv 1 (mean 2.9 encounters) and
   6/12 at Lv 3; at Lv 5 (area 4) reactive 9/12, naive 3/12. A bot run takes ≈ 100–140 s of play.
+- **The breath between encounters** [r2.3, Inc 1 fix pass: *the critic's headless touch play died in encounter 4 (the
+  elite) in 7 of 10 Lv-1 starts, at "flasks 0"*]: each clear before the last refills **1 Ichor Flask charge** (capped)
+  and heals **25 % of max life** (`COURTYARD_PACING.clearFlaskRefill` / `clearHealFrac`; courtyard only, the lab is
+  unchanged). Measured over 24 seeds (`runCourtyard`, Lv-scaled hero, starter weapon), before → after: naive Lv 1
+  10/24 → 16/24, naive Lv 5 8/24 → 16/24, reactive Lv 1 23/24 → 24/24, reactive Lv 3 23/24 → 22/24, reactive Lv 5
+  21/24 → 23/24, skilled Lv 1 24/24 both; mean run time unchanged (≈ 98–110 s). The naive bot's failures are still
+  all in encounter 4. A `curve.sim` target (naive ≥ 6/12 at Lv 1) is proposed for Inc 2.
+- While the reliquary waits (6/6 cleared, no exit yet) the room label's sub line reads "Open the reliquary" [r2.3].
 - From Inc 2 it remains on the title as a secondary card (a short-session mode).
 
 ### 6.12 The Ashen Vigil (Inc 3; MASTER §5.1)
@@ -1884,19 +1894,27 @@ damage line follows §3.2 (i = 7: average 12 × 1.6^1.15 = 20.60, spread 0.25 �
 Strike/Toughness deltas are **illustrative** (they depend on the whole hero sheet): **snapshot fixtures are
 generated from code (`describe` + `estimate` over the fixed items), never copied from this text.**
 ```
-Grave-forged Rusted Greatsword of Slaughter                    MAGIC (grave blue, single notch)
+Grave-forged Rusted Greatsword of Slaughter          MAGIC (grave blue, single notch) · ranges include ×1.3
 Two-handed · Iron · Item level 7 · Requires Lv 4
-Weapon damage 19.6–32.7 (avg 26.2) · 1.00 attacks/s · reach 2.3
-Implicit  Area of effect +8 %        Drawback  Stagger power −5 %
+Weapon damage 19.6–32.7 (avg 26.2) · 1.00 attacks/s
 ───
-Grave-forged      T5   +27 % weapon damage (this item)   [20–33 ×1.3]
-of Slaughter      T5   +0.09 critical multiplier         [0.07–0.10 ×1.3]
+Grave-forged      T5   +27 % weapon damage (this item)   [20–33]
+of Slaughter      T5   +0.09 critical multiplier         [0.07–0.10]
+───
+Implicit  Area of effect +8 %        Drawback  Stagger power −5 %
 ───
 Sockets ○ ○ (no glyphs found yet)   Marks 6/6   Enhance +0
 vs equipped Rusted Greatsword (Common, item level 5):  Strike +49 %  Toughness +0.0 %  ▲
 Found · Ossuary II, floor 2 · elite · area 6 · Lv 5 · 12:41
 ```
 - Values 13 pt; ranges and tiers 11 pt at ≥ 4.5 : 1 contrast; nothing rounded away (decimals follow `step`).
+- [r2.3, Inc 1 fix pass] Affixes come before the implicit and drawback lines, and each line flows on one row where
+  it fits, so the rolled affixes stay above the fold at 852 × 393 (measured in `ui-preview`: every Magic; a Rare with
+  5–6 affixes still scrolls for its last line). A Magic item's ranges already include its ×1.3 potency; the rarity
+  line says "ranges include ×1.3" once instead of "×1.3" on every row. **Reach is not shown in Inc 1**: nothing
+  consumes `WeaponFeel` yet (Grave Cleave keeps 2.3 u for every weapon), so a per-base reach would disagree with
+  combat; it returns with Inc 2's weapon feel. Compare deltas below ±3 % are grey (the ▲ threshold), and an empty
+  slot reads "<Slot> slot is empty · vs starter gear".
 - Legendary power text with rolled values and ranges "Thunder deals 142 % [120–160]", every cooldown, lore in
   italics. Veiled items show only "Veiled relic · Legendary".
 - Rarity colours (ART §4.3): Common #C8C2B4 plain; Magic #6F8FD8 single notch; Rare #E3C35A double notch;
@@ -2093,7 +2111,16 @@ interface StashDoc { tabs: (ItemInstance | null)[][] }
 - **Items:** content changes bump `ITEM_DATA_VERSION` with a pure migration in `persist/itemMigrations.ts`. Content
   ids are frozen by `tests/fixtures/content-ids.json` (`tests/content-ids.test.ts`): removing or renaming an id
   without a migration fails. An unknown base, family or named id is preserved raw and shown as "Unrecognised relic"
-  (no stats), never deleted.
+  (no stats), never deleted. A worn weapon of an unknown base counts as no weapon for the hero sheet (the hero swings
+  the base sheet's 9–15, never 0).
+- **Values from a newer build** [r2.3]: `sanitizeItem` replaces an unknown rarity, condition or acquisition source by
+  a safe default in memory and keeps the original in `item.preserved` (`{ rarity?, condition?, source? }`); a build
+  that knows the value restores it. Unknown flags are kept beside the three known ones. So a rolled-back build or a
+  stale service worker never rewrites a newer build's items for good.
+- **Two app instances on one storage** (two Safari tabs; r2.3): the hero and account stores refuse to overwrite a
+  record another instance wrote after this one loaded or saved (`SaveStore` `refuseExternalWrites`); the stale
+  instance turns read only ("Read only" seal, every action locked) until it is reloaded. The other instance's
+  pickups and currency are never lost. Settings, records and reports keep the M1 last-writer-wins behaviour.
 - Every new doc schema change bumps its version with a migration (AGENTS.md).
 
 ### 8.4 Write order, safe points, reconcile
@@ -2196,7 +2223,8 @@ Navigation: 3:40 entered treasure branch after seeing the exit · 4:51 stairs: D
 #### Audio     boot bake 410 ms · prepareForRun 6 ms
 #### Prompt    again yes · excitement 4 · best find <name>
 ```
-- **Taps bag→equip:** UI pointer-downs from the bag press (or the first selection) to Equip. **Dead taps:** inventory
+- **Taps bag→equip:** UI pointer-downs from the bag press (or the first selection) to Equip, **both included** (bag +
+  Equip = 2; r2.3: the Inc 1 build left the bag press out, so a 3-tap flow passed "≤ 2"). **Dead taps:** inventory
   pointer-downs that hit no control (read-only far-side areas excluded).
 - **C7 decision** (the only thing that counts for C7; r2 definition): an **item or Forge choice with a real
   alternative**: (a) equipping, keeping or salvaging an item after viewing a compare with **mixed deltas** (one axis
@@ -2435,4 +2463,5 @@ numeric ones against code.
 | r1 | 2026-11-28 | First authoritative M2 spec. Synthesised from three judged plans: architecture-first base; loot-first grafts (fixed Descent areas, `EquipSlot`, loot/combat isolation test, pool gates, `hc.dev.` namespace, chamber model as default presentation and cut line); player-experience-first grafts (courtyard Inc 1, played-time anchors, bag control, screen-space label hits, combat label rules, gather-on-clear, haptic inside the tap, report v3 UX metrics, beat sheet, Vigil readability). Fixed every judge mustFix: stale HEAD and icon status (§0, §11.1, Q1); joystick-zone pickup (§4.10); device-evidence capture and the 2-minute guarantee (§1.3, §7.11, §9); first-session ability downgrade (§5.4); bake/swap baseline before the render decision (§6.1, §9); deploy flags and SW update note (§2.6); per-increment time budgets (M2_PLAN); one rename list with denylist and charset tests (§3.10); power cooldowns across world swaps (§3.8); Game.ts session extraction (§2.5); save-failure UX and the total-quota gate (§7.13, §8.6); seed and wall-time policy (§12.1); ROADMAP TF/pity change recorded (§15); the pacing contradiction resolved by an M2 activity profile and anchor rule before the floor recipe (§4.6, §4.12); M1 closure scheduled (M2_PLAN §1.6); the ITEM_DESIGN §9 filter (§4.11); invented rules written back (§15) |
 | r2 | 2026-11-28 | Spec review (50 gaps; every one verified against code and docs, all real; the scythe gap's premise corrected, see §3.2). **Loot pacing (C2):** Rare and Legendary gates read area level, not item level (Rare ≥ 4; Legendary ≥ 4, ≥ 20 min of play, Ossuary only); the Vigil's Rare multiplier × 2.5 and Descent-I Legendary × 3; Descent I's first-kill bonus has a Magic floor; empty slots compare against a starter baseline; the interesting-Rare anchor is built to pass `isInterestingRare`; the Legendary anchor fires on the next Ossuary elite/chest/secret/Vigil roll; pity waits for an area-eligible roll; every C2 time is `playSec`, `HeroDoc.firsts` tagged by mode, a courtyard-first sensitivity profile; P10/P50/P90 recomputed for both C2 rows by an editor Monte Carlo (§4.12) and the knob order put P10/P90 movers first (§4.13); `LEGENDARY_ANCHOR_MODE` fallback and C8 reworded only after Q2 (asked on Inc 1 day 1). **5-minute floor:** P50 ≤ 5:00 / P90 ≤ 6:30 pinned by dungeon.sim; R = 12–13; 5–6 encounters (second elite on floors 2–3 at 50 %); flat combat budget 5; a fixed role-allocation order with expected frequencies; antechamber counts as a regular room, the Vigil and secret do not; activity profile and kills re-derived. **Sessions:** 15- and 30-min shapes (§1.2). **C7:** decisions are item or Forge choices only; navigation logged apart; the harness proxy counts mixed-delta or competing upgrades only (§9, §4.13). **C9:** remote tester protocol with an unprompted free-text question, `againWithin2Min`, a pass rule; Q5 asks for testers on Inc 1 day 1. **UI:** thumb-column layouts with exact ranges for inventory and stash at both reference sizes (44 pt pitch; doll strip read-only; stash shows one grid at a time); reveal haptic as a single `'loot'` tap from `onDown`; ASCII `...` labels; bag control typed `CircleControl` and avoided by camera, arrows and target frame. **Contracts:** W0 stubs for `ProfileService`, `RoomStart`/`startCourtyard`/`startDungeonRoom`, `InteractableView`, item stats/estimate/interesting, UiCallbacks for probe, storage, metrics, ButtonKind/PressKind `'bag' \| 'loot'`, `LootContext.debugForce`, and every referenced type (§2.9); session interface with `intent`, `afterFrame(now, intervalMs, fx)`, `LaunchOpts` and session-owned telemetry; icon provider returns a bitmap to drawImage; `clearEdges`, `enemiesAlive`, `staticSolid` consumers. **Determinism and saves:** 64-bit uids from `hashString64(key + ':' + rollIndex)`; drop keys without the attempt; `ledger.rolledKeys` and `LootSink.knownUid` against re-rolls after a failed run write; run/attempt only in the ledger; death keeps killed spawns dead; loot and XP via `w.events.on` plus a step-6a sweep; frame-spread safe-point writes; reports written only off-play; tester profile key layout and a quota gate over every profile (≈ 1.79 M worst case); `ENCOUNTER_VERSION` apart from `contentHash`. **Render/perf:** Inc 1 chamber bake probe under a 32 MB cap, sparse-floor probe in Inc 2; tagged transition frames with a one-step stepper reset and a CSS fade; chamber RT budget 48 MB with LRU 2 → 1; icon warming sliced on menu/fade frames; audio stubs baked after `URGENT`. **Content:** absolute Vigil attack table with % of on-curve life and boss-data bounds; Vigil defeat presentation; ash-pit hazards (§6.13); glyph weights; floor names and whispers; floor map contents; The Listening Heart's socket; Mythic presented as out of reach (+ "Try a reveal" Mythic); journal denominator 136 with deferred banners/Forge visuals; tooltip example recomputed and marked illustrative; urn breaks on clear; fixed-amount ground-cap Ash; `phaseCarry`; roomMap bounds. **Docs:** §15 gains M1_COMBAT_SPEC and ART_DIRECTION rows and every omitted decision; `content-docparity` (Inc 2) covers GAME_BALANCE §8.1–8.3 and ITEM_DESIGN §5–§7 |
 | r2.1 | 2026-11-28 | W0 verification fixes (contracts only; no gameplay change): render → `content/**` allowed (icon manifest, painter data) and `BakeProbeResult` declared in `app/contracts.ts` (§2.1, §2.4); meta → `sim/loot/ledger.ts` and ui / persist → `meta/types.ts` constants allowed (§2.1); FxEvent `loot.uid`, FxEvent `currency`, `GroundCurrency` and `LootView.currency` (§2.3, §4.2); `InventoryActions.markSeen` (§2.4); the bag visibility channel `Renderer.setBagShown` / `Hud.setBagShown` (§2.4); keyboard pickup is `G` (§4.10); `courtyard` `preview` at the contract tag and side-file features off in the single-file build, whose `public/` copy is now recorded (§2.6, §11.1) |
+| r2.3 | 2026-11-29 | Inc 1 fix pass (QA + critic): item uid salted with the ledger seed (§2.7, §3.x step 11); gather hold 1 s for fresh drops, filter-hidden items leave the gather queue, bag-full refusals counted once per item (§4.10); the courtyard breath (+1 flask, +25 % life per clear) with 24-seed bot rates, "Open the reliquary" sub line (§6.11); tooltip order, potency note, no reach in Inc 1, grey small deltas, "vs starter gear" (§7.5); `item.preserved` for newer-build values, unknown-base weapon = no weapon, two-instance write refusal (§8.3); taps bag→equip include the bag press (§9) |
 | r2.2 | 2026-11-28 | Inc 1 integration write-backs: opening-urn ▲ rebuild (§1.3); `LoadoutSummary.slotsCommon` and the optional ProfileService members incl. `firsts` (§2.9); `courtyard` on (§2.6); weaponless HeroSpec fallback (§3.5); open Grave Ash rate question (§4.12); template legend bones `u` / candles `v` (§6.3); courtyard spawn distance, defeat signal and measured bot clear rates (§6.11); inventory chip "Jewels", 10 pt ring sub-labels, definitions "i" deferred (§7.4); hero worst case 60 K, total ≈ 1.87 M (§8.1, §8.6); `HeroDoc.unbanked`, `AccountDoc.banked`, account-first new hero (§8.2, §8.4); Inc 1 probe extrapolation on a synthetic 13-room layout (§9) |

@@ -11,7 +11,7 @@ import { fmtNum, rangeText } from '../src/sim/items/describe';
 import { droppableBases, rollItem } from '../src/sim/items/roll';
 import { itemStatLines } from '../src/sim/items/stats';
 import type { ItemInstance, Rarity } from '../src/sim/items/types';
-import { RARITY_SHAPE, tooltipModel, tooltipText, typeset } from '../src/ui/items/tooltip';
+import { POTENCY_TEXT, RARITY_SHAPE, tooltipModel, tooltipText, typeset } from '../src/ui/items/tooltip';
 import { sampleItem, sampleItems } from './fixtures/items/sample';
 
 const SEED = 0x5ee7;
@@ -59,12 +59,16 @@ describe('tooltip: 40 fixed items, every number from itemStatLines', () => {
         if (l.value < 0 && l.target !== 'weaponFlat') expect(t.value.startsWith('−')).toBe(true);
         if (l.value > 0 && l.unit !== 'flat') expect(t.value.startsWith('+')).toBe(true);
         expect(t.tier).toBe(l.tier === null ? null : `T${l.tier}`);
-        expect(t.range).toBe(l.range === null ? null : `[${typeset(rangeText(l.range, l.unit))}${magic && kind === 'affix' ? ' ×1.3' : ''}]`);
+        // Magic ranges already include the ×1.3 potency: noted once on the rarity line, not per row (Inc 1 fixer).
+        expect(t.range).toBe(l.range === null ? null : `[${typeset(rangeText(l.range, l.unit))}]`);
         expect(t.note !== null).toBe(l.inert);
       });
     }
+    expect(m.potency).toBe(magic && s.lines.some((l) => l.kind === 'affix' && l.range !== null) ? POTENCY_TEXT : null);
     if (s.weapon) {
-      for (const part of [fmtNum(s.weapon.min), fmtNum(s.weapon.max), s.weapon.attacksPerSec.toFixed(2), `reach ${fmtNum(s.weapon.reach)}`]) expect(m.base).toContain(part);
+      for (const part of [fmtNum(s.weapon.min), fmtNum(s.weapon.max), s.weapon.attacksPerSec.toFixed(2)]) expect(m.base).toContain(part);
+      // No reach in Inc 1: Grave Cleave keeps one radius for every weapon until WeaponFeel lands (Inc 2).
+      expect(m.base).not.toContain('reach');
     }
     if (s.armour !== null) expect(m.base).toContain(`Armour ${fmtNum(s.armour)}`);
     if (!s.weapon && s.armour === null && !s.block) expect(m.base).toBeNull();

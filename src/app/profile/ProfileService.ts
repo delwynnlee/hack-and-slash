@@ -14,8 +14,10 @@
  * Destination before source: pickups and inventory changes write the hero; salvage writes the account (wallet
  * + removedUids) first, then the hero. Currency is banked exactly once (meta/wallet.ts). A failed destination
  * write rolls the operation back in memory and returns "Could not save — storage is full or blocked. Nothing
- * was changed." (SPEC §7.13); `saveHealth` is 'failing' until a write succeeds again (every safe point
- * retries); salvage is refused while failing. 'readOnly' = a newer build owns both slots of a document.
+ * was changed." (SPEC §7.13); `saveHealth` is 'failing' until a write succeeds again (a failed document stays
+ * dirty, so every safe point retries it); salvage is refused while failing. 'readOnly' = a newer build owns both
+ * slots of a document, or another app instance (a second tab) wrote the profile since this one loaded it (the
+ * stores refuse to overwrite it: persist/save.ts `refuseExternalWrites`; reload to continue).
  *
  * While a world runs, `attachWorld` makes every hero write (and the view) use the loot runtime's ledger copy
  * and the hero entity's level / XP, so nothing the world did is written half.
@@ -31,7 +33,7 @@ import { addToBatch, bankBatches, bankedSeq, nextBatchSeq, pruneBanked } from '.
 import { accountKey, createAccountStore } from '../../persist/account';
 import { createHeroStore, heroKey, type ProfilePrefix } from '../../persist/hero';
 import { migrateItems } from '../../persist/itemMigrations';
-import { docChars, overBudget, slotKeys, storageUsage } from '../../persist/quota';
+import { overBudget, slotKeys, storageUsage } from '../../persist/quota';
 import type { SaveStore } from '../../persist/save';
 import { MemoryStorage, defaultStorage, type KeyValueStorage } from '../../persist/storage';
 import { courtyardArea } from '../../sim/dungeon/director';
@@ -138,6 +140,20 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
   const stats = { autosaves: 0, writes: 0, failures: 0, maxWriteMs: 0, heroChars: 0, accountChars: 0, suppressedDuplicates: 0, overBudget: 0 };
 
   const health = (): SaveHealth => (readOnly ? 'readOnly' : failing.size > 0 ? 'failing' : 'ok');
+  /** A refused write: retried at every later safe point (the doc stays dirty); read-only when it can never work. */
+  const writeFailed = (id: DocId, store: SaveStore<unknown>): void => {
+    stats.failures++;
+    failing.add(id);
+    dirty.add(id);
+    if (store.lastLoad.newerSlots === 2 || store.conflict) readOnly = true;
+  };
+  /** Played seconds not yet folded into the hero doc (addPlaySec runs every frame: no doc copy per frame). */
+  let pendingPlaySec = 0;
+  const foldPlaySec = (): void => {
+    if (pendingPlaySec <= 0) return;
+    hero = { ...hero, playSec: hero.playSec + pendingPlaySec };
+    pendingPlaySec = 0;
+  };
   const touch = (loadout = false): void => { stateVersion++; if (loadout) loadoutVersion++; };
   const setHero = (next: HeroDoc, loadout = false): void => {
     if (next === hero) return;
@@ -173,24 +189,27 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       if (needsRegistration && !writeDoc('account')) return false;
       snapshotWorld();
       const store = heroStore as SaveStore<HeroDoc | null>;
-      const doc = pruneBanked(hero, persistedMark);
+      const pruned = pruneBanked(hero, persistedMark);
+      // Pending play time goes into the written doc; it is folded into `hero` only once the write succeeded
+      // (a rolled-back operation then keeps it pending instead of losing it).
+      const doc = pendingPlaySec > 0 ? { ...pruned, playSec: pruned.playSec + pendingPlaySec } : pruned;
       const t0 = clock();
       const ok = store.save(doc);
       const dt = clock() - t0;
       stats.writes++;
       stats.maxWriteMs = Math.max(stats.maxWriteMs, dt);
       if (ok) {
-        stats.heroChars = docChars(`${store.key}.a`, JSON.stringify(doc));
+        // The store measured the record it wrote: one encode per save (SPEC §8.8), all of it inside maxWriteMs.
+        stats.heroChars = store.lastWriteChars;
         if (overBudget('hero', stats.heroChars)) stats.overBudget++;
+        foldPlaySec();
         heroPersistedSeq = Math.max(heroPersistedSeq, ...doc.unbanked.map((b) => b.seq), 0);
         openSeq = 0;
         dirty.delete('hero');
         failing.delete('hero');
         if (hero.unbanked.some((b) => b.seq <= heroPersistedSeq && b.seq > persistedMark)) dirty.add('account');
       } else {
-        stats.failures++;
-        failing.add('hero');
-        if (store.lastLoad.newerSlots === 2) readOnly = true;
+        writeFailed('hero', store);
       }
       return ok;
     }
@@ -202,7 +221,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     stats.writes++;
     stats.maxWriteMs = Math.max(stats.maxWriteMs, dt);
     if (ok) {
-      stats.accountChars = docChars(`${accountStore.key}.a`, JSON.stringify(doc));
+      stats.accountChars = accountStore.lastWriteChars;
       if (overBudget('account', stats.accountChars)) stats.overBudget++;
       account = doc;
       persistedMark = bankedSeq(doc, hero.heroId);
@@ -213,9 +232,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       // Batches still unbanked (not yet in a stored hero) keep the account dirty.
       if (!hero.unbanked.some((b) => b.seq > persistedMark)) dirty.delete('account');
     } else {
-      stats.failures++;
-      failing.add('account');
-      if (accountStore.lastLoad.newerSlots === 2) readOnly = true;
+      writeFailed('account', accountStore);
     }
     return ok;
   };
@@ -240,12 +257,15 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
   /** Apply a hero-only inventory change and write the hero (rolled back if the write fails). */
   const commitHero = (r: InvResult, loadout: boolean): OpResult => {
     if (!r.ok) return { ok: false, reason: r.reason };
-    const prev = { hero, dirtyHero: dirty.has('hero') };
+    const prevHero = hero;
     setHero(r.hero, loadout);
     if (isDebug) { dirty.delete('hero'); return { ok: true }; }
     if (writeDoc('hero')) { touch(); return { ok: true }; }
-    hero = prev.hero;
-    if (!prev.dirtyHero) dirty.delete('hero'); else dirty.add('hero');
+    // Roll the operation back. The hero stays dirty (writeFailed): the next safe point retries the write, so
+    // saveHealth recovers once storage does. The failed write's world snapshot is rolled back with it, so the
+    // ledger signature is forgotten: the next snapshot copies the live ledger again (else a stale one is stored).
+    hero = prevHero;
+    lastLedgerSig = '';
     touch(loadout);
     return SAVE_FAIL;
   };
@@ -271,16 +291,14 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       stats.writes++;
       stats.maxWriteMs = Math.max(stats.maxWriteMs, clock() - t0);
       if (!ok) {
-        stats.failures++;
-        failing.add('account');
-        if (accountStore.lastLoad.newerSlots === 2) readOnly = true;
+        writeFailed('account', accountStore);
         account = prevAccount;
         touch();
         return SAVE_FAIL;
       }
       failing.delete('account');
       account = accDoc;
-      stats.accountChars = docChars(`${accountStore.key}.a`, JSON.stringify(accDoc));
+      stats.accountChars = accountStore.lastWriteChars;
       if (overBudget('account', stats.accountChars)) stats.overBudget++;
       persistedMark = bankedSeq(accDoc, hero.heroId);
       needsRegistration = false;
@@ -323,7 +341,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       if (!next) return false;
       const level = world?.hero()?.level ?? hero.level;
       const interesting = item.rarity === 'rare' && isInterestingRare(item, { level, equipped: hero.equipped, areaLevel: areaLevel() });
-      const sec = world?.playSec?.() ?? hero.playSec;
+      const sec = world?.playSec?.() ?? hero.playSec + pendingPlaySec;
       setHero(recordFirsts(next, item, sec, runMode, interesting));
       return true;
     },
@@ -413,17 +431,19 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     lootSink: () => { ensure(); return sink; },
     heroSpec(carry: HeroCarry | null): HeroSpec {
       ensure();
+      foldPlaySec();
       snapshotWorld();
       return heroSpecOf(hero, carry);
     },
-    playSec: () => hero.playSec,
+    playSec: () => hero.playSec + pendingPlaySec,
     addPlaySec(sec: number): void {
       if (!(sec > 0) || !Number.isFinite(sec)) return;
-      hero = { ...hero, playSec: hero.playSec + sec };
+      pendingPlaySec += sec;   // folded into the doc at the next write / run start (no HeroDoc copy per frame)
       dirty.add('hero');
     },
     beginRun(m: RunMode, area?: number): RunStartInfo {
       ensure();
+      foldPlaySec();
       snapshotWorld();
       // A new run never keeps the previous world: its ledger copy would overwrite the advanced one.
       world = null;

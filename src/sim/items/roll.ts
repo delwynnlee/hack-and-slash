@@ -29,7 +29,7 @@ import type {
 } from './types';
 
 export interface RollRequest {
-  /** `hashString64(ref.key + ':' + rollIndex)` (SPEC §2.7). */
+  /** `hashString64(ledger.seed + ':' + ref.key + ':' + rollIndex)` (SPEC §2.7 r2.3, `itemUid`). */
   uid: string;
   /** Decided before rollItem (cascade, anchors, pity, floors). 'set' is not rolled in M2. */
   rarity: Rarity;

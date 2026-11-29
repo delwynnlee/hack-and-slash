@@ -8,11 +8,14 @@
  * Layout (InventoryScreen renders it; values 13 pt, ranges and tiers 11 pt):
  *   <title>                                         <RARITY> (frame shape)
  *   <kind line: Two-handed · Iron · Item level 7 · Requires Lv 4>
- *   <base line: Weapon damage 19.6–32.7 (avg 26.2) · 1.00 attacks/s · reach 2.3 | Armour 34 | Block …>
+ *   <base line: Weapon damage 19.6–32.7 (avg 26.2) · 1.00 attacks/s | Armour 34 | Block …>
+ *   Grave-forged   T5   +27% weapon damage (this item)   [20–33%]     (affixes first: they are what C4 is about)
+ *   ───
  *   Implicit  +8% area of effect          Drawback  −5% stagger power
  *   ───
- *   Grave-forged   T5   +27% weapon damage (this item)   [20–33% ×1.3]
- *   ───
+ * A Magic item's ranges already include its ×1.3 potency; the rarity line says so once ("ranges include ×1.3").
+ * Weapon reach is not shown in Inc 1: nothing consumes WeaponFeel yet (Grave Cleave keeps 2.3 u for every weapon,
+ * SPEC §3.2 "Feel lands in Inc 2"), so a per-base reach would disagree with combat (Inc 1 fixer).
  *   Sockets ○ ○ (no glyphs found yet) · Marks 6/6 · Enhance +0
  *   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 1:00
  */
@@ -40,7 +43,7 @@ export interface TooltipLine {
   tier: string | null;
   /** The value text, typeset: "+27% weapon damage (this item)", "−5% stagger power", "Adds 2–4 weapon damage". */
   value: string;
-  /** "[20–33% ×1.3]" (Magic potency marked), null for fixed values. */
+  /** "[20–33%]" (for a Magic item already including its ×1.3 potency: `TooltipModel.potency`), null for fixed values. */
   range: string | null;
   /** "(no effect for the Revenant)" or null. */
   note: string | null;
@@ -51,6 +54,8 @@ export interface TooltipModel {
   title: string;
   rarity: Rarity;
   rarityLabel: string;
+  /** "ranges include ×1.3" when the item's affix ranges carry the Magic potency, else null. */
+  potency: string | null;
   shape: RarityShape;
   veiled: boolean;
   /** "Two-handed · Iron · Item level 7 · Requires Lv 4" (empty when veiled). */
@@ -73,6 +78,8 @@ export interface TooltipModel {
 
 const DASH = '–';
 const MINUS = '−';
+/** The Magic potency note of the rarity line (ranges already include it). */
+export const POTENCY_TEXT = 'ranges include ×1.3';
 
 /** Typeset an ASCII describe string: digit-hyphen-digit → en dash; a leading or spaced "-<digit>" → minus sign. */
 export function typeset(s: string): string {
@@ -82,7 +89,7 @@ export function typeset(s: string): string {
 }
 
 function line(l: DescribedLine, label: string): TooltipLine {
-  const range = l.rangeText === null ? null : `[${typeset(l.rangeText)}${l.magic ? ' ×1.3' : ''}]`;
+  const range = l.rangeText === null ? null : `[${typeset(l.rangeText)}]`;
   return { kind: l.kind, label, tier: l.tier === null ? null : `T${l.tier}`, value: typeset(l.text), range, note: l.note };
 }
 
@@ -93,7 +100,8 @@ export function baseLine(d: ItemDescription): string | null {
   const parts: string[] = [];
   if (d.weapon) {
     const w = d.weapon;
-    parts.push(`Weapon damage ${fmtNum(w.min)}${DASH}${fmtNum(w.max)} (avg ${fmtNum(w.avg)})`, `${w.attacksPerSec.toFixed(2)} attacks/s`, `reach ${fmtNum(w.reach)}`);
+    // No reach until Inc 2 consumes WeaponFeel (module doc).
+    parts.push(`Weapon damage ${fmtNum(w.min)}${DASH}${fmtNum(w.max)} (avg ${fmtNum(w.avg)})`, `${w.attacksPerSec.toFixed(2)} attacks/s`);
   }
   if (d.armour !== null) parts.push(`Armour ${fmtNum(d.armour)}`);
   if (d.block) parts.push(`Block ${pct(d.block.chance)}`, `reduces ${pct(d.block.reduction)}`);
@@ -130,6 +138,7 @@ export function tooltipModel(item: ItemInstance, heroLevel: number | null = null
   const d = describeItem(item);
   const base = {
     uid: d.uid, title: d.title, rarity: d.rarity, rarityLabel: d.rarityLabel, shape: RARITY_SHAPE[d.rarity], veiled: d.veiled,
+    potency: !d.veiled && d.affixes.some((l) => l.magic && l.rangeText !== null) ? POTENCY_TEXT : null,
     requiredLevel: d.requiredLevel, levelUnmet: heroLevel !== null && d.requiredLevel > heroLevel,
     flags: { favourite: d.flags.favourite, junk: d.flags.junk },
   };
@@ -156,15 +165,15 @@ export function tooltipModel(item: ItemInstance, heroLevel: number | null = null
 
 /** Plain-text rendering (the snapshot of tests/ui-tooltip.test.ts; also the screen reader label). */
 export function tooltipText(m: TooltipModel): string {
-  const out: string[] = [`${m.title}  [${m.rarityLabel.toUpperCase()} ${m.shape}]`];
+  const out: string[] = [`${m.title}  [${m.rarityLabel.toUpperCase()} ${m.shape}]${m.potency ? `  (${m.potency})` : ''}`];
   if (m.veiled) {
     out.push(`  ${m.found}`);
     return out.join('\n');
   }
   out.push(`  ${m.kind}${m.levelUnmet ? '  (level unmet)' : ''}`);
   if (m.base) out.push(`  ${m.base}`);
-  for (const l of [...m.implicits, ...m.drawbacks]) out.push(`  ${l.label}  ${l.value}${l.note ? ` ${l.note}` : ''}`);
   for (const l of m.affixes) out.push(`  ${l.label}  ${l.tier ?? ''}  ${l.value}  ${l.range ?? ''}${l.note ? ` ${l.note}` : ''}`);
+  for (const l of [...m.implicits, ...m.drawbacks]) out.push(`  ${l.label}  ${l.value}${l.note ? ` ${l.note}` : ''}`);
   if (m.power) {
     out.push(`  Power  ${m.power.text}`);
     for (const r of m.power.rolls) out.push(`    ${r}`);

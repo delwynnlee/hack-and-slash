@@ -211,7 +211,9 @@
 .hc-tip__label { font: 600 11px/1.3 var(--hc-serif); color: var(--hc-gold); letter-spacing: 0.04em; }
 .hc-tip__line--affix .hc-tip__label { color: var(--r, var(--hc-gold-hi)); }
 .hc-tip__tier { font: 600 11px/1.3 var(--hc-serif); color: #cfc5b2; }
-.hc-tip__value { flex: 1 1 100%; font: 400 13px/1.3 var(--hc-serif); color: var(--hc-bone); }
+.hc-tip__value { flex: 0 1 auto; font: 400 13px/1.3 var(--hc-serif); color: var(--hc-bone); }
+/* One row per line where it fits (label · tier · value · range), wrapping only when needed (Inc 1 fixer: fit). */
+.hc-tip__potency { letter-spacing: 0.02em; text-transform: none; font-weight: 400; color: #bfb6a4; }
 .hc-tip__range { font: 400 11px/1.3 var(--hc-serif); color: #bfb6a4; }
 .hc-tip__note { font: italic 400 11px/1.3 var(--hc-serif); color: #a9a08f; }
 .hc-tip__line.is-inert .hc-tip__value { color: #a9a08f; }

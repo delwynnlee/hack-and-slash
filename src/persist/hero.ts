@@ -134,5 +134,7 @@ export function createHeroStore(heroId: string, opts: { storage?: KeyValueStorag
     validate: (data) => sanitizeHeroDoc(data, heroId),
     legacyKey: null,
     storage: opts.storage,
+    // Two app instances (tabs) on one storage: the stale one is refused instead of overwriting (save.ts).
+    refuseExternalWrites: true,
   });
 }

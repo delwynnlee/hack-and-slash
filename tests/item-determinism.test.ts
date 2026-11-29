@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { hashString64 } from '../src/core/rng';
-import { rollDrops } from '../src/sim/loot/drops';
+import { itemUid, rollDrops } from '../src/sim/loot/drops';
 import { createLedger } from '../src/sim/loot/ledger';
 import type { Drop, DropRef, LootRollCtx } from '../src/sim/loot/types';
 
@@ -53,7 +53,7 @@ describe('same key → same JSON', () => {
   });
 });
 
-describe('uids (hashString64(ref.key + ":" + rollIndex))', () => {
+describe('uids (hashString64(ledger.seed + ":" + ref.key + ":" + rollIndex), SPEC §2.7 r2.3)', () => {
   it('10⁶ distinct keys give 10⁶ distinct uids, all 14 chars of [0-9a-z]', () => {
     const seen = new Set<string>();
     for (let r = 0; r < 1000; r++) {
@@ -66,7 +66,7 @@ describe('uids (hashString64(ref.key + ":" + rollIndex))', () => {
     expect(hashString64('cy:3:p2:e4:0')).toMatch(/^[0-9a-z]{14}$/);
   });
 
-  it('the items of every multi-item drop have distinct uids, and uid = hashString64(key:rollIndex)', () => {
+  it('the items of every multi-item drop have distinct uids, and uid = itemUid(seed, key, rollIndex)', () => {
     const l = createLedger(9);
     for (const kind of ['elite', 'chest', 'secret', 'boss'] as const) {
       for (let k = 0; k < 200; k++) {
@@ -75,7 +75,7 @@ describe('uids (hashString64(ref.key + ":" + rollIndex))', () => {
         rollDrops({ ...ref(kind, key), descent: 1 + (k % 5) }, ctx({ descent: 1 + (k % 5) }), l, out);
         const uids = out.flatMap((d) => (d.kind === 'item' ? [d.item.uid] : []));
         expect(new Set(uids).size).toBe(uids.length);
-        uids.forEach((u, i) => expect(u).toBe(hashString64(`${key}:${i}`)));
+        uids.forEach((u, i) => expect(u).toBe(itemUid(l.seed, key, i)));
         if (kind === 'secret') expect(uids).toHaveLength(2);
         if (kind === 'boss') expect(uids.length).toBeGreaterThanOrEqual(4);
       }

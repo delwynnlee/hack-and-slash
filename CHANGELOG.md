@@ -4,6 +4,50 @@ All notable changes to Hollow Covenant. Dates are build dates; "headless" means 
 Chromium with software WebGL, not on an iPhone. Nothing listed here has been tested on a physical
 iPhone yet unless it says so.
 
+## [Unreleased — m2-inc1 fix pass] — 2026-11-29 — M2 Increment 1 "Courtyard Spoils": QA and critic fixes
+
+Every QA finding of the Inc 1 review was verified and fixed, each with a regression test that fails on the
+integrated build; the critic's cheap issues were fixed; the rest are listed in STATUS.md. Not on the phone yet.
+
+### Fixed
+- **Pickup flights no longer crash the frame** when the gather-flight icon cache fills: the cache is LRU and never
+  destroys a texture an active flight still draws (`render/loot/iconCache.ts`). Before, a 17th distinct icon destroyed
+  all 16 cached textures mid-flight and every frame threw until the flights landed (forever while paused).
+- **Item uids are salted with the hero's ledger seed** (SPEC §2.7 r2.3), so a hero re-created under the kept hero id
+  no longer has its drops silently suppressed by its predecessor's salvage; heroes and devices no longer share uids.
+- A failed hero or account write stays dirty and is retried at the next safe point ("Not saved" clears once storage
+  recovers); a rolled-back operation no longer leaves a stale loot ledger to be saved later.
+- Two app instances on one storage (two Safari tabs): the stale one is refused and turns read only instead of
+  overwriting the other's pickups and currency (hero and account stores only; settings, records and reports keep M1
+  behaviour).
+- A newer build's item values (rarity, condition, source, flags) survive a round trip through an older build
+  (`item.preserved`); a worn weapon of an unknown base counts as no weapon (never a 0-damage swing).
+- The courtyard run end fills the last bag cells with the best items (rarity, then newest): the reliquary's drop is
+  no longer lost to encounter-1 Commons.
+- A quit or app kill during the victory / defeat banner keeps the run's result in report v3 (was "abandoned").
+- Items queued for gather and then hidden by Settings → Loot stay on the ground; report v3 counts each bag-full
+  refusal once (was about 60 per second while standing on loot).
+- Equipping clears the junk mark (a worn item cannot be junk), so an unequipped item is not in "Junk all".
+- The tooltip no longer shows a weapon reach that combat does not use yet (Inc 2).
+- No per-frame allocation from the room label's cache key or from counting play time; a hero write encodes the
+  document once (its size comes from the store) and the whole write is inside `maxWriteMs`.
+
+### Changed (critic)
+- **The breath between encounters:** each courtyard clear before the last refills one flask charge and heals 25 % of
+  max life (courtyard only). 24-seed bot runs: naive Lv 1 clears 10 → 16, naive Lv 5 8 → 16, reactive and skilled
+  unchanged within noise.
+- A fresh drop stays on the ground 1 s before the gather takes it, so the opening urn's item is seen.
+- Tooltip: affixes first, each line on one row where it fits; "ranges include ×1.3" once on the rarity line instead
+  of "×1.3" on every row; compare deltas under ±3 % are grey; an empty slot reads "… slot is empty · vs starter gear".
+- The bag control preselects an unseen ▲ first, then the newest, then the urn's item (not uid order).
+- Report v3 "taps bag→equip" counts the bag press (bag + Equip = 2), matching M2_PLAN's "≤ 2 taps from the bag".
+- While the reliquary waits, the room label's sub line reads "Open the reliquary".
+
+### Verification (headless; not on a phone)
+- typecheck clean; `vitest` ×3: 143 files, 1 781 tests passed; both builds pass; `npm run sim`: lab tables identical,
+  TTK 54/54; `npm run smoke`: 83/83 (63 M1 + 20 spoils). The QA icon-crash browser repro: 0 destroyed textures in
+  flight, 0 page errors (was 18 TypeErrors).
+
 ## [Unreleased — m2-inc1] — 2026-11-28 — M2 Increment 1 "Courtyard Spoils" (streams A–F integrated)
 
 Courtyard Spoils is playable from the title (flag `courtyard` on): a hero is created on the first entry, six

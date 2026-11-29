@@ -1,7 +1,7 @@
 # Hollow Covenant: Status
 
-**Updated:** 2026-11-28, M2 Increment 1 ("Courtyard Spoils") streams A–F integrated on branch `m2-inc1` (not yet
-committed, merged or deployed: the phone still runs 0.1.0-m1.4).
+**Updated:** 2026-11-29, M2 Increment 1 ("Courtyard Spoils") integrated and through its QA / critic fix pass on branch
+`m2-inc1` (the fix pass is uncommitted; nothing is merged or deployed: the phone still runs 0.1.0-m1.4).
 **Milestone:** M1 Combat Laboratory, **In progress**. Its code is complete. Device and human
 evidence has started: four short Hollow sessions on the owner's iPhone (PLAYTEST_LOG.md). The M1 closure tasks ride
 along with every M2 owner playtest (docs/M2_PLAN.md §1.6).
@@ -15,14 +15,29 @@ Each line below says how it was checked. Nothing is marked done unless it was ch
 | Label | Meaning |
 |---|---|
 | **Implemented** | The code exists and runs. |
-| **Auto-tested** | Covered by Vitest unit or integration tests (138 files, 1 753 tests after the M2 Inc 1 integration; 91 files / 1 038 tests after W0; M1 ended at 76 files, 960 tests). |
+| **Auto-tested** | Covered by Vitest unit or integration tests (143 files, 1 781 tests after the M2 Inc 1 fix pass; 138 / 1 753 after the integration; 91 / 1 038 after W0; M1 ended at 76 files, 960 tests). |
 | **Simulated** | Measured by the headless balance harness (`npm run sim`: 64 seeds × 3 tiers × 3 bots). |
 | **Headless browser** | Exercised by `npm run smoke` (Playwright, headless Chromium, software WebGL) or by an automated critic. This is not a frame-rate or feel measurement. |
 | **Manually tested** | A person played it: the owner, 4 Hollow sessions of 50–95 s each, waves 1–5. No feel scores yet. |
 | **iPhone** | On the owner's physical iPhone (402×874 pt screen, DPR 3; model and iOS not stated), Home Screen app, build c5c35d2. The 0.1.0-m1.3 fixes have **not** been re-checked there yet. |
 | **Planned** | Not built. |
 
-## Pipeline (M2 Inc 1 integration, 2026-11-28, uncommitted working tree on `m2-inc1`)
+## Pipeline (M2 Inc 1 fix pass, 2026-11-29, uncommitted working tree on `m2-inc1`)
+
+- `npx tsc --noEmit`: clean.
+- `npx vitest run` ×3: 143 files, 1 781 tests passed, 2 skipped, 4 todo, on each run.
+- `npm run build` (46 icons in `dist/icons/items/base/`) and `npm run build:single` (1 565.8 kB): pass.
+- `npm run sim`: lab tables identical to `docs/SIM_REPORT.md` (only the date, wall time and per-step cost differ);
+  TTK 54/54. `docs/SIM_REPORT.md` was not rewritten.
+- `npm run smoke`: 83/83 (all 63 M1 checks plus the 20 spoils checks). Spoils: the urn Magic dropped at 40.4 s of
+  play and compared ▲; bag + Equip with the preselected item; report v3 "taps bag→equip" now reads 2 (the bag press
+  is counted); the inventory screenshot shows the helm's affix, implicit and drawback without scrolling.
+- The QA browser repro of the icon-texture crash (16 flights cached, a 17th icon mid-flight) now gives 0 destroyed
+  textures in flight and 0 page errors (was 18 TypeErrors).
+- Tooltip fit, measured in `ui-preview` (34 bag items × 874 × 402 and 852 × 393): every Magic's affixes are above the
+  fold; one 6-affix Rare greatsword still needs a scroll for its last affix. The manual checklist is still not run.
+
+## Pipeline (M2 Inc 1 integration, 2026-11-28)
 
 - `npx tsc --noEmit`: clean.
 - `npx vitest run` ×3: 138 files, 1 753 tests passed, 2 skipped, 4 todo, on each run.
@@ -154,6 +169,28 @@ and logs them in PLAYTEST_LOG.md.
 | Shell, input, audio, telemetry (F): CourtyardSession, bag control, loot taps + tap-through, `G` / gamepad / `I`, 15 procedural SFX (placeholders), report v3, spoils smoke pass | Implemented · auto-tested · headless browser · haptics and audio not heard or felt on a device |
 | Lab | Unchanged: lab golden hashes · every M1 smoke check (see Pipeline) · `npm run sim` TTK 54/54 with identical lab tables |
 
+### Increment 1 fix pass (QA + critic, 2026-11-29; uncommitted)
+
+| Area | Status |
+|---|---|
+| 14 QA findings (2 major, 12 minor): pickup-flight texture crash, uid salt, save retry + stale ledger, two tabs, newer-build item values, unknown-base weapon, run-end collection order, banner quit, filter vs gather, bag-full count, junk on equip, tooltip reach, per-frame allocations, double encode | **Fixed** · auto-tested (each with a test that fails on the integrated build; the two allocation fixes are checked by reading the code and by behaviour tests, not by a heap measurement) · headless browser (the icon crash repro) |
+| The breath between courtyard encounters (+1 flask charge, +25 % life after each clear but the last) | Implemented · auto-tested · simulated (24 seeds: naive Lv 1 clears 10 → 16, naive Lv 5 8 → 16; reactive / skilled unchanged within noise) · **feel not judged; a lead balance decision to confirm** |
+| Gather hold (a fresh drop stays 1 s before the gather), "Open the reliquary" sub line, ▲-first preselection, grey deltas under ±3 %, "vs starter gear", tooltip affixes first / potency once / no reach, taps bag→equip with the bag press | Implemented · auto-tested · headless browser (smoke) · not on a device |
+
+**Inc 1 known issues after the fix pass, most important first:**
+1. No device evidence for anything in Inc 1 (frame rate with loot, haptics, audio, the bake probe, thumb reach).
+2. The elite encounter (4) is still where weak play dies: with the breath the naive bot clears 16/24 at Lv 1 and all
+   its failures are in encounter 4. A level gate or a softer area-2 elite is the next lever (`curve.sim`, Inc 2).
+3. Tooltip: a Rare with 5–6 affixes still scrolls for its last affix at 852 × 393; implicit, drawback, sockets and
+   provenance always need a scroll. The manual tooltip checklist (TEST_PLAN §3.4) has not been run.
+4. Grave Ash rate (≈ 540 / h in the harness vs ≈ 240 in SPEC §4.12): lead decision.
+5. No off-screen arrow to the reliquary (the sub line names it); no level-up in a first 2-minute session (by design);
+   the room label counts cleared encounters ("1/6" while fighting the second).
+6. The starter weapon's uid is still `start:<heroId>:<k>` (no seed): a hero re-created under a kept id starts with its
+   predecessor's starter uid. Low impact: if the predecessor salvaged it, reconcile removes it on load and re-issues
+   the next starter (`k + 1`), so the hero always holds a weapon.
+7. A stale second tab shows "Read only" with no explanation of why; reloading it fixes it.
+
 ### Increment 1 "Courtyard Spoils" — W0 contract step (2026-11-28)
 
 | Area | Status |
@@ -185,9 +222,10 @@ and logs them in PLAYTEST_LOG.md.
 
 ## Next objective
 
-M2 Increment 1 "Courtyard Spoils" (docs/M2_PLAN.md §2): integrated on `m2-inc1`; the lead commits, merges to `main`,
-confirms the Pages build and sends the owner the Inc 1 playtest steps (M2_PLAN §2.9) for 2026-12-02. Open lead
-decisions: the Grave Ash rate (SPEC §4.12 note), the manual tooltip checklist (TEST_PLAN §3.4). Inputs needed from the owner:
+M2 Increment 1 "Courtyard Spoils" (docs/M2_PLAN.md §2): integrated and fix-passed on `m2-inc1`; the lead commits,
+merges to `main`, confirms the Pages build and sends the owner the Inc 1 playtest steps (M2_PLAN §2.9) for
+2026-12-02. Open lead decisions: the Grave Ash rate (SPEC §4.12 note), confirming the courtyard breath (SPEC §6.11
+r2.3), the manual tooltip checklist (TEST_PLAN §3.4). Inputs needed from the owner:
 - Q2 (played-time Legendary anchor), Q4 (testers' phones), Q5 (testers, dates, a 6.1" iPhone) — being asked by the lead;
   Q1 = yes (generated icons) and Q3 (named items on tier-I bases) keep their answers / defaults;
 - iPhone playtest feedback on M1: feel scores, and a re-test of the 0.1.0-m1.4 build.

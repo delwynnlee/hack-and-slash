@@ -31,6 +31,13 @@ export const COURTYARD_PACING = {
   introSec: 3,
   /** Between encounters ("The ash stirs"). */
   betweenSec: 4,
+  /**
+   * Each clear before the last refills this many Ichor Flask charges (capped at the maximum) and heals this
+   * fraction of max life: a breath before the next pack, so a Lv 1 hero is not walled by encounter 4 (the elite)
+   * with empty flasks (Inc 1 fixer, critic; measured in SPEC §6.11). Courtyard only: the lab is unchanged.
+   */
+  clearFlaskRefill: 1,
+  clearHealFrac: 0.25,
   /** Budgets above this split into two packs (SPEC §6.7). */
   onePackMaxBudget: 8,
   /** Pack 2 rises when at most this many foes remain (alive + queued) … */

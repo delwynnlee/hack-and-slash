@@ -96,7 +96,7 @@ describe('M2Telemetry: rooms, drops, pickups, firsts', () => {
 describe('M2Telemetry: inventory metrics (SPEC §9)', () => {
   const tap = (target: string | null, at = 0) => ({ kind: 'tap' as const, screen: 'inventory' as const, target, at });
 
-  it('taps bag→equip: the preselected upgrade is 1 tap after the bag, select + Equip 2; dead taps count', () => {
+  it('taps bag→equip: bag + Equip (the preselected upgrade) is 2, the bag press included; select + Equip 2; dead taps count', () => {
     const m = new M2Telemetry('courtyard', 2, 1, false);
     m.uiMetric({ kind: 'inventoryOpen', via: 'bag', at: 1000 });
     m.inventoryOpened(64.2);
@@ -119,7 +119,7 @@ describe('M2Telemetry: inventory metrics (SPEC §9)', () => {
     m.uiMetric(tap('equip:disabled'));
     m.inventoryClosed(6000);
     const r = m.report().inventory;
-    expect(r.tapsToEquip).toEqual([1, 3, 2]);
+    expect(r.tapsToEquip).toEqual([2, 3, 2]);
     expect(r.tapsP50).toBe(2);
     expect(r.tapsMax).toBe(3);
     expect(r.deadTaps).toBe(1);
@@ -203,7 +203,7 @@ describe('report v3 Markdown', () => {
     for (const h of ['**Run** Courtyard Spoils', '#### Rooms', '#### Loot', '#### Inventory', 'C7  decisions', '#### Saves', '#### Render', '#### Audio', '#### Prompt', 'provisional']) {
       expect(text, h).toContain(h);
     }
-    expect(text).toContain('taps bag→equip p50 1 / max 1');
+    expect(text).toContain('taps bag→equip p50 2 / max 2');
     expect(text).toContain('debug drops: yes');
     expect(text).toContain('boot bake 410 ms · prepareForRun 6 ms');
     expect(text).toContain('again yes · excitement 4');

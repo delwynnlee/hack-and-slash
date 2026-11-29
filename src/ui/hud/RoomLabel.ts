@@ -1,10 +1,11 @@
 /**
  * Top-centre room label (SPEC §7.3), shown instead of the wave counter in dungeon mode: "Ashen Courtyard · 3/6";
- * while sealed a seal icon and "5 remain". Text is rebuilt only when a field it depends on changes (roomKey).
+ * while sealed a seal icon and "5 remain". Text is rebuilt only when a field it depends on changes
+ * (`roomKeyChanged`: compared field by field, no key string per frame).
  * Also carries the small "Not saved" seal of the HUD top band (SPEC §7.13).
  */
 import type { DirectorState } from '../../sim/types';
-import { roomKey, roomView, type RoomView } from './roomText';
+import { newRoomKeyState, roomKeyChanged, roomView, type RoomView } from './roomText';
 
 const SEAL_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1l6 3v4c0 3.3-2.6 6-6 7-3.4-1-6-3.7-6-7V4z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.5 8.5l1.8 1.8 3.4-3.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
@@ -14,7 +15,7 @@ export class RoomLabel {
   private readonly sub: HTMLElement;
   private readonly notSaved: HTMLElement;
   private readonly view: RoomView = { label: '', sub: '', sealed: false, tone: 'open' };
-  private key = '';
+  private readonly key = newRoomKeyState();
   private shown = false;
 
   constructor(doc: Document) {
@@ -36,9 +37,7 @@ export class RoomLabel {
       this.el.hidden = !on;
     }
     if (!hud) return;
-    const key = roomKey(hud);
-    if (key === this.key) return;
-    this.key = key;
+    if (!roomKeyChanged(hud, this.key)) return;
     const v = roomView(hud, this.view);
     this.label.textContent = v.label;
     this.sub.textContent = v.sub;
@@ -54,6 +53,6 @@ export class RoomLabel {
   get text(): string { return `${this.label.textContent ?? ''} | ${this.sub.textContent ?? ''}`; }
 
   reset(): void {
-    this.key = '';
+    this.key.set = false;
   }
 }

@@ -29,10 +29,14 @@ export function formatDelta(frac: number): string {
   return `${v < 0 && !zero ? MINUS : '+'}${s}%`;
 }
 
-/** Colour of a delta: ≥ +0.5 % up, ≤ −0.5 % down. */
+/**
+ * Colour of a delta: ≥ +3 % up, ≤ −3 % down, else flat (grey). 3 % is the ▲ threshold (SPEC §4.6): a smaller
+ * change is noise in the estimate, and a red −0.6 % beside a ▲ read as a contradiction (Inc 1 fixer, critic).
+ */
+export const DELTA_TONE_FRAC = 0.03;
 export function deltaTone(frac: number): DeltaTone {
-  if (frac >= 0.005) return 'up';
-  if (frac <= -0.005) return 'down';
+  if (frac >= DELTA_TONE_FRAC - 1e-12) return 'up';
+  if (frac <= -DELTA_TONE_FRAC + 1e-12) return 'down';
   return 'flat';
 }
 
@@ -44,7 +48,7 @@ export function wornName(it: ItemInstance): string {
 }
 
 export interface CompareBlock {
-  /** "vs equipped Rusted Greatsword (Common, item level 5)" or "Helm slot is empty". */
+  /** "vs equipped Rusted Greatsword (Common, item level 5)" or "Helm slot is empty · vs starter gear". */
   against: string;
   strike: { text: string; tone: DeltaTone };
   toughness: { text: string; tone: DeltaTone };
@@ -59,7 +63,8 @@ export interface CompareBlock {
 export function compareBlock(c: CompareModel): CompareBlock {
   const against = c.replaces.length > 0
     ? `vs equipped ${c.replaces.map(wornName).join(' + ')}`
-    : `${SLOT_LABELS[c.slot]} slot is empty`;
+    // An empty slot compares against the starter baseline (SPEC §4.6), not against nothing: say so.
+    : `${SLOT_LABELS[c.slot]} slot is empty · vs starter gear`;
   return {
     against,
     strike: { text: formatDelta(c.strikeDelta), tone: deltaTone(c.strikeDelta) },

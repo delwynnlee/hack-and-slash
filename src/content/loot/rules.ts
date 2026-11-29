@@ -148,6 +148,12 @@ export const NEAREST_PICKUP_RADIUS = 2.5;
 export const ENCOUNTER_TAP_RADIUS = 3;
 /** Gather on clear transfers one item every N sim steps (0.05 s at 60 Hz). */
 export const GATHER_EVERY_STEPS = 3;
+/**
+ * A freshly landed item stays on the ground this long before the gather takes it, so its beam, ring and label are
+ * seen (the opening urn's Magic used to fly to the bag 0.4 s after the clear; Inc 1 fixer, critic). Items that
+ * landed earlier (mid-fight drops) are gathered at once.
+ */
+export const GATHER_HOLD_SEC = 1;
 /** Minimum seconds between two 'bagFull' FX (the toast is throttled to 5 s). */
 export const BAG_FULL_FX_SEC = 5;
 /** `ledger.rolledKeys` keeps at most this many keys (oldest dropped first). */

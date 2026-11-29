@@ -252,6 +252,49 @@ describe('CourtyardSession (SPEC §6.11)', () => {
   });
 });
 
+describe('CourtyardSession run end vs a quit during the banner (Inc 1 fixer, QA "telemetry run end status")', () => {
+  /** Kill the hero, then deliver over-frames one at a time; returns after `frames` afterFrame calls. */
+  function dieAndFrames(s: CourtyardSession, host: FakeHost, frames: number): void {
+    const w = s.world;
+    play(s, host, 6);
+    const hero = w.player()!;
+    hero.health!.hp = 0;
+    hero.alive = false;
+    let now = 100_000;
+    let delivered = 0;
+    for (let i = 0; i < 240 && delivered < frames; i++) {
+      stepWorld(w, emptyIntent(), SIM_DT);
+      const fx = w.drainFx();
+      host.telemetry?.handleFx(fx, w.playerId);
+      now += 16;
+      s.afterFrame(now, 16, fx);
+      if (w.director.phase === 'defeat') delivered++;
+    }
+    expect(w.director.phase).toBe('defeat');
+  }
+
+  it('the recorder closes with the result on the frame after the run end, before the banner ends', () => {
+    const { s, host } = newCourtyard();
+    s.start(host);
+    dieAndFrames(s, host, 2);
+    expect(host.telemetry?.finished).toBe(true);
+    expect(host.telemetry?.status).toBe('defeat');
+    expect(host.results).toEqual([]);              // the results screen still waits for the banner
+    s.end('abandoned');                            // pause → Quit during the banner
+    expect(host.closed).not.toContain('abandoned');
+    expect(host.telemetry?.status).toBe('defeat');
+  });
+
+  it('a quit on the very over-frame (recorder still open) records the result, not "abandoned"', () => {
+    const { s, host } = newCourtyard();
+    s.start(host);
+    dieAndFrames(s, host, 1);
+    s.end('abandoned');
+    expect(host.closed).toEqual(['defeat']);
+    expect(host.telemetry?.status).toBe('defeat');
+  });
+});
+
 describe('courtyard helpers', () => {
   it('bagViewOf: unseen Magic+ count, best unseen rarity, full', () => {
     const it = (rarity: 'common' | 'magic' | 'rare', seen: boolean) => ({ uid: `${rarity}${seen}`, rarity, itemLevel: 1, flags: { seen, junk: false, favourite: false } });

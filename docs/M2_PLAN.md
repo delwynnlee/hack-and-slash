@@ -278,7 +278,10 @@ E: `ui-tooltip`, `ui-compare`, `ui-inventory-layout`, `ui-first-open` (cold cach
 F: `input-bag-layout`, `input-tap-through`, `app-session`, `app-loop-edges`, `app-features`, `telemetry-v3`,
 `audio-routing-m2`. L: `lab-golden`, `arch-boundaries`, `content-ids`, `content-names`. Smoke: "spoils" pass (SPEC
 §12.5 #1). (`content-docparity` moves to Inc 2, A; as built, Inc 1 already checks the §3 bases and the §4.2 affix
-families, the rest is `it.todo`.) Integration added `loot-urn-upgrade` (the SPEC §1.3 ▲ guarantee).
+families, the rest is `it.todo`.) Integration added `loot-urn-upgrade` (the SPEC §1.3 ▲ guarantee). The fix pass (QA + critic) added
+`render-loot-icon-cache`, `loot-uid-salt`, `loot-pickup-fixes`, `persist-profile-fixes` and `meta-item-edges`, plus
+cases in `app-session`, `dungeon-courtyard`, `ui-hud-dungeon`, `ui-inventory-layout`, `ui-tooltip`, `ui-compare` and
+`telemetry-v3` (TEST_PLAN §2.1).
 
 ### 2.9 Owner playtest (from 2026-12-02)
 
@@ -709,4 +712,5 @@ the Inc 3 integration, 12-16). **Inc 3:** Q3 (named items on tier-I bases with s
 | r1 | 2026-11-28 | First plan: 5 increments with phone dates and budgets, W0 deltas, per-increment exclusive file ownership, contract-first tables, verification steps, 2-minute-friendly owner protocol, M1 closure track, cut lists |
 | r2 | 2026-11-28 | Spec review r2 (SPEC §16). W0 split into W0a (day 1: every contract and stub a day-2 stream needs, incl. `ProfileService`, `RoomStart`/`startCourtyard`, `InteractableView`, item stats/estimate/interesting stubs, UiCallbacks for probe/storage/metrics, `ButtonKind`/`PressKind` `'bag' \| 'loot'`, the two broken tests, the arch allowlist) and W0b (days 2–3: doc write-backs, `content-names`, CI smoke job); `estimate`/`isInterestingRare` moved to C, `content-docparity` to Inc 2 (A); ownership fixed for `enemies/factory.ts` and `tests/enemies.test.ts` (B), `tests/balance/{bots,runner}.ts` (B), `DeviceTestsPanel.ts` (E; F supplies callbacks), `index.html`/`src/style.css` (F), equip rules single-sourced in A's `equip.ts`; the loot filter and its steppers ship together in Inc 1; Inc 2 floors 12–13 rooms with `dungeon.sim` floor-time bounds, 30 templates incl. the sealed Vigil gate, `GEN_VERSION 2` for the 5 × 5 floor 3 in Inc 3 with CHANGELOG and owner note; C7 checks use the item/Forge decision definition; C4 manual tooltip checklist (lead, every increment) plus one owner check in Inc 3; C5 6.1" check in the tester round or a recorded substitution; Q2, Q4 and the new Q5 (testers, dates, 6.1" device) asked on Inc 1 day 1; remote tester protocol and C9 pass rule; tester window booked from Q5 with a conditional sign-off; profiles with key layout and an all-profile quota gate; Vigil defeat presentation, ash pits and glyph weights now defined in the spec |
 | r2.1 | 2026-11-28 | W0 verification fixes: each stream's W0 stub expectations moved out of the lead's `w0-contracts` into a file under that stream's own globs; the §1.3 day-2 fixtures seeded by the lead (W0a table); `courtyard` `preview` at the tag, `on` at integration (§2.2); `manifestIcons` on (Q1 = yes); keyboard pickup `G` (F row, SPEC §4.10) |
+| r2.3 | 2026-11-29 | Inc 1 fix pass: the fix-pass tests recorded (§2.8); C5's "taps bag→equip" counts the bag press (SPEC §9 r2.3); the courtyard breath and the other write-backs are in SPEC r2.3 |
 | r2.2 | 2026-11-28 | Inc 1 integration: `courtyard` on after the spoils smoke pass; renamed F stub tests recorded (§2.4); `loot-urn-upgrade` added and the content-docparity Inc 1 scope noted (§2.8) |

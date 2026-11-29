@@ -13,9 +13,11 @@
  *    items dropped during it by rarity;
  *  - pickups by method: walk / gather / tap (label tap) / tap-through (a joystick tap re-emitted for loot, SPEC
  *    §4.10) / nearest (keyboard G, gamepad) / run end (the courtyard's automatic gather, §4.8);
- *  - taps bag→equip: inventory pointer-downs from the bag press (or, for an inventory opened from the pause
- *    menu, from the first selection) to the Equip that succeeded, the Equip tap included; the bag press itself
- *    is not counted, so "bag + Equip" with the preselected upgrade is 1 and "bag, select, Equip" is 2;
+ *  - taps bag→equip: taps from the bag press to the Equip that succeeded, both included (M2_PLAN §2.7 C5 "≤ 2
+ *    taps from the bag control"): "bag + Equip" with the preselected upgrade is 2 and "bag, select, Equip" is 3.
+ *    An inventory opened from the pause menu (no bag press) counts from the first selection (select + Equip = 2);
+ *    a second equip of the same visit counts from its own selection. (Inc 1 fixer: the bag press used to be left
+ *    out, so a 3-tap flow passed the ≤ 2 gate.)
  *  - dead taps: inventory pointer-downs inside the thumb column that hit no control (E reports them as
  *    `target: null`; the read-only far side is never reported);
  *  - decisions: E's C7 decision metrics (SPEC §9 r2 definition), ≤ 20 lines; navigation ≤ 20 lines.
@@ -278,7 +280,7 @@ export class M2Telemetry {
         if (ev.via === 'bag') this.viaBag++;
         else if (ev.via === 'pause') this.viaPause++;
         this.openAt = ev.at;
-        this.tapCount = ev.via === 'bag' ? 0 : -1;
+        this.tapCount = ev.via === 'bag' ? 1 : -1;   // the bag press is tap 1
         this.countFromSelection = ev.via !== 'bag';
         this.pendingEquipTaps = -1;
         break;

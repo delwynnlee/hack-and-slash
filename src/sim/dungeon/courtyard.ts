@@ -242,6 +242,7 @@ function onClear(w: WorldLike, rt: CourtyardRuntime): void {
   w.emitFx({ type: 'sfx', id: 'wave_clear' });
   d.phase = 'intermission';
   if (rt.cleared < COURTYARD_ENCOUNTER_COUNT) {
+    breath(w);
     rt.index++;
     rt.stage = 'between';
     rt.timer = COURTYARD_PACING.betweenSec;
@@ -254,6 +255,16 @@ function onClear(w: WorldLike, rt: CourtyardRuntime): void {
     rt.chest.state = 'idle';
     announce(w, COURTYARD_BANNERS.reliquary.title, 'Open it on the ritual circle.', 'room');
   }
+}
+
+/** Between encounters: refill flask charges and heal a little (COURTYARD_PACING.clearFlaskRefill / clearHealFrac). */
+function breath(w: WorldLike): void {
+  const hero = w.player();
+  const st = hero?.player;
+  if (!hero || !st || !hero.alive) return;
+  st.potionCharges = Math.min(st.potionMax, st.potionCharges + COURTYARD_PACING.clearFlaskRefill);
+  const h = hero.health;
+  if (h && COURTYARD_PACING.clearHealFrac > 0) h.hp = Math.min(h.max, h.hp + h.max * COURTYARD_PACING.clearHealFrac);
 }
 
 function openChest(w: WorldLike, rt: CourtyardRuntime): void {

@@ -129,7 +129,7 @@ export interface NamedItemDef {
 
 /** A rolled item. Persisted as is (HeroDoc, StashDoc, RunDoc ground); `defVersion` drives item migrations. */
 export interface ItemInstance {
-  /** `hashString64(ref.key + ':' + rollIndex)` (SPEC §2.7): 14 chars [0-9a-z]. Unique per profile. */
+  /** `hashString64(ledger.seed + ':' + ref.key + ':' + rollIndex)` (SPEC §2.7 r2.3, `itemUid`): 14 chars [0-9a-z]. Unique per profile. */
   uid: string;
   /** ITEM_DATA_VERSION at roll time (content/items/rules.ts). */
   defVersion: number;

@@ -23,7 +23,7 @@ import { HERO_EQUIPPED_KEY, heroEquipped } from '../loot/hero';
 import type { Entity, StatModifier } from '../types';
 import { refreshDerived } from './derive';
 import { applyGrowth, clampHeroLevel } from './growth';
-import { applyHeroBase } from './sheet';
+import { applyHeroBase, hasUsableWeapon } from './sheet';
 import type { HeroSpec } from './types';
 import { HERO_LEVEL_CAP, xpToNext } from './xp';
 
@@ -48,7 +48,7 @@ export function applyLoadout(e: Entity, equipped: HeroSpec['equipped'], level: n
     for (const m of scratch) stats.addModifier(m);
   }
   scratch.length = 0;
-  applyHeroBase(stats, !!equipped.weapon);
+  applyHeroBase(stats, hasUsableWeapon(equipped.weapon));
   const lv = clampHeroLevel(level);
   applyGrowth(stats, lv);
   st.level = lv;

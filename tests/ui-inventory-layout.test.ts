@@ -6,6 +6,7 @@
  * two-tap path (cell → Equip) from the bag control.
  */
 import { describe, expect, it } from 'vitest';
+import type { ItemInstance } from '../src/sim/items/types';
 import { BAG_SIZE } from '../src/meta/types';
 import { primaryAction } from '../src/ui/items/compare';
 import {
@@ -155,16 +156,38 @@ describe('inventory grid model (fixture profile)', () => {
     expect(rc[RECOVERED_FIRST_CELL].source).toBe('recovered');
   });
 
-  it('the bag control preselects the newest unseen Magic+ item; the badge counts unseen Magic+', () => {
+  it('the bag control preselects the best unseen Magic+ item (▲ first, then the newest); the badge counts unseen Magic+', () => {
     const uid = preselectUid(view);
     expect(uid).not.toBeNull();
     const it = view.bag.find((c) => c?.uid === uid)!;
     expect(it.flags.seen).toBe(false);
     expect(['magic', 'rare', 'legendary', 'mythic']).toContain(it.rarity);
     const unseen = view.bag.filter((c) => c && !c.flags.seen && c.rarity !== 'common');
-    for (const o of unseen) expect(o!.acquired.at * 1e6 + o!.acquired.playSec).toBeLessThanOrEqual(it.acquired.at * 1e6 + it.acquired.playSec);
+    const cls = (u: string): number => ({ upgrade: 2, mixed: 1 } as Record<string, number>)[view.markers(u)?.compare ?? ''] ?? 0;
+    for (const o of unseen) expect(cls(o!.uid)).toBeLessThanOrEqual(cls(it.uid));
+    for (const o of unseen.filter((x) => cls(x!.uid) === cls(it.uid))) expect(o!.acquired.at * 1e6 + o!.acquired.playSec).toBeLessThanOrEqual(it.acquired.at * 1e6 + it.acquired.playSec);
     expect(unseenSummary(view).count).toBe(unseen.length);
     expect(preselectUid(starterProfileView())).toBeNull();
+  });
+
+  it('a same-step tie: an older ▲ beats a newer non-upgrade; on equal time the urn item beats a kill drop (Inc 1 fixer)', () => {
+    const magic = (view.bag.filter((c) => c !== null).slice(0, 2) as ItemInstance[]).map((c) => ({ ...c, rarity: 'magic' as const }));
+    expect(magic.length).toBe(2);
+    const at = 1_700_000_000_000;
+    const kill = { ...magic[0], uid: 'zzzkill0000001', flags: { ...magic[0].flags, seen: false }, acquired: { ...magic[0].acquired, at, playSec: 30, source: 'kill' as const } };
+    const urn = { ...magic[1], uid: 'aaaurn00000001', flags: { ...magic[1].flags, seen: false }, acquired: { ...magic[1].acquired, at, playSec: 30, source: 'urn' as const } };
+    const mk = (marks: Record<string, 'upgrade' | 'mixed' | null>, items: ItemInstance[]) => ({
+      ...view, bag: [...items, ...Array(BAG_SIZE - items.length).fill(null)],
+      markers: (u: string) => ({ compare: marks[u] ?? null, unseen: true, levelUnmet: false, junk: false, favourite: false }) as never,
+    }) as typeof view;
+    // same time, neither ▲: the urn item (whatever the uid order)
+    expect(preselectUid(mk({}, [kill, urn]))).toBe(urn.uid);
+    expect(preselectUid(mk({}, [urn, kill]))).toBe(urn.uid);
+    // the urn item is ▲, a newer kill drop is not: the ▲
+    const newerKill = { ...kill, acquired: { ...kill.acquired, at: at + 5000, playSec: 35 } };
+    expect(preselectUid(mk({ [urn.uid]: 'upgrade' }, [newerKill, urn]))).toBe(urn.uid);
+    // both ▲: the newest
+    expect(preselectUid(mk({ [urn.uid]: 'upgrade', [kill.uid]: 'upgrade' }, [newerKill, urn]))).toBe(newerKill.uid);
   });
 
   it('a bag item highlights its target slot on the doll strip', () => {

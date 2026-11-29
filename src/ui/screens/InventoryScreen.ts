@@ -395,15 +395,20 @@ export class InventoryScreen extends Screen {
     this.host.icons.assign(this.tipIcon, item);
     body.append(
       h('p', { class: 'hc-tip__title' }, [h('span', { text: m.title })]),
-      h('p', { class: 'hc-tip__rarity' }, [h('i', { class: 'hc-shape', 'aria-hidden': 'true' }), m.rarityLabel]),
+      h('p', { class: 'hc-tip__rarity' }, [
+        h('i', { class: 'hc-shape', 'aria-hidden': 'true' }), m.rarityLabel,
+        m.potency ? h('span', { class: 'hc-tip__potency', text: ` · ${m.potency}` }) : null,
+      ]),
     );
     if (!m.veiled) {
       const kind = h('p', { class: `hc-tip__kind${m.levelUnmet ? ' is-unmet' : ''}`, text: m.kind });
       body.append(kind);
       if (m.base) body.append(h('p', { class: 'hc-tip__base', text: m.base }));
-      const fixed = [...m.implicits, ...m.drawbacks];
-      if (fixed.length > 0) body.append(h('ul', { class: 'hc-tip__lines' }, fixed.map((l) => lineEl(l))));
+      // Affixes first (the rolled values and tiers C4 is about), then implicits and drawbacks: with both an
+      // implicit and a drawback the affixes no longer fall below the fold at 852 × 393 (Inc 1 fixer).
       if (m.affixes.length > 0) body.append(h('ul', { class: 'hc-tip__lines hc-tip__affixes' }, m.affixes.map((l) => lineEl(l))));
+      const fixed = [...m.implicits, ...m.drawbacks];
+      if (fixed.length > 0) body.append(h('ul', { class: 'hc-tip__lines hc-tip__fixed' }, fixed.map((l) => lineEl(l))));
       if (m.power) {
         body.append(h('div', { class: 'hc-tip__power' }, [
           h('p', { text: m.power.text }),

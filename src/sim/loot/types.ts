@@ -16,7 +16,7 @@
  *  6. App sink (C's src/app/profile/lootSink.ts): bag + dirty flag; saved with the ledger at the next safe point.
  *
  * Determinism: every per-item seed is `hash32(ledger.seed, ledger.run, hashString(ref.key), rollIndex)` and
- * every uid `hashString64(ref.key + ':' + rollIndex)` (SPEC §2.7); `ledger.attempt` never enters a loot key.
+ * every uid `hashString64(ledger.seed + ':' + ref.key + ':' + rollIndex)` (SPEC §2.7 r2.3, `itemUid`); `ledger.attempt` never enters a loot key.
  * Loot never draws `world.rng`.
  */
 import type { AreaId, Rarity, Vec2 } from '../types';

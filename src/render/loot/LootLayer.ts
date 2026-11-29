@@ -33,6 +33,7 @@ import {
   PLATE_PAD_L, pointInZones, RELAYOUT_MOVE_PT, setLabelFontMetrics, SHAPE_GAP, SHAPE_PT, sortSlots, tappable, textWidth,
   type LabelMode, type LabelSize, type LabelSlot, type LabelZones, type PlaceResult, type ZoneCircle,
 } from './labels';
+import { IconTextureCache } from './iconCache';
 import { GATHER_FLIGHT_SEC, LANDING_SEC, MAX_LOOT_LIGHTS, RARITY_STYLE, shapeKey, type RarityStyle } from './style';
 
 /** Ground cap of a chamber world (SPEC §4.8); pools grow past it if the sim ever exceeds it. */
@@ -141,7 +142,8 @@ export class LootLayer {
   private readonly zones: { circles: ZoneCircle[]; hudBottom: number; width: number; height: number } = { circles: [], hudBottom: HUD_BAND_BOTTOM, width: 1, height: 1 };
   private readonly tmp: ScreenPoint = { x: 0, y: 0 };
   private readonly lightPick: ItemView[] = [];
-  private iconTex = new Map<string, Texture>();
+  /** LRU icon textures of the flights; never destroys one an active flight still draws (iconCache.ts). */
+  private readonly iconTex = new IconTextureCache<Texture>(ICON_TEX_CAP, (t) => this.flightUses(t));
   private icons: ItemIconProvider | null = null;
 
   private lastView: LootView | null = null;
@@ -620,10 +622,17 @@ export class LootLayer {
       fl.trail.position.set(x, y);
       fl.trail.scale.set(0.75 + 0.5 * Math.sin(u * Math.PI));
       fl.trail.alpha = 0.9 * (1 - u * 0.4);
-      if (u >= 1) { fl.active = false; fl.sprite.visible = false; fl.trail.visible = false; }
+      if (u >= 1) { fl.active = false; fl.sprite.visible = false; fl.trail.visible = false; fl.sprite.texture = Texture.EMPTY; }
       else n++;
     }
     this.stats.flights = n;
+    if (this.iconTex.retiredCount > 0) this.iconTex.sweep();
+  }
+
+  /** True while an active flight draws `t`. */
+  private flightUses(t: Texture): boolean {
+    for (const fl of this.flightPool) if (fl.active && fl.sprite.texture === t) return true;
+    return false;
   }
 
   private iconTexture(g: GroundItem): Texture | null {
@@ -637,17 +646,16 @@ export class LootLayer {
     if (!src) { p.warm([req], 'now'); return null; }
     try {
       const tex = Texture.from(src as HTMLCanvasElement, true);
-      if (this.iconTex.size >= ICON_TEX_CAP) this.clearIconTextures();
-      this.iconTex.set(key, tex);
+      this.iconTex.put(key, tex);
       return tex;
     } catch {
       return null;
     }
   }
 
+  /** Drop the cached icons; one still drawn by a flight is destroyed only after it lands (iconCache.ts). */
   private clearIconTextures(): void {
-    for (const t of this.iconTex.values()) t.destroy(true);
-    this.iconTex = new Map();
+    this.iconTex.clear();
   }
 
   // ───────────────────────────── pools ─────────────────────────────
@@ -764,7 +772,8 @@ export class LootLayer {
     for (let i = this.piles.length - 1; i >= 0; i--) this.releasePile(i);
     for (const lv of this.labelViews) lv.root.visible = false;
     this.badge.root.visible = false;
-    for (const fl of this.flightPool) { fl.active = false; fl.sprite.visible = false; fl.trail.visible = false; }
+    for (const fl of this.flightPool) { fl.active = false; fl.sprite.visible = false; fl.trail.visible = false; fl.sprite.texture = Texture.EMPTY; }
+    this.iconTex.sweep();
     this.lastView = null;
     this.lastVersion = -1;
     this.nSlots = 0;
@@ -776,7 +785,7 @@ export class LootLayer {
 
   destroy(): void {
     this.clear();
-    this.clearIconTextures();
+    this.iconTex.destroyAll();
     for (const iv of this.freeViews) for (const s of [iv.pip, iv.pipGlow, iv.ring, iv.beam, iv.halo, iv.cap, iv.capRim, iv.base, iv.glint]) s.destroy();
     for (const pv of this.freePiles) { pv.pile.destroy(); pv.glow.destroy(); }
     this.ground.destroy({ children: true });

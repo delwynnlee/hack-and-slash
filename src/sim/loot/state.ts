@@ -56,6 +56,8 @@ export interface LootState {
   gatherQueue: GroundItem[];
   gatherStep: number;
   lastBagFullAt: number;
+  /** Items refused while the bag stays full (each counts once in `stats.bagFull`; cleared once a cell frees). */
+  bagFullRefused: Set<GroundItem>;
   stats: LootStats;
   unsubscribe: (() => void)[];
 }

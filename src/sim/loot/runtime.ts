@@ -42,7 +42,7 @@ export function installLoot(w: WorldLike, init: LootInit): void {
     sources: new Set(), rolled: new WeakSet(),
     view: { ground: [], currency: [], version: 0 },
     nextGid: 1, landed: new WeakSet(), droppedAt: new Map(),
-    gatherPending: [], gatherQueue: [], gatherStep: 0, lastBagFullAt: -Infinity,
+    gatherPending: [], gatherQueue: [], gatherStep: 0, lastBagFullAt: -Infinity, bagFullRefused: new Set(),
     stats: emptyLootStats(emptyRollReport()), unsubscribe: [],
   };
   delete st.ctx.debugForce;

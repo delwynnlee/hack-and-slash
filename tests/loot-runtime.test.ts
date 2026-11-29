@@ -7,8 +7,9 @@
  * (already landed) at exact offsets from the hero.
  */
 import { describe, expect, it } from 'vitest';
-import { Rng, hashString64 } from '../src/core/rng';
-import { GATHER_EVERY_STEPS, GROUND_CAP, GROUND_CONVERT_ASH, LAND_SEC, MAGNET_RADIUS, WALK_PICKUP_RADIUS } from '../src/content/loot/rules';
+import { Rng } from '../src/core/rng';
+import { itemUid } from '../src/sim/loot/drops';
+import { GATHER_EVERY_STEPS, GATHER_HOLD_SEC, GROUND_CAP, GROUND_CONVERT_ASH, LAND_SEC, MAGNET_RADIUS, WALK_PICKUP_RADIUS } from '../src/content/loot/rules';
 import { createArenaMap } from '../src/sim/arena';
 import { courtyardChestKey, courtyardUrnKey } from '../src/sim/dungeon/courtyard';
 import { startCourtyard } from '../src/sim/dungeon/director';
@@ -151,6 +152,9 @@ describe('walk-over pickup (SPEC §4.10)', () => {
   });
 });
 
+/** Steps until a just-restored item has landed and sat out the gather hold. */
+const HOLD_STEPS = Math.ceil((LAND_SEC + GATHER_HOLD_SEC) * 60) + 1;
+
 describe('gather on clear (SPEC §4.10)', () => {
   it(`roomCleared queues every visible, non-veiled item of that room and moves one per ${GATHER_EVERY_STEPS} steps in drop order`, () => {
     const p = heroSpawn();
@@ -163,6 +167,7 @@ describe('gather on clear (SPEC §4.10)', () => {
       autoPickup: false, filter: { commonBelow: 2, magicBelow: 0 },
       ground: [at(items[0], h, 5), at(veiled, h, 5.5), at(items[1], h, 6), at(otherRoom, h, 6.5, 0, 3), at(items[2], h, 7), at(filtered, h, 7.5)],
     });
+    s.step({}, HOLD_STEPS); // restored items land, then sit GATHER_HOLD_SEC on the ground (Inc 1 fixer)
     s.w.events.emit('roomCleared', { roomId: 0 });
     const seen: number[] = [];
     for (let n = 0; n < 12; n++) { s.step(); seen.push(s.sink.bag.length); }
@@ -188,6 +193,7 @@ describe('gather on clear (SPEC §4.10)', () => {
     const h = { pos: p } as Entity;
     const items = [1, 2, 3, 4].map((k) => common(`gatherfull000${k}`));
     const s = setup({ capacity: 2, autoPickup: false, ground: items.map((it, k) => at(it, h, 4 + k)) });
+    s.step({}, HOLD_STEPS);
     s.w.events.emit('roomCleared', { roomId: 0 });
     s.step({}, 30);
     expect(s.sink.uids()).toEqual([items[0].uid, items[1].uid]);
@@ -366,10 +372,10 @@ describe('the step-6a sweep and the killed listener (SPEC §4.2 step 2)', () => 
 describe('suppression, debugForce, cap, run end', () => {
   it('an item whose uid the sink already knows is dropped and counted ("suppressed duplicate")', () => {
     const s = setup();
-    s.sink.knownElsewhere.add(hashString64('cy:1:chest:0'));
+    s.sink.knownElsewhere.add(itemUid(99, 'cy:1:chest', 0));
     dropFrom(s.w, { kind: 'chest', key: 'cy:1:chest', pos: { x: s.hero.pos.x + 6, y: s.hero.pos.y }, roomId: 0 });
     expect(lootStats(s.w)!.suppressedDuplicates).toBe(1);
-    expect(lootView(s.w)!.ground.some((g) => g.item.uid === hashString64('cy:1:chest:0'))).toBe(false);
+    expect(lootView(s.w)!.ground.some((g) => g.item.uid === itemUid(99, 'cy:1:chest', 0))).toBe(false);
   });
 
   it('debugForce: the next rolled source\'s first item is that rarity (source "debug"), then it is cleared', () => {
@@ -411,12 +417,17 @@ describe('suppression, debugForce, cap, run end', () => {
     const s = setup({ capacity: 2, autoPickup: false, filter: { commonBelow: 2, magicBelow: 0 }, ground: [...items.map((it, k) => at(it, h, 6 + k)), at(hidden, h, -6)] });
     dropFrom(s.w, { kind: 'urn', key: 'cy:1:urn', pos: { x: p.x, y: p.y + 6 }, roomId: 0 });
     const ash = lootView(s.w)!.currency.reduce((a, c) => a + c.amount, 0);
+    // The best items take the last cells (Inc 1 fixer): highest rarity first, then the newest drop.
+    const rank: Record<string, number> = { mythic: 5, legendary: 4, set: 3, rare: 2, magic: 1, common: 0 };
+    const expected = lootView(s.w)!.ground.filter((g) => !g.hidden && g.state !== 'taken')
+      .sort((a, b) => rank[b.item.rarity] - rank[a.item.rarity] || b.gid - a.gid).slice(0, 2).map((g) => g.item.uid);
     const r = collectGround(s.w);
     expect(r.taken).toBe(2);
-    expect(r.lost).toBeGreaterThanOrEqual(2); // one restored Common + the urn item
+    expect(r.lost).toBeGreaterThanOrEqual(2); // two of the three restored Commons and the urn item
     expect(r.currency).toBe(ash);
     expect(s.sink.wallet.ash).toBe(ash);
-    expect(s.sink.uids()).toEqual([items[0].uid, items[1].uid]);
+    expect(s.sink.uids()).toEqual(expected);
+    expect(expected).not.toContain(items[0].uid); // the oldest Common is the one lost
     expect(lootStats(s.w)!.pickups.runEnd).toBe(2);
   });
 });

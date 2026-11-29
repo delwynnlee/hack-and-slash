@@ -1279,7 +1279,7 @@
     {
       "id": "icons.items.base",
       "family": "icons",
-      "status": "generated; wired in the Inc 1 build (ManifestIcons, flag manifestIcons 'on'; labelled generated in STATUS); not yet deployed",
+      "status": "integrated in the Inc 1 build (ManifestIcons, flag manifestIcons 'on'; labelled generated in STATUS); not yet deployed to the phone",
       "description": "46 tier-I base item icons (ITEM_DESIGN §3 families 1-46), 128x128 RGBA PNG, magenta-keyed (scripts/art/keyicon.py). Post-fixes: arbalest rotated 16 degrees before keying; Grave Lantern flame recoloured from reserved Necro green to a warm candle ramp (scripts/art/warmflame.py).",
       "source": [
         "public/icons/items/base/"
@@ -1301,7 +1301,8 @@
         "flag": "FEATURES.manifestIcons = 'on' (src/app/features.ts); ProceduralIcons is the fallback for missing keys, failed loads, named-item crests and glyphs, and the only icon source in the single-file build (dist-single copies public/, but Features disables side-file features when __SINGLE_FILE__ is true)",
         "runtime": "src/content/items/iconManifest.ts (stream D) maps icon keys base-01 … base-46 to these files",
         "fileNames": "unchanged from generation (the slugs follow the ITEM_DESIGN names; #09 and #17 display as Ridged Mace and Knucklebone Wand per SPEC §3.10). generationLog output paths record where each file was first written.",
-        "statusNext": "becomes 'integrated' when the Inc 1 build is deployed (SPEC §11.1)"
+        "statusNext": "deployed when the Inc 1 build reaches GitHub Pages (SPEC §11.1); the phone check is the owner's Inc 1 playtest",
+        "verified": "2026-11-29 Inc 1 fix pass: npm run build copies all 46 files to dist/icons/items/base/ (precached); drawn in the inventory, results and gather flights in headless Chromium (smoke spoils pass, QA icon-eviction repro: 16 cached flight textures, no destroyed texture in flight, 0 page errors). Not seen on an iPhone yet."
       }
     },
     {
@@ -1326,13 +1327,15 @@
       "source": [
         "src/render/art/loot.ts",
         "src/render/loot/LootLayer.ts",
-        "src/render/fx/Pillars.ts"
+        "src/render/fx/Pillars.ts",
+        "src/render/loot/iconCache.ts"
       ],
       "runtimeKeys": [
         "fx.loot.*"
       ],
       "license": "original procedural code, project-owned",
-      "targetSpec": "ART_DIRECTION.md §4.3; docs/M2_SPEC.md §7.6"
+      "targetSpec": "ART_DIRECTION.md §4.3; docs/M2_SPEC.md §7.6",
+      "notes": "Gather flights draw the item icon from an LRU texture cache (16 entries) that never destroys a texture an active flight still draws (Inc 1 fix pass)."
     },
     {
       "id": "props.interactables",

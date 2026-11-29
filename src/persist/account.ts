@@ -89,5 +89,7 @@ export function createAccountStore(opts: { storage?: KeyValueStorage; prefix?: P
     validate: sanitizeAccountDoc,
     legacyKey: null,
     storage: opts.storage,
+    // Two app instances (tabs) on one storage: the stale one is refused instead of overwriting (save.ts).
+    refuseExternalWrites: true,
   });
 }

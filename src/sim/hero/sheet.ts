@@ -12,6 +12,7 @@
  * numbers of the base sheet (9–15), exactly as the W0 stub did, instead of hitting for 0.
  */
 import { HERO_SHEET_OVERRIDES } from '../../content/classes/revenant';
+import { baseDef } from '../items/catalog';
 import { EQUIP_SLOTS } from '../items/equip';
 import { itemModifiers } from '../items/stats';
 import type { EquipSlot, ItemInstance } from '../items/types';
@@ -22,6 +23,15 @@ import { applyGrowth } from './growth';
 
 /** Base values of the hero sheet (M1 Revenant base with the hero overrides). */
 export const HERO_BASE_STATS: Readonly<Partial<Record<StatId, number>>> = Object.freeze({ ...REVENANT_BASE_STATS, ...HERO_SHEET_OVERRIDES });
+
+/**
+ * The worn weapon gives weapon damage: there is one AND this build knows its base. A weapon of a base from a newer
+ * build ("Unrecognised relic", kept raw) has no stats here; counting it as a weapon would set the overrides with
+ * nothing adding damage, and the hero would swing for 0. It counts as no weapon instead (Inc 1 fixer).
+ */
+export function hasUsableWeapon(weapon: ItemInstance | undefined): boolean {
+  return !!weapon && baseDef(weapon.baseId) !== undefined;
+}
 
 /** Read-only equipped map (a missing key = an empty slot). */
 export type HeroEquipped = Readonly<Partial<Record<EquipSlot, ItemInstance>>>;
@@ -47,7 +57,7 @@ export function loadoutModifiers(equipped: HeroEquipped, out: StatModifier[]): v
 /** The full hero sheet for a level and loadout (see module doc). */
 export function heroStatSheet(level: number, equipped: HeroEquipped): Stats {
   const s = new Stats(HERO_BASE_STATS);
-  if (!equipped.weapon) applyHeroBase(s, false);
+  if (!hasUsableWeapon(equipped.weapon)) applyHeroBase(s, false);
   applyGrowth(s, level);
   const mods: StatModifier[] = [];
   loadoutModifiers(equipped, mods);

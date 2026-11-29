@@ -407,3 +407,38 @@ describe('a full Courtyard Spoils run through the balance harness (tests/balance
     expect(runCourtyard('skilled', 1, { immortal: true })).toEqual(r);
   });
 });
+
+describe('the breath between encounters (Inc 1 fixer, critic "encounter 4 wall")', () => {
+  it('each clear before the last refills one flask charge and heals 25 % of max life; the last clear does not', () => {
+    const dr = driver({ seed: 5 });
+    const st = dr.hero.player!;
+    const h = dr.hero.health!;
+    expect(COURTYARD_PACING.clearFlaskRefill).toBe(1);
+    expect(COURTYARD_PACING.clearHealFrac).toBeCloseTo(0.25, 9);
+    // encounter 1 begins; drain the flasks and wound the hero, then clear it (no immortality top-up in between)
+    runUntil(dr, () => dr.w.director.phase === 'fighting', 10, 1e9);
+    let seenRefill = 0;
+    for (let k = 0; k < 6; k++) {
+      runUntil(dr, () => dr.w.director.phase === 'fighting', 20, 1e9);
+      const clears = dr.cleared.length;
+      for (let n = 0; n < 6000 && dr.cleared.length === clears; n++) {
+        killAll(dr);
+        st.potionCharges = 0;   // kills refill fractions of a charge: drained again before every step
+        h.hp = h.max * 0.2;
+        stepWorld(dr.w, idle, SIM_DT);
+        dr.w.drainFx();
+        dr.w.hitstop = 0;
+      }
+      expect(dr.cleared.length).toBe(clears + 1);
+      if (k < 5) {
+        expect(st.potionCharges, `clear ${k + 1}`).toBe(1);
+        expect(h.hp / h.max, `clear ${k + 1}`).toBeCloseTo(0.45, 2);
+        seenRefill++;
+      } else {
+        expect(st.potionCharges).toBe(0);   // the reliquary follows; no breath after the sixth clear
+        expect(h.hp / h.max).toBeCloseTo(0.2, 2);
+      }
+    }
+    expect(seenRefill).toBe(5);
+  });
+});

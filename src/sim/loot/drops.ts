@@ -135,6 +135,15 @@ export function buildUrnItem(
   return { item: best, rebuilt: best !== first, fallback: true };
 }
 
+/**
+ * The uid of roll `rollIndex` of source `key` for the hero whose ledger seed is `seed` (SPEC §2.7 r2.3): salted with
+ * the seed so two heroes (or a hero re-created under a kept id) never share a uid for the same key, while one hero
+ * still re-rolls the same uid for the same key (crash-before-write replays, the `knownUid` guard).
+ */
+export function itemUid(seed: number, key: string, rollIndex: number): string {
+  return hashString64(`${seed >>> 0}:${key}:${rollIndex}`);
+}
+
 /** The pure roll of one source (see module doc). */
 export function rollDrops(ref: DropRef, ctx: LootRollCtx, ledger: LootLedger, out: Drop[], opts: RollDropsOpts = {}): void {
   if (ledger.rolledKeys.includes(ref.key)) return;
@@ -164,7 +173,7 @@ export function rollDrops(ref: DropRef, ctx: LootRollCtx, ledger: LootLedger, ou
   for (let i = 0; i < count; i++) {
     const rng = new Rng(hash32(ledger.seed, ledger.run, keyHash, i));
     const req = {
-      uid: hashString64(`${ref.key}:${i}`), itemLevel: ilvl, source: ref.kind, areaId: ctx.areaId, areaLevel: ctx.areaLevel,
+      uid: itemUid(ledger.seed, ref.key, i), itemLevel: ilvl, source: ref.kind, areaId: ctx.areaId, areaLevel: ctx.areaLevel,
       heroLevel: ctx.heroLevel, playSec: ctx.playSec, classId: ctx.classId, pool,
       ...(ctx.areaId === 'ossuary' ? { descent, floor: ctx.floor } : {}),
     };
