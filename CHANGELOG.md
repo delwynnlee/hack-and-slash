@@ -33,6 +33,8 @@ phone's size and safe-area insets with three serif fonts. Not yet re-checked on 
   up before the ▲ check if neither tap took it.
 - "Hide Magics below 5" is set right after the run starts instead of after the forced-Rare and zone checks: on a
   slow runner those outlasted encounter 1, the filter was never set, and the next step timed out (1 of 3 runs).
+- The between-encounter tap checks hold the sim the moment a clear is seen and re-hold it after the filter's pause
+  round trip; a missed tap-through or label tap is retried once after the next clear (it failed 1 run in 5–6).
 
 ## [Unreleased — m2-inc1 fix round 2] — 2026-11-29 — M2 Increment 1: second adversarial QA
 

@@ -496,9 +496,29 @@ export async function spoilsPass(browser, baseUrl, errors, h) {
   };
   const waitSealed = async () => { for (let i = 0; i < 80 && !(await page.evaluate(lootState)).sealed; i++) await sleep(100); };
   if (magic && zoneChecked) {
-    // Encounter 1 gave the in-zone check: window 1 takes the tap-through (the Rare first) and the label tap.
+    // Encounter 1 gave the in-zone check: window 1 takes the tap-through (the Rare first) and the label tap. The
+    // filter's pause round trip above can use up the 4 s window on a slow runner (1 of 6 runs: encounter 2 sealed
+    // before the tap-through ran), so re-hold the sim first, and retry a missed tap once after encounter 2 clears.
+    if ((await page.evaluate(lootState)).mode === 'playing') await page.evaluate(() => { window.__hc.world.hitstop = 600; });
     await tryTapThrough();
     await tryLabelTap();
+    if (!throughOk || !labelOk) {
+      let cleared = (await page.evaluate(lootState)).cleared;
+      const target = cleared + 1;
+      await fight(page, device, {
+        seconds: 70, tickMs: 50, until: () => cleared >= target,
+        onTick: async () => {
+          await keepAlive();
+          cleared = (await page.evaluate(lootState)).cleared;
+          if (cleared >= target) await page.evaluate(() => { window.__hc.world.hitstop = 600; });
+        },
+      });
+      await device.releaseAll();
+      if ((await page.evaluate(lootState)).mode === 'playing') {
+        if (!throughOk) await tryTapThrough();
+        if (!labelOk) await tryLabelTap();
+      }
+    }
   } else if (magic) {
     // No item could be brought into the zone during encounter 1 (the arena camera stops at the map bounds): the
     // label tap takes the Rare now, encounter 2 gives the in-zone check on the urn Magic (near the centre), the bot
