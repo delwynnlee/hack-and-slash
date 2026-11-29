@@ -192,6 +192,7 @@ and logs them in PLAYTEST_LOG.md.
 | Courtyard Spoils on the iPhone (build 2066288): one run, defeat in encounter 4, 59.5 fps, p95 21 ms, saves ok, chamber bake 77 ms, RT 27 MB | **iPhone: played once by the owner** (PLAYTEST_LOG). Prompt not answered; no feel scores |
 | PT-M2-1 results card spillover (labels wrapped, last row cut) | **Fixed** · auto-tested (`ui-results-fit`, smoke results-fit with emulated insets, ui-preview `resultsCheck`) · headless browser at both sizes with insets, Liberation / DejaVu / an Iowan stand-in · **not yet re-checked on the iPhone** |
 | PT-M2-2 worn items not tappable (doll strip was read-only by SPEC §7.4) | **Fixed**: doll squares select worn items like the Worn chip; empty squares filter the bag · auto-tested (`ui-inventory-worn-doll`, `ui-first-open`) · headless browser both sizes and hands · **not yet re-checked on the iPhone** |
+| Spoils smoke reliability (the pass tested a kill's Magic as the urn's; the bot died in encounter 1; filter and tap windows ran out on slow runs; CI build 2066288 gave 82/83) | **Fixed in the test scaffolding** (the game was not at fault: a probe of 80 real courtyard sessions and 4 000 ledger seeds found no urn item missing ▲) · local: 8 of 8 isolated spoils passes 25/25 and the full smoke 87/87 |
 
 ### Increment 1 fix round 2 (second adversarial QA, 2026-11-29)
 
