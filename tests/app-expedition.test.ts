@@ -25,7 +25,7 @@ import { RESULTS_DELAY_MS } from '../src/app/session/LabSession';
 import type { GameSession, LaunchOpts, SessionHost, TelemetryEnd, TelemetryMeta } from '../src/app/session/types';
 import { RunTelemetry } from '../src/app/telemetry/RunTelemetry';
 import { SEALED_GATE_TEXT, SHIFTED_NOTICE } from '../src/content/dungeons/ossuary/descents';
-import { GROUND_CAP_FLOOR } from '../src/content/loot/rules';
+import { GROUND_CAP, GROUND_CAP_FLOOR } from '../src/content/loot/rules';
 import { rescueNotice } from '../src/meta/expedition';
 import type { RunDoc } from '../src/meta/types';
 import { MemoryStorage } from '../src/persist/storage';
@@ -35,7 +35,7 @@ import { dungeonVersions, generateFloor } from '../src/sim/dungeon/generate';
 import { mapDungeonInfo } from '../src/sim/dungeon/layout';
 import type { DungeonLayout } from '../src/sim/dungeon/types';
 import type { ItemInstance } from '../src/sim/items/types';
-import { lootLedger, lootView } from '../src/sim/loot/runtime';
+import { dropFrom, lootLedger, lootStats, lootView } from '../src/sim/loot/runtime';
 import { WORLDS } from '../src/sim/loot/state';
 import { SIM_DT, stepWorld } from '../src/sim/step';
 import { emptyIntent, type FxEvent } from '../src/sim/types';
@@ -366,21 +366,39 @@ describe('ExpeditionSession: chamber transitions (SPEC §6.1, R8, R20)', () => {
     s0.start(fakeHost());
     const layout = s0.layout;
     const room = layout.rooms.find((r) => r.id !== layout.entry && r.role !== 'secret')!;
+    const entry = layout.rooms.find((r) => r.id === layout.entry)!;
     const item = sampleItems()[0];
+    // QA Q27: ground saved in TWO rooms — a chamber world restores its own room's only.
+    const elsewhere: ItemInstance = { ...sampleItems()[1], uid: 'qa-q27-entry-item' };
     const doc: RunDoc = {
       ...(c.doc() as RunDoc),
       current: { roomId: room.id, fromDoor: null, arrival: 'entry', visit: 1, killedSpawns: [] },
-      ground: [{ item, x: 1 + 16 * room.cell.cx + 5.5, y: 1 + 16 * room.cell.cy + 7.5, roomId: room.id }],
+      ground: [
+        { item, x: 1 + 16 * room.cell.cx + 5.5, y: 1 + 16 * room.cell.cy + 7.5, roomId: room.id },
+        { item: elsewhere, x: 1 + 16 * entry.cell.cx + 4.5, y: 1 + 16 * entry.cell.cy + 6.5, roomId: entry.id },
+      ],
     };
     s0.end('abandoned');
     c.ops.checkpoint(doc, 'menu');
-    const s = new ExpeditionSession(opts(c.profile, { start: { kind: 'continue' } }));
-    s.start(fakeHost());
+    // Gather and walk-over off: the ground stays as saved while the test reads it.
+    const s = new ExpeditionSession(opts(c.profile, { start: { kind: 'continue' }, settings: { ...DEFAULT_SETTINGS, lootGather: false, autoPickup: false } }));
+    const h = fakeHost();
+    s.start(h);
     const o = mapDungeonInfo(s.world.map)!.origin;
     const g = lootView(s.world)!.ground.find((x) => x.item.uid === item.uid)!;
     expect(g).toBeDefined();
     expect([g.pos.x, g.pos.y]).toEqual([doc.ground[0].x - o.x, doc.ground[0].y - o.y]);
-    expect(s.liveDoc().ground.map((x) => [x.item.uid, x.x, x.y])).toEqual([[item.uid, doc.ground[0].x, doc.ground[0].y]]);
+    expect(lootView(s.world)!.ground.map((x) => x.item.uid)).toEqual([item.uid]);
+    const saved = (d: Readonly<RunDoc>) => d.ground.map((x) => [x.item.uid, x.x, x.y, x.roomId]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    const want = saved(doc);
+    expect(saved(s.liveDoc())).toEqual(want);
+    // Left through a door: both items are still saved, each in its room, at the same FLOOR-frame coordinates; the next
+    // chamber shows only its own room's.
+    const door = room.doors[0];
+    setExit(s.world, { kind: 'door', doorId: door.id, to: door.to });
+    until(s, h, () => s.transitions === 1 && s.state === 'play');
+    expect(saved(s.doc)).toEqual(want);
+    expect(lootView(s.world)!.ground.map((x) => x.item.uid)).toEqual(doc.ground.filter((x) => x.roomId === door.to).map((x) => x.item.uid));
   });
 });
 
@@ -979,6 +997,48 @@ describe('ExpeditionSession: floor view variant (SPEC §6.1, §6.9, R8)', () => 
     expect(c.doc()?.rooms.visited).toEqual([s.layout.entry, door.to]);
     expect(h.telemetry!.report().m2!.rooms.map((r) => r.roomId)).toEqual([s.layout.entry, door.to]);
     expect(GROUND_CAP_FLOOR).toBe(64);
+  });
+
+  it('regression (QA Q26): the floor world installs GROUND_CAP_FLOOR (30 saved Commons survive a drop); a chamber keeps GROUND_CAP', () => {
+    // A's runtime enforces the cap when a drop lands (spawnDrops → enforceCap): above it the oldest Commons turn to Ash.
+    // Before this test only the constant was asserted; removing the session's groundCap spread went unnoticed.
+    const c = cProfile();
+    const s0 = new ExpeditionSession(opts(c.profile, { presentation: 'floor' }));
+    s0.start(fakeHost());
+    const layout = s0.layout;
+    s0.end('abandoned');
+    const common = sampleItems().find((i) => i.rarity === 'common' && !i.flags.junk && !i.veiled)!;
+    const rooms = [layout.rooms.find((r) => r.id === layout.entry)!, layout.rooms.find((r) => r.id !== layout.entry && r.role !== 'secret')!];
+    // 2 rooms × 15 (RunDoc caps: ≤ 16 per room, ≤ 40 per floor), well inside each room, in the FLOOR frame.
+    const ground: RunDoc['ground'] = [];
+    for (const [k, r] of rooms.entries()) {
+      for (let i = 0; i < 15; i++) ground.push({ item: { ...common, uid: `cap-${k}-${i}` }, x: 1 + 16 * r.cell.cx + 3 + (i % 5) * 2, y: 1 + 16 * r.cell.cy + 4 + Math.floor(i / 5) * 2, roomId: r.id });
+    }
+    c.ops.checkpoint({ ...(c.doc() as RunDoc), ground }, 'menu');
+    const settings = { ...DEFAULT_SETTINGS, lootGather: false, autoPickup: false };
+    const live = (w: World): number => lootView(w)!.ground.filter((g) => g.state !== 'taken').length;
+    const drop = (w: World, key: string): void => {
+      const hero = w.player()!;
+      dropFrom(w, { kind: 'secret', key, pos: { x: hero.pos.x, y: hero.pos.y }, roomId: dungeonHud(w)!.roomId });
+    };
+    const f = new ExpeditionSession(opts(c.profile, { start: { kind: 'continue' }, presentation: 'floor', settings }));
+    f.start(fakeHost());
+    expect(mapDungeonInfo(f.world.map)?.presentation).toBe('floor');
+    expect(live(f.world)).toBe(30);
+    drop(f.world, 'qa-q26:floor');
+    stepWorld(f.world, emptyIntent(), SIM_DT);
+    expect(live(f.world)).toBe(32);
+    expect(lootStats(f.world)!.converted).toBe(0);
+    for (const g of ground) expect(lootView(f.world)!.ground.some((x) => x.item.uid === g.item.uid)).toBe(true);
+    f.end('abandoned');
+    // The same saved ground as chambers (R19): the entry's 15 Commons, then drops past GROUND_CAP convert the oldest.
+    c.ops.checkpoint({ ...(c.doc() as RunDoc), ground }, 'menu');
+    const ch = new ExpeditionSession(opts(c.profile, { start: { kind: 'continue' }, presentation: 'chamber', settings }));
+    ch.start(fakeHost());
+    expect(live(ch.world)).toBe(15);
+    for (let k = 0; k < 6; k++) drop(ch.world, `qa-q26:chamber:${k}`);
+    expect(live(ch.world)).toBe(GROUND_CAP);
+    expect(lootStats(ch.world)!.converted).toBe(15 + 12 - GROUND_CAP);
   });
 
   it('the trapdoor runs inside a 0.3 s fade and B\'s director takes it in place: the same floor world, the hero in the reliquary', () => {
