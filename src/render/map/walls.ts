@@ -11,8 +11,9 @@
  *    local so, on a floor-view map, the east wall of one room is not made full by the next room further east, and a
  *    door gap along a camera-side wall never lifts its flanks; maps without a wallMask keep the Inc 1 rule (anything
  *    walkable beyond toward +x or +y);
- *  - each block is bucketed by the room whose footprint holds it (else the room of an adjacent walkable tile; -1 on
- *    a map without room rects), so the floor view keeps only the current room and its neighbours in the sorted layer.
+ *  - each block is tagged with the room whose footprint holds it (else the room of an adjacent walkable tile; -1 on
+ *    a map without room rects; diagnostics). The floor view puts in the sorted layer the blocks the camera view meets
+ *    (map/sparsePlan.ts "sorted-layer activation"), not a room set.
  *
  * On the M1 arena (one tile thick perimeter, single-tile pillars) the plan is exactly the Inc 1 "every solid tile,
  * full when anything walkable lies beyond" set (pinned by render-walls).

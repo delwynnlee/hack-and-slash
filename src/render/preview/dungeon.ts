@@ -6,7 +6,7 @@
  *   ?scene=floor&floor=1..3&room=<id>  the floor view of a whole floor (`floorMap`), hero in room <id> (default entry)
  * Options: sealed=1 (doors down), revealed=1 (trapdoor revealed), used=1 (trapdoor / font used, chests open),
  * walk=1 (the hero walks a loop round the room: wall fading, camera bounds), tour=1 (floor view: the hero walks the whole
- * floor door by door — room camera bounds, door-lane glides, chunk streaming, wall buckets, culling), unlit=1 (force the room's unlit ambient),
+ * floor door by door — room camera bounds, door-lane glides, chunk streaming, walls by view, culling), unlit=1 (tag every room unlit: in the floor view each is a darker patch),
  * props=1 (every Ossuary prop kind along the back wall; the W0 stamp places none).
  * The hero is a scripted Revenant (no combat); `t=<s>` renders deterministically for screenshots.
  */
