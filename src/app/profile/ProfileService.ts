@@ -40,8 +40,9 @@
  * newer build's slot). A run slot pair written by a newer build (a rollback) locks only the expedition: those slots are
  * never written or removed, the courtyard and inventory stay usable (a courtyard run makes that checkpoint stale for the
  * newer build, which rescues its ground, as with `ossuary` hidden, R18), and an expedition started here turns the
- * profile read only at its first refused run write. Enhance (R17): hero first, then the account's debit of the banked wallet. Journal data (SPEC §7.10) is
- * recorded into AccountDoc.journal at pickups and from the world's kill counts (marks kept across attaches).
+ * profile read only at its first refused run write. Enhance (R17): hero first, then the account's debit of the banked
+ * wallet. Journal data (SPEC §7.10) is recorded into AccountDoc.journal at pickups and from the world's kill counts
+ * (marks kept across attaches).
  */
 import { hash32 } from '../../core/rng';
 import { SHIFTED_NOTICE } from '../../content/dungeons/ossuary/descents';
