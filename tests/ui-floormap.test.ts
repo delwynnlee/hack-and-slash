@@ -3,13 +3,21 @@
  * (`ui/expedition/floormap.ts`) on the authored floors (tests/fixtures/layouts via tests/fixtures/expeditionUi.ts):
  * visited ∪ door-edge neighbours are drawn and nothing else; the secret only once revealed; the stairs and the sealed
  * Vigil gate only once seen; markers, states, Rare+ dots, doors (never the secret link); plus the layout (✕ in the
- * thumb column at both sizes × both hands, the map box inside the usable area) and the grid fit.
+ * thumb column at both sizes × both hands, the map box inside the usable area) and the grid fit. Generator-independent
+ * invariants run on every layout of the loot-ci set (tests/fixtures/layouts/ci: B's committed generator dumps once they
+ * land, the generator itself until then) and the authored floors: multi-cell rooms, door placement on the shared
+ * boundary, the secret's reveal rule, the R12 regular-room count.
  */
 import { describe, expect, it } from 'vitest';
 import { fitGrid, floorMapModel, seenRooms } from '../src/ui/expedition/floormap';
 import { floorMapLayout } from '../src/ui/expedition/layout';
 import { overlaps, type Rect } from '../src/ui/items/layout';
 import { sampleFloorMapInput } from './fixtures/expeditionUi';
+import { FIXTURE_LAYOUTS } from './fixtures/layouts';
+import { ciLayouts } from './fixtures/layouts/ci';
+import { OSSUARY_FLOORS } from '../src/content/dungeons/ossuary/descents';
+import type { DungeonLayout } from '../src/sim/dungeon/types';
+import type { FloorMapInput } from '../src/ui/types';
 
 const ids = (m: ReturnType<typeof floorMapModel>): number[] => m.rooms.map((r) => r.id).sort((a, b) => a - b);
 const room = (m: ReturnType<typeof floorMapModel>, id: number) => m.rooms.find((r) => r.id === id);
@@ -131,5 +139,66 @@ describe('floor map layout and grid fit', () => {
         expect(f.cell).toBeGreaterThanOrEqual(56);
       });
     }
+  }
+});
+
+describe('floor map model on any generated floor (loot-ci layout set + the authored floors)', () => {
+  const layouts: { name: string; l: DungeonLayout }[] = [
+    ...ciLayouts().map((l, k) => ({ name: `ci ${k + 1} (seed ${l.runSeed}, Descent ${l.descent}, floor ${l.floor})`, l })),
+    ...FIXTURE_LAYOUTS.map((l, k) => ({ name: `authored floor ${k + 1}`, l })),
+  ];
+  const input = (l: DungeonLayout, visited: readonly number[], secretRevealed: boolean): FloorMapInput => ({
+    layout: l, floorName: OSSUARY_FLOORS[l.floor - 1].name, currentRoomId: l.entry, visited, cleared: [], secretRevealed, groundRare: [],
+  });
+  const overlapArea = (a: { x: number; y: number; w: number; h: number }, b: typeof a): number =>
+    Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  const TILE = 1 / 16;
+
+  for (const { name, l } of layouts) {
+    it(`${name}: everything visited — every room boxed in the grid without overlap, every door on its shared wall`, () => {
+      const all = l.rooms.map((r) => r.id);
+      const m = floorMapModel(input(l, all, true));
+      expect(m.rooms.map((r) => r.id).sort((a, b) => a - b)).toEqual([...all].sort((a, b) => a - b));
+      for (const r of m.rooms) {
+        const src = l.rooms.find((x) => x.id === r.id)!;
+        expect([r.w, r.h], `room ${r.id}`).toEqual([src.cells.w, src.cells.h]);
+        expect(r.x >= 0 && r.y >= 0 && r.x + r.w <= l.cellsW && r.y + r.h <= l.cellsH, `room ${r.id} inside the grid`).toBe(true);
+      }
+      for (let i = 0; i < m.rooms.length; i++) for (let j = i + 1; j < m.rooms.length; j++) {
+        expect(overlapArea(m.rooms[i], m.rooms[j]), `rooms ${m.rooms[i].id} / ${m.rooms[j].id}`).toBe(0);
+      }
+      const doorEdges = l.edges.filter((e) => e.kind === 'door');
+      expect(m.doors.map((d) => d.id).sort((a, b) => a - b)).toEqual(doorEdges.map((e) => e.id).sort((a, b) => a - b));
+      for (const d of m.doors) {
+        const a = m.rooms.find((r) => r.id === d.a)!, b = m.rooms.find((r) => r.id === d.b)!;
+        if (d.vertical) {
+          // An east / west door: x is the wall the two boxes share; y inside both boxes' span.
+          const wall = a.x + a.w <= b.x ? a.x + a.w : a.x;
+          expect(Math.abs(d.x - wall), `edge ${d.id} x`).toBeLessThanOrEqual(TILE);
+          expect(d.y > Math.max(a.y, b.y) && d.y < Math.min(a.y + a.h, b.y + b.h), `edge ${d.id} y within the shared span`).toBe(true);
+        } else {
+          const wall = a.y + a.h <= b.y ? a.y + a.h : a.y;
+          expect(Math.abs(d.y - wall), `edge ${d.id} y`).toBeLessThanOrEqual(TILE);
+          expect(d.x > Math.max(a.x, b.x) && d.x < Math.min(a.x + a.w, b.x + b.w), `edge ${d.id} x within the shared span`).toBe(true);
+        }
+      }
+    });
+
+    it(`${name}: the entry alone shows its door neighbours; the secret only once revealed, never as a door; R12 count`, () => {
+      const first = floorMapModel(input(l, [l.entry], false));
+      const neighbours = new Set(l.edges.filter((e) => e.kind === 'door' && (e.a === l.entry || e.b === l.entry)).flatMap((e) => [e.a, e.b]));
+      neighbours.add(l.entry);
+      expect(new Set(first.rooms.map((r) => r.id))).toEqual(neighbours);
+      expect(first.rooms.filter((r) => r.id !== l.entry).every((r) => r.state === 'seen')).toBe(true);
+      const allButSecret = l.rooms.map((r) => r.id);
+      expect(floorMapModel(input(l, allButSecret, false)).rooms.some((r) => r.secret)).toBe(false);
+      const revealed = floorMapModel(input(l, allButSecret.filter((id) => id !== l.secret.roomId), true));
+      expect(revealed.rooms.find((r) => r.id === l.secret.roomId)?.secret).toBe(true);
+      expect(revealed.doors.some((d) => d.a === l.secret.roomId || d.b === l.secret.roomId)).toBe(false);
+      // R12: "of R chambers" counts the regular rooms (secret and Vigil excluded): 12–13 per floor.
+      const r = Number(/ of (\d+) chambers cleared$/.exec(first.sub)?.[1]);
+      expect(r).toBe(l.rooms.filter((x) => x.role !== 'secret' && x.role !== 'boss').length);
+      expect(r >= 12 && r <= 13, `R = ${r}`).toBe(true);
+    });
   }
 });

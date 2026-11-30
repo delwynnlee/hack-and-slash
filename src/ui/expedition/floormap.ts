@@ -133,7 +133,10 @@ export function floorMapModel(input: FloorMapInput): FloorMapModel {
     if (e.kind === 'secretLink') continue;
     const ra = layout.rooms.find((r) => r.id === e.a), rb = layout.rooms.find((r) => r.id === e.b);
     if (!ra || !rb) continue;
-    const p = (e.kind === 'door' ? doorPoint(layout, e.id, e.a) ?? doorPoint(layout, e.id, e.b) : null) ?? between(ra, rb);
+    // Each side places its door inside its own footprint (a tile or two from the wall): the midpoint of the two sides
+    // is the shared wall itself, for 1 × 1 and multi-cell rooms alike.
+    const pa = doorPoint(layout, e.id, e.a), pb = doorPoint(layout, e.id, e.b);
+    const p = (pa && pb ? { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2, vertical: pa.vertical } : pa ?? pb) ?? between(ra, rb);
     doors.push({ id: e.id, a: e.a, b: e.b, x: p.x, y: p.y, vertical: p.vertical, kind: e.kind });
   }
   const regular = layout.rooms.filter((r) => r.id !== layout.secret.roomId && r.role !== 'boss');
