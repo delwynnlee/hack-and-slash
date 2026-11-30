@@ -24,6 +24,12 @@ import {
   COURTYARD_PACING, ELITE_THREAT, FILLER_DEF, THREAT_COST,
 } from '../../content/dungeons/courtyard';
 import type { CourtyardMotif } from '../../content/dungeons/courtyard';
+import {
+  OSSUARY_BUDGETS, OSSUARY_ELITE_WEIGHTS, OSSUARY_KNIGHT_CAP, OSSUARY_MOTIFS, STRAGGLER_MOTIF,
+} from '../../content/dungeons/ossuary/encounters';
+import type { OssuaryMotif } from '../../content/dungeons/ossuary/encounters';
+import { UNLIT_TAG } from '../../content/dungeons/ossuary/theme';
+import { rollEliteModifier } from '../enemies/elites';
 import type { EliteModifierId } from '../enemies/elites';
 import { createEnemy } from '../enemies/factory';
 import { TIER_DELIVERY } from '../arena/waves';
@@ -31,7 +37,7 @@ import { registerLootSource } from '../loot/runtime';
 import { MIN_SPAWN_DISTANCE, arrivalPoint } from '../spawn';
 import type { ArrivalCursor } from '../spawn';
 import type { Entity, WorldLike } from '../types';
-import type { EncounterPlan, SpawnSocket } from './types';
+import type { EncounterPlan, RoomInstance, SpawnSocket } from './types';
 
 type PackDef = EncounterPlan['packs'][number]['defs'][number];
 
@@ -152,6 +158,13 @@ export interface EncounterHost {
   dropKey(spawnIndex: number): string;
   /** Spawn indices that must not spawn (killed before a death, SPEC §5.6; Inc 2). */
   skip?: ReadonlySet<number>;
+  /**
+   * Inc 2 (Ossuary): place an arrival (≥ 4 u from the hero and every door, SPEC §6.7) instead of the courtyard's
+   * `arrivalPoint` rule. Absent = the Inc 1 behaviour (the courtyard is unchanged).
+   */
+  place?(w: WorldLike, def: PackDef): Vec2;
+  /** Inc 2: called with each spawned foe and its plan spawn index (the Ossuary director tracks kills by index). */
+  onSpawn?(e: Entity, spawnIndex: number): void;
 }
 
 interface QueuedArrival { def: PackDef; spawnIndex: number; at: number }
@@ -229,11 +242,15 @@ function heroPos(w: WorldLike): Vec2 {
 
 function spawnArrival(w: WorldLike, enc: EncounterRuntime, host: EncounterHost, a: QueuedArrival): Entity {
   const def = a.def;
-  const candidates = socketsFor(host.sockets, def.defId);
-  const pool: Vec2[] = candidates.length > 0 ? candidates.map((s) => s.pos) : w.map.enemySpawns;
-  const planned = candidates.findIndex((s) => s.id === def.socket);
-  if (planned >= 0) host.cursor.cursor = planned;
-  const pos = arrivalPoint(w, host.cursor, def.defId, heroPos(w), pool, 0, MIN_SPAWN_DISTANCE);
+  let pos: Vec2;
+  if (host.place) pos = host.place(w, def);
+  else {
+    const candidates = socketsFor(host.sockets, def.defId);
+    const pool: Vec2[] = candidates.length > 0 ? candidates.map((s) => s.pos) : w.map.enemySpawns;
+    const planned = candidates.findIndex((s) => s.id === def.socket);
+    if (planned >= 0) host.cursor.cursor = planned;
+    pos = arrivalPoint(w, host.cursor, def.defId, heroPos(w), pool, 0, MIN_SPAWN_DISTANCE);
+  }
   const elite = def.elite !== undefined;
   const e = createEnemy(w, def.defId, pos, {
     elite, modifier: def.elite, spawnStyle: def.defId === FILLER_DEF ? 'rise' : 'portal',
@@ -241,6 +258,7 @@ function spawnArrival(w: WorldLike, enc: EncounterRuntime, host: EncounterHost, 
   });
   registerLootSource(e, { kind: elite ? 'elite' : 'kill', key: host.dropKey(a.spawnIndex), pos: { x: e.pos.x, y: e.pos.y }, roomId: host.roomId });
   enc.spawned.push(e);
+  host.onSpawn?.(e, a.spawnIndex);
   return e;
 }
 
@@ -286,4 +304,135 @@ export function abortEncounter(enc: EncounterRuntime): void {
   enc.next = 0;
   enc.untriggered = 0;
   enc.nextPack = enc.plan.packs.length;
+}
+
+// ───────────────────────────── Ossuary planning (Inc 2, SPEC §6.7; pure, keyed streams) ─────────────────────────────
+
+/**
+ * The units of an Ossuary motif at `budget` on `floor`: every core unit whose `minBudget` (and `minFloor`) allows it
+ * while it fits and the room's knight cap holds (`knightsLeft`, the elite counted by the caller), then husks.
+ */
+export function ossuaryMotifUnits(motif: OssuaryMotif, budget: number, floor: number, knightsLeft: number): string[] {
+  const out: string[] = [];
+  let left = budget, kn = knightsLeft;
+  for (const c of motif.core) {
+    if (c.minFloor !== undefined && floor < c.minFloor) continue;
+    const cost = threatCost(c.defId);
+    if (budget < c.minBudget || cost > left) continue;
+    if (c.defId === 'grave_knight') { if (kn <= 0) continue; kn--; }
+    out.push(c.defId);
+    left -= cost;
+  }
+  for (; left > 0; left--) out.push(FILLER_DEF);
+  return out;
+}
+
+/** Socket candidates of an Ossuary def: the elite at its `E` anchor; pack 1 at groups a / b, pack 2 at c / d; else any. */
+export function ossuarySocketsFor(sockets: readonly SpawnSocket[], pack: number, elite: boolean): SpawnSocket[] {
+  if (elite) {
+    const anchors = sockets.filter((s) => s.group === 'elite');
+    if (anchors.length > 0) return anchors;
+  }
+  const want = pack === 0 ? ['a', 'b'] : ['c', 'd'];
+  let out = sockets.filter((s) => want.includes(s.group));
+  if (out.length === 0) out = sockets.filter((s) => s.group !== 'elite');
+  if (out.length === 0) out = sockets.slice();
+  return out;
+}
+
+function ossuaryPlan(
+  rng: Rng, motif: string, budget: number, packs: readonly (readonly string[])[], sockets: readonly SpawnSocket[],
+  elite: { defId: string; modifier: EliteModifierId } | null,
+): EncounterPlan {
+  const start = rng.int(0, 7);
+  let i = 0;
+  const socketOf = (pack: number, isElite: boolean): number => {
+    const c = ossuarySocketsFor(sockets, pack, isElite);
+    const s = c.length > 0 ? c[(start + i) % c.length].id : -1;
+    i++;
+    return s;
+  };
+  const out: EncounterPlan['packs'] = packs.map((units, k) => {
+    const defs: PackDef[] = units.map((defId) => ({ defId, socket: socketOf(k, false) }));
+    if (k === 0 && elite) defs.push({ defId: elite.defId, socket: socketOf(0, true), elite: elite.modifier });
+    return {
+      defs,
+      trigger: k === 0 ? 'enter' as const : { remainingAtMost: OSSUARY_BUDGETS.pack2RemainingAtMost, orAfterSec: OSSUARY_BUDGETS.pack2AfterSec },
+    };
+  });
+  return { budget, motif, packs: out };
+}
+
+/** The motifs a room may draw on `floor`. */
+function motifsFor(floor: number): readonly OssuaryMotif[] {
+  return OSSUARY_MOTIFS.filter((m) => floor >= m.minFloor);
+}
+
+/** One pack up to the one-pack budget, else two (SPEC §6.7), split like `packsOf`. */
+function splitPacks(units: readonly string[], budget: number): string[][] {
+  if (budget <= OSSUARY_BUDGETS.onePackMaxBudget || units.length < 2) return [fodderFirst(units)];
+  return packsOf(units, budget);
+}
+
+/**
+ * The EncounterPlan of one Ossuary room (SPEC §6.7), or null (entry, exit, font, secret, an unguarded treasure room, a
+ * transit room without stragglers). `rng` is the floor stream's `fork('enc:' + roomId)` (SPEC §2.7); the draws are, in
+ * order: (treasure) the guard chance, (transit) the straggler count, (elite) the elite and its modifier, then the motif,
+ * then the socket start. Pure.
+ */
+export function planOssuaryRoom(
+  rng: Rng, room: Pick<RoomInstance, 'role' | 'cells' | 'tags' | 'spawns'>, floor: number,
+): EncounterPlan | null {
+  const B = OSSUARY_BUDGETS;
+  const f = Math.min(3, Math.max(1, Math.floor(floor)));
+  const cap = OSSUARY_KNIGHT_CAP[f - 1];
+  switch (room.role) {
+    case 'combat': {
+      const wide = room.cells.w * room.cells.h > 1;
+      const budget = (wide ? B.combat2x1 : B.combat1x1) + (room.tags.includes(UNLIT_TAG) ? B.unlitBonus : 0);
+      const motif = rng.weighted(motifsFor(f), (m) => m.weight);
+      const units = ossuaryMotifUnits(motif, budget, f, cap);
+      return ossuaryPlan(rng, motif.id, budget, splitPacks(units, budget), room.spawns, null);
+    }
+    case 'elite': {
+      const defId = rng.weighted(OSSUARY_ELITE_WEIGHTS, (e) => e.weight).defId;
+      const modifier = rollEliteModifier(rng);
+      const escorts = B.eliteEscortBase + B.eliteEscortPerFloor * (f - 1);
+      const motif = rng.weighted(motifsFor(f), (m) => m.weight);
+      const units = ossuaryMotifUnits(motif, escorts, f, cap - (defId === 'grave_knight' ? 1 : 0));
+      const total = escorts + threatCost(defId, true);
+      let packs: string[][];
+      if (total <= B.onePackMaxBudget || units.length < 2) packs = [fodderFirst(units)];
+      else {
+        const k = Math.floor(units.length / 2);
+        packs = [fodderFirst(units.slice(0, k)), fodderFirst(units.slice(k))];
+      }
+      return ossuaryPlan(rng, motif.id, total, packs, room.spawns, { defId, modifier });
+    }
+    case 'treasure': {
+      if (!rng.chance(B.treasureGuardChance)) return null;
+      const motif = rng.weighted(motifsFor(f), (m) => m.weight);
+      const units = ossuaryMotifUnits(motif, B.treasureGuard, f, cap);
+      return ossuaryPlan(rng, motif.id, B.treasureGuard, [fodderFirst(units)], room.spawns, null);
+    }
+    case 'transit': {
+      const n = rng.int(B.transitStragglersMin, B.transitStragglersMax);
+      if (n <= 0) return null;
+      return ossuaryPlan(rng, STRAGGLER_MOTIF, n, [Array.from({ length: n }, () => FILLER_DEF)], room.spawns, null);
+    }
+    default:
+      return null;
+  }
+}
+
+/** True if a room with this plan seals its doors (combat, elite, a guarded treasure room); transit stragglers never seal. */
+export function sealsDoors(role: RoomInstance['role'], plan: EncounterPlan | null): boolean {
+  return plan !== null && (role === 'combat' || role === 'elite' || role === 'treasure');
+}
+
+/** Knights in a plan (tests: the per-floor cap). */
+export function planKnights(plan: EncounterPlan): number {
+  let n = 0;
+  for (const p of plan.packs) for (const d of p.defs) if (d.defId === 'grave_knight') n++;
+  return n;
 }

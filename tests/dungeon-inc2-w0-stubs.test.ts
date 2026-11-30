@@ -78,24 +78,28 @@ function flood(m: MapData, sx: number, sy: number): Set<number> {
   return out;
 }
 
-describe('generateFloor W0 stub and the layout fixtures (B)', () => {
-  it('generateFloor(0, 1, n) deep-equals the authored floor and tests/fixtures/layouts/floor<n>.json', () => {
+describe('the authored fallback floors and the layout fixtures (B; SPEC §6.5 step 10)', () => {
+  // B, Inc 2: generateFloor is the real generator (tests/dungeon-gen.test.ts); the authored floors stay its step-10
+  // fallback, and the fixtures stay byte-equal to them (the drift guard).
+  it('fallbackLayout(0, 1, n) deep-equals the authored floor and tests/fixtures/layouts/floor<n>.json', () => {
     for (const n of [1, 2, 3] as const) {
-      expect(generateFloor(0, 1, n)).toEqual(OSSUARY_FALLBACK_FLOORS[n - 1]);
+      expect(fallbackLayout(0, 1, n)).toEqual(OSSUARY_FALLBACK_FLOORS[n - 1]);
       expect(fixtureLayout(n)).toEqual(OSSUARY_FALLBACK_FLOORS[n - 1]);
     }
     expect(FIXTURE_LAYOUTS).toHaveLength(3);
   });
 
-  it('substitutes runSeed, descent and the area; stamps this build\'s versions; pure (fresh copies)', () => {
+  it('the generator substitutes runSeed, descent and the area; stamps this build\'s versions; pure (fresh copies)', () => {
     const l = generateFloor(77, 5, 3);
     expect([l.runSeed, l.descent, l.floor, l.areaLevel]).toEqual([77, 5, 3, 16]);
-    expect([l.genVersion, l.contentHash]).toEqual([GEN_VERSION, 'w0']);
+    expect([l.genVersion, l.contentHash]).toEqual([GEN_VERSION, dungeonVersions().contentHash]);
+    expect(l.contentHash).not.toBe('w0');
+    expect(l.hash).not.toMatch(/^fallback/);
     expect(generateFloor(77, 5, 3)).toEqual(l);
     expect(generateFloor(77, 5, 3)).not.toBe(l);
     expect(generateFloor(1, 1, 9).floor).toBe(3);
     expect(fallbackLayout(3, 2, 1).areaLevel).toBe(5);
-    expect(dungeonVersions()).toEqual({ genVersion: 1, contentHash: 'w0', encounterVersion: ENCOUNTER_VERSION });
+    expect(dungeonVersions()).toEqual({ genVersion: 1, contentHash: l.contentHash, encounterVersion: ENCOUNTER_VERSION });
     expect(ENCOUNTER_VERSION).toBe(1);
   });
 });
