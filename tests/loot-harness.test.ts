@@ -11,7 +11,10 @@ import { Rng } from '../src/core/rng';
 import { fixedLayouts, generatorLayouts, percentile, renderReport, simulatePlayer, summarize, tfOf, walkOrder } from './balance/lootHarness';
 import type { LayoutSource } from './balance/lootHarness';
 import type { DungeonLayout } from '../src/sim/dungeon/types';
-import { FALLBACK_ROLE_SEC, adaptRoleSeconds, floorSec, ossuaryArea, roleSeconds, vigilArea } from './balance/lootPace';
+import {
+  DUNGEON_PACE_EXPORT, FALLBACK_PACE, MEAN_COMBAT_BUDGET, combatSec, floorSec, generatorCombatBudget, ossuaryArea,
+  resolvePace, roleSeconds, specCombatSec, vigilArea,
+} from './balance/lootPace';
 import { sampleItem } from './fixtures/items/sample';
 
 /** Enemies of every sealed encounter of a layout (the kills of a full clear). */
@@ -88,13 +91,46 @@ describe('loot harness v1', () => {
     expect(walkOrder(fallbackLayout(0, 1, 1))[0].role).toBe('entry');
   });
 
-  it('pace calibration seam: B\'s table shapes are accepted, the fallback is the SPEC constants', () => {
-    expect(adaptRoleSeconds({ combat: 30, elite: 50 })).toEqual({ combat: 30, elite: 50 });
-    expect(adaptRoleSeconds({ clearSec: { combat: { mean: 28 }, transit: { p50: 9 } } })).toEqual({ combat: 28, transit: 9 });
-    expect(adaptRoleSeconds({ elite: 50 })).toBeNull();
-    expect(adaptRoleSeconds(42)).toBeNull();
-    expect(FALLBACK_ROLE_SEC.combat).toBeCloseTo(6 + 3.5 * 6.5, 10);
+  it('pace calibration seam: only B\'s DUNGEON_PACE export is read (bot seconds × humanPace); anything else throws', () => {
+    // The shape of B's generated tests/balance/dungeonPace.ts (`DungeonPace`; values illustrative).
+    const role = (firstSec: number) => ({ firstSec, firstP90: firstSec * 1.3, revisitSec: 2, n: 100 });
+    const table = {
+      bot: 'reactive', seeds: 64, humanPace: 1.3, floors: 128, botFloorSecP50: 121.5, botFloorSecP90: 143.2,
+      roles: { entry: role(1.3), combat: role(11.8), elite: role(18.2), treasure: role(6.2), transit: role(4.4), font: role(1.9), exit: role(1.4), secret: role(1.7) },
+    };
+    expect(DUNGEON_PACE_EXPORT).toBe('DUNGEON_PACE');
+    const ref = () => 5.75;
+    const cal = resolvePace({ './dungeonPace.ts': { DUNGEON_PACE: table } }, ref);
+    expect(cal.measured).toBe(true);
+    expect(cal.sec.combat).toBeCloseTo(11.8 * 1.3, 10);
+    expect(cal.sec.elite).toBeCloseTo(18.2 * 1.3, 10);
+    expect(cal.sec.boss).toBeUndefined();
+    expect(cal.combatRefBudget).toBe(5.75); // the generator sample's mean when B reports none
+    expect(cal.source).toContain('calibrated');
+    expect(resolvePace({ './dungeonPace.ts': { DUNGEON_PACE: { ...table, meanCombatBudget: 6.1 } } }, ref).combatRefBudget).toBe(6.1);
+    // No file: the SPEC constants. A file without a fitting DUNGEON_PACE fails loudly (never a silent fallback).
+    expect(resolvePace({})).toBe(FALLBACK_PACE);
+    expect(FALLBACK_PACE.sec.combat).toBeCloseTo(6 + 3.5 * 6.5, 10);
+    expect(FALLBACK_PACE.combatRefBudget).toBe(MEAN_COMBAT_BUDGET);
+    expect(() => resolvePace({ './dungeonPace.ts': { DUNGEON_ROOM_SECONDS: table } }, ref)).toThrow(/exports no DUNGEON_PACE/);
+    expect(() => resolvePace({ './dungeonPace.ts': { DUNGEON_PACE: { combat: 30, elite: 50 } } }, ref)).toThrow(/humanPace/);
+    expect(() => resolvePace({ './dungeonPace.ts': { DUNGEON_PACE: { humanPace: 1.3, roles: { elite: role(18) } } } }, ref)).toThrow(/roles.combat/);
+    expect(() => resolvePace({ './dungeonPace.ts': { DUNGEON_PACE: { ...table, roles: { ...table.roles, combat: { firstSec: -1 } } } } }, ref)).toThrow(/firstSec/);
+    expect(() => resolvePace({ './dungeonPace.ts': { DUNGEON_PACE: { ...table, meanCombatBudget: 0 } } }, ref)).toThrow(/meanCombatBudget/);
     expect(roleSeconds().sec.combat).toBeGreaterThan(0);
+  });
+
+  it('a calibrated combat time is rescaled against the budget it was measured at, not the 6.5 [est]', () => {
+    const at = (budget: number, cal?: number, ref?: number): number => combatSec(new Rng(9), budget, 1, cal, ref);
+    // Measured 15.34 s at budget 5.75: a budget-5.75 room takes 15.34 s (× the same noise), a budget-8 room the formula's ratio more.
+    expect(at(5.75, 15.34, 5.75) / at(5.75)).toBeCloseTo(15.34 / specCombatSec(5.75), 10);
+    expect(at(8, 15.34, 5.75) / at(5.75, 15.34, 5.75)).toBeCloseTo(specCombatSec(8) / specCombatSec(5.75), 10);
+    // The SPEC fallback is the plain formula (its combat seconds are at the 6.5 reference).
+    expect(at(5, FALLBACK_PACE.sec.combat, FALLBACK_PACE.combatRefBudget)).toBeCloseTo(at(5), 10);
+    // The generator's mean combat budget (W0 stub: the authored floors) is a real budget, not the [est].
+    const g = generatorCombatBudget();
+    expect(g).toBeGreaterThanOrEqual(3);
+    expect(g).toBeLessThanOrEqual(12);
   });
 
   it('pace and area helpers (SPEC §5.5, §4.13)', () => {

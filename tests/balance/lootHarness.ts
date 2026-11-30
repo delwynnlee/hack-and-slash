@@ -48,7 +48,7 @@ import { killXp } from '../../src/sim/loot/hero';
 import { beginRun, createLedger } from '../../src/sim/loot/ledger';
 import type { Drop, DropRef, LootLedger, LootRollCtx } from '../../src/sim/loot/types';
 import { FLOOR_PROFILE, PACE, combatSec, drawSkill, ossuaryArea, roleSeconds, vigilArea, vigilSec } from './lootPace';
-import type { RoleSeconds } from './lootPace';
+import type { PaceCalibration } from './lootPace';
 
 export type HarnessProfile = 'ossuary' | 'courtyardFirst';
 
@@ -68,8 +68,8 @@ export interface HarnessOpts {
   vigil?: boolean;
   /** Layouts (default: the generator cache). loot-ci passes its 20 committed layouts. */
   layouts?: LayoutSource;
-  /** Per-role seconds (default: dungeon.sim's calibration when present, else the SPEC constants). */
-  roleSec?: RoleSeconds;
+  /** Pace (default: `roleSeconds()`, B's dungeon.sim table once it lands, else the SPEC constants); loot-ci pins FALLBACK_PACE. */
+  pace?: PaceCalibration;
   /** Compute the C7 decision proxy (default true; loot-ci turns it off to stay inside its 10 s). */
   c7?: boolean;
 }
@@ -342,14 +342,17 @@ export function walkOrder(layout: DungeonLayout): RoomInstance[] {
 }
 
 /** Seconds of one room for skill s (per-role seconds; combat scaled by its budget, SPEC §4.13). */
-function roomSec(p: SimPlayer, r: RoomInstance, sec: RoleSeconds): number {
+function roomSec(p: SimPlayer, r: RoomInstance, pace: PaceCalibration): number {
   const enc = r.encounter;
   const defs = enc ? enc.packs.reduce((a, k) => a + k.defs.length, 0) : 0;
+  const sec = pace.sec;
+  // A measured role mean already holds the treasure guard packs and the transit stragglers on average.
+  const measured = (x: number | undefined): boolean => pace.measured && x !== undefined;
   switch (r.role) {
-    case 'combat': return combatSec(p.rng, enc?.budget ?? PACE.combatBudget, p.skill, sec.combat);
+    case 'combat': return combatSec(p.rng, enc?.budget ?? pace.combatRefBudget, p.skill, sec.combat, pace.combatRefBudget);
     case 'elite': return (sec.elite ?? PACE.eliteSec) * p.skill;
-    case 'treasure': return (sec.treasure ?? PACE.treasureSec) + (enc ? PACE.treasureGuardSec * p.skill : 0);
-    case 'transit': return (sec.transit ?? PACE.transitSec) + PACE.transitStragglerSec * defs;
+    case 'treasure': return (sec.treasure ?? PACE.treasureSec) + (enc && !measured(sec.treasure) ? PACE.treasureGuardSec * p.skill : 0);
+    case 'transit': return (sec.transit ?? PACE.transitSec) + (measured(sec.transit) ? 0 : PACE.transitStragglerSec * defs);
     case 'entry': return sec.entry ?? PACE.entrySec;
     case 'exit': return sec.exit ?? PACE.exitSec;
     case 'font': return sec.font ?? PACE.fontSec;
@@ -359,7 +362,7 @@ function roomSec(p: SimPlayer, r: RoomInstance, sec: RoleSeconds): number {
 }
 
 /** One Ossuary floor of the expedition walked room by room; returns its result. */
-function ossuaryFloor(p: SimPlayer, layout: DungeonLayout, run: number, d: number, f: 1 | 2 | 3, firstRuns: boolean, urn: { pending: boolean }, sec: RoleSeconds): FloorResult {
+function ossuaryFloor(p: SimPlayer, layout: DungeonLayout, run: number, d: number, f: 1 | 2 | 3, firstRuns: boolean, urn: { pending: boolean }, pace: PaceCalibration): FloorResult {
   const area = ossuaryArea(d, f);
   const where: Where = { areaId: 'ossuary', area, descent: d, floor: f, firstRuns };
   const t0 = p.playSec;
@@ -377,7 +380,7 @@ function ossuaryFloor(p: SimPlayer, layout: DungeonLayout, run: number, d: numbe
   const doorSec = ((R - 1) + (R - leaves)) * PACE.doorSec / Math.max(1, R);
   const died = p.rng.next() < PACE.deathChance;
   for (const r of rooms) {
-    p.playSec += doorSec + roomSec(p, r, sec) * (died ? PACE.deathMult : 1);
+    p.playSec += doorSec + roomSec(p, r, pace) * (died ? PACE.deathMult : 1);
     const enc = r.encounter;
     if (enc) {
       let s = 0;
@@ -411,7 +414,7 @@ function ossuaryFloor(p: SimPlayer, layout: DungeonLayout, run: number, d: numbe
   return res;
 }
 
-function expedition(p: SimPlayer, layouts: LayoutSource, vigil: boolean, sec: RoleSeconds): void {
+function expedition(p: SimPlayer, layouts: LayoutSource, vigil: boolean, pace: PaceCalibration): void {
   p.ledger = beginRun(p.ledger);
   const run = p.ledger.run;
   const runSeed = expeditionSeed(p.ledger.seed, run);
@@ -421,7 +424,7 @@ function expedition(p: SimPlayer, layouts: LayoutSource, vigil: boolean, sec: Ro
   const session: SessionResult = { sec: 0, elites: 0, ash: 0 };
   for (const f of [1, 2, 3] as const) {
     const ash0 = p.res.currency.ash;
-    const fr = ossuaryFloor(p, layouts(runSeed, d, f), run, d, f, firstRuns, urn, sec);
+    const fr = ossuaryFloor(p, layouts(runSeed, d, f), run, d, f, firstRuns, urn, pace);
     p.res.floors.push(fr);
     p.res.floorSecs.push(fr.sec);
     if (f <= 2) { session.sec += fr.sec; session.elites += fr.elites; session.ash += p.res.currency.ash - ash0; }
@@ -456,11 +459,11 @@ export function simulatePlayer(seed: number, opts: HarnessOpts): PlayerResult {
     },
   };
   const layouts = opts.layouts ?? generatorLayouts;
-  const sec = opts.roleSec ?? roleSeconds().sec;
+  const pace = opts.pace ?? roleSeconds();
   const end = opts.hours * 3600;
   const cyEnd = opts.profile === 'courtyardFirst' ? (opts.courtyardSec ?? 600) : 0;
   while (p.playSec < cyEnd) courtyardRun(p);
-  while (p.playSec < end) expedition(p, layouts, opts.vigil ?? false, sec);
+  while (p.playSec < end) expedition(p, layouts, opts.vigil ?? false, pace);
   p.res.playSec = p.playSec;
   p.res.level = p.level;
   return p.res;

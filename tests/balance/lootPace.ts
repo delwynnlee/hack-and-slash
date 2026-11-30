@@ -3,16 +3,19 @@
  *
  * Every constant below is the SPEC §4.13 text, kept in one table so the report prints it next to measured values.
  *
- * Calibration (lead ruling, Inc 2): stream B's `tests/balance/dungeon.sim.ts` writes the MEASURED per-role clear seconds
- * (bot × 1.3 human pace) as a typed object in `tests/balance/dungeonPace.ts` (generated, committed). This module loads
- * that file when it exists (`import.meta.glob`, so the harness compiles and runs before B's file lands) and otherwise
- * uses `FALLBACK_ROLE_SEC`, the SPEC §4.13 constants. Accepted shape of B's export (any export name): an object whose
- * values are seconds per `RoomRole` — `{ combat: 31.2, elite: 44.0, … }` — or that object under a `clearSec` key
- * (`{ clearSec: { combat: … }, … }`). A role value is a number or `{ mean: number }` / `{ p50: number }`. Combat seconds are
- * for the mean combat budget `MEAN_COMBAT_BUDGET` and scale with the room's budget as the SPEC formula does. The report
- * says which source was used ("calibrated (dungeon.sim)" or "fallback (SPEC §4.13 constants)").
+ * Calibration (lead ruling, Inc 2): stream B's `tests/balance/dungeon.sim.ts` writes the MEASURED per-role room seconds
+ * as a typed object in `tests/balance/dungeonPace.ts` (generated, committed). This module reads ONE agreed export,
+ * `DUNGEON_PACE` (`DungeonPaceLike`: `humanPace` and `roles[role].firstSec` in BOT seconds, optional `meanCombatBudget`),
+ * through `import.meta.glob` so the harness compiles and runs before B's file lands; with no file it uses
+ * `FALLBACK_PACE` (the SPEC §4.13 constants). A file that exists without a fitting `DUNGEON_PACE` THROWS (never a silent
+ * fallback). Calibrated seconds = `firstSec × humanPace` (bot × 1.3, SPEC §1.4); they are role MEANS, so the SPEC's
+ * additive treasure-guard and straggler terms are not added on top. Combat rooms scale with their encounter budget by the
+ * SPEC formula, relative to the budget the measured mean refers to: B's `meanCombatBudget` when reported, else the mean
+ * combat budget of a fixed generator sample (`generatorCombatBudget`: the same generator B's bots cleared), never the
+ * 6.5 [est]. The report says which source was used (`PaceCalibration.source`).
  */
 import type { Rng } from '../../src/core/rng';
+import { generateFloor } from '../../src/sim/dungeon/generate';
 import type { RoomRole } from '../../src/sim/types';
 
 export const PACE = {
@@ -77,40 +80,92 @@ export const FALLBACK_ROLE_SEC: Readonly<Required<Pick<RoleSeconds, 'combat' | '
 
 const ROLES: readonly RoomRole[] = ['entry', 'combat', 'elite', 'treasure', 'transit', 'font', 'exit', 'secret', 'antechamber', 'boss'];
 
-function roleValue(v: unknown): number | null {
-  if (typeof v === 'number' && Number.isFinite(v) && v > 0) return v;
-  if (v && typeof v === 'object') {
-    const o = v as Record<string, unknown>;
-    for (const k of ['mean', 'p50', 'sec']) if (typeof o[k] === 'number' && Number.isFinite(o[k]) && (o[k] as number) > 0) return o[k] as number;
-  }
-  return null;
+/** The one export of tests/balance/dungeonPace.ts the harness reads (agreed with stream B). */
+export const DUNGEON_PACE_EXPORT = 'DUNGEON_PACE';
+
+/** What the harness needs of B's generated table (B's `DungeonPace` is a structural superset). */
+export interface DungeonPaceLike {
+  /** Bot → human multiplier (SPEC §1.4: × 1.3). */
+  humanPace: number;
+  /** Per-role BOT seconds of a first visit (role means over the cleared floors). */
+  roles: Partial<Record<RoomRole, { firstSec: number }>>;
+  /** Mean encounter budget of the combat rooms the bots cleared (optional; else `generatorCombatBudget()`). */
+  meanCombatBudget?: number;
 }
 
-/** Read a per-role seconds table out of an arbitrary module export (see module doc); null when it does not fit. */
-export function adaptRoleSeconds(v: unknown): RoleSeconds | null {
-  if (!v || typeof v !== 'object') return null;
-  const o = v as Record<string, unknown>;
-  const src = o.clearSec && typeof o.clearSec === 'object' ? (o.clearSec as Record<string, unknown>) : o;
-  const out: RoleSeconds = {};
-  let n = 0;
-  for (const r of ROLES) {
-    const x = roleValue(src[r]);
-    if (x !== null) { out[r] = x; n++; }
+/** The pace the harness walks with. */
+export interface PaceCalibration {
+  /** Human seconds per role at skill 1 (combat: at `combatRefBudget`); missing roles use the SPEC constants. */
+  sec: RoleSeconds;
+  /** The encounter budget `sec.combat` refers to: a combat room of budget b takes sec.combat × (6 + 3.5 b) / (6 + 3.5 ref). */
+  combatRefBudget: number;
+  /** true = measured role means (guard packs and stragglers included on average: no SPEC additive terms on top). */
+  measured: boolean;
+  source: string;
+}
+
+/** The SPEC §4.13 constants (the CI guard's fixed pace, and the harness's until B's table lands). */
+export const FALLBACK_PACE: PaceCalibration = Object.freeze({
+  sec: Object.freeze({ ...FALLBACK_ROLE_SEC }), combatRefBudget: MEAN_COMBAT_BUDGET, measured: false, source: 'fallback (SPEC §4.13 constants)',
+}) as PaceCalibration;
+
+const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
+
+let genBudget: number | null = null;
+/**
+ * Mean encounter budget of the combat rooms of a fixed generator sample: run seeds 1000–1063 × Descents I and V × floors
+ * 1–3 (dungeon.sim's 64 seeds × Descents I and V, SPEC §1.4). Cached; the W0 stub gives the authored floors' mean.
+ */
+export function generatorCombatBudget(): number {
+  if (genBudget !== null) return genBudget;
+  let sum = 0, n = 0;
+  for (let k = 0; k < 64; k++) for (const d of [1, 5]) for (const f of [1, 2, 3]) {
+    for (const r of generateFloor(1000 + k, d, f).rooms) if (r.role === 'combat' && r.encounter) { sum += r.encounter.budget; n++; }
   }
-  return n > 0 && out.combat !== undefined ? out : null;
+  genBudget = n > 0 ? sum / n : MEAN_COMBAT_BUDGET;
+  return genBudget;
+}
+
+/** B's `DUNGEON_PACE` as a calibration; throws when it does not fit `DungeonPaceLike` (no silent fallback). */
+export function paceFromDungeonPace(t: unknown, refBudget: () => number = generatorCombatBudget): PaceCalibration {
+  const fail = (why: string): never => { throw new Error(`tests/balance/dungeonPace.ts ${DUNGEON_PACE_EXPORT}: ${why} (lootPace.ts DungeonPaceLike)`); };
+  if (!t || typeof t !== 'object') fail('not an object');
+  const o = t as Record<string, unknown>;
+  if (!positive(o.humanPace)) fail('humanPace must be a positive number');
+  if (!o.roles || typeof o.roles !== 'object') fail('roles missing');
+  const roles = o.roles as Record<string, unknown>;
+  const human = o.humanPace as number;
+  const sec: RoleSeconds = {};
+  for (const r of ROLES) {
+    const v = roles[r] as Record<string, unknown> | undefined;
+    if (v === undefined) continue;
+    if (!v || typeof v !== 'object' || !positive(v.firstSec)) fail(`roles.${r}.firstSec must be a positive number`);
+    sec[r] = (v.firstSec as number) * human;
+  }
+  if (sec.combat === undefined) fail('roles.combat missing');
+  const reported = o.meanCombatBudget;
+  if (reported !== undefined && !positive(reported)) fail('meanCombatBudget must be a positive number');
+  const ref = positive(reported) ? reported : refBudget();
+  const refText = positive(reported) ? `B's meanCombatBudget ${ref.toFixed(2)}` : `${ref.toFixed(2)}, the generator sample's mean`;
+  return { sec, combatRefBudget: ref, measured: true, source: `calibrated (dungeon.sim ${DUNGEON_PACE_EXPORT}: bot seconds × humanPace ${human}; combat measured at budget ${refText})` };
+}
+
+/** The pace for a glob of tests/balance/dungeonPace.ts: none → FALLBACK_PACE; a module → its `DUNGEON_PACE` or a throw. */
+export function resolvePace(mods: Record<string, Record<string, unknown>>, refBudget?: () => number): PaceCalibration {
+  const files = Object.keys(mods);
+  if (files.length === 0) return FALLBACK_PACE;
+  const mod = mods[files[0]];
+  if (!(DUNGEON_PACE_EXPORT in mod)) {
+    throw new Error(`tests/balance/dungeonPace.ts exists but exports no ${DUNGEON_PACE_EXPORT} (exports: ${Object.keys(mod).join(', ') || 'none'})`);
+  }
+  return paceFromDungeonPace(mod[DUNGEON_PACE_EXPORT], refBudget);
 }
 
 const B_PACE = import.meta.glob('./dungeonPace.ts', { eager: true }) as Record<string, Record<string, unknown>>;
 
-/** The calibration in use: B's measured table when tests/balance/dungeonPace.ts exists and fits, else the fallback. */
-export function roleSeconds(): { sec: RoleSeconds; source: 'calibrated (dungeon.sim)' | 'fallback (SPEC §4.13 constants)' } {
-  for (const mod of Object.values(B_PACE)) {
-    for (const v of Object.values(mod)) {
-      const t = adaptRoleSeconds(v);
-      if (t) return { sec: t, source: 'calibrated (dungeon.sim)' };
-    }
-  }
-  return { sec: { ...FALLBACK_ROLE_SEC }, source: 'fallback (SPEC §4.13 constants)' };
+/** The calibration in use: B's measured `DUNGEON_PACE` when tests/balance/dungeonPace.ts exists, else FALLBACK_PACE. */
+export function roleSeconds(): PaceCalibration {
+  return resolvePace(B_PACE);
 }
 
 // ───────────────────────────── Draws ─────────────────────────────
@@ -127,11 +182,17 @@ export function drawSkill(rng: Rng): number {
   return Math.exp(PACE.skillSigma * normal(rng));
 }
 
-/** Seconds of one combat encounter of `budget` for skill `s` (SPEC formula; `perBudgetScale` = calibrated / fallback). */
-export function combatSec(rng: Rng, budget: number, s: number, calibrated?: number): number {
+/** SPEC §4.13 combat seconds of an encounter budget at skill 1, before noise: 6 + 3.5 × budget. */
+export const specCombatSec = (budget: number): number => PACE.combatBase + PACE.combatPerBudget * budget;
+
+/**
+ * Seconds of one combat encounter of `budget` for skill `s`: the SPEC formula, or with a calibration `calibrated`
+ * seconds measured at `refBudget`, that time scaled by the formula's ratio (6 + 3.5 budget) / (6 + 3.5 refBudget).
+ */
+export function combatSec(rng: Rng, budget: number, s: number, calibrated?: number, refBudget: number = MEAN_COMBAT_BUDGET): number {
   const f = Math.max(PACE.combatMinFactor, 1 + PACE.combatNoise * normal(rng));
-  const spec = PACE.combatBase + PACE.combatPerBudget * budget;
-  const scale = calibrated !== undefined ? calibrated / FALLBACK_ROLE_SEC.combat : 1;
+  const spec = specCombatSec(budget);
+  const scale = calibrated !== undefined ? calibrated / specCombatSec(refBudget) : 1;
   return spec * scale * s * f;
 }
 

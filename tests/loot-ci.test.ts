@@ -16,7 +16,7 @@ import { LOOT_CI_BASELINE, LOOT_CI_KEYS, ciLayoutsHash, lootCiMetrics } from './
 import type { LootCiKey } from './balance/lootCiBaseline';
 import { fixedLayouts, simulatePlayer, summarize } from './balance/lootHarness';
 import type { HarnessOpts } from './balance/lootHarness';
-import { FALLBACK_ROLE_SEC } from './balance/lootPace';
+import { FALLBACK_PACE } from './balance/lootPace';
 import { CI_LAYOUT_SET, ciLayouts } from './fixtures/layouts/ci';
 
 const PLAYERS = 200;
@@ -49,7 +49,7 @@ describe('loot-ci: 200 players × 2 h on the 20 committed layouts', () => {
     const layouts = ciLayouts();
     expect(layouts).toHaveLength(20);
     // The fixed calibration of the baseline (the SPEC constants), so B's dungeon.sim table cannot move this guard.
-    const opts: HarnessOpts = { hours: HOURS, profile: 'ossuary', pool: 'inc2', anchors: false, vigil: false, layouts: fixedLayouts(layouts), roleSec: { ...FALLBACK_ROLE_SEC }, c7: false };
+    const opts: HarnessOpts = { hours: HOURS, profile: 'ossuary', pool: 'inc2', anchors: false, vigil: false, layouts: fixedLayouts(layouts), pace: FALLBACK_PACE, c7: false };
     const t0 = performance.now();
     const s = summarize(Array.from({ length: PLAYERS }, (_, k) => simulatePlayer(1 + k, opts)), opts);
     const sec = (performance.now() - t0) / 1000;
