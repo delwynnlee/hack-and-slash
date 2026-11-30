@@ -163,4 +163,40 @@ describe('Report v3 for an expedition (SPEC §9 format)', () => {
     expect(text).not.toContain('(courtyard: no floors)');
     expect(reportTitle(r)).toMatch(/^Ossuary · I · floor 2\/3 · in progress · 1 rooms cleared · Lv 4$/);
   });
+
+  it('regression: the Run line carries the floor times (C7 evidence), the secrets and the game time; Saves the run doc', () => {
+    // M2_PLAN §3.7 C7 "owner floor times from report v3", §3.9 "secret found"; SPEC §9 "hero 14.2 K · run 3.1 K".
+    const t = new RunTelemetry({
+      kind: 'expedition', id: 'expedition-test', tier: 'hollow', seed: 7, build: 'test', startedAt: 0, settings: { ...DEFAULT_SETTINGS },
+      device: { userAgent: 'test', platform: 'test', touchPoints: 5, standalone: true, orientation: 'landscape', dpr: 3, screen: '874x402', viewport: '874x402', cores: 6 } as never,
+    }, { now: () => 0 });
+    const m = new M2Telemetry('expedition', 3, 4, false);
+    m.setExpedition({ descent: 1, floors: 3, presentation: 'chamber', resumed: null });
+    const saves = { autosaves: 9, writes: 20, failures: 0, maxWriteMs: 2.1, maxSpreadFrames: 3, heroChars: 14200, accountChars: 1200, suppressedDuplicates: 0, overBudget: 0, saveHealth: 'ok' as const };
+    let runChars: number | undefined = 3100;
+    m.setSources({
+      expedition: () => ({ floorSec: [292.04, 310.33, 63], secretsFound: 1 }),
+      saves: () => (runChars === undefined ? saves : { ...saves, runChars }),
+    });
+    m.enterRoom(world(), visit(0, 'entry', { floor: 3 }));
+    t.m2 = m;
+    const r = t.report();
+    expect(r.m2?.expedition).toMatchObject({ floorSec: [292, 310.3, 63], secretsFound: 1 });
+    const text = formatReport(r);
+    expect(text).toContain('· game time 0:00 · wall');
+    expect(text).toContain('· floor times 4:52 · 5:10 · 1:03 · secrets found 1 ·');
+    expect(text).toContain('hero 14.2 K · run 3.1 K · account 1.2 K');
+    runChars = undefined;
+    expect(formatReport(t.report())).toContain('hero 14.2 K · run n/a · account 1.2 K');
+    // A floor not reached in this expedition's statistics (a debug start on floor 3) prints as a dash.
+    m.setSources({ expedition: () => ({ floorSec: [], secretsFound: 0 }) });
+    expect(formatReport(t.report())).toContain('· floor times — · — · — · secrets found 0 ·');
+  });
+
+  it('without the expedition source the fields print n/a', () => {
+    const m = new M2Telemetry('expedition', 3, 4, false);
+    m.setExpedition({ descent: 1, floors: 3, presentation: 'chamber', resumed: null });
+    m.enterRoom(world(), visit(0, 'entry'));
+    expect(m.report().expedition).toMatchObject({ floorSec: null, secretsFound: null });
+  });
 });

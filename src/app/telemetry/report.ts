@@ -410,6 +410,18 @@ function inventorySection(m: M2Report, lines: string[]): void {
 
 const signedDelta = (f: number): string => `${f >= 0 ? '+' : '−'}${Math.abs(f * 100).toFixed(1)} %`;
 
+/**
+ * Report v3 floor times (M2_PLAN §3.7 C7 "owner floor times from report v3"): the expedition's play time on each floor
+ * reached, across resumes, the current floor still running ("floor times 4:52 · 5:10 · 1:03 (floor 3 in progress)").
+ */
+function floorTimes(sec: readonly number[] | null | undefined, floor: number): string {
+  if (!sec) return 'floor times n/a';
+  const n = Math.max(sec.length, floor);
+  const parts: string[] = [];
+  for (let i = 0; i < n; i++) parts.push(sec[i] === undefined ? '—' : clock(sec[i]));
+  return `floor times ${parts.join(' · ') || '—'}`;
+}
+
 function savesSection(m: M2Report, lines: string[]): void {
   const s = m.saves;
   if (!s) {
@@ -417,7 +429,9 @@ function savesSection(m: M2Report, lines: string[]): void {
     return;
   }
   const est = s.estimateBytes !== null && s.quotaBytes !== null ? ` · estimate ${mbOf(s.estimateBytes)} / quota ${mbOf(s.quotaBytes)}` : ' · estimate n/a';
-  lines.push(`#### Saves     autosaves ${s.autosaves} · max write ${f1(s.maxWriteMs)} ms (spread over ${s.maxSpreadFrames} frames) · hero ${kch(s.heroChars)} · account ${kch(s.accountChars)}`
+  // SPEC §9 "hero 14.2 K · run 3.1 K · account 1.2 K": the run document (hc.run) is an expedition's.
+  const run = s.runChars !== undefined ? ` · run ${kch(s.runChars)}` : m.mode === 'expedition' ? ' · run n/a' : '';
+  lines.push(`#### Saves     autosaves ${s.autosaves} · max write ${f1(s.maxWriteMs)} ms (spread over ${s.maxSpreadFrames} frames) · hero ${kch(s.heroChars)}${run} · account ${kch(s.accountChars)}`
     + ` · failures ${s.failures} · health ${s.saveHealth}${s.overBudget ? ` · over budget ${s.overBudget}` : ''}`
     + ` · storage ${s.storageChars === null ? 'n/a' : `${kch(s.storageChars)} chars`}${est}`);
 }
@@ -468,7 +482,9 @@ function formatCourtyard(r: TelemetryReport): string {
   if (r.meta.kind === 'expedition' && x) {
     const resumed = x.resumed ? `yes (${x.resumed.kind}, chamber ${x.resumed.chamber}, ${na(x.resumeMs, (v) => `${f1(v / 1000)} s`)} to playable)` : 'no';
     lines.push(`**Run** Ossuary · Descent ${ROMAN[x.descent - 1] ?? x.descent} · floor ${x.floor}/${x.floors} · area ${m ? m.areaLevel : '?'} · rooms ${x.roomsCleared}/${x.roomsTotal}`
-      + ` · presentation ${x.presentation} · ${hero} · **${r.status}** · visits ${m ? m.rooms.length : 0} · wall ${clock(r.wallSec)} · seed ${r.meta.seed} · resumed: ${resumed} · ${debug}`
+      + ` · presentation ${x.presentation} · ${hero} · **${r.status}** · visits ${m ? m.rooms.length : 0} · game time ${clock(r.gameSec)} · wall ${clock(r.wallSec)}`
+      + ` · ${floorTimes(x.floorSec, x.floor)} · secrets found ${na(x.secretsFound)}`
+      + ` · seed ${r.meta.seed} · resumed: ${resumed} · ${debug}`
       + ` · started ${localStamp(r.meta.startedAt, true)} local  `);
   } else {
     lines.push(`**Run** Courtyard Spoils · **${r.status}** · encounters ${cleared}/${r.totalWaves} · area ${m ? m.areaLevel : '?'} · ${hero}`

@@ -21,24 +21,34 @@
  *    checkpoint, `recordRoom` alone); the trapdoor / ladder call `takeInWorldExit(w)` inside an IN_WORLD_FADE_MS fade
  *    (B's stub returns false: the session then rebuilds the floor world at the target, the same as a chamber swap).
  *  - Stairs (`exit.kind 'stairs'`, floors 1–2): `suspend('stairs')`, `ui.showStairsSummary(summary)` ("Leave it?" first
- *    when Rare+ is left anywhere on the floor). `stairsDescend()` (UiCallbacks.onStairsDescend): `completeFloor` →
+ *    when Rare+ is left anywhere on the floor; spoils = this floor's only). A pause there (backgrounding, rotation, a
+ *    context loss) replaces the summary: `resume()` shows it again. `stairsDescend()` (UiCallbacks.onStairsDescend): `completeFloor` →
  *    `nextFloor` → `enterFloor` → a fade to the next floor's entry with `checkpoint(doc, 'stairs')` and `stairs_descend`.
  *    `rest()` (onRest): the same checkpoint at the next floor's entry, then the session ends ('rest') and the shell opens
  *    the Chapel with the Forge highlighted. `leaveIt('goBack')`: `cancelExit` and play resumes.
- *  - The sealed Vigil gate (`exit.kind 'runEnd'`, floor 3): `completeFloor(d, 3)` (unlocks the next Descent) →
- *    `ops.end('gate', stats)` → expedition results after RESULTS_DELAY_MS.
- *  - Death (R7: director phase 'defeat', exit null): RISE_DELAY_MS for the fall, then a fade; at black: `attachWorld(null)`
- *    (the detach snapshot), `recordDeath` (the room of death keeps its kills and ground), `ops.noteDeath()` (attempt + 1),
- *    the next world at the floor entry (arrival 'respawn', full vitals) from `runInfo().ledger`, `attachWorld`,
- *    `checkpoint(doc, 'transition')`.
+ *  - The sealed Vigil gate (`exit.kind 'runEnd'`, floor 3): `settleLoot` → `completeFloor(d, 3)` (unlocks the next
+ *    Descent) → `ops.end('gate', stats)` → expedition results after RESULTS_DELAY_MS. From `ops.end` on, nothing writes
+ *    or hands out a checkpoint (`runDoc()` null, onHidden writes nothing): an ended expedition never comes back. Pause →
+ *    Abandon during the banner shows the results at once (`abandon()` → 'results').
+ *  - Death (R7: director phase 'defeat', exit null), booked in the frame that shows it (`bookDeath`): the live ledger,
+ *    `attachWorld(null)` (the detach snapshot), `recordDeath` (the room of death keeps its kills and ground; the checkpoint
+ *    at the floor entry, arrival 'respawn', the risen hero's full vitals, deaths + 1), `ops.noteDeath()` (attempt + 1)
+ *    and `checkpoint(doc, 'transition')` — so an app kill during the fall cannot undo it (SPEC §5.6, MASTER §9). Then
+ *    RISE_DELAY_MS for the fall (visual only: nothing of it is tallied or checkpointed), a fade, and at black the next
+ *    world at the floor entry from `runInfo().ledger`, `attachWorld`, `checkpoint(doc, 'transition')`.
  *  - Saves: a `checkpointSeq` increase (every room clear, R12) folds the room into the RunDoc and queues a frame-spread
  *    'roomClear' checkpoint; `pump()` writes one document per frame otherwise. The profile pulls the live checkpoint at
  *    every run write through `ProfileWorldSource.runDoc` (a pagehide mid-encounter saves the live kills and ground).
  *    `onHidden` flushes synchronously. Statistics (ExpeditionStats) are folded at every checkpoint.
- *  - Resume time: `opts.tapAt` (the Continue tap) to the first gameplay frame of the resumed world (`resumeMs`, report
- *    v3 "resumed: yes (chamber 6, 1.4 s to playable)"; smoke asserts ≤ 2 s).
+ *  - Resume time: `opts.tapAt` (the Continue tap) to the first gameplay frame of the resumed world, both on the shell's
+ *    clock (`host.now()`, never the rAF timestamp; not clamped) (`resumeMs`, report v3 "resumed: yes (chamber 6, 1.4 s to
+ *    playable)"; smoke asserts ≤ 2 s).
+ *  - Report v3: room rows per visit, the fade-in ends (RunTelemetry.fadeInEnded), the expedition's floor times and
+ *    secrets (M2Sources.expedition), the navigation log's 'branch' (a room off the main path entered after the exit was
+ *    seen) and 'secretDetour' (the trapdoor). Results: flasks, dodges and the highest hit summed over every world.
  *  - Abandon (pause → Abandon, R21): `abandon()` ends the expedition (`ops.end('abandoned')`); `end(status)` from the
- *    shell (title, a new session) keeps it resumable: the live checkpoint is written first.
+ *    shell (title, a new session) keeps it resumable: the live checkpoint is written first. Every world left for good
+ *    (a swap, the gate, end, abandon) is settled (A's `settleLoot`) before its ground is snapshotted; never on a death.
  * Shell hooks beyond GameSession (the CourtyardSession shape): `bagView`, `inventoryChanged`, `refreshLoadout`,
  * `applySettings`, `tapThroughAllowed`, `floorMap` (UiCallbacks.getFloorMap), `report`.
  */
@@ -60,9 +70,9 @@ import type { ItemInstance } from '../../sim/items/types';
 import { groundSnapshots, installLoot, lootLedger, lootStats, lootView, rarePlusLeft, setLootFilter, setLootOptions, settleLoot } from '../../sim/loot/runtime';
 import { isRarePlus } from '../../sim/loot/snapshots';
 import type { GroundSnapshot, LootLedger } from '../../sim/loot/types';
-import type { DungeonExit, FxEvent, Rarity } from '../../sim/types';
+import type { DungeonExit, Entity, FxEvent, Rarity } from '../../sim/types';
 import { World } from '../../sim/world';
-import type { FloorMapInput, RunSummary, SpoilsSummary, StairsSummary, StorageUsage } from '../../ui/types';
+import type { FloorMapInput, NavigationLog, RunSummary, SpoilsSummary, StairsSummary, StorageUsage } from '../../ui/types';
 import type { BakeProbeResult, Settings } from '../contracts';
 import type { ProfileService, ProfileWorldSource, RunResumeKind } from '../profile/types';
 import { M2Telemetry } from '../telemetry/m2';
@@ -128,6 +138,12 @@ const emptyAcc = (): StatsAcc => ({ items: { common: 0, magic: 0, rare: 0, legen
 /** Hero counters of one world at the last fold. */
 interface WorldBase { kills: number; dealt: number; taken: number; xp: number; playSec: number }
 
+/** The results' hero counters that ExpeditionStats lacks (flasks, dodges, highest hit), summed over the worlds left. */
+interface HeroTotals { potionsUsed: number; dodges: number; highestHit: number }
+
+/** What the profile held when a spoils window opened (the session, or the current floor for the stairs summary). */
+interface SpoilsBase { uids: Set<string>; wallet: Readonly<Record<string, number>>; resumed: boolean }
+
 export class ExpeditionSession implements GameSession {
   readonly kind = 'expedition' as const;
   readonly runSeed: number;
@@ -159,13 +175,24 @@ export class ExpeditionSession implements GameSession {
   private firstRuns: boolean;
   private debugForce: Rarity | undefined;
   private ended = false;
+  /**
+   * The hero died and the death is already booked (SPEC §5.6, R7): from the defeat until the risen world launches. The
+   * checkpoint is the death checkpoint (the floor entry, full vitals, deaths + 1), so an app kill during the 1.5 s fall
+   * or the rise fade cannot undo the death.
+   */
+  private dead = false;
   private endStatus: 'victory' | 'defeat' | 'abandoned' = 'abandoned';
   private endResult: 'gate' | 'victory' | 'abandoned' | null = null;
   private unlocked: number | null = null;
   private summaryValue: RunSummary | null = null;
   private readonly startLevel: number;
-  private readonly startUids: Set<string>;
-  private readonly startWallet: Readonly<Record<string, number>>;
+  /** The expedition results' spoils: what the profile held when this session started. */
+  private readonly sessionBase: SpoilsBase;
+  /** The stairs summary's spoils ("this floor only"): what the profile held when this floor (or the resume) started. */
+  private floorBase: SpoilsBase;
+  private heroTotals: HeroTotals = { potionsUsed: 0, dodges: 0, highestHit: 0 };
+  /** The summary on screen while the session waits at the stairs (re-shown after a pause replaced it). */
+  private stairsValue: StairsSummary | null = null;
   private bagCache: BagView = { badge: 0, rarity: null, full: false };
   private bagVersion = -1;
   private bagDirty = true;
@@ -184,8 +211,9 @@ export class ExpeditionSession implements GameSession {
     this.presentation = opts.presentation;
     this.debugForce = opts.debugForce;
     const before = safeView(profile);
-    this.startUids = profileUids(before);
-    this.startWallet = { ...(before?.wallet ?? {}) };
+    const resumed = opts.start.kind === 'continue';
+    this.sessionBase = { uids: profileUids(before), wallet: { ...(before?.wallet ?? {}) }, resumed };
+    this.floorBase = this.sessionBase;
     const v = dungeonVersions();
     let doc: RunDoc;
     let ledger: LootLedger;
@@ -258,6 +286,8 @@ export class ExpeditionSession implements GameSession {
       ...(p?.heroId ? { heroId: p.heroId } : {}),
     });
     this.telemetry = t;
+    // "Frame after fade-in" (SPEC §9) is the first frame once the fade-in has ended (afterFrame announces it).
+    t.trackFades();
     const m2 = new M2Telemetry('expedition', this.areaLevel, this.startLevel, this.opts.debugDrops);
     const rep = this.opts.report ?? {};
     m2.setSources({
@@ -273,6 +303,11 @@ export class ExpeditionSession implements GameSession {
       rarePlusLeft: () => rarePlusLeft(this.worldValue),
       playSec: () => this.profile.playSec(),
       heroFirsts: () => this.profile.firsts?.() ?? null,
+      // Report v3 floor times (C7 evidence) and secrets: the expedition's statistics with the live floor folded in.
+      expedition: () => {
+        const d = this.liveDoc();
+        return { floorSec: [...d.stats.floorSec], secretsFound: d.stats.secretsFound };
+      },
     });
     m2.setExpedition({
       descent: this.descent, floors: OSSUARY_FLOORS.length, presentation: this.presentation,
@@ -292,37 +327,45 @@ export class ExpeditionSession implements GameSession {
     if (!host || this.ended) return 'continue';
     const w = this.worldValue;
     if (this.resumePending && this.opts.tapAt !== undefined) {
+      // Measured with the shell's clock (performance.now), never the rAF timestamp: Chrome stamps a frame with its
+      // vsync time, which can precede the end of the click task that ran the whole synchronous resume. Not clamped.
       this.resumePending = false;
-      this.resumeMs = Math.max(0, now - this.opts.tapAt);
+      this.resumeMs = host.now() - this.opts.tapAt;
       this.m2?.noteResume(this.resumeMs);
     }
     const dt = w.time - this.lastTime;
     this.lastTime = w.time;
     if (dt > 0) this.profile.addPlaySec(dt);
-    this.noteFx(fx, w.playerId);
+    // A death is booked in the frame that shows it (SPEC §5.6, R7): also under a fade-in.
+    if (!this.dead && (this.phase === 'play' || this.phase === 'fadeIn') && w.director.phase === 'defeat') {
+      this.m2?.observe(w);
+      this.bookDeath(w);
+      this.phase = 'dying';
+      this.phaseAt = now;
+    }
+    // The fall and the rise fade are visual only: nothing of them is tallied or checkpointed (the death is).
+    const live = !this.dead && this.endResult === null;
+    if (live) this.noteFx(fx, w.playerId);
     let saved = false;
     const hud = dungeonHud(w);
-    if (hud && hud.checkpointSeq > this.lastCheckpoint) {
+    if (live && hud && hud.checkpointSeq > this.lastCheckpoint) {
       this.lastCheckpoint = hud.checkpointSeq;
       this.commit(this.foldLive(), 'roomClear');
       saved = true;
     }
-    if (this.presentation === 'floor' && hud && hud.roomId !== this.lastRoomId && this.phase === 'play') {
+    if (live && this.presentation === 'floor' && hud && hud.roomId !== this.lastRoomId && this.phase === 'play') {
       // Floor view: a door crossing is a room change inside the world (R8): recordRoom alone, frame-spread.
+      const from = this.lastRoomId;
+      const before = this.docValue;
       if (!saved) this.commit(this.foldLive(), 'roomClear');
       saved = true;
+      this.noteBranch(before, from, hud.roomId);
       this.noteRoom(w, 0);
     }
     if (!saved) this.profile.pump?.();
 
     switch (this.phase) {
       case 'play': {
-        if (w.director.phase === 'defeat') {
-          this.phase = 'dying';
-          this.phaseAt = now;
-          this.m2?.observe(w);
-          break;
-        }
         const exit = hud?.exit ?? null;
         if (exit) this.onExit(exit, now, host);
         break;
@@ -338,7 +381,10 @@ export class ExpeditionSession implements GameSession {
         else if (now - this.phaseAt >= this.fadeOutMs) this.atBlack(now, host);
         break;
       case 'fadeIn':
-        if (now - this.phaseAt >= this.fadeInMs) this.phase = 'play';
+        if (now - this.phaseAt >= this.fadeInMs) {
+          this.phase = 'play';
+          this.telemetry?.fadeInEnded();
+        }
         break;
       case 'ending':
         if (now - this.phaseAt >= RESULTS_DELAY_MS) {
@@ -354,11 +400,18 @@ export class ExpeditionSession implements GameSession {
   }
 
   pause(_reason: string): 'menu' | 'pill' { return 'menu'; }
-  resume(): void { this.bagDirty = true; }
+
+  resume(): void {
+    this.bagDirty = true;
+    // The pause menu (backgrounding, rotation, a context loss) replaced the stairs summary — the UI shows one screen at
+    // a time, and the sim is held with input off: show the summary again, or the stairs would be a dead end.
+    if (this.phase === 'stairs' && this.stairsValue && this.host && !this.ended) this.host.ui.showStairsSummary(this.stairsValue);
+  }
 
   onHidden(): void {
     // The profile pulls the live checkpoint (ProfileWorldSource.runDoc) at its run write; the fallback keeps it here.
-    if (!this.ended && !this.ops.native.includes('checkpoint')) this.ops.checkpoint(this.liveDoc(), 'menu');
+    // Once the expedition has ended (the gate, Abandon) there is no checkpoint to write: it would bring it back.
+    if (!this.ended && this.endResult === null && !this.ops.native.includes('checkpoint')) this.ops.checkpoint(this.liveDoc(), 'menu');
     this.profile.flushNow('hidden');
   }
 
@@ -369,12 +422,18 @@ export class ExpeditionSession implements GameSession {
   end(status: SessionEnd): void {
     if (this.ended) return;
     const host = this.host;
-    this.ended = true;
     if (this.endResult === null && this.phase !== 'over') {
-      if (this.phase === 'stairs' || this.phase === 'play' || this.phase === 'dying' || this.phase === 'fadeIn') {
+      if (this.dead || this.pending?.kind === 'floor') {
+        // The death checkpoint (the fall, the rise fade) or the next floor's entry (the stairs fade) is already the
+        // committed doc; the world on screen must not be folded over it.
+        this.ops.checkpoint(this.docValue, 'runEnd');
+      } else {
+        // The live world (play, fade-in, the stairs, a door's fade-out): items mid-gather reach the bag first (A).
+        settleLoot(this.worldValue);
         this.commit(this.foldLive(), 'runEnd');
-      } else this.ops.checkpoint(this.docValue, 'runEnd');
+      }
     }
+    this.ended = true;
     this.phase = 'over';
     if (!host) return;
     host.detach(this);
@@ -407,6 +466,7 @@ export class ExpeditionSession implements GameSession {
     if (!host || this.phase !== 'stairs') return;
     if (this.floor < OSSUARY_FLOORS.length) this.toNextFloor();
     this.ops.checkpoint(this.docValue, 'stairs');
+    this.stairsValue = null;
     this.endResult = null;
     this.phase = 'over';
     this.end('rest');
@@ -419,24 +479,40 @@ export class ExpeditionSession implements GameSession {
     if (!host || this.phase !== 'stairs') return;
     if (choice === 'leave') return;
     cancelExit(this.worldValue);
+    this.stairsValue = null;
     this.phase = 'play';
     host.unsuspend?.();
   }
 
-  /** Pause → Abandon (R21): the expedition ends (its ground is lost, as items left behind are); the shell opens the Chapel. */
-  abandon(): void {
-    if (this.ended) return;
-    const doc = this.foldLive();
+  /**
+   * Pause → Abandon (R21): the expedition ends (its ground is lost, as items left behind are); the shell then opens the
+   * Chapel. Returns 'results' when the expedition had already ended at the floor-3 gate (the pause opened during the
+   * results banner): nothing is ended twice, its results show at once and the shell must not open the Chapel over them.
+   */
+  abandon(): 'abandoned' | 'results' {
+    if (this.ended) return 'abandoned';
+    if (this.endResult !== null) {
+      const host = this.host;
+      if (host && this.phase === 'ending') { this.finishResults(host); return 'results'; }
+      return 'abandoned';
+    }
+    let doc: RunDoc;
+    if (this.dead || this.pending?.kind === 'floor') doc = this.docValue;
+    else {
+      settleLoot(this.worldValue);
+      doc = this.foldLive();
+    }
     this.docValue = doc;
     this.endResult = 'abandoned';
     this.ops.end('abandoned', doc.stats);
     this.phase = 'over';
     this.end('abandoned');
+    return 'abandoned';
   }
 
   /** Pause → Floor map inputs (UiCallbacks.getFloorMap; E's model applies the "seen" rule, R22). */
   floorMap(): FloorMapInput | null {
-    if (this.ended) return null;
+    if (this.ended || this.endResult !== null) return null;
     const doc = this.liveDoc();
     const visited = doc.rooms.visited.includes(doc.current.roomId) ? [...doc.rooms.visited] : [...doc.rooms.visited, doc.current.roomId];
     const groundRare: { roomId: number; rarity: Rarity }[] = [];
@@ -485,11 +561,20 @@ export class ExpeditionSession implements GameSession {
     return !this.ended && this.phase === 'play' && d.phase !== 'fighting' && !d.dungeon?.sealed;
   }
 
-  /** The live checkpoint (pure: nothing is committed). ProfileWorldSource.runDoc returns it at every run write. */
+  /**
+   * The live checkpoint (pure: nothing is committed). ProfileWorldSource.runDoc returns it at every run write while
+   * the expedition runs (`runDoc()`: null once it has ended).
+   */
   liveDoc(): RunDoc {
-    // Between the stairs and the next floor's world, the committed doc is already the next floor's entry.
-    if (this.pending?.kind === 'floor' || this.phase === 'over') return this.docValue;
+    // Between the stairs and the next floor's world the committed doc is already the next floor's entry; from a death to
+    // the rise it is the death checkpoint; once the expedition has ended nothing live is left to fold.
+    if (this.pending?.kind === 'floor' || this.phase === 'over' || this.dead || this.endResult !== null) return this.docValue;
     return this.fold(false);
+  }
+
+  /** ProfileWorldSource.runDoc: the live checkpoint, or null once the expedition ended (the gate, Abandon) or the session did. */
+  runDoc(): RunDoc | null {
+    return this.ended || this.endResult !== null ? null : this.liveDoc();
   }
 
   // ───────────── internals: worlds ─────────────
@@ -541,7 +626,7 @@ export class ExpeditionSession implements GameSession {
         return p ? { level: p.level, xp: p.xp ?? 0 } : null;
       },
       playSec: () => this.profile.playSec(),
-      runDoc: () => (this.ended || this.worldValue !== w ? null : this.liveDoc()),
+      runDoc: () => (this.worldValue !== w ? null : this.runDoc()),
       kills: () => kills,
     };
     this.profile.attachWorld?.(src);
@@ -549,6 +634,7 @@ export class ExpeditionSession implements GameSession {
 
   /** Swap to `next` inside the black (the profile attached BEFORE the checkpoint, C's order). */
   private launch(next: World, reason: string, host: SessionHost, t0: number): void {
+    this.addHeroTotals(this.worldValue);
     this.worldValue = next;
     this.attach(next);
     this.ops.checkpoint(this.docValue, reason === 'stairs' ? 'stairs' : 'transition');
@@ -570,6 +656,7 @@ export class ExpeditionSession implements GameSession {
       return;
     }
     if (exit.kind === 'runEnd') { this.finishGate(now, host); return; }
+    if (exit.kind === 'trapdoor') this.navigate('secretDetour', `secret detour: the trapdoor into the reliquary (floor ${this.floor})`);
     if (this.presentation === 'floor') {
       if (exit.kind === 'door') { cancelExit(this.worldValue); return; }   // R8: never an exit in the floor view
       this.beginFade({ kind: 'inWorld', exit }, now, host, 'transition', IN_WORLD_FADE_MS / 2, IN_WORLD_FADE_MS / 2);
@@ -600,17 +687,20 @@ export class ExpeditionSession implements GameSession {
     if (!p) { this.phase = 'play'; host.unsuspend?.(); return; }
     if (p.kind === 'room') {
       const ledger = this.leave(old, true);
+      const before = this.docValue;
       this.docValue = enterRoom(this.foldLive(), p.target.roomId, p.target.arrival, p.target.fromDoor);
+      this.noteBranch(before, before.current.roomId, p.target.roomId);
       this.launch(this.buildWorld(this.docValue, ledger, this.docValue.carry), 'transition', host, t0);
     } else if (p.kind === 'inWorld') {
-      const doc = this.foldLive();
-      this.docValue = doc;
       if (takeInWorldExit(old)) {
+        // The floor world took the exit in place: recordRoom alone (the hero's new room is `current`).
         this.commit(this.foldLive(), 'transition');
       } else {
-        // B's stub (or an exit the world cannot take in place): rebuild the floor world at the target.
+        // B's stub (or an exit the world cannot take in place): rebuild the floor world at the target. A's recipe:
+        // settle the loot BEFORE the ground snapshot (an item caught mid-gather with a full bag returns to the ground).
         const t = exitTarget(p.exit);
         const ledger = this.leave(old, true);
+        this.docValue = this.foldLive();
         if (t.kind === 'room') this.docValue = enterRoom(this.docValue, t.roomId, t.arrival, t.fromDoor);
         this.launch(this.buildWorld(this.docValue, ledger, this.docValue.carry), 'transition', host, t0);
       }
@@ -618,31 +708,48 @@ export class ExpeditionSession implements GameSession {
       const ledger = this.leave(old, false);
       this.launch(this.buildWorld(this.docValue, ledger, this.docValue.carry), 'stairs', host, t0);
     } else {
-      // The rise (SPEC §5.6, R7, R20): detach (the last hero snapshot), fold the room of death, attempt + 1, the entry.
-      const live = lootLedger(old);
-      this.ops.noteLedger(live);
-      const p0 = roomProgress(old);
-      const g = this.floorGround(old);
-      const hero = old.player();
-      const carry = hero ? heroCarry(old, hero) : this.docValue.carry;
-      const stats = this.statsDelta(old);
-      this.profile.attachWorld?.(null);
-      let doc = p0 ? recordDeath(this.docValue, p0, g, this.layoutValue.entry, carry) : this.docValue;
-      doc = { ...doc, stats: addStats(doc.stats, stats), floorStats: addStats(doc.floorStats, stats), playSec: this.profile.playSec() };
+      // The rise (SPEC §5.6, R7, R20): the death was booked at the defeat (bookDeath: detach, recordDeath, noteDeath,
+      // the death checkpoint); the next world at the floor entry with full vitals from runInfo().ledger.
       this.acc = emptyAcc();
-      this.ops.noteDeath();
       const ledger = this.ops.runInfo().ledger;
-      this.docValue = doc;
-      const next = this.buildWorld(doc, ledger, null);
+      const next = this.buildWorld(this.docValue, ledger, null);
       const risen = next.player();
       if (risen) this.docValue = { ...this.docValue, carry: heroCarry(next, risen) };
-      this.m2?.observe(old);
+      this.dead = false;
       this.launch(next, 'rise', host, t0);
     }
     this.phase = 'fadeIn';
     this.phaseAt = now;
     host.unsuspend?.();
     host.fade?.(false, this.fadeInMs);
+  }
+
+  /**
+   * The hero died (R7: director 'defeat'): book the death at once, in the frame that shows it, so the persisted state
+   * says "died" whenever the app is killed afterwards (SPEC §5.6, MASTER §9). C's order: the live ledger handed over,
+   * `attachWorld(null)` (the detach snapshot: ledger, level / XP), `recordDeath` (the room of death keeps its kills and
+   * ground; the checkpoint moves to the floor entry with arrival 'respawn' and the risen hero's full vitals; deaths + 1),
+   * `noteDeath()` (attempt + 1), then the death checkpoint. No settleLoot on a death (A). The 1.5 s fall and the rise
+   * fade that follow are visual only: a DoT kill during the fall is neither recorded nor tallied, and its roll, ground
+   * and XP are dropped with the world (consistent: the spawn re-arms with its key unrolled, so nothing is lost or doubled).
+   */
+  private bookDeath(w: World): void {
+    this.ops.noteLedger(lootLedger(w));
+    const p0 = roomProgress(w);
+    const g = this.floorGround(w);
+    const hero = w.player();
+    const stats = this.statsDelta(w, p0);
+    const best = this.betterOf(this.docValue, this.acc.best);
+    this.profile.attachWorld?.(null);
+    const carry = risenCarry(hero, this.docValue.carry);
+    let doc = p0 ? recordDeath(this.docValue, p0, g, this.layoutValue.entry, carry) : this.docValue;
+    doc = { ...doc, stats: addStats(doc.stats, stats), floorStats: addStats(doc.floorStats, stats), playSec: this.profile.playSec() };
+    doc = withBest(doc, best);
+    this.acc = emptyAcc();
+    this.resetBase();
+    this.ops.noteDeath();
+    this.dead = true;
+    this.commit(doc, 'transition');
   }
 
   /** Leaving `w` for another world: settle its loot (A: not on death), hand its ledger over (R20). */
@@ -666,6 +773,9 @@ export class ExpeditionSession implements GameSession {
     this.layoutValue = layout;
     this.docValue = next;
     this.ops.enterFloor(next.descent, next.floor, this.areaLevel);
+    // The stairs summary's spoils are this floor's only: the next floor counts from here.
+    const v = safeView(this.profile);
+    this.floorBase = { uids: profileUids(v), wallet: { ...(v?.wallet ?? {}) }, resumed: false };
   }
 
   private openStairs(host: SessionHost): void {
@@ -682,14 +792,17 @@ export class ExpeditionSession implements GameSession {
       descent: doc.descent, floor: doc.floor, floors: OSSUARY_FLOORS.length, floorName,
       timeSec: doc.floorStats.floorSec[doc.floor - 1] ?? 0,
       stats: doc.floorStats,
-      spoils: this.spoilsOf(v, doc.floorStats),
+      spoils: this.spoilsOf(v, doc.floorStats, this.floorBase),
       leftBehind: left,
     };
+    this.stairsValue = s;
     host.ui.showStairsSummary(s);
   }
 
   /** Floor 3's sealed Vigil gate (R8): the expedition is cleared; results after the banner. */
   private finishGate(now: number, host: SessionHost): void {
+    // The world is left for good: items mid-gather reach the bag first (A's settle, as at every swap).
+    settleLoot(this.worldValue);
     const doc = this.foldLive();
     this.docValue = doc;
     const r = this.ops.completeFloor(doc.descent, doc.floor);
@@ -738,6 +851,7 @@ export class ExpeditionSession implements GameSession {
     let doc = p ? recordRoom(this.docValue, p, this.floorGround(w), carry) : this.docValue;
     const d = this.statsDelta(w, p);
     doc = { ...doc, stats: addStats(doc.stats, d), floorStats: addStats(doc.floorStats, d), playSec: this.profile.playSec() };
+    doc = withBest(doc, this.betterOf(this.docValue, this.acc.best));
     if (commit) {
       this.acc = emptyAcc();
       this.resetBase();
@@ -788,8 +902,49 @@ export class ExpeditionSession implements GameSession {
       xp: Math.round(Math.max(0, (lootStats(w)?.xp ?? 0) - b.xp) * 10) / 10,
       levels: a.levels,
       floorSec: Array.from({ length: floorSec.length }, (_, i) => floorSec[i] ?? 0),
-      ...(a.best ? { bestFindUid: a.best.uid } : {}),
     };
+  }
+
+  /**
+   * The best find of the expedition and of the floor once `cand` (this checkpoint window's best pickup) is weighed
+   * against the ones already saved (addStats alone would let a later, lesser window's best replace them).
+   */
+  private betterOf(doc: Readonly<RunDoc>, cand: ItemInstance | null): { stats: string | null; floor: string | null } {
+    if (!cand) return { stats: doc.stats.bestFindUid, floor: doc.floorStats.bestFindUid };
+    return { stats: this.better(doc.stats.bestFindUid, cand), floor: this.better(doc.floorStats.bestFindUid, cand) };
+  }
+
+  private better(uid: string | null, cand: ItemInstance): string {
+    if (!uid || uid === cand.uid) return cand.uid;
+    const cur = this.itemOf(uid);
+    return !cur || beats(cand, cur) ? cand.uid : uid;
+  }
+
+  /** Fold the results' hero counters of a world being left (every new world builds a hero whose counters start at 0). */
+  private addHeroTotals(w: World): void {
+    const st = w.player()?.player?.stats;
+    if (!st) return;
+    const t = this.heroTotals;
+    this.heroTotals = { potionsUsed: t.potionsUsed + (st.potionsUsed ?? 0), dodges: t.dodges + (st.dodges ?? 0), highestHit: Math.max(t.highestHit, st.highestHit ?? 0) };
+  }
+
+  /** Report v3 navigation log (SPEC §9: never counted for C7). */
+  private navigate(choice: NavigationLog['choice'], detail: string): void {
+    this.m2?.uiMetric({ kind: 'navigation', choice: { at: this.profile.playSec(), choice, detail } });
+  }
+
+  /**
+   * SPEC §9 navigation "entering an optional branch after the exit was seen": the first entry into a room off the main
+   * path (not critical, not the reliquary) from a main-path room, once the floor's exit room is seen (R22: visited, or
+   * a door-edge neighbour of a visited room). `before` = the checkpoint before the move.
+   */
+  private noteBranch(before: Readonly<RunDoc>, fromId: number, toId: number): void {
+    const layout = this.layoutValue;
+    const from = layout.rooms.find((r) => r.id === fromId);
+    const to = layout.rooms.find((r) => r.id === toId);
+    if (!from || !to || to.critical || to.role === 'secret' || !from.critical) return;
+    if (before.rooms.visited.includes(toId) || !exitSeen(layout, before.rooms.visited)) return;
+    this.navigate('branch', `entered ${to.role} branch after seeing the exit (floor ${before.floor})`);
   }
 
   /** FX tallies of one frame (pickups by rarity, currency, level-ups, elite kills). */
@@ -802,7 +957,7 @@ export class ExpeditionSession implements GameSession {
         if (e.phase === 'pickup') {
           a.items[e.rarity]++;
           const it = this.itemOf(e.uid);
-          if (it && (!a.best || RARITY_RANK[it.rarity] > RARITY_RANK[a.best.rarity] || (it.rarity === a.best.rarity && it.itemLevel > a.best.itemLevel))) a.best = it;
+          if (it && (!a.best || beats(it, a.best))) a.best = it;
         }
       } else if (e.type === 'currency' && e.phase === 'pickup') {
         if (e.id === 'ash') a.ash += e.amount;
@@ -812,11 +967,11 @@ export class ExpeditionSession implements GameSession {
     }
   }
 
-  private itemOf(uid: string): ItemInstance | null {
-    const v = safeView(this.profile);
+  private itemOf(uid: string, v: ProfileView | null = safeView(this.profile)): ItemInstance | null {
     if (!v) return null;
     for (const it of v.bag) if (it && it.uid === uid) return it;
     for (const it of Object.values(v.equipped)) if (it && it.uid === uid) return it;
+    for (const it of v.recovered) if (it.uid === uid) return it;
     return null;
   }
 
@@ -833,13 +988,22 @@ export class ExpeditionSession implements GameSession {
     });
   }
 
-  private spoilsOf(v: ProfileView | null, stats: ExpeditionStats): SpoilsSummary {
-    const items = v ? newItems(v, this.startUids) : [];
+  /**
+   * Spoils since `base` (the session start for the results, the floor start for the stairs summary). After a mid-floor
+   * Continue the items found before the resume are unknown to this session, so the saved best find (`stats.bestFindUid`,
+   * still owned) joins the list.
+   */
+  private spoilsOf(v: ProfileView | null, stats: ExpeditionStats, base: SpoilsBase): SpoilsSummary {
+    const items = v ? newItems(v, base.uids) : [];
+    if (v && base.resumed && stats.bestFindUid && !items.some((it) => it.uid === stats.bestFindUid)) {
+      const saved = this.itemOf(stats.bestFindUid, v);
+      if (saved) items.push(saved);
+    }
     const upgrade = (uid: string): boolean => v?.markers(uid)?.compare === 'upgrade';
     const currency: SpoilsSummary['currency'] = {};
     if (v) {
       for (const [id, n] of Object.entries(v.wallet) as [keyof typeof v.wallet, number][]) {
-        const gained = n - (this.startWallet[id] ?? 0);
+        const gained = n - (base.wallet[id] ?? 0);
         if (gained > 0) currency[id] = gained;
       }
     }
@@ -858,6 +1022,7 @@ export class ExpeditionSession implements GameSession {
     const doc = this.docValue;
     const s = doc.stats;
     const st = w.player()?.player?.stats;
+    const t = this.heroTotals;
     const v = safeView(this.profile);
     return {
       outcome: this.endResult === 'gate' || this.endResult === 'victory' ? 'victory' : 'defeat',
@@ -865,9 +1030,10 @@ export class ExpeditionSession implements GameSession {
       encountersCleared: s.encountersCleared,
       timeSec: s.floorSec.reduce((x, y) => x + y, 0),
       kills: s.kills, damageDealt: s.damageDealt, damageTaken: s.damageTaken,
-      highestHit: st?.highestHit ?? 0, potionsUsed: st?.potionsUsed ?? 0, dodges: st?.dodges ?? 0,
+      // Every world the session played (the worlds left are in heroTotals; ExpeditionStats has no such fields).
+      highestHit: Math.max(t.highestHit, st?.highestHit ?? 0), potionsUsed: t.potionsUsed + (st?.potionsUsed ?? 0), dodges: t.dodges + (st?.dodges ?? 0),
       tier: 'hollow', newRecord: false, kind: 'expedition',
-      spoils: this.spoilsOf(v, s),
+      spoils: this.spoilsOf(v, s, this.sessionBase),
       ...(this.telemetry ? { runId: this.telemetry.meta.id } : {}),
       areaLevel: this.areaLevel,
       expedition: {
@@ -882,6 +1048,36 @@ export class ExpeditionSession implements GameSession {
 }
 
 // ───────────── helpers ─────────────
+
+/** `a` ranks above `b` as a find (rarity, then item level). */
+function beats(a: ItemInstance, b: ItemInstance): boolean {
+  return RARITY_RANK[a.rarity] > RARITY_RANK[b.rarity] || (a.rarity === b.rarity && a.itemLevel > b.itemLevel);
+}
+
+function withBest(doc: RunDoc, best: { stats: string | null; floor: string | null }): RunDoc {
+  if (doc.stats.bestFindUid === best.stats && doc.floorStats.bestFindUid === best.floor) return doc;
+  return { ...doc, stats: { ...doc.stats, bestFindUid: best.stats }, floorStats: { ...doc.floorStats, bestFindUid: best.floor } };
+}
+
+/**
+ * The carry of the hero who rises at the floor entry (SPEC §5.6: full life and flasks): what `createHero` gives a hero
+ * with this loadout (its maxima are the dead hero's; Rage, cooldowns and the dodge recharge reset).
+ */
+function risenCarry(dead: Entity | null | undefined, fallback: HeroCarry): HeroCarry {
+  const st = dead?.player;
+  if (!st) return { ...fallback, lifeFrac: 1, rage: 0, potionFill: 0, dodgeRecharge: 0, slotCooldowns: [0, 0, 0], powerCooldowns: {} };
+  return { lifeFrac: 1, rage: 0, potions: st.potionMax, potionFill: 0, dodgeCharges: st.dodgeMax, dodgeRecharge: 0, slotCooldowns: [0, 0, 0], powerCooldowns: {} };
+}
+
+/** R22's "seen" rule for the floor's exit room: visited, or a door-edge neighbour of a visited room. */
+function exitSeen(layout: DungeonLayout, visited: readonly number[]): boolean {
+  if (visited.includes(layout.exit)) return true;
+  for (const e of layout.edges) {
+    if (e.kind !== 'door') continue;
+    if ((e.a === layout.exit && visited.includes(e.b)) || (e.b === layout.exit && visited.includes(e.a))) return true;
+  }
+  return false;
+}
 
 function safeView(p: ProfileService): ProfileView | null {
   try { return p.view(); } catch { return null; }

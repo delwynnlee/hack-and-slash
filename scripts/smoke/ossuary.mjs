@@ -99,6 +99,8 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
     await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
     return true;
   };
+  /** A visibility check that never taps (tapping a screen's centre would press whatever control sits there). */
+  const visible = (sel, timeout = 2500) => page.waitForSelector(sel, { state: 'visible', timeout }).then(() => true, () => false);
   const cb = (name, ...args) => page.evaluate(callback, [name, args]);
   const state = () => page.evaluate(diag);
   const waitExp = (pred, arg, timeout = 15000) => page.waitForFunction(pred, arg, { timeout }).then(() => true, () => false);
@@ -227,7 +229,7 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
   const atStairs = await waitExp(() => window.__hc.game.expeditionDiag().state === 'stairs', undefined, 5000);
   s = await state();
   check('ossuary: the stairs hold the sim (suspended) for the summary', atStairs && s.exp.suspended === 'stairs', s.exp);
-  if (await tapSel('.hc-screen--stairs', 1500)) {
+  if (await visible('.hc-screen--stairs', 1500)) {
     await shot(page, 'ossuary-05-stairs');
     if (await page.$('.hc-leaveit__leave')) await tapSel('.hc-leaveit__leave');
     if (!(await tapSel('.hc-stairs__descend'))) { PEND('stairs Descend button', 'E StairsScreen'); await cb('onStairsDescend'); }

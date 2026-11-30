@@ -21,17 +21,18 @@ import type { GameSession, LaunchOpts, SessionHost, TelemetryEnd, TelemetryMeta 
 import { RunTelemetry } from '../src/app/telemetry/RunTelemetry';
 import { SEALED_GATE_TEXT, SHIFTED_NOTICE } from '../src/content/dungeons/ossuary/descents';
 import { GROUND_CAP_FLOOR } from '../src/content/loot/rules';
-import { newRunDoc } from '../src/meta/expedition';
 import type { RunDoc } from '../src/meta/types';
 import { MemoryStorage } from '../src/persist/storage';
 import { dungeonHud, interactables } from '../src/sim/dungeon/director';
 import { dungeonVersions, generateFloor } from '../src/sim/dungeon/generate';
 import { mapDungeonInfo } from '../src/sim/dungeon/layout';
+import type { DungeonLayout } from '../src/sim/dungeon/types';
+import type { ItemInstance } from '../src/sim/items/types';
 import { lootLedger, lootView } from '../src/sim/loot/runtime';
 import { SIM_DT, stepWorld } from '../src/sim/step';
 import { emptyIntent, type FxEvent } from '../src/sim/types';
 import type { World } from '../src/sim/world';
-import type { ChapelOpenOpts, RunSummary, StairsSummary } from '../src/ui/types';
+import type { ChapelOpenOpts, NavigationLog, RunSummary, StairsSummary } from '../src/ui/types';
 import { sampleItems } from './fixtures/items/sample';
 
 interface Host extends SessionHost {
@@ -135,6 +136,9 @@ function cProfile(storage = new MemoryStorage()) {
   return { profile: p, base, calls, doc: () => doc, source: () => source, attempts: () => attempt, ops };
 }
 
+/** C's Inc 2 ProfileService members (W0 contract), in expeditionOps' order. */
+const INC2_MEMBERS = ['beginExpedition', 'resumeExpedition', 'expedition', 'checkpoint', 'runInfo', 'noteDeath', 'enterFloor', 'completeFloor', 'endExpedition'];
+
 const opts = (profile: ProfileService, o: Partial<ConstructorParameters<typeof ExpeditionSession>[0]> = {}) => ({
   profile, settings: { ...DEFAULT_SETTINGS }, start: { kind: 'new' as const, descent: 1 }, presentation: 'chamber' as const,
   runSeed: 7, debugDrops: false, ...o,
@@ -184,17 +188,19 @@ describe('ExpeditionSession: a new expedition (SPEC §6.1, §8.2)', () => {
     expect(c.calls.slice(0, 4)).toEqual(['beginExpedition', 'enterFloor:1:1', 'attachWorld', 'checkpoint:transition']);
   });
 
-  it('the Inc 1 service (fallback ops): the run advances, the hero is written, the doc is session-local', () => {
+  it('the profile service: native members where it implements them, else the session-local fallback (no hc.run store)', () => {
     const storage = new MemoryStorage();
     const profile = realProfile(storage);
     const ops = expeditionOps(profile);
-    expect(ops.native).toEqual([]);
+    // Whatever C's service implements is served natively (all nine once C lands); the rest falls back.
+    expect(ops.native).toEqual(INC2_MEMBERS.filter((k) => typeof (profile as unknown as Record<string, unknown>)[k] === 'function'));
     const s = new ExpeditionSession(opts(profile, { ops }));
     s.start(fakeHost());
     expect(profile.view().heroId).toBeTruthy();
     expect(lootLedger(s.world)?.run).toBe(1);
     expect(ops.saved()?.run).toBe(1);
-    expect(storage.getItem('hc.run.' + profile.view().heroId + '.a')).toBeNull();   // no hc.run store before C lands
+    // The fallback keeps the RunDoc in memory only (a reload resume needs C's hc.run store).
+    if (!ops.native.includes('checkpoint')) expect(storage.getItem('hc.run.' + profile.view().heroId + '.a')).toBeNull();
   });
 });
 
@@ -242,6 +248,31 @@ describe('ExpeditionSession: chamber transitions (SPEC §6.1, R8, R20)', () => {
     expect(rows[1].swapMs).toBe(3);
     expect(rows[1].bakeMs).toBe(40);
     expect(rows[1].rtMB).toBe(6);
+  });
+
+  it('tells the recorder when each fade-in ENDS (report v3 "frame after fade-in"); the report carries floor times', () => {
+    const c = cProfile();
+    const s = new ExpeditionSession(opts(c.profile));
+    const h = fakeHost();
+    s.start(h);
+    const t = h.telemetry!;
+    const ends: number[] = [];
+    const orig = t.fadeInEnded.bind(t);
+    t.fadeInEnded = () => { ends.push(h.clock); orig(); };
+    let swapAt = -1;
+    const launch = h.launchWorld;
+    h.launchWorld = (w, o) => { swapAt = h.clock; return launch(w, o); };
+    toSecondRoom(s, h);
+    // Exactly once, in the first frame at least FADE_IN_MS after the swap (the frame that ended the fade-in).
+    expect(ends).toHaveLength(1);
+    expect(ends[0] - swapAt).toBeGreaterThanOrEqual(FADE_IN_MS);
+    expect(ends[0] - swapAt).toBeLessThan(FADE_IN_MS + 16);
+    // Report v3: the expedition's floor times come from the session (the live floor folded in).
+    for (let i = 0; i < 30; i++) frame(s, h);
+    const x = t.report().m2!.expedition!;
+    expect(x.floorSec).not.toBeNull();
+    expect(x.floorSec![0]).toBeGreaterThan(0);
+    expect(x.secretsFound).toBe(0);
   });
 
   it('the fade-out is timed from the frame AFTER the overlay toggled (the CSS transition starts at its style recalc)', () => {
@@ -450,29 +481,203 @@ describe('ExpeditionSession: stairs, Rest and Continue (SPEC §1.4, §6.1, §8.5
     const fx = s.world.drainFx();
     expect(fx).toContainEqual({ type: 'announce', text: SHIFTED_NOTICE, style: 'info' });
   });
-});
 
-describe('ExpeditionSession: death and the rise (SPEC §5.6, R7, R20)', () => {
-  it('after the fall: detach → noteDeath → runInfo → attach → checkpoint; the entry with full vitals, attempt + 1', () => {
+  it('regression: a pause at the stairs (backgrounding, rotation) shows the summary again on resume — no dead end', () => {
+    // The UI shows one screen at a time: the pause menu replaced the summary, and the sim stays held with input off.
+    // Before the fix resume() only refreshed the bag: a frozen chamber with no summary, no controls and no menu.
     const c = cProfile();
     const s = new ExpeditionSession(opts(c.profile));
     const h = fakeHost();
     s.start(h);
-    const entry = s.layout.rooms.find((r) => r.id === s.layout.entry)!;
-    const door = entry.doors[0];
+    frame(s, h);
+    setExit(s.world, { kind: 'stairs' });
+    frame(s, h);
+    expect(h.stairs).toHaveLength(1);
+    expect(s.pause('background')).toBe('menu');
+    s.resume();
+    expect(h.stairs).toHaveLength(2);
+    expect(h.stairs[1]).toBe(h.stairs[0]);
+    expect(s.state).toBe('stairs');
+    // Outside the stairs a resume shows nothing.
+    s.leaveIt('goBack');
+    s.pause('menu');
+    s.resume();
+    expect(h.stairs).toHaveLength(2);
+  });
+
+  it('regression: the stairs summary spoils are this floor\'s only (items and currency since the floor began)', () => {
+    const profile = realProfile();
+    const ops = expeditionOps(profile);
+    const s = new ExpeditionSession(opts(profile, { ops }));
+    const h = fakeHost();
+    s.start(h);
+    frame(s, h);
+    const item = { ...sampleItems().find((i) => i.rarity === 'rare')!, uid: 'floor1-rare' };
+    expect(profile.lootSink().tryTakeItem(item)).toBe(true);
+    profile.lootSink().addCurrency('ash', 30);
+    setExit(s.world, { kind: 'stairs' });
+    frame(s, h);
+    expect(h.stairs[0].spoils.items.map((x) => x.uid)).toEqual(['floor1-rare']);
+    expect(h.stairs[0].spoils.currency).toEqual({ ash: 30 });
+    s.stairsDescend();
+    until(s, h, () => s.floor === 2 && s.state === 'play');
+    const magic = { ...sampleItems().find((i) => i.rarity === 'magic')!, uid: 'floor2-magic' };
+    expect(profile.lootSink().tryTakeItem(magic)).toBe(true);
+    setExit(s.world, { kind: 'stairs' });
+    frame(s, h);
+    const f2 = h.stairs.at(-1)!;
+    expect(f2.floor).toBe(2);
+    expect(f2.spoils.items.map((x) => x.uid)).toEqual(['floor2-magic']);
+    expect(f2.spoils.currency).toEqual({});
+    expect(f2.spoils.bestFindUid).toBe('floor2-magic');
+  });
+
+  it('the best find survives later, lesser checkpoint windows; a mid-floor Continue keeps it in the stairs spoils', () => {
+    const c = cProfile();
+    const profile = c.profile;
+    const s = new ExpeditionSession(opts(profile));
+    const h = fakeHost();
+    s.start(h);
+    frame(s, h);
+    const pickup = (it: ItemInstance): void => {
+      expect(profile.lootSink().tryTakeItem(it)).toBe(true);
+      const fx: FxEvent[] = [{ type: 'loot', phase: 'pickup', gid: 1, uid: it.uid, rarity: it.rarity, veiled: false, pos: { x: 0, y: 0 }, method: 'walk' }];
+      s.afterFrame((h.clock += 16), 16, fx);
+    };
+    const rare = { ...sampleItems().find((i) => i.rarity === 'rare')!, uid: 'best-rare' };
+    const magic = { ...sampleItems().find((i) => i.rarity === 'magic')!, uid: 'later-magic' };
+    pickup(rare);
+    s.world.director.dungeon!.checkpointSeq++;
+    frame(s, h);
+    pickup(magic);
+    s.world.director.dungeon!.checkpointSeq++;
+    frame(s, h);
+    // Before the fix addStats let the later window's Magic replace the Rare.
+    expect(s.doc.stats.bestFindUid).toBe('best-rare');
+    expect(s.doc.floorStats.bestFindUid).toBe('best-rare');
+    // The app closes mid-floor; Continue; the stairs: the Rare found before the resume is still this floor's best.
+    s.end('abandoned');
+    const r = new ExpeditionSession(opts(profile, { start: { kind: 'continue' } }));
+    const h2 = fakeHost();
+    r.start(h2);
+    frame(r, h2);
+    setExit(r.world, { kind: 'stairs' });
+    frame(r, h2);
+    const sp = h2.stairs[0].spoils;
+    expect(sp.items.map((x) => x.uid)).toContain('best-rare');
+    expect(sp.bestFindUid).toBe('best-rare');
+  });
+
+  it('regression: resume time is measured with the shell clock (performance.now), not the rAF timestamp, and never clamped', () => {
+    // Chrome stamps a frame with its vsync time, which can precede the end of the click task that ran the whole resume:
+    // `now - tapAt` then hid the synchronous work (clamped to 0 here before the fix).
+    const c = cProfile();
+    const s0 = new ExpeditionSession(opts(c.profile));
+    s0.start(fakeHost());
+    s0.end('abandoned');
+    const h = fakeHost();
+    h.clock = 5000;
+    const r = new ExpeditionSession(opts(c.profile, { start: { kind: 'continue' }, tapAt: 5000 }));
+    r.start(h);
+    h.clock = 5650;                                   // the shell's clock when the first frame runs
+    r.afterFrame(4990, 16, r.world.drainFx());        // the frame's rAF timestamp precedes the tap
+    expect(r.resumeMs).toBe(650);
+    expect(h.telemetry!.report().m2?.expedition?.resumeMs).toBe(650);
+  });
+});
+
+describe('ExpeditionSession: navigation log (SPEC §9: branch after the exit was seen, secret detour)', () => {
+  /** A main-path room with a door to a room off the main path (not the reliquary). */
+  function branchDoor(layout: DungeonLayout): { from: number; door: { id: number; to: number } } {
+    for (const id of layout.mainPath) {
+      const room = layout.rooms.find((r) => r.id === id)!;
+      for (const d of room.doors) {
+        const to = layout.rooms.find((r) => r.id === d.to)!;
+        if (!to.critical && to.role !== 'secret') return { from: id, door: { id: d.id, to: d.to } };
+      }
+    }
+    throw new Error('no branch door on this layout');
+  }
+
+  /** Continue into `from` with `visited` already visited, then take `door`. */
+  function takeBranch(seenExit: boolean): NavigationLog[] {
+    const c = cProfile();
+    const s0 = new ExpeditionSession(opts(c.profile));
+    s0.start(fakeHost());
+    const layout = s0.layout;
+    const { from, door } = branchDoor(layout);
+    const near = new Set<number>([layout.exit]);
+    for (const e of layout.edges) if (e.kind === 'door' && (e.a === layout.exit || e.b === layout.exit)) { near.add(e.a); near.add(e.b); }
+    const visited = seenExit ? [...new Set([layout.entry, from, layout.exit])] : [...new Set([layout.entry, from])].filter((id) => !near.has(id));
+    expect(visited).toContain(from);   // the fixture layout can show both cases (never a vacuous pass)
+    const doc: RunDoc = {
+      ...(c.doc() as RunDoc),
+      current: { roomId: from, fromDoor: null, arrival: 'entry', visit: 1, killedSpawns: [] },
+      rooms: { ...(c.doc() as RunDoc).rooms, visited },
+    };
+    s0.end('abandoned');
+    c.ops.checkpoint(doc, 'menu');
+    const s = new ExpeditionSession(opts(c.profile, { start: { kind: 'continue' } }));
+    const h = fakeHost();
+    s.start(h);
     setExit(s.world, { kind: 'door', doorId: door.id, to: door.to });
-    until(s, h, () => s.state === 'play' && s.transitions === 1);
-    const hero = s.world.player()!;
-    hero.health!.hp = 0;
-    s.world.director.phase = 'defeat';
+    until(s, h, () => s.transitions === 1);
+    return h.telemetry!.report().m2!.navigation;
+  }
+
+  it('entering a branch off the main path after the exit was seen is logged once', () => {
+    const nav = takeBranch(true);
+    expect(nav.map((n) => n.choice)).toEqual(['branch']);
+    expect(nav[0].detail).toMatch(/^entered \w+ branch after seeing the exit \(floor 1\)$/);
+  });
+
+  it('a branch entered before the exit was seen is not a navigation choice', () => {
+    expect(takeBranch(false)).toEqual([]);
+  });
+
+  it('the trapdoor is a secret detour', () => {
+    const c = cProfile();
+    const s = new ExpeditionSession(opts(c.profile, { debug: { revealSecret: true } }));
+    const h = fakeHost();
+    s.start(h);
+    setExit(s.world, { kind: 'trapdoor', to: s.layout.secret.roomId });
+    until(s, h, () => s.transitions === 1);
+    expect(h.telemetry!.report().m2!.navigation.map((n) => n.choice)).toEqual(['secretDetour']);
+  });
+});
+
+/** Enter the first room behind the entry's first door (a chamber transition) and return its id. */
+function toSecondRoom(s: ExpeditionSession, h: Host): number {
+  const door = s.layout.rooms.find((r) => r.id === s.layout.entry)!.doors[0];
+  setExit(s.world, { kind: 'door', doorId: door.id, to: door.to });
+  until(s, h, () => s.state === 'play' && s.transitions === 1);
+  return door.to;
+}
+
+/** Kill the hero (R7: director 'defeat', the world left intact). */
+function kill(s: ExpeditionSession): void {
+  s.world.player()!.health!.hp = 0;
+  s.world.director.phase = 'defeat';
+}
+
+describe('ExpeditionSession: death and the rise (SPEC §5.6, R7, R20)', () => {
+  it('the death is booked in the defeat frame (detach → noteDeath → death checkpoint); the rise: runInfo → attach → checkpoint', () => {
+    const c = cProfile();
+    const s = new ExpeditionSession(opts(c.profile));
+    const h = fakeHost();
+    s.start(h);
+    toSecondRoom(s, h);
+    kill(s);
     c.calls.length = 0;
     frame(s, h);
     expect(s.state).toBe('dying');
+    expect(c.calls).toEqual(['detach', 'noteDeath', 'checkpoint:transition']);
+    expect(c.doc()).toMatchObject({ current: { roomId: s.layout.entry, arrival: 'respawn' }, stats: { deaths: 1 }, carry: { lifeFrac: 1 } });
     h.clock += RISE_DELAY_MS;
     frame(s, h);
     expect(h.suspends.at(-1)).toBe('rise');
     until(s, h, () => s.transitions === 2);
-    expect(c.calls).toEqual(['detach', 'noteDeath', 'runInfo', 'attachWorld', 'checkpoint:transition']);
+    expect(c.calls).toEqual(['detach', 'noteDeath', 'checkpoint:transition', 'runInfo', 'attachWorld', 'checkpoint:transition']);
     expect(lootLedger(s.world)?.attempt).toBe(1);
     expect(s.doc.current).toMatchObject({ roomId: s.layout.entry, arrival: 'respawn' });
     expect(s.doc.stats.deaths).toBe(1);
@@ -481,6 +686,83 @@ describe('ExpeditionSession: death and the rise (SPEC §5.6, R7, R20)', () => {
     expect(s.doc.carry.lifeFrac).toBe(1);
     const rows = h.telemetry!.report().m2!.rooms;
     expect(rows.map((r) => r.result)).toEqual(['left', 'died', 'open']);
+  });
+
+  it('regression: an app kill during the fall cannot undo the death (the pulled doc and Continue rise at the entry)', () => {
+    // Before the fix the live checkpoint during the 1.5 s fall was the room of death with the dead hero's carry and no
+    // death counted: Continue brought the hero back at 1 HP in the room of death, attempt and deaths unchanged.
+    const c = cProfile();
+    const s = new ExpeditionSession(opts(c.profile));
+    const h = fakeHost();
+    s.start(h);
+    const roomOfDeath = toSecondRoom(s, h);
+    kill(s);
+    frame(s, h);
+    expect(s.state).toBe('dying');
+    // pagehide → flushNow: the run write pulls the live doc (the profile is detached, so it writes the checkpoint).
+    const pulled = s.runDoc()!;
+    expect(pulled.current).toMatchObject({ roomId: s.layout.entry, arrival: 'respawn' });
+    expect(pulled.carry.lifeFrac).toBe(1);
+    expect(pulled.stats.deaths).toBe(1);
+    expect(pulled.rooms.visited).toContain(roomOfDeath);
+    expect(c.source()).toBeNull();
+    // The app dies; the next launch: Continue.
+    s.end('abandoned');
+    expect(c.doc()).toMatchObject({ current: { roomId: s.layout.entry, arrival: 'respawn' }, stats: { deaths: 1 } });
+    const r = new ExpeditionSession(opts(c.profile, { start: { kind: 'continue' } }));
+    r.start(fakeHost());
+    expect(mapDungeonInfo(r.world.map)?.roomId).toBe(s.layout.entry);
+    const hero = r.world.player()!;
+    expect(hero.health!.hp).toBe(hero.health!.max);
+    expect(hero.player!.potionCharges).toBe(hero.player!.potionMax);
+    expect(r.doc.stats.deaths).toBe(1);
+    expect(lootLedger(r.world)?.attempt).toBe(1);
+  });
+
+  it('regression: leaving during the rise fade-out writes the death checkpoint, not the room of death', () => {
+    const c = cProfile();
+    const s = new ExpeditionSession(opts(c.profile));
+    const h = fakeHost();
+    s.start(h);
+    toSecondRoom(s, h);
+    kill(s);
+    frame(s, h);
+    h.clock += RISE_DELAY_MS;
+    frame(s, h);
+    expect(s.state).toBe('fadeOut');
+    s.end('abandoned');
+    expect(c.doc()).toMatchObject({ current: { roomId: s.layout.entry, arrival: 'respawn' }, stats: { deaths: 1 }, carry: { lifeFrac: 1 } });
+    expect(c.attempts()).toBe(1);
+  });
+
+  it('nothing of the fall is checkpointed: a room clear raised by the dead world folds nothing over the death', () => {
+    const c = cProfile();
+    const s = new ExpeditionSession(opts(c.profile));
+    const h = fakeHost();
+    s.start(h);
+    toSecondRoom(s, h);
+    kill(s);
+    frame(s, h);
+    c.calls.length = 0;
+    s.world.director.dungeon!.checkpointSeq++;
+    frame(s, h);
+    expect(c.calls.filter((x) => x.startsWith('checkpoint'))).toEqual([]);
+    expect(c.doc()?.current.roomId).toBe(s.layout.entry);
+  });
+
+  it('a death under a fade-in is booked too (the hero can die in the 220 ms after a swap)', () => {
+    const c = cProfile();
+    const s = new ExpeditionSession(opts(c.profile));
+    const h = fakeHost();
+    s.start(h);
+    const door = s.layout.rooms.find((r) => r.id === s.layout.entry)!.doors[0];
+    setExit(s.world, { kind: 'door', doorId: door.id, to: door.to });
+    until(s, h, () => s.transitions === 1);
+    expect(s.state).toBe('fadeIn');
+    kill(s);
+    frame(s, h);
+    expect(s.state).toBe('dying');
+    expect(c.doc()?.stats.deaths).toBe(1);
   });
 });
 
@@ -504,6 +786,77 @@ describe('ExpeditionSession: the sealed Vigil gate (floor 3, R8)', () => {
     expect(r.outcome).toBe('victory');
     expect(r.expedition).toMatchObject({ descent: 1, floorReached: 3, end: 'gate', unlockedDescent: 2, gateText: SEALED_GATE_TEXT });
     expect(h.mode).toBe('results');
+  });
+
+  it('regression: once the gate ended it, nothing brings the expedition back (runDoc null, onHidden writes nothing)', () => {
+    // Before the fix runDoc() and onHidden kept the live doc for the 1.75 s banner: the fallback re-saved the RunDoc
+    // after endExpedition and Continue resumed floor 3 (the gate counted twice); C's run write would have pulled it too.
+    const profile = realProfile();
+    const ops = expeditionOps(profile);
+    const s = new ExpeditionSession(opts(profile, { ops, debug: { floor: 3 } }));
+    const h = fakeHost();
+    s.start(h);
+    setExit(s.world, { kind: 'runEnd', result: 'cleared' });
+    frame(s, h);
+    expect(s.state).toBe('ending');
+    expect(ops.saved()).toBeNull();
+    expect(s.runDoc()).toBeNull();
+    s.onHidden();                        // backgrounded during the banner
+    frame(s, h);                         // a pump of the banner
+    expect(ops.saved()).toBeNull();
+    h.clock += RESULTS_DELAY_MS;
+    expect(frame(s, h)).toBe('end');
+    expect(ops.saved()).toBeNull();
+    expect(() => new ExpeditionSession(opts(profile, { ops, start: { kind: 'continue' } }))).toThrow(NoExpeditionToResume);
+  });
+
+  it('regression: the profile pulls null after endExpedition (C contract: "or null outside one")', () => {
+    const c = cProfile();
+    const s = new ExpeditionSession(opts(c.profile, { debug: { floor: 3 } }));
+    const h = fakeHost();
+    s.start(h);
+    const src = c.source()!;
+    expect(src.runDoc?.()).not.toBeNull();
+    setExit(s.world, { kind: 'runEnd', result: 'cleared' });
+    frame(s, h);
+    expect(c.calls).toContain('endExpedition:gate');
+    expect(src.runDoc?.()).toBeNull();
+    expect(s.floorMap()).toBeNull();
+  });
+
+  it('regression: pause → Abandon during the results banner shows the gate results at once and ends nothing twice', () => {
+    const c = cProfile();
+    const s = new ExpeditionSession(opts(c.profile, { debug: { floor: 3 } }));
+    const h = fakeHost();
+    s.start(h);
+    setExit(s.world, { kind: 'runEnd', result: 'cleared' });
+    frame(s, h);
+    expect(s.abandon()).toBe('results');
+    expect(c.calls.filter((x) => x.startsWith('endExpedition'))).toEqual(['endExpedition:gate']);
+    expect(h.results).toHaveLength(1);
+    expect(h.results[0].expedition).toMatchObject({ end: 'gate' });
+    expect(h.mode).toBe('results');
+    expect(h.detached).toEqual([s]);
+    h.clock += RESULTS_DELAY_MS;
+    frame(s, h);
+    expect(h.results).toHaveLength(1);
+  });
+
+  it('regression: the results count flasks, dodges and the highest hit of every chamber, not only the last', () => {
+    const c = cProfile();
+    const s = new ExpeditionSession(opts(c.profile, { debug: { floor: 3 } }));
+    const h = fakeHost();
+    s.start(h);
+    const st = s.world.player()!.player!.stats;
+    st.potionsUsed = 3; st.dodges = 9; st.highestHit = 321;
+    toSecondRoom(s, h);
+    const st2 = s.world.player()!.player!.stats;
+    st2.potionsUsed = 1; st2.dodges = 2; st2.highestHit = 120;
+    setExit(s.world, { kind: 'runEnd', result: 'cleared' });
+    frame(s, h);
+    h.clock += RESULTS_DELAY_MS;
+    expect(frame(s, h)).toBe('end');
+    expect(h.results[0]).toMatchObject({ potionsUsed: 4, dodges: 11, highestHit: 321 });
   });
 });
 
@@ -569,10 +922,16 @@ describe('ExpeditionSession: shell hooks', () => {
     expect(s.floorMap()).toBeNull();
   });
 
-  it('newRunDoc stays the contract the fallback writes (a fixed seed reproduces the layout)', () => {
+  it('a fixed ?dungeonSeed reproduces the floor: two expeditions on one seed get the same layout and entry checkpoint', () => {
     const v = dungeonVersions();
-    const layout = generateFloor(7, 1, 1);
-    const d = newRunDoc({ runSeed: 7, run: 1, descent: 1, floor: 1, versions: v, presentation: 'chamber', entryRoomId: layout.entry, carry: { lifeFrac: 1, rage: 0, potions: 3, potionFill: 0, dodgeCharges: 2, dodgeRecharge: 0, slotCooldowns: [0, 0, 0], powerCooldowns: {} }, playSec: 0, startedAt: 0 });
-    expect(d.current.roomId).toBe(layout.entry);
+    const a = new ExpeditionSession(opts(cProfile().profile, { runSeed: 7 }));
+    const b = new ExpeditionSession(opts(cProfile().profile, { runSeed: 7 }));
+    expect(b.layout.hash).toBe(a.layout.hash);
+    expect(b.layout).toEqual(a.layout);
+    expect(a.layout).toEqual(generateFloor(7, 1, 1));
+    for (const s of [a, b]) {
+      expect(s.doc).toMatchObject({ runSeed: 7, descent: 1, floor: 1, genVersion: v.genVersion, contentHash: v.contentHash, encounterVersion: v.encounterVersion });
+      expect(s.doc.current).toMatchObject({ roomId: s.layout.entry, arrival: 'entry', visit: 1 });
+    }
   });
 });

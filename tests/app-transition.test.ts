@@ -1,12 +1,17 @@
 /**
  * The transition clock (SPEC §2.5 `LaunchOpts.clock: 'transition'`, §6.1, §9, §10; M2_PLAN §3.8 F "app-transition").
- * DOM-free: the shell's pure SwapTiming (src/app/loop.ts) with the real FixedStepper and FrameStats, driven frame by
- * frame the way Game.frame drives them, plus the run recorder's transition bucket.
+ * DOM-free: the shell's pure SwapTiming (src/app/loop.ts) with the real FixedStepper and FrameStats, plus the run
+ * recorder's transition bucket. Game.frame's per-frame decisions are SwapTiming's own (`begin`, `stepDt`, `book`), so the
+ * harness below calls exactly what Game calls; only the call sequence is restated here (Game needs a GPU), and a source
+ * check pins that Game routes its numbers through `book`.
  *
  *  - After a 'transition' launch the next frame simulates EXACTLY one SIM_DT although its real interval is long (the
  *    synchronous bake): no 0.25 s catch-up burst. A 'reset' / 'keep' launch never forces it.
  *  - The swap frame (its work holds the bake) and the frame after it are tagged: kept out of FrameStats, recorded in the
  *    recorder's transition bucket (count, max), and the first ordinary frame after them is the "frame after fade-in".
+ *  - Held frames (SessionHost.suspend: a fade-out, the stairs summary, the gate banner) are no gameplay frames: no
+ *    FrameStats, no recorder frame (played time), no transition bucket either.
+ *  - "Frame after fade-in": with fades tracked, the first ordinary frame after the fade-in ENDED, not one inside it.
  *  - Game.ts routes a 'transition' launch through SwapTiming and Renderer.markTransitionFrame (the governor window).
  */
 import { describe, expect, it } from 'vitest';
@@ -31,24 +36,27 @@ function shell() {
   const clock = { hitstop: 0 };
   let lastFrameAt = -1;
   let steps = 0;
-  /** One frame at `now`; `swap` = the session launches a world with that clock inside this frame; `workMs` = its CPU. */
-  const frame = (now: number, swap?: 'reset' | 'keep' | 'transition', workMs = 4) => {
+  /**
+   * One frame at `now` (Game.frame + playFrame): `swap` = the session launches a world with that clock inside this frame;
+   * `workMs` = its CPU; `held` = the sim was suspended when the frame began (it does not step).
+   */
+  const frame = (now: number, swap?: 'reset' | 'keep' | 'transition', workMs = 4, held = false) => {
     const intervalMs = lastFrameAt < 0 ? SIM_DT * 1000 : now - lastFrameAt;
     lastFrameAt = now;
     const t = timing.begin(now);
-    const realDt = t.transition ? SIM_DT : Math.min(MAX_FRAME, Math.max(0, intervalMs / 1000));
-    stepper.advance(realDt, clock, true, () => { steps++; });
-    const stepped = stepper.stepsThisFrame;
+    const realDt = timing.stepDt(t, intervalMs);
+    if (!held) stepper.advance(realDt, clock, true, () => { steps++; });
+    const stepped = held ? 0 : stepper.stepsThisFrame;
     if (swap) {
       timing.launched(swap);
       stepper.reset();
       if (swap === 'reset') lastFrameAt = -1;
     }
-    const tagged = t.transition || timing.swapFrame;
-    if (!tagged) stats.record(intervalMs, workMs, stepped);
-    if (tagged) rec.transitionFrame(Math.max(intervalMs, timing.swapFrame ? workMs : 0));
-    else rec.frame(intervalMs, 1, 10, workMs);
-    return { intervalMs, stepped, tagged };
+    const booked = timing.book(t, held, intervalMs, workMs);
+    if (booked.kind === 'gameplay') stats.record(intervalMs, workMs, stepped);
+    if (booked.kind === 'transition') rec.transitionFrame(booked.transitionMs);
+    else if (booked.kind === 'gameplay') rec.frame(intervalMs, 1, 10, workMs);
+    return { intervalMs, stepped, tagged: booked.kind === 'transition', kind: booked.kind };
   };
   return { frame, stats, rec, steps: () => steps };
 }
@@ -110,12 +118,58 @@ describe('Tagged frames stay out of the frame statistics (SPEC §2.5, §9)', () 
   });
 });
 
-describe('Game.ts wiring (source check; Game needs a GPU)', () => {
-  it("routes 'transition' launches through SwapTiming and the renderer's governor flag", () => {
+describe('Held frames: the sim stands still behind a menu or a fade (SPEC §2.5, §9)', () => {
+  it('the stairs summary / gate banner frames are neither gameplay nor transition frames', () => {
+    const s = shell();
+    let now = 0;
+    for (let i = 0; i < 20; i++) s.frame((now += 16.7));
+    const before = s.stats.summary().frames;
+    const playedBefore = s.rec.played;
+    // 30 s reading the stairs summary at 60 fps (regression: before the fix they were FrameStats / played time).
+    for (let i = 0; i < 1800; i++) expect(s.frame((now += 16.7), undefined, 3, true)).toMatchObject({ kind: 'held', stepped: 0 });
+    expect(s.stats.summary().frames).toBe(before);
+    expect(s.rec.played).toBe(playedBefore);
+    expect(s.rec.report().transitions).toBeUndefined();
+    expect(s.steps()).toBe(20);
+  });
+
+  it('a swap inside a held fade is still a transition frame (the bake goes to the bucket)', () => {
+    const s = shell();
+    let now = 0;
+    s.frame((now += 16.7));
+    expect(s.frame((now += 16.7), undefined, 3, true).kind).toBe('held');
+    expect(s.frame((now += 16.7), 'transition', 200, true).kind).toBe('transition');
+    expect(s.frame((now += 220)).kind).toBe('transition');
+    expect(s.frame((now += 16.7)).kind).toBe('gameplay');
+    expect(s.rec.report().transitions).toMatchObject({ count: 2, maxMs: 220 });
+  });
+});
+
+describe('"Frame after fade-in" (SPEC §9, §10): the first frame once the fade-in has ended', () => {
+  it('with fades tracked (an expedition), frames inside the 220 ms fade-in are not it', () => {
+    const s = shell();
+    s.rec.trackFades();
+    let now = 0;
+    for (let i = 0; i < 5; i++) s.frame((now += 16.7));
+    s.frame((now += 16.7), 'transition', 200);
+    s.frame((now += 210));
+    s.frame((now += 30));               // inside the fade-in (a hitch the overlay hides): not the frame after it
+    s.frame((now += 16.7));
+    s.rec.fadeInEnded();                // the session: the fade-in is over
+    s.frame((now += 19));
+    s.frame((now += 40));
+    expect(s.rec.report().transitions).toEqual({ count: 2, maxMs: 210, afterFadeMaxMs: 19 });
+  });
+});
+
+describe('Game.ts wiring (source check — a grep, not behaviour: Game needs a GPU)', () => {
+  it("routes 'transition' launches through SwapTiming, books every frame with SwapTiming.book, keeps held frames out of the governor", () => {
     const src = fs.readFileSync(path.join(REPO_ROOT, 'src/app/Game.ts'), 'utf8');
     expect(src).toContain('this.timing.launched(opts.clock)');
     expect(src).toContain('this.renderer.markTransitionFrame()');
-    expect(src).toContain('const tagged = swap.transition || this.timing.swapFrame;');
-    expect(src).toContain('if (!tagged) this.stats.record(');
+    expect(src).toContain('const realDt = this.timing.stepDt(swap, intervalMs);');
+    expect(src).toContain('const booked = this.timing.book(swap, held, intervalMs, work);');
+    expect(src).toContain("if (booked.kind === 'gameplay') this.stats.record(");
+    expect(src).toContain("else if (booked.kind === 'gameplay') t.frame(");
   });
 });

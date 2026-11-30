@@ -98,6 +98,11 @@ export interface M2Sources {
   playSec?(): number;
   /** The hero's lifetime C2 firsts (HeroDoc.firsts via ProfileService.firsts), read when the report is built. */
   heroFirsts?(): Readonly<Partial<Record<HeroFirstKey, { sec: number; mode: 'courtyard' | 'ossuary' }>>> | null;
+  /**
+   * Expedition (Inc 2): the whole expedition's statistics so far, the live floor included — play seconds per floor
+   * (index = floor − 1; report v3 floor times, the C7 evidence) and secrets found.
+   */
+  expedition?(): { floorSec: readonly number[]; secretsFound: number } | null;
 }
 
 /** Keys of HeroDoc.firsts (SPEC §8.2). */
@@ -144,10 +149,20 @@ export interface M2Report {
     resumeMs: number | null; floor: number; roomsCleared: number; roomsTotal: number;
     /** C7 (SPEC §9): decisions per floor played, in play order (a decision belongs to the floor whose play time holds its `at`). */
     floorDecisions: { floor: number; decisions: number }[];
+    /** Play seconds per floor of the whole expedition (index = floor − 1; across resumes); null = unknown. */
+    floorSec: number[] | null;
+    /** Secrets found in the whole expedition; null = unknown. */
+    secretsFound: number | null;
   };
 }
 
 const zeroTally = (): DropTally => ({ common: 0, magic: 0, rare: 0, legendary: 0 });
+
+/** The expedition source's floor times and secrets (rounded to 0.1 s), or nulls when it is absent. */
+function expeditionLive(s: M2Sources): { floorSec: number[] | null; secretsFound: number | null } {
+  const x = s.expedition?.() ?? null;
+  return x ? { floorSec: x.floorSec.map((v) => Math.round(v * 10) / 10), secretsFound: x.secretsFound } : { floorSec: null, secretsFound: null };
+}
 const r1 = (v: number): number => Math.round(v * 10) / 10;
 
 /** Median of a list (null when empty). */
@@ -280,7 +295,8 @@ export class M2Telemetry {
 
   /** Continue → first gameplay frame (ms). */
   noteResume(ms: number): void {
-    if (Number.isFinite(ms) && ms >= 0) this.resumeMs = r1(ms);
+    // Raw (never clamped): a negative value would expose a clock mix-up instead of hiding it.
+    if (Number.isFinite(ms)) this.resumeMs = r1(ms);
   }
 
   /**
@@ -535,6 +551,7 @@ export class M2Telemetry {
       ...(this.expedition ? {
         expedition: {
           ...this.expedition, resumed: this.expedition.resumed ? { ...this.expedition.resumed } : null, resumeMs: this.resumeMs,
+          ...expeditionLive(s),
           floor: this.floorNow, roomsCleared: this.hudCleared, roomsTotal: this.hudTotal,
           floorDecisions: this.floorStarts.map((f, i) => {
             const end = i + 1 < this.floorStarts.length ? this.floorStarts[i + 1].at : Infinity;

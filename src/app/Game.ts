@@ -73,15 +73,21 @@
  *    (`onContinueExpedition`) start an ExpeditionSession (session/ExpeditionSession.ts) with the profile's expedition
  *    ops (session/expeditionOps.ts; C's ProfileService members, a session-local fallback until they land). The stairs
  *    summary's Descend / Rest / "Leave it?" and the pause menu's Floor map and Abandon are routed to the session; Rest,
- *    Abandon and a failed Continue open the Chapel (`SessionHost.enterChapel`).
+ *    Abandon and a failed Continue open the Chapel (`SessionHost.enterChapel`). The routes are DOM-free
+ *    (session/expeditionRoutes.ts) and inert while `ossuary` is not enabled on the device.
  *  - "Loot sessions" (courtyard or expedition) share the bag control, loot taps, tap-through, inventory wraps and the
- *    'menu' safe points. A Chapel Forge op (no session) is a 'chapel' safe point. Starting Courtyard Spoils while an
- *    expedition is saved abandons it first (R18; E arms the confirm).
+ *    'menu' safe points. A Chapel Forge op (no session) is a 'chapel' safe point. Starting Courtyard Spoils while a
+ *    VALIDATED expedition is saved (ProfileView.expedition) abandons it first (R18; E arms the confirm); a stale RunDoc
+ *    is left for C's rescue. A decision logged after the recorder closed (the Chapel's Forge after Rest) re-stores the
+ *    report, so it reaches the C7 line.
  *  - Transitions: `SessionHost.fade` drives the `#fade` overlay (fade.ts); `suspend` holds the sim without the pause
  *    menu (fade blacks, the stairs, the rise): frames keep rendering and pumping saves, input is off, the world is not
  *    stepped. `launchWorld(…, { clock: 'transition' })` → SwapTiming (loop.ts): the next frame steps exactly one
  *    SIM_DT; the swap frame and the next are tagged (frame statistics, telemetry and the governor skip them,
- *    `Renderer.markTransitionFrame`). The floor view streams chunks with `Renderer.streamChunks(work)` each frame.
+ *    `Renderer.markTransitionFrame`). Held frames (suspended at the frame start) are no gameplay frames either: no
+ *    FrameStats, no recorder frame or played time, no governor sample; at the stairs and the gate banner the frozen
+ *    world is redrawn at MENU_FPS. Every frame is booked by `SwapTiming.book`. The floor view streams chunks with
+ *    `Renderer.streamChunks(work)` each untagged frame.
  */
 import { AudioEngine } from '../audio/AudioEngine';
 import { Haptics } from '../audio/Haptics';
@@ -130,6 +136,7 @@ import type { SaveHealth } from '../meta/types';
 import { CourtyardSession } from './session/CourtyardSession';
 import { ExpeditionSession, NoExpeditionToResume } from './session/ExpeditionSession';
 import { expeditionOps, type ExpeditionOps } from './session/expeditionOps';
+import { courtyardAbandonsExpedition, expeditionCallbacks } from './session/expeditionRoutes';
 import { Fade } from './fade';
 import type { ChapelOpenOpts } from '../ui/types';
 import { lootStats, lootView } from '../sim/loot/runtime';
@@ -423,9 +430,10 @@ export class Game {
       this.session = null;
       prev.end('abandoned');
     }
-    // R18: a saved expedition would go stale under the courtyard's run advance; while `ossuary` is enabled the
-    // courtyard card's armed confirm (E) has asked, so it is abandoned first (its ground is lost, as items left behind).
-    if (this.features.enabled('ossuary')) {
+    // R18: a saved expedition would go stale under the courtyard's run advance; while `ossuary` is enabled and the
+    // profile shows a VALIDATED one (the value E's armed confirm on the courtyard card keys on), it is abandoned first
+    // (its ground is lost, as items left behind). A stale RunDoc is left for C's rescue (R19: ground → recovered).
+    if (courtyardAbandonsExpedition(this.features.enabled('ossuary'), this.profileViewForUi())) {
       const ops = this.ops();
       const saved = ops.saved();
       if (saved) ops.end('abandoned', saved.stats);
@@ -960,25 +968,16 @@ export class Game {
       if (this.lootSession) this.profile.savePoint('menu');
     },
     onCloseInventory: () => this.inventoryClosed(),
-    // Pause → Abandon (R21): an expedition ends and the Chapel opens; any other run returns to the title.
-    onAbandonExpedition: () => {
-      const e = this.expedition;
-      if (!e) { this.quitToTitle(); return; }
-      e.abandon();
-      this.enterChapel();
-    },
-    // Inc 2 (SPEC §7.2): title → Chapel → Descend / Continue; the stairs summary; the pause menu's Floor map.
-    onEnterChapel: () => this.enterChapel(),
-    onDescend: (descent) => this.startExpedition({ kind: 'new', descent: this.debugQuery.descent ?? descent }),
-    onContinueExpedition: () => this.startExpedition({ kind: 'continue' }),
-    onRest: () => {
-      const e = this.expedition;
-      if (e) e.rest();
-      else this.enterChapel({ highlightForge: true });   // results → Rest (the expedition already ended)
-    },
-    onStairsDescend: () => this.expedition?.stairsDescend(),
-    onLeaveIt: (choice) => this.expedition?.leaveIt(choice),
-    getFloorMap: () => this.expedition?.floorMap() ?? null,
+    // Inc 2 (SPEC §7.2, R21): pause → Abandon; title → Chapel → Descend / Continue; the stairs summary; Rest; the pause
+    // menu's Floor map. DOM-free routes (session/expeditionRoutes.ts), inert while `ossuary` is not enabled.
+    ...expeditionCallbacks({
+      ossuaryEnabled: () => this.features.enabled('ossuary'),
+      expedition: () => this.expedition,
+      enterChapel: (o) => this.enterChapel(o),
+      startExpedition: (start) => this.startExpedition(start),
+      debugDescent: () => this.debugQuery.descent,
+      quitToTitle: () => this.quitToTitle(),
+    }),
     onLeaveChapel: () => { if (this.profileLoad) this.profile.savePoint('chapel'); },
     inventory: this.inventoryActions,
     getProfileView: () => this.profileViewForUi(),
@@ -992,7 +991,14 @@ export class Game {
     onBakeProbe: () => this.runBakeProbe(),
     getStorageUsage: () => this.storageUsage(),
     deleteOldReports: (keep) => deleteOldReports(keep),
-    onUiMetric: (ev) => { this.telemetry?.m2?.uiMetric(ev); },
+    onUiMetric: (ev) => {
+      const t = this.telemetry;
+      if (!t?.m2) return;
+      t.m2.uiMetric(ev);
+      // SPEC §9 (d): a Forge or inventory decision in the Chapel after Rest (or on the results screen) arrives after the
+      // expedition's recorder closed: store its report again so the decision reaches the C7 line (as the prompt does).
+      if (t.finished && (ev.kind === 'decision' || ev.kind === 'navigation')) this.storeReport(true);
+    },
     getPreviewFeatures: () => this.features.rows(),
     setPreviewFeature: (id, on) => { this.features.setPreview(id, on); },
     onStart: (tier) => this.startRun(tier),
@@ -1063,23 +1069,27 @@ export class Game {
     this.lastFrameAt = now;
     // After a 'transition' swap the next frame simulates exactly one SIM_DT, whatever its real interval (SPEC §2.5).
     const swap = this.timing.begin(now);
-    const realDt = swap.transition ? SIM_DT : Math.min(MAX_FRAME, Math.max(0, intervalMs / 1000));
+    const realDt = this.timing.stepDt(swap, intervalMs);
     const world = this.world;
     if (this.modeValue === 'playing' && world) {
+      // A held sim (SessionHost.suspend) at the frame start: the world does not step this frame.
+      const held = this.suspended !== null;
       const t0 = performance.now();
       this.playFrame(world, realDt, now, intervalMs);
       const work = performance.now() - t0;
-      // The frame after a 'transition' swap, and the frame that swapped (its work holds the bake), are not gameplay
-      // frame statistics (SPEC §2.5, §9): they go to report v3's transition bucket.
-      const tagged = swap.transition || this.timing.swapFrame;
-      if (!tagged) this.stats.record(intervalMs, work, this.stepper.stepsThisFrame);
+      // The frame after a 'transition' swap and the frame that swapped (its work holds the bake) go to report v3's
+      // transition bucket; held frames (a fade-out, the stairs summary, the gate banner) are no gameplay frames at all
+      // (SPEC §2.5, §9): neither is in the frame statistics, the recorder's frames or played time (loop.ts book).
+      const booked = this.timing.book(swap, held, intervalMs, work);
+      if (booked.kind === 'gameplay') this.stats.record(intervalMs, work, this.stepper.stepsThisFrame);
       if (!this.drawCounter.attached) this.drawCounter.attach(this.gameRoot.querySelector('canvas'));
       const draws = this.drawCounter.attached ? this.drawCounter.take() : -1;
       const t = this.telemetry;
       if (t && !t.finished) {
-        if (tagged) t.transitionFrame(Math.max(intervalMs, this.timing.swapFrame ? work : 0));
-        else t.frame(intervalMs, this.lastSimMs, draws, work);
+        if (booked.kind === 'transition') t.transitionFrame(booked.transitionMs);
+        else if (booked.kind === 'gameplay') t.frame(intervalMs, this.lastSimMs, draws, work);
       }
+      const tagged = booked.kind === 'transition';
       // Floor view: stream the current room's neighbour chunks on light frames (D's cap inside, SPEC §6.10).
       const e = this.expedition;
       if (e && e.presentation === 'floor' && !tagged) this.renderer.streamChunks(work);
@@ -1145,7 +1155,14 @@ export class Game {
     this.riposteGlow.handleFx(fx, w.playerId, w.time);
     const t = this.telemetry;
     if (t && !t.finished) t.handleFx(fx, w.playerId);
-    this.renderer.render(w, alpha, realDt);
+    if (this.suspended === null) this.renderer.render(w, alpha, realDt);
+    else if (this.suspended !== 'stairs' || now - this.menuDrawnAt >= 1000 / MENU_FPS - 2) {
+      // Held (SessionHost.suspend): the frame stays out of the governor's window; at the stairs summary and the gate
+      // banner the frozen world is redrawn at menu cadence (a full-screen menu covers it), the fades at full rate.
+      this.menuDrawnAt = now;
+      this.renderer.markTransitionFrame();
+      this.renderer.render(w, alpha, realDt);
+    }
 
     const p = w.player();
     if (p) {

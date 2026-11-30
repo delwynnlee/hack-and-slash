@@ -20,7 +20,7 @@ function bareHost() {
   let clock = 0;
   const host: SessionHost = {
     launchWorld: (_w, o) => { launched.push(o); return 1; },
-    beginTelemetry: () => ({ m2: null, finished: false, observe: () => undefined, meta: { id: 'x' } }) as never,
+    beginTelemetry: () => ({ m2: null, finished: false, observe: () => undefined, meta: { id: 'x' }, trackFades: () => undefined, fadeInEnded: () => undefined }) as never,
     closeTelemetry: () => undefined,
     telemetry: null,
     report: () => null,

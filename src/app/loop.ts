@@ -205,4 +205,29 @@ export class SwapTiming {
 
   /** The current frame launched a world with 'transition' (the bake frame): it is tagged as well. */
   get swapFrame(): boolean { return this.swapped; }
+
+  /**
+   * Seconds Game.frame simulates this frame: exactly one fixed step right after a 'transition' launch, else the real
+   * interval clamped to maxFrame.
+   */
+  stepDt(frame: { transition: boolean }, intervalMs: number): number {
+    return frame.transition ? this.dt : Math.min(this.maxFrame, Math.max(0, intervalMs / 1000));
+  }
+
+  /**
+   * How Game.frame books a rendered gameplay frame once the session ran (SPEC §2.5, §9, §10):
+   *  - 'transition': the swap frame (its work holds the bake) or the frame after a 'transition' launch — kept out of
+   *    FrameStats, the recorder's frame statistics and the governor; the recorder's transition bucket gets `transitionMs`.
+   *  - 'held': the sim was suspended when the frame began (SessionHost.suspend: a fade-out, the stairs summary, the gate
+   *    banner, the rise) and the frame is not a transition frame — the world stood still, so the frame is no gameplay
+   *    frame: no FrameStats, no recorder frame (played time, per-minute buckets), no governor sample.
+   *  - 'gameplay': everything else.
+   */
+  book(frame: { transition: boolean }, held: boolean, intervalMs: number, workMs: number): FrameBooking {
+    if (frame.transition || this.swapped) return { kind: 'transition', transitionMs: Math.max(intervalMs, this.swapped ? workMs : 0) };
+    return { kind: held ? 'held' : 'gameplay', transitionMs: 0 };
+  }
 }
+
+/** SwapTiming.book: where one rendered gameplay frame's numbers go. */
+export interface FrameBooking { kind: 'gameplay' | 'transition' | 'held'; transitionMs: number }
