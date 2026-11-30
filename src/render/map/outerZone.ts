@@ -16,12 +16,11 @@ import { AtlasBuilder } from '../paint/atlas';
 import type { TextureBank } from '../paint/bank';
 import { OSSUARY_THEME } from '../../content/dungeons/ossuary/theme';
 import { paintRockArt } from '../dungeon/ossuaryArt';
+import { FALLOFF_STEP, ringIsoBounds } from './chunks';
 import { paintOuter } from './outerArt';
-import { OUTER_FAR_COLOR, outerDistance, type OuterItem, type OuterPlan, type OuterRect } from './outerPlan';
+import { OUTER_FAR_COLOR, outerDistance, type OuterItem, type OuterPlan } from './outerPlan';
 
 const FLOOR_DECALS = ['floor.decal.moss0', 'floor.decal.moss1', 'floor.decal.moss2', 'floor.decal.ash0', 'floor.decal.ash1', 'floor.decal.pebbles0', 'floor.decal.pebbles1', 'floor.decal.crack0', 'floor.decal.crack1'];
-/** Points of iso plane per falloff-texture pixel (the falloff is smooth; linear filtering does the rest). */
-const FALLOFF_STEP = 8;
 
 export interface OuterBuild {
   container: Container;
@@ -37,11 +36,8 @@ export function outerTint(shade: number): number {
   return (r << 16) | (g << 8) | b;
 }
 
-/** Iso-plane AABB of the world rectangle expanded by `ring` units. */
-export function ringIsoBounds(r: OuterRect, ring: number): { x0: number; y0: number; x1: number; y1: number } {
-  const x0 = r.x0 - ring, y0 = r.y0 - ring, x1 = r.x1 + ring, y1 = r.y1 + ring;
-  return { x0: (x0 - y1) * ISO_X, x1: (x1 - y0) * ISO_X, y0: (x0 + y0) * ISO_Y, y1: (x1 + y1) * ISO_Y };
-}
+/** Iso-plane AABB of the world rectangle expanded by `ring` units (map/chunks.ts; re-exported). */
+export { ringIsoBounds };
 
 /** Falloff overlay alpha components at world distance d outside the map (wall-foot occlusion, murk). */
 export function falloffAt(d: number, ring: number): { ao: number; far: number } {

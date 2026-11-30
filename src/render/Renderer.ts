@@ -124,18 +124,18 @@ export interface BakeStats {
   /** Resident floor RenderTexture memory (MB, chunk pixels × 4 B) and its chunk counts. */
   residentRtMB: number;
   chunks: { full: number; far: number };
-  /** Bake LRU drops (Inc 2 chamber LRU; 0 in Inc 1). */
+  /** Chamber LRU drops forced by the 48 MB budget (LRU 2 → 1 for a pair, SPEC §6.10; render/map/bakeLru.ts). */
   lruDrops: number;
   /** Draw calls of the latest rendered frame (null when the GL context could not be instrumented). */
   drawCalls: number | null;
-  // ── Inc 2 W0 delta (D fills them as the LRU and the floor view land; the W0 value is given on each) ──
+  // ── Inc 2 (W0 delta fields, filled by D) ──
   /** `floorBakeKey` of the bake on screen ('' before the first bake): smoke checks it is unchanged across a sealed-room context loss. */
   key: string;
   /** What the baked map is: 'chamber' / 'floor' (an Ossuary map, `mapDungeonInfo`), else null (lab, courtyard, nothing baked). */
   presentation: PresentationMode | null;
-  /** The latest setWorld reused an LRU bake (0 ms). W0: false (no LRU yet). */
+  /** The latest bake reused a resident bake (the floor on screen or an LRU entry: 0 ms). */
   lastCached: boolean;
-  /** Baked floors kept resident (chamber LRU 2 → 1 above 48 MB, SPEC §6.10). W0: 1 once a floor is baked, else 0. */
+  /** Baked floors kept resident (chamber LRU 2 → 1 above 48 MB, SPEC §6.10); 0 before the first bake. */
   residentFloors: number;
   /** Floor view: chunks streamed after the entry bake and their timings (gate: ≤ 4 ms each). W0: zeros. */
   stream: { chunks: number; lastMs: number; maxMs: number };
@@ -569,13 +569,12 @@ export class Renderer implements CameraView, FxConsumer {
       recentMs: mv ? mv.bakeTiming.recent.slice() : [],
       residentRtMB: mv ? mv.residentBytes() / (1024 * 1024) : 0,
       chunks: mv ? { ...mv.chunkStats } : { full: 0, far: 0 },
-      lruDrops: 0,
+      lruDrops: mv ? mv.lru.drops : 0,
       drawCalls: this.drawCalls.lastFrame,
-      // Inc 2 W0 values (D replaces them with the LRU / floor-view numbers).
       key,
-      presentation: this.bakedMap ? mapDungeonInfo(this.bakedMap)?.presentation ?? null : null,
-      lastCached: false,
-      residentFloors: key ? 1 : 0,
+      presentation: this.bakedPresentation,
+      lastCached: mv ? mv.lastCached : false,
+      residentFloors: mv ? mv.residentFloors : 0,
       stream: { chunks: 0, lastMs: 0, maxMs: 0 },
       entryBakeMs: 0,
       liveChunks: mv ? mv.chunkStats.full + mv.chunkStats.far : 0,
@@ -593,15 +592,14 @@ export class Renderer implements CameraView, FxConsumer {
   }
 
   /**
-   * Inc 2 W0 STUB (D; F calls it after a `launchWorld(…, { clock: 'transition' })`): the next rendered frame follows a
-   * chamber swap and must stay out of the resolution governor's window (SPEC §2.5). W0: the flag is stored only; D skips
-   * one governor sample on it.
+   * F calls it after a `launchWorld(…, { clock: 'transition' })`: the next rendered frame follows a chamber swap and stays
+   * out of the resolution governor's window (SPEC §2.5): `governFrame` skips that one sample and clears the flag.
    */
   markTransitionFrame(): void {
     this.transitionFramePending = true;
   }
 
-  /** Inc 2 W0: a transition frame is pending for the governor (see markTransitionFrame). */
+  /** A transition frame is pending for the governor (see markTransitionFrame). */
   get transitionFrameMarked(): boolean { return this.transitionFramePending; }
 
   /**
@@ -634,8 +632,16 @@ export class Renderer implements CameraView, FxConsumer {
     this.sys.interactables.handleFx(events, rf);
   }
 
-  /** Feed the resolution governor with gameplay frames only (menus redraw slowly on purpose). */
+  /**
+   * Feed the resolution governor with gameplay frames only (menus redraw slowly on purpose). The frame after a chamber
+   * swap (`markTransitionFrame`, SPEC §2.5) is skipped once: its bake / teardown cost is the transition's, not the game's.
+   */
   private governFrame(world: World, realDt: number): void {
+    if (this.transitionFramePending) {
+      this.transitionFramePending = false;
+      this.lastWorldTime = world.time;
+      return;
+    }
     if (world.time !== this.lastWorldTime) {
       this.lastWorldTime = world.time;
       this.liveFor = 0;

@@ -5,8 +5,8 @@
  *  - `staticSolid(map)` FINAL: `map.wallMask ?? map.solid`, the array itself (no copy). D migrates every render wall read
  *    to it (MapView walls / chunk bounds / floor Rng seed, floorBakeKey, decal seeds, buildWalls, outerPlan.ts,
  *    Renderer.mapBounds) and then adds the `render-mapkey` guard against `.solid[` reads elsewhere in src/render;
- *  - `Renderer.bakeStats()` Inc 2 fields at their W0 values; `streamChunks` STUB (0); `markTransitionFrame` STUB (flag
- *    stored, the governor does not consume it yet);
+ *  - `Renderer.bakeStats()` Inc 2 fields at their pre-bake values; `streamChunks` STUB (0); `markTransitionFrame`
+ *    REPLACED by D (the governor skips the frame after a swap once);
  *  - the W0 rectangle stamp's maps carry what the rock plan and walls branch on (theme 'ossuary', a wallMask, the room
  *    rects in `mapDungeonInfo`), on the authored fixture floors.
  */
@@ -46,13 +46,31 @@ describe('Renderer Inc 2 W0 additions (D)', () => {
     });
   });
 
-  it('streamChunks is a W0 STUB (0 chunks at any frame cost); markTransitionFrame stores a flag', () => {
+  it('streamChunks is a W0 STUB (0 chunks at any frame cost)', () => {
     const r = new Renderer({} as HTMLElement, DEFAULT_SETTINGS);
     expect(FLOOR_STREAM_WORK_CAP_MS).toBe(6);
     expect([r.streamChunks(0), r.streamChunks(5.9), r.streamChunks(20)]).toEqual([0, 0, 0]);
+  });
+
+  it('markTransitionFrame (D, Inc 2): the next governed frame skips the governor once, then sampling resumes', () => {
+    const r = new Renderer({} as HTMLElement, DEFAULT_SETTINGS);
+    const gov = (r as unknown as { governor: { sample(dt: number): boolean } }).governor;
+    const samples: number[] = [];
+    gov.sample = (dt: number): boolean => { samples.push(dt); return false; };
+    const govern = (r as unknown as { governFrame(w: { time: number }, dt: number): void }).governFrame.bind(r);
+    const w = { time: 1 };
+    govern(w, 0.016);
+    expect(samples).toEqual([0.016]);
     expect(r.transitionFrameMarked).toBe(false);
     r.markTransitionFrame();
     expect(r.transitionFrameMarked).toBe(true);
+    w.time = 1.1;
+    govern(w, 0.25); // the swap frame (bake + teardown): excluded
+    expect(samples).toEqual([0.016]);
+    expect(r.transitionFrameMarked).toBe(false);
+    w.time = 1.2;
+    govern(w, 0.017);
+    expect(samples).toEqual([0.016, 0.017]);
   });
 });
 
