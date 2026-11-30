@@ -65,6 +65,8 @@ export function courtyardEncounters(s: RunSummary): { cleared: number; at: numbe
 }
 
 const RARITY_WORD: Readonly<Record<string, string>> = { common: 'Common', magic: 'Magic', rare: 'Rare', legendary: 'Legendary', mythic: 'Mythic', set: 'Set' };
+/** Rarity order of the "Items found" parts (countByRarity's, the stairs summary's). */
+const RARITY_ROWS: readonly Rarity[] = ['common', 'magic', 'rare', 'legendary', 'mythic', 'set'];
 
 /**
  * One row of the courtyard results card. `kind`: 'stat' one short value; 'list' parts separated by a dot, wrapping
@@ -116,6 +118,13 @@ export function expeditionRows(s: RunSummary): CourtyardRow[] {
     parts: [{ text: plural(x?.roomsCleared ?? 0, 'chamber') }, { text: plural(x?.encountersCleared ?? s.encountersCleared ?? 0, 'encounter') }],
   };
   const dmg: CourtyardRow = { label: 'Damage', kind: 'list', parts: [{ text: `${formatInt(s.damageDealt)} dealt` }, { text: `${formatInt(s.damageTaken)} taken` }] };
+  // Items found: the whole expedition's counts (RunDoc stats, as the stairs summary does), not only this session's spoils.
+  const byR = x?.itemsByRarity;
+  const at = rows.findIndex((r) => r.label === 'Items found');
+  if (byR && at >= 0) {
+    const parts = RARITY_ROWS.filter((r) => (byR[r] ?? 0) > 0).map((r) => ({ text: `${formatInt(byR[r] ?? 0)} ${RARITY_WORD[r]}`, rarity: r }));
+    rows[at] = parts.length > 0 ? { label: 'Items found', kind: 'rarity', parts } : { label: 'Items found', kind: 'stat', parts: [{ text: 'None' }] };
+  }
   // Time, Foes slain, ... becomes Time, Cleared, Foes slain, Damage, ...
   rows.splice(1, 0, cleared);
   rows.splice(3, 0, dmg);

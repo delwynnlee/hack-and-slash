@@ -56,11 +56,13 @@
  */
 import { OSSUARY_FLOORS, SEALED_GATE_TEXT, SHIFTED_NOTICE, ossuaryArea } from '../../content/dungeons/ossuary/descents';
 import { GROUND_CAP_FLOOR } from '../../content/loot/rules';
-import { addStats, enterRoom, nextFloor, recordDeath, recordRoom, roomStartOf } from '../../meta/expedition';
+import { addStats, enterRoom, nextFloor, recordDeath, recordRoom, regularRoomIds, roomStartOf } from '../../meta/expedition';
 import type { ExpeditionStats, ProfileView, RunDoc } from '../../meta/types';
 import { cancelExit, dungeonHud, roomProgress, startDungeonRoom, takeInWorldExit } from '../../sim/dungeon/director';
+import { sealsDoors } from '../../sim/dungeon/encounters';
 import { chamberSeed, exitTarget, type ExitTarget } from '../../sim/dungeon/flow';
 import { dungeonVersions, generateFloor } from '../../sim/dungeon/generate';
+import { ossuaryUrnKey } from '../../sim/dungeon/keys';
 import { mapDungeonInfo } from '../../sim/dungeon/layout';
 import { floorMap, roomMap } from '../../sim/dungeon/stamp';
 import type { DungeonLayout, PresentationMode, RoomProgress } from '../../sim/dungeon/types';
@@ -597,6 +599,8 @@ export class ExpeditionSession implements GameSession {
   private buildWorld(doc: RunDoc, ledger: LootLedger, carry: HeroCarry | null): World {
     const layout = this.layoutValue;
     const start = roomStartOf(doc, layout, this.presentation);
+    // R13 belt and braces: a spent urn (its key already rolled, e.g. a crash before the clear's checkpoint) is not listed.
+    if (ledger.rolledKeys.includes(ossuaryUrnKey(doc.run, doc.descent))) start.urnPending = false;
     const map = this.presentation === 'floor' ? floorMap(layout) : roomMap(layout, start.room.id);
     const w = new World(map, chamberSeed(layout, start.room.id, start.visit, ledger.attempt));
     createHero(w, { x: map.playerSpawn.x, y: map.playerSpawn.y }, this.profile.heroSpec(carry));
@@ -898,7 +902,8 @@ export class ExpeditionSession implements GameSession {
 
   /**
    * Statistics since the last fold of `w` (hero counters, FX tallies, floor time) and against the committed doc: the
-   * room's first clear (an encounter room also counts an encounter), chests opened, the secret revealed.
+   * room's first clear (a regular room counts a room, R12; a sealed one also counts an encounter, R13), chests opened,
+   * the secret revealed.
    */
   private statsDelta(w: World, p: Readonly<RoomProgress> | null = roomProgress(w)): Partial<ExpeditionStats> {
     const st = w.player()?.player?.stats;
@@ -913,8 +918,11 @@ export class ExpeditionSession implements GameSession {
       kills: Math.max(0, (st?.kills ?? 0) - b.kills),
       damageDealt: Math.max(0, Math.round((st?.damageDealt ?? 0) - b.dealt)),
       damageTaken: Math.max(0, Math.round((st?.damageTaken ?? 0) - b.taken)),
-      roomsCleared: newlyCleared ? 1 : 0,
-      encountersCleared: newlyCleared && room?.encounter ? 1 : 0,
+      // R12: regular rooms only (the HUD's count; the reliquary clears on its first visit but is no chamber of R).
+      roomsCleared: newlyCleared && room && regularRoomIds(this.layoutValue).includes(room.id) ? 1 : 0,
+      // R13 / ExpeditionStats: SEALED encounters only — a transit's stragglers never seal, never hold the opening urn,
+      // and must not end `urnPending` (QA Q2).
+      encountersCleared: newlyCleared && room && sealsDoors(room.role, room.encounter) ? 1 : 0,
       chestsOpened: p ? p.chestsOpened.filter((id) => !doc.rooms.chestsOpened.includes(id)).length : 0,
       secretsFound: p?.secretRevealed && !doc.rooms.secretRevealed ? 1 : 0,
       elites: a.elites,
@@ -1012,7 +1020,9 @@ export class ExpeditionSession implements GameSession {
   /**
    * Spoils since `base` (the session start for the results, the floor start for the stairs summary). After a mid-floor
    * Continue the items found before the resume are unknown to this session, so the saved best find (`stats.bestFindUid`,
-   * still owned) joins the list.
+   * still owned) joins the list. The best find is the saved one (`beats`: rarity, then item level), the item the Chapel
+   * footer names too (one rule for the stairs, the results and the footer, QA Q18); none when it is no longer held;
+   * `bestFind` only when nothing was recorded.
    */
   private spoilsOf(v: ProfileView | null, stats: ExpeditionStats, base: SpoilsBase): SpoilsSummary {
     const items = v ? newItems(v, base.uids) : [];
@@ -1034,7 +1044,7 @@ export class ExpeditionSession implements GameSession {
       currency,
       xp: stats.xp,
       levelsGained: stats.levels,
-      bestFindUid: bestFind(items, upgrade),
+      bestFindUid: stats.bestFindUid ? (items.some((it) => it.uid === stats.bestFindUid) ? stats.bestFindUid : null) : bestFind(items, upgrade),
     };
   }
 
@@ -1045,6 +1055,16 @@ export class ExpeditionSession implements GameSession {
     const st = w.player()?.player?.stats;
     const t = this.heroTotals;
     const v = safeView(this.profile);
+    // Items found and currency are the WHOLE expedition's (RunDoc stats, as the stairs summary and the Chapel footer):
+    // after a Continue this session's profile delta holds only what was picked up since (QA Q18). The item list (the
+    // prompt's choices) stays this session's, with the saved best find.
+    const spoils = this.spoilsOf(v, s, this.sessionBase);
+    const currency: SpoilsSummary['currency'] = {};
+    if (s.ash > 0) currency.ash = s.ash;
+    if (s.embers > 0) currency.embers = s.embers;
+    if (s.tears > 0) currency.tears = s.tears;
+    const itemsByRarity: Partial<Record<Rarity, number>> = {};
+    for (const [r, n] of Object.entries(s.itemsByRarity) as [Rarity, number][]) if (n > 0) itemsByRarity[r] = n;
     return {
       outcome: this.endResult === 'gate' || this.endResult === 'victory' ? 'victory' : 'defeat',
       wave: doc.floor, totalWaves: OSSUARY_FLOORS.length,
@@ -1054,7 +1074,7 @@ export class ExpeditionSession implements GameSession {
       // Every world the session played (the worlds left are in heroTotals; ExpeditionStats has no such fields).
       highestHit: Math.max(t.highestHit, st?.highestHit ?? 0), potionsUsed: t.potionsUsed + (st?.potionsUsed ?? 0), dodges: t.dodges + (st?.dodges ?? 0),
       tier: 'hollow', newRecord: false, kind: 'expedition',
-      spoils: this.spoilsOf(v, s, this.sessionBase),
+      spoils: { ...spoils, currency },
       ...(this.telemetry ? { runId: this.telemetry.meta.id } : {}),
       areaLevel: this.areaLevel,
       expedition: {
@@ -1063,6 +1083,7 @@ export class ExpeditionSession implements GameSession {
         end: this.endResult ?? 'abandoned', unlockedDescent: this.unlocked,
         gateText: this.endResult === 'gate' ? SEALED_GATE_TEXT : null,
         floorSec: [...s.floorSec],
+        itemsByRarity,
       },
     };
   }
