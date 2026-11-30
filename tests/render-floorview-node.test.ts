@@ -37,6 +37,7 @@ import { runChamberProbe } from '../src/render/probe/bakeProbe';
 import { probeTour, TOUR_VIEW, tourView } from '../src/render/probe/sparseProbe';
 import { Renderer } from '../src/render/Renderer';
 import { DEFAULT_SETTINGS } from '../src/app/contracts';
+import { createArenaMap } from '../src/sim/arena';
 import { interactables } from '../src/sim/dungeon/director';
 import { generateFloor } from '../src/sim/dungeon/generate';
 import { mapDungeonInfo } from '../src/sim/dungeon/layout';
@@ -303,6 +304,24 @@ describe('chamber bake LRU through MapView itself (D-fix 4)', () => {
     expect(clock.renders).toBe(renders);
     expect(mv.floorBakes).toBe(2);
     expect(mv.residentFloors).toBe(2);
+    expect(mv.lru.drops).toBe(0);
+  });
+
+  it('the title / Chapel backdrop arena shares the LRU but never counts a drop: arena → 2 × 1 chamber → arena (QA Q16)', () => {
+    const mv = new MapView(stubBank(), new Container(), new Container());
+    const { pr } = clockRenderer();
+    const arena = createArenaMap();
+    const [big] = chambers(2);
+    mv.bake(arena, pr, 1.5);                              // title / Chapel backdrop
+    const arenaBytes = mv.residentBytes();
+    mv.bake(roomMap(big.layout, big.id), pr, 1.5);        // Continue into a 2 × 1 chamber
+    // The pair does not fit 48 MB: the arena was evicted (budget), yet no chamber pair went over budget.
+    expect(arenaBytes + mv.residentBytes()).toBeGreaterThan(CHAMBER_RT_BUDGET_MB * MB);
+    expect(mv.lru.evictions).toBe(1);
+    expect(mv.residentFloors).toBe(1);
+    expect(mv.lru.drops).toBe(0);
+    mv.bake(arena, pr, 1.5);                              // quit to title: the backdrop again
+    expect(mv.lru.evictions).toBe(2);
     expect(mv.lru.drops).toBe(0);
   });
 });

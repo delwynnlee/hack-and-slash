@@ -52,7 +52,8 @@ const PROP_SHADOW: Partial<Record<PropDef['kind'], number>> = {
 
 interface Chunk { sprite: Sprite; rt: RenderTexture; x0: number; y0: number }
 /** One baked floor (a chamber LRU entry, render/map/bakeLru.ts): its chunks in their own container. */
-interface Baked { key: string; bytes: number; root: Container; chunks: Chunk[]; ritualCenters: { x: number; y: number; r: number }[]; chunkStats: { full: number; far: number }; capped: boolean }
+/** `countsDrop`: an Ossuary chamber bake (the arena / lab bake shares the LRU but never counts a drop, bakeLru.ts). */
+interface Baked { key: string; bytes: number; countsDrop: boolean; root: Container; chunks: Chunk[]; ritualCenters: { x: number; y: number; r: number }[]; chunkStats: { full: number; far: number }; capped: boolean }
 interface Wall { sprite: Sprite; ix: number; iy: number; depth: number; full: boolean; alpha: number; roomId: number }
 interface Flame { sprite: Sprite; base: number; phase: number }
 interface Prop { def: PropDef; sprite: Sprite | null; ix: number; iy: number; flames: Flame[]; glow: Sprite | null; phase: number; emberT: number; roomId: number; active: boolean }
@@ -386,13 +387,14 @@ export class MapView {
     const fr = this.buildFloorRoot(m);
     if (!fr) return null;
     const cells = chamberChunkPlan(m, fr.plan, res);
-    const baked: Baked = { key, bytes: 0, root: new Container(), chunks: [], ritualCenters: fr.ritualCenters, chunkStats: { full: 0, far: 0 }, capped: false };
+    const chamber = mapDungeonInfo(m) !== undefined;
+    const baked: Baked = { key, bytes: 0, countsDrop: chamber, root: new Container(), chunks: [], ritualCenters: fr.ritualCenters, chunkStats: { full: 0, far: 0 }, capped: false };
     let planned = 0;
     for (const c of cells) {
       if (this.rtBudgetBytes !== null && planned + c.bytes > this.rtBudgetBytes) { baked.capped = true; continue; }
       planned += c.bytes;
     }
-    this.lru.reserve(planned);
+    this.lru.reserve(planned, chamber);
     for (const c of cells) {
       const { cx, cy } = c;
       if (this.rtBudgetBytes !== null && baked.bytes + c.bytes > this.rtBudgetBytes) continue;
