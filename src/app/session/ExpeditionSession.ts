@@ -164,6 +164,11 @@ export class ExpeditionSession implements GameSession {
   readonly notice: string | null;
   readonly ops: ExpeditionOps;
   private readonly opts: ExpeditionSessionOptions;
+  /**
+   * Settings → Loot as last applied (`applySettings`; the shell hands a NEW object per change): every later world is
+   * built with it, so a change made mid-expedition holds past the next door (never `opts.settings`, the start's copy).
+   */
+  private settings: Settings;
   private readonly profile: ProfileService;
   private layoutValue: DungeonLayout;
   private docValue: RunDoc;
@@ -214,6 +219,7 @@ export class ExpeditionSession implements GameSession {
 
   constructor(opts: ExpeditionSessionOptions) {
     this.opts = opts;
+    this.settings = opts.settings;
     const profile = opts.profile;
     this.profile = profile;
     this.ops = opts.ops ?? expeditionOps(profile);
@@ -565,6 +571,7 @@ export class ExpeditionSession implements GameSession {
   }
 
   applySettings(s: Settings): void {
+    this.settings = s;
     setLootFilter(this.worldValue, { commonBelow: s.lootHideCommonBelow, magicBelow: s.lootHideMagicBelow });
     setLootOptions(this.worldValue, { gather: s.lootGather, autoPickup: s.autoPickup });
   }
@@ -603,7 +610,7 @@ export class ExpeditionSession implements GameSession {
     startDungeonRoom(w, start);
     const origin = mapDungeonInfo(map)?.origin ?? { x: 0, y: 0 };
     const saved = this.presentation === 'floor' ? doc.ground : doc.ground.filter((g) => g.roomId === start.room.id);
-    const s = this.opts.settings;
+    const s = this.settings;
     installLoot(w, {
       ledger,
       ctx: {

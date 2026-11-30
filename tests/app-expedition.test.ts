@@ -36,6 +36,7 @@ import { mapDungeonInfo } from '../src/sim/dungeon/layout';
 import type { DungeonLayout } from '../src/sim/dungeon/types';
 import type { ItemInstance } from '../src/sim/items/types';
 import { lootLedger, lootView } from '../src/sim/loot/runtime';
+import { WORLDS } from '../src/sim/loot/state';
 import { SIM_DT, stepWorld } from '../src/sim/step';
 import { emptyIntent, type FxEvent } from '../src/sim/types';
 import type { World } from '../src/sim/world';
@@ -1035,6 +1036,35 @@ describe('ExpeditionSession: shell hooks', () => {
     expect(s.tapThroughAllowed()).toBe(false);
     s.end('abandoned');
     expect(s.floorMap()).toBeNull();
+  });
+
+  it('regression (QA Q10): Settings → Loot changed mid-expedition holds in every later world (a door, the rise)', () => {
+    // Before the fix buildWorld read `opts.settings` (the object captured at construction): the shell's applySettings
+    // (UiManager.change builds a NEW Settings object per change) reached the current world only, and the next door
+    // reverted the filter steppers, gather and walk-over.
+    const c = cProfile();
+    const settings = { ...DEFAULT_SETTINGS };
+    const s = new ExpeditionSession(opts(c.profile, { settings }));
+    const h = fakeHost();
+    s.start(h);
+    frame(s, h);
+    const changed = { ...settings, lootHideCommonBelow: 12, lootHideMagicBelow: 6, lootGather: !settings.lootGather, autoPickup: !settings.autoPickup };
+    s.applySettings(changed);
+    const want = { filter: { commonBelow: 12, magicBelow: 6 }, gather: changed.lootGather, autoPickup: changed.autoPickup };
+    const lootOpts = (w: World) => { const st = WORLDS.get(w)!; return { filter: { ...st.filter }, gather: st.gather, autoPickup: st.autoPickup }; };
+    expect(lootOpts(s.world)).toEqual(want);
+    const first = s.world;
+    toSecondRoom(s, h);
+    expect(s.world).not.toBe(first);
+    expect(lootOpts(s.world)).toEqual(want);
+    // The rise builds the floor entry's world too.
+    kill(s);
+    frame(s, h);
+    expect(s.state).toBe('dying');
+    h.clock += RISE_DELAY_MS;
+    until(s, h, () => s.transitions === 2 && s.state === 'play');
+    expect(lootOpts(s.world)).toEqual(want);
+    expect(settings).toEqual(DEFAULT_SETTINGS);   // the start's object is never mutated
   });
 
   it('a fixed ?dungeonSeed reproduces the floor: two expeditions on one seed get the same layout and entry checkpoint', () => {
