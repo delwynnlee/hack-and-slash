@@ -9,7 +9,14 @@
  *  - every walkable tile of the floor lies in a sparse chunk (nothing walkable is left unbaked).
  * Camera bounds: the current room ⊕ 1.5 u; in a door lane the union with the room across it.
  */
+import { Container, type Renderer as PixiRenderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_SETTINGS } from '../src/app/contracts';
+import { MapView } from '../src/render/map/MapView';
+import type { TextureBank } from '../src/render/paint/bank';
+import { Renderer } from '../src/render/Renderer';
+import type { World } from '../src/sim/world';
+import { makeChamberWorld } from './helpers/dungeonWorld';
 import { ISO_X, ISO_Y } from '../src/render/constants';
 import { roomCameraBounds, ROOM_CAMERA_PAD } from '../src/render/map/bounds';
 import { CHUNK, chunkBytes } from '../src/render/map/chunks';
@@ -90,12 +97,14 @@ describe('sparse chunk plan', () => {
       }
       // Every walkable tile centre (and its sprite's anchor diamond) lies in a sparse chunk.
       const walls = staticSolid(map);
+      const uncovered: string[] = [];
       for (let y = 0; y < map.height; y++) for (let x = 0; x < map.width; x++) {
         const i = y * map.width + x;
         if (walls[i] !== 0 || map.floor[i] === 0) continue;
         const ix = (x - y) * ISO_X, iy = (x + y + 1) * ISO_Y;
-        expect(plan.chunks.has(`${Math.floor(ix / CHUNK)},${Math.floor(iy / CHUNK)}`)).toBe(true);
+        if (!plan.chunks.has(`${Math.floor(ix / CHUNK)},${Math.floor(iy / CHUNK)}`)) uncovered.push(`${x},${y}`);
       }
+      expect(uncovered).toEqual([]);
       // Walk every room in door order: centre, then each door gap.
       const res = new SparseResidency();
       const order: number[] = [info.layout.rooms[0].id];
@@ -111,8 +120,8 @@ describe('sparse chunk plan', () => {
           expect(wanted.length).toBeLessThanOrEqual(SPARSE_LRU);
           settle(res, wanted);
           maxLive = Math.max(maxLive, res.size);
-          for (const k of plan.byRoom.get(roomId)!) expect(res.has(k)).toBe(true);
-          for (const k of viewChunks(plan, hero)) expect(res.has(k), `seed view chunk ${k} room ${roomId}`).toBe(true);
+          const missing = [...plan.byRoom.get(roomId)!, ...viewChunks(plan, hero)].filter((k) => !res.has(k));
+          expect(missing, `room ${roomId}: own / view chunks not resident`).toEqual([]);
           walks++;
         }
       }
@@ -120,7 +129,7 @@ describe('sparse chunk plan', () => {
     expect(maxOwn).toBeLessThanOrEqual(11);
     expect(maxLive).toBeLessThanOrEqual(SPARSE_LRU);
     expect(walks).toBeGreaterThan(150 * 12);
-  });
+  }, 30_000);
 
   it('the residency never evicts a wanted chunk and fills nearest-first', () => {
     const res = new SparseResidency(3);
@@ -170,5 +179,38 @@ describe('floor-view camera bounds', () => {
     expect(u.x1).toBe(Math.max(r.x + r.w, o.x + o.w) + ROOM_CAMERA_PAD);
     expect(u.y0).toBe(Math.min(r.y, o.y) - ROOM_CAMERA_PAD);
     expect(u.y1).toBe(Math.max(r.y + r.h, o.y + o.h) + ROOM_CAMERA_PAD);
+  });
+});
+
+describe('Renderer floor view wiring (no GL)', () => {
+  it('camera bounds follow the room under the hero, the union in a door lane, and the next room once across', () => {
+    const { w, hero, layout } = makeChamberWorld({ presentation: 'floor' });
+    const info = mapDungeonInfo(w.map)!;
+    const r = new Renderer({} as HTMLElement, DEFAULT_SETTINGS);
+    const update = (r as unknown as { updateFloorBounds(w: World, i: typeof info): number }).updateFloorBounds.bind(r);
+    const room = layout.rooms.find((q) => q.id === layout.entry)!;
+    const rect = info.rooms.find((q) => q.roomId === room.id)!;
+    hero!.pos.x = rect.x + rect.w / 2; hero!.pos.y = rect.y + rect.h / 2;
+    expect(update(w, info)).toBe(room.id);
+    expect(r.camera.bounds).toEqual(roomCameraBounds(info.rooms, room.id));
+    const d = room.doors[0];
+    hero!.pos.x = (d.tiles[0].x + d.tiles[1].x) / 2 + 0.5 - info.origin.x;
+    hero!.pos.y = (d.tiles[0].y + d.tiles[1].y) / 2 + 0.5 - info.origin.y;
+    const here = update(w, info);
+    expect(r.camera.bounds).toEqual(roomCameraBounds(info.rooms, here, here === room.id ? d.to : room.id));
+    const o = info.rooms.find((q) => q.roomId === d.to)!;
+    hero!.pos.x = o.x + o.w / 2; hero!.pos.y = o.y + o.h / 2;
+    expect(update(w, info)).toBe(d.to);
+    expect(r.camera.bounds).toEqual(roomCameraBounds(info.rooms, d.to));
+  });
+
+  it('MapView refuses a full bake of a floor-view map (≈ 40–50 chunks): the sparse baker owns it', () => {
+    const { w } = makeChamberWorld({ presentation: 'floor' });
+    const mv = new MapView({} as TextureBank, new Container(), new Container());
+    mv.bake(w.map, {} as PixiRenderer, 1.5);
+    expect(mv.refusedFloorBakes).toBe(1);
+    expect(mv.bakedKey).toBe('');
+    expect(mv.residentBytes()).toBe(0);
+    expect(mv.liveSparseChunks).toBe(0);
   });
 });

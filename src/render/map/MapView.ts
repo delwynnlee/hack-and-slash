@@ -72,7 +72,12 @@ interface SparseFloor {
   root: Container;
   roomId: number;
   wanted: string[];
+  /** Hero point of the latest `wanted` ranking (re-ranked after ≥ RERANK_U of movement or a room change). */
+  rankedAt: { x: number; y: number } | null;
 }
+
+/** Floor view: the wanted chunks are re-ranked once the hero moved this far (u) since the last ranking. */
+const RERANK_U = 0.75;
 interface MapLight { def: LightDef; ix: number; iy: number; phase: number }
 
 export interface ViewRect { x0: number; y0: number; x1: number; y1: number }
@@ -658,13 +663,14 @@ export class MapView {
       }
       const root = new Container();
       this.floor.addChild(root);
-      sf = { key, map, plan, fr, buckets, res: r, residency: new SparseResidency(), chunks: new Map(), root, roomId: roomId, wanted: [] };
+      sf = { key, map, plan, fr, buckets, res: r, residency: new SparseResidency(), chunks: new Map(), root, roomId: roomId, wanted: [], rankedAt: null };
       this.sparse = sf;
     }
     sf.key = key;
     this.setActiveRooms(new Set(roomsAround(sf.plan, roomId)));
     sf.roomId = roomId;
     sf.wanted = wantedChunks(sf.plan, roomId, hero, view);
+    sf.rankedAt = hero ? { x: hero.x, y: hero.y } : null;
     sf.residency.touch(sf.wanted);
     let n = 0;
     for (let st = sf.residency.step(sf.wanted); st; st = sf.residency.step(sf.wanted)) { this.bakeSparseChunk(sf, renderer, st.bake, st.evict); n++; }
@@ -690,11 +696,13 @@ export class MapView {
   focusSparse(renderer: Renderer, roomId: number, hero: { x: number; y: number } | null, view: IsoRect | null, immediate = true): number {
     const sf = this.sparse;
     if (!sf) return 0;
+    const moved = !hero || !sf.rankedAt || Math.abs(hero.x - sf.rankedAt.x) + Math.abs(hero.y - sf.rankedAt.y) >= RERANK_U;
     if (roomId !== sf.roomId) {
       sf.roomId = roomId;
       this.setActiveRooms(new Set(roomsAround(sf.plan, roomId)));
-    }
+    } else if (!moved) return 0;
     sf.wanted = wantedChunks(sf.plan, roomId, hero, view);
+    sf.rankedAt = hero ? { x: hero.x, y: hero.y } : null;
     sf.residency.touch(sf.wanted);
     let n = 0;
     if (immediate) for (const k of sf.plan.byRoom.get(roomId) ?? []) {
