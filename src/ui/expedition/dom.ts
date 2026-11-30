@@ -7,6 +7,7 @@
 import type { Insets, Rect } from './layout';
 import type { ScreenId, UiMetric } from '../types';
 import { contains } from '../items/layout';
+import { ARM_MS, armClock, inArmGuard } from '../widgets/armed';
 
 export function place(el: HTMLElement, r: Rect): void {
   el.style.left = `${r.x}px`;
@@ -42,15 +43,15 @@ export function tapMetrics(root: HTMLElement, screen: ScreenId, thumb: () => Rec
   return on;
 }
 
-const ARM_MS = 3000;
-
 /**
  * A two-press confirmation that keeps the button's children: the first press (while `needed()`) arms it and calls
  * `onArm(true)`; a second press within 3 s confirms; blur or the timer disarms (`onArm(false)`). When `needed()` is
- * false a single press confirms.
+ * false a single press confirms. A press while armed less than `ARM_GUARD_MS` (400 ms, `widgets/armed.ts`) after arming
+ * does nothing and the button stays armed, so a quick double tap cannot confirm before the armed label was read (QA Q19).
  */
 export class ArmedPress {
   private armed = false;
+  private armedAt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly btn: HTMLButtonElement, private readonly needed: () => boolean, private readonly onArm: (on: boolean) => void, private readonly confirm: () => void) {
@@ -64,11 +65,13 @@ export class ArmedPress {
     if (!this.needed()) { this.disarm(); this.confirm(); return; }
     if (!this.armed) {
       this.armed = true;
+      this.armedAt = armClock();
       this.btn.classList.add('hc-btn--armed');
       this.onArm(true);
       this.timer = setTimeout(() => this.disarm(), ARM_MS);
       return;
     }
+    if (inArmGuard(this.armedAt)) return; // the second click of a double tap: stay armed
     this.disarm();
     this.confirm();
   }

@@ -22,7 +22,7 @@ import type { ReportEntry } from '../../persist/reports';
 import type { StorageUsage } from '../types';
 import { copyText, flashLabel } from '../clipboard';
 import { button, h, uid } from '../dom';
-import { makeArmed, type ArmedButton } from '../widgets/armed';
+import { ARM_MS, armClock, inArmGuard, makeArmed, type ArmedButton } from '../widgets/armed';
 import { Segmented } from '../widgets/Segmented';
 import { Switch } from '../widgets/Switch';
 
@@ -67,6 +67,7 @@ export class DeviceTestsPanel {
   private readonly soakHint: HTMLElement;
   private readonly startBtn: HTMLButtonElement;
   private armedTimer: ReturnType<typeof setTimeout> | null = null;
+  private armedAt = 0;
   private readonly buildEl: HTMLElement;
   private minutes = 30;
   private inRun = false;
@@ -84,8 +85,10 @@ export class DeviceTestsPanel {
     const seg = new Segmented(lenLabel, DURATIONS.map((m) => ({ value: m, label: `${m} min` })), (m) => { this.minutes = m; this.disarm(); });
     seg.select(DURATIONS.indexOf(30));
     this.soakHint = h('span', { class: 'hc-row__hint' });
-    // Outside a run Start starts at once; during a run (opened from the pause menu) it needs a second press.
+    // Outside a run Start starts at once; during a run (opened from the pause menu) it needs a second press, which a
+    // double tap (< ARM_GUARD_MS after arming) does not give (QA Q19, the same guard as widgets/armed.ts).
     this.startBtn = button('hc-btn hc-btn--primary hc-dev__start', 'Start soak', () => {
+      if (this.armedTimer !== null && inArmGuard(this.armedAt)) return;
       if (!this.inRun || this.armedTimer !== null) {
         this.disarm();
         this.actions.startSoak(this.minutes);
@@ -93,7 +96,8 @@ export class DeviceTestsPanel {
       }
       this.startBtn.textContent = 'Quit run and start';
       this.startBtn.classList.add('hc-btn--armed');
-      this.armedTimer = setTimeout(() => this.disarm(), 3000);
+      this.armedAt = armClock();
+      this.armedTimer = setTimeout(() => this.disarm(), ARM_MS);
     });
     this.startBtn.addEventListener('blur', () => this.disarm());
 
