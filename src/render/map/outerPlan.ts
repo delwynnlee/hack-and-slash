@@ -13,6 +13,8 @@
  */
 import { Rng } from '../../core/rng';
 import type { MapData } from '../../sim/types';
+import { planRock } from '../dungeon/rockPlan';
+import { staticSolid } from './staticSolid';
 
 /** World units painted beyond the map's floor rectangle (the view never reaches much further). */
 export const OUTER_RING = 9;
@@ -20,14 +22,19 @@ export const OUTER_RING = 9;
 export const OUTER_NEAR = 2.75;
 /** Colour the darkness falloff reaches at OUTER_RING; also the renderer's clear colour (seamless). */
 export const OUTER_FAR_COLOR = 0x37323e;
-/** Bump when the outer zone's look changes (part of the floor bake key). */
-export const OUTER_ZONE_VERSION = 3;
+/**
+ * Bump when the outer zone's look changes (part of the floor bake key). 4: Inc 2, the Ossuary rock plan
+ * (render/dungeon/rockPlan.ts) behind `theme 'ossuary'` (SPEC §6.10).
+ */
+export const OUTER_ZONE_VERSION = 4;
 
 export interface OuterRect { x0: number; y0: number; x1: number; y1: number }
 
 export type OuterKind =
   | 'abyss' | 'earth' | 'flag' | 'decal' | 'hole' | 'slabs' | 'roots' | 'chain' | 'bones' | 'fog'
-  | 'heap' | 'rubble' | 'stump' | 'pillar' | 'ruin' | 'grave';
+  | 'heap' | 'rubble' | 'stump' | 'pillar' | 'ruin' | 'grave'
+  /** Ossuary rock plan (render/dungeon/rockPlan.ts). */
+  | 'rock' | 'stub' | 'vein' | 'ember' | 'stack';
 
 export interface OuterItem {
   kind: OuterKind;
@@ -42,6 +49,8 @@ export interface OuterItem {
 }
 
 export interface OuterPlan {
+  /** 'rock' = the Ossuary rock plan (render/dungeon/rockPlan.ts); absent = the courtyard's outer zone. */
+  style?: 'rock';
   rect: OuterRect;
   ring: number;
   /** Earth then paving, tile by tile (drawn first). */
@@ -81,11 +90,12 @@ export function outerDistance(r: OuterRect, x: number, y: number): number {
 
 /** The map's drawn rectangle (floor or wall tiles), in tiles. */
 export function mapRect(m: MapData): OuterRect | null {
+  const walls = staticSolid(m);
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (let y = 0; y < m.height; y++) {
     for (let x = 0; x < m.width; x++) {
       const i = y * m.width + x;
-      if (m.floor[i] === 0 && m.solid[i] === 0) continue;
+      if (m.floor[i] === 0 && walls[i] === 0) continue;
       if (x < x0) x0 = x; if (x + 1 > x1) x1 = x + 1;
       if (y < y0) y0 = y; if (y + 1 > y1) y1 = y + 1;
     }
@@ -101,18 +111,23 @@ export function groundShade(d: number): number {
 const ITEM = (kind: OuterKind, x: number, y: number, variant: number, rng: Rng, shade: number, scale = 1, alpha = 1): OuterItem =>
   ({ kind, x, y, variant, flip: rng.chance(0.5), shade, scale, alpha });
 
-/** Lay out the outer zone of a map (deterministic for its content). */
+/**
+ * Lay out the outer zone of a map (deterministic for its content). An Ossuary map (`theme 'ossuary'`) gets the rock
+ * plan instead (SPEC §6.10; render/dungeon/rockPlan.ts, ring 6 u).
+ */
 export function planOuterZone(m: MapData, ring = OUTER_RING): OuterPlan {
+  if (m.theme === 'ossuary') return planRock(m);
   const rect = mapRect(m) ?? { x0: 0, y0: 0, x1: m.width, y1: m.height };
   const plan: OuterPlan = { rect, ring, ground: [], decals: [], objects: [], fog: [], smoulders: [], hazes: [], paths: [] };
+  const walls = staticSolid(m);
   let seed = 0;
-  for (let i = 0; i < m.floor.length; i++) seed = (seed * 31 + m.floor[i] * 7 + m.solid[i]) | 0;
+  for (let i = 0; i < m.floor.length; i++) seed = (seed * 31 + m.floor[i] * 7 + walls[i]) | 0;
   const rng = new Rng(`outer:${m.width}x${m.height}:${seed}`);
   const inside = (x: number, y: number): boolean => x >= rect.x0 && x < rect.x1 && y >= rect.y0 && y < rect.y1;
   const walkable = (x: number, y: number): boolean => {
     if (x < 0 || y < 0 || x >= m.width || y >= m.height) return false;
     const i = y * m.width + x;
-    return m.floor[i] !== 0 && m.solid[i] === 0;
+    return m.floor[i] !== 0 && walls[i] === 0;
   };
 
   // Gate passages: walkable tiles on the rectangle's rim continue outward for a few tiles.
@@ -139,7 +154,7 @@ export function planOuterZone(m: MapData, ring = OUTER_RING): OuterPlan {
   for (let ty = rect.y0; ty < rect.y1; ty++) {
     for (let tx = rect.x0; tx < rect.x1; tx++) {
       const i = ty * m.width + tx;
-      if (m.floor[i] === 0 && m.solid[i] === 0) plan.ground.push({ kind: 'abyss', x: tx + 0.5, y: ty + 0.5, variant: 0, flip: false, shade: 0, scale: 1, alpha: 1 });
+      if (m.floor[i] === 0 && walls[i] === 0) plan.ground.push({ kind: 'abyss', x: tx + 0.5, y: ty + 0.5, variant: 0, flip: false, shade: 0, scale: 1, alpha: 1 });
     }
   }
 

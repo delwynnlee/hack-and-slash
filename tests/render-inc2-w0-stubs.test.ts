@@ -5,8 +5,9 @@
  *  - `staticSolid(map)` FINAL: `map.wallMask ?? map.solid`, the array itself (no copy). D migrates every render wall read
  *    to it (MapView walls / chunk bounds / floor Rng seed, floorBakeKey, decal seeds, buildWalls, outerPlan.ts,
  *    Renderer.mapBounds) and then adds the `render-mapkey` guard against `.solid[` reads elsewhere in src/render;
- *  - `Renderer.bakeStats()` Inc 2 fields at their W0 values; `streamChunks` STUB (0); `markTransitionFrame` STUB (flag
- *    stored, the governor does not consume it yet);
+ *  - `Renderer.bakeStats()` Inc 2 fields at their pre-bake values; `streamChunks` REPLACED by D (floor view only: ≤ 1
+ *    chunk on a frame under FLOOR_STREAM_WORK_CAP_MS; its timings in bakeStats().stream); `markTransitionFrame`
+ *    REPLACED by D (the governor drops the synthetic SIM_DT sample of the frame after a swap);
  *  - the W0 rectangle stamp's maps carry what the rock plan and walls branch on (theme 'ossuary', a wallMask, the room
  *    rects in `mapDungeonInfo`), on the authored fixture floors.
  */
@@ -19,6 +20,7 @@ import { Renderer } from '../src/render/Renderer';
 import { createArenaMap } from '../src/sim/arena';
 import { mapDungeonInfo } from '../src/sim/dungeon/layout';
 import { floorMap, roomMap } from '../src/sim/dungeon/stamp';
+import { SIM_DT } from '../src/sim/step';
 import { fixtureLayout } from './fixtures/layouts';
 
 describe('staticSolid (D; final)', () => {
@@ -42,17 +44,56 @@ describe('Renderer Inc 2 W0 additions (D)', () => {
     const r = new Renderer({} as HTMLElement, DEFAULT_SETTINGS);
     expect(r.bakeStats()).toMatchObject({
       key: '', presentation: null, lastCached: false, residentFloors: 0, stream: { chunks: 0, lastMs: 0, maxMs: 0 },
-      entryBakeMs: 0, liveChunks: 0, lruDrops: 0,
+      burst: { frames: 0, chunks: 0, maxChunks: 0, maxMs: 0 }, entryBakeMs: 0, liveChunks: 0, lruDrops: 0,
     });
   });
 
-  it('streamChunks is a W0 STUB (0 chunks at any frame cost); markTransitionFrame stores a flag', () => {
+  it('streamChunks (D, Inc 2): floor view only, ≤ 1 chunk on a frame whose work stayed under the cap, timings in bakeStats', () => {
     const r = new Renderer({} as HTMLElement, DEFAULT_SETTINGS);
     expect(FLOOR_STREAM_WORK_CAP_MS).toBe(6);
+    // Before init (and outside the floor view) nothing streams.
     expect([r.streamChunks(0), r.streamChunks(5.9), r.streamChunks(20)]).toEqual([0, 0, 0]);
+    // A floor view with chunks queued: the MapView's sparse floor renders one per call and reports its ms.
+    const queue = [2.5, 3.5, -1];
+    const calls: number[] = [];
+    const internals = r as unknown as { sys: unknown; bakedPresentation: string | null };
+    internals.sys = { app: { renderer: {} }, mapView: { streamSparse: (): number => { const ms = queue.shift() ?? -1; calls.push(ms); return ms; } } };
+    internals.bakedPresentation = 'chamber';
+    expect(r.streamChunks(1)).toBe(0); // a chamber never streams
+    internals.bakedPresentation = 'floor';
+    expect(r.streamChunks(FLOOR_STREAM_WORK_CAP_MS)).toBe(0); // at the cap: skipped, nothing asked
+    expect(r.streamChunks(Number.NaN)).toBe(0);
+    expect(calls).toEqual([]);
+    expect([r.streamChunks(5.9), r.streamChunks(0.5), r.streamChunks(0.5)]).toEqual([1, 1, 0]); // the queue settled
+    expect(calls).toEqual([2.5, 3.5, -1]);
+    const st = (r as unknown as { streamStats: { chunks: number; lastMs: number; maxMs: number } }).streamStats;
+    expect(st).toEqual({ chunks: 2, lastMs: 3.5, maxMs: 3.5 });
+  });
+
+  it('markTransitionFrame (D, Inc 2): the synthetic SIM_DT of the frame after a swap never enters the governor window', () => {
+    // The real sequence (Game.ts, inc2-F-s1): frame S runs `launchWorld(…, { clock: 'transition' })` inside its work (the
+    // bake and the teardown); its realDt is the interval BEFORE the swap, a real measurement. launchWorld calls
+    // markTransitionFrame. Frame S+1's real interval holds the bake (report v3's transition bucket), but Game.ts hands the
+    // renderer realDt = SIM_DT (SwapTiming: the stepper runs exactly one step) — not a measurement. The governor drops
+    // that one sample; without the skip a fake 16.7 ms frame would enter its window after every chamber swap.
+    const r = new Renderer({} as HTMLElement, DEFAULT_SETTINGS);
+    const gov = (r as unknown as { governor: { sample(dt: number): boolean } }).governor;
+    const samples: number[] = [];
+    gov.sample = (dt: number): boolean => { samples.push(dt); return false; };
+    const govern = (r as unknown as { governFrame(w: { time: number }, dt: number): void }).governFrame.bind(r);
+    const w = { time: 1 };
+    govern(w, 0.024); // a gameplay frame
     expect(r.transitionFrameMarked).toBe(false);
-    r.markTransitionFrame();
+    w.time = 1.02;
+    govern(w, 0.025); // frame S: the swap runs inside it, after its realDt was measured
+    r.markTransitionFrame(); // launchWorld(…, 'transition')
     expect(r.transitionFrameMarked).toBe(true);
+    w.time = 1.04;
+    govern(w, SIM_DT); // frame S+1: the synthetic step, skipped
+    expect(r.transitionFrameMarked).toBe(false);
+    w.time = 1.06;
+    govern(w, 0.023); // S+2 onward: sampled again
+    expect(samples).toEqual([0.024, 0.025, 0.023]);
   });
 });
 

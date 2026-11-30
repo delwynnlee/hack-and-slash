@@ -2,13 +2,15 @@
  * Darkness / light pass.
  *
  * A reduced-resolution RenderTexture is cleared to the map's ambient colour (lifted so silhouettes stay
- * readable on a phone in daylight) and lit by additive radial light sprites — map lights with flicker,
+ * readable on a phone in daylight), darker ambient patches are painted over it (the floor view's unlit rooms,
+ * render/dungeon/unlit.ts), and it is lit by additive radial light sprites — map lights with flicker,
  * a soft light around the player, transient impact/fire lights, glowing projectiles and telegraph
  * glows. The result is composited over the scene with a multiply blend (one full-screen pass).
  */
 import { Container, Graphics, RenderTexture, Sprite, type Renderer, type Texture } from 'pixi.js';
 import type { Camera } from '../camera';
 import { ISO_RX } from '../constants';
+import type { AmbientPatch } from '../dungeon/unlit';
 import { liftAmbient } from './ambient';
 
 /** Light-map resolution relative to the viewport in logical points. */
@@ -43,6 +45,9 @@ export class Lighting {
   private rt: RenderTexture;
   private readonly root = new Container();
   private readonly lightsLayer = new Container();
+  /** Ambient patches (iso-plane polygons filled with their lifted ambient, normal blend, under the lights). */
+  readonly patchGfx = new Graphics();
+  private patchCount = 0;
   private readonly pool: Sprite[] = [];
   private fill = 0x404048;
   private w = 1;
@@ -54,10 +59,25 @@ export class Lighting {
     this.sprite.blendMode = 'multiply';
     this.sprite.scale.set(1 / RT_SCALE);
     this.glowGfx.blendMode = 'add';
-    this.root.addChild(this.lightsLayer, this.glowGfx);
+    this.root.addChild(this.patchGfx, this.lightsLayer, this.glowGfx);
   }
 
   setAmbient(color: number): void { this.fill = liftAmbient(color, 0.235); }
+
+  /**
+   * Regions whose ambient differs from the base (`setAmbient`): each polygon (iso points) is painted with its own lifted
+   * ambient before the lights add up, so one room of a floor-view map can be darker than the rest. null / [] = none.
+   */
+  setAmbientPatches(patches: readonly AmbientPatch[] | null): void {
+    const g = this.patchGfx;
+    g.clear();
+    this.patchCount = patches ? patches.length : 0;
+    if (patches) for (const p of patches) g.poly(p.pts).fill({ color: liftAmbient(p.color, 0.235) });
+    g.visible = this.patchCount > 0;
+  }
+
+  /** Ambient patches drawn (tests, diagnostics). */
+  get ambientPatches(): number { return this.patchCount; }
 
   /** Light-map size in pixels (tests). */
   get mapSize(): { w: number; h: number } { return { w: this.w, h: this.h }; }

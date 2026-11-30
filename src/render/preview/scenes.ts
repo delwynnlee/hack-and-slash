@@ -6,6 +6,7 @@ import type { AnimName, EquipmentVisuals, RigId } from '../../sim/types';
 import { emptyMap } from '../../sim/world';
 import type { Renderer } from '../Renderer';
 import { buildArena } from './arena';
+import { buildDungeon } from './dungeon';
 import { buildLoot } from './loot';
 import { buildRealLoot } from './realLoot';
 import { playAnim, PreviewSim } from './sim';
@@ -18,6 +19,12 @@ const TIERS: EquipmentVisuals[] = [
   { weapon: 'rusted_greatsword', chest: 'rags' },
   { weapon: 'risen_greatsword', helm: 'risen_helm', chest: 'risen_plate' },
   { weapon: 'ascendant_greatsword', helm: 'ascendant_crown', chest: 'ascendant_plate', aura: 'ascendant' },
+];
+
+/** Inc 2 gear sets (BaseDef.visual.equip ids). */
+const GEAR: EquipmentVisuals[] = [
+  { weapon: 'grave_maul', helm: 'bucket_greathelm', chest: 'scrap_plate' },
+  { weapon: 'watch_halberd', helm: 'kettle_hat', chest: 'studded_jack' },
 ];
 
 function galleryMap(): ReturnType<typeof emptyMap> {
@@ -43,11 +50,19 @@ function gallery(q: URLSearchParams): Scene {
   const u = q.has('u') ? Number(q.get('u')) : null;
   const face = (Number(q.get('face') ?? 45) * Math.PI) / 180;
   const spin = q.get('spin') === '1';
-  const rigs: { rig: RigId; eq?: EquipmentVisuals; elite?: boolean; tint?: number }[] = [
-    { rig: 'revenant', eq: TIERS[0] }, { rig: 'revenant', eq: TIERS[1] }, { rig: 'revenant', eq: TIERS[2] },
-    { rig: 'husk' }, { rig: 'grave_knight' }, { rig: 'ash_cultist' }, { rig: 'bone_caller' }, { rig: 'gorehound' }, { rig: 'dummy' },
-    { rig: 'husk', elite: true, tint: 0xff9a7a },
-  ];
+  const rigs: { rig: RigId; eq?: EquipmentVisuals; elite?: boolean; tint?: number }[] = q.get('gear') === '1'
+    // M2 Inc 2 rig parts (SPEC §11.2): the Hollow look, then each new part, then the two full sets.
+    ? [
+      { rig: 'revenant', eq: TIERS[0] }, { rig: 'revenant', eq: { ...TIERS[0], weapon: 'grave_maul' } }, { rig: 'revenant', eq: { ...TIERS[0], weapon: 'watch_halberd' } },
+      { rig: 'revenant', eq: { ...TIERS[0], helm: 'bucket_greathelm' } }, { rig: 'revenant', eq: { ...TIERS[0], helm: 'kettle_hat' } },
+      { rig: 'revenant', eq: { ...TIERS[0], chest: 'scrap_plate' } }, { rig: 'revenant', eq: { ...TIERS[0], chest: 'studded_jack' } },
+      { rig: 'revenant', eq: GEAR[0] }, { rig: 'revenant', eq: GEAR[1] }, { rig: 'revenant', eq: TIERS[1] },
+    ]
+    : [
+      { rig: 'revenant', eq: TIERS[0] }, { rig: 'revenant', eq: TIERS[1] }, { rig: 'revenant', eq: TIERS[2] },
+      { rig: 'husk' }, { rig: 'grave_knight' }, { rig: 'ash_cultist' }, { rig: 'bone_caller' }, { rig: 'gorehound' }, { rig: 'dummy' },
+      { rig: 'husk', elite: true, tint: 0xff9a7a },
+    ];
   const cx = 12, cy = 12;
   rigs.forEach((r, i) => {
     const row = i < 5 ? 0 : 1;
@@ -129,6 +144,8 @@ export function buildScene(q: URLSearchParams): Scene {
     case 'anims': return anims(q);
     case 'loot': return buildLoot(q);
     case 'realloot': return buildRealLoot(q);
+    case 'room': return buildDungeon(q, 'chamber');
+    case 'floor': return buildDungeon(q, 'floor');
     default: return buildArena(q);
   }
 }

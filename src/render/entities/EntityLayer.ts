@@ -80,6 +80,13 @@ export class EntityLayer {
   private readonly glowTex: Texture;
   private readonly shadowTex: Texture;
   partsDrawn = 0;
+  /**
+   * Floor view (SPEC §6.10): world AABB of the visible ground plus CULL_MARGIN; rigs whose body lies outside it are not
+   * posed and stay hidden (the hero and projectiles never are). Null = no culling (lab, courtyard, chambers).
+   */
+  cull: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  /** Rigs skipped by `cull` in the latest frame (diagnostics, tests). */
+  culled = 0;
 
   constructor(private readonly d: EntityLayerDeps) {
     this.glowTex = d.bank.tex('fx.glow');
@@ -125,11 +132,19 @@ export class EntityLayer {
     this.frame++;
     this.clock += dt;
     this.partsDrawn = 0;
+    this.culled = 0;
     this.indexTelegraphs(world.telegraphs, simTime);
     const ents = world.entities;
+    const c = this.cull;
     for (let i = 0; i < ents.length; i++) {
       const e = ents[i];
       if (e.vis.rig === 'none' || e.kind === 'prop') continue;
+      if (c && e.kind !== 'player' && e.vis.rig !== 'projectile' && (e.pos.x < c.x0 || e.pos.x > c.x1 || e.pos.y < c.y0 || e.pos.y > c.y1)) {
+        this.culled++;
+        const cv = this.views.get(e.id);
+        if (cv) { cv.seen = this.frame; hideView(cv); }
+        continue;
+      }
       let v = this.views.get(e.id);
       if (!v) v = this.create(e);
       v.seen = this.frame;
@@ -424,3 +439,10 @@ export class EntityLayer {
   }
 }
 
+/** Hide a culled view's sprites (its pose is not computed this frame). */
+function hideView(v: EntityView): void {
+  if (v.rig) v.rig.root.visible = false;
+  v.shadow.visible = false;
+  for (const g of v.glows) g.visible = false;
+  if (v.aura) v.aura.visible = false;
+}
