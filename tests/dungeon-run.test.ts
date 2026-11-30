@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { generateFloor } from '../src/sim/dungeon/generate';
 import { DUNGEON_PACE } from './balance/dungeonPace';
-import { floorTour, runFloor } from './balance/dungeonRun';
+import { LOW_PACE_WARN_SEC, TARGET_FLOOR_SEC, floorTour, runFloor } from './balance/dungeonRun';
 
 describe('dungeon floor runner (B; dungeon.sim)', () => {
   it('the tour starts at the entry, visits every regular room through adjacent doors and ends at the exit', () => {
@@ -39,5 +39,10 @@ describe('dungeon floor runner (B; dungeon.sim)', () => {
     expect(DUNGEON_PACE.floors).toBe(128);
     expect(DUNGEON_PACE.roles.combat.firstSec).toBeGreaterThan(0);
     expect(DUNGEON_PACE.botFloorSecP50 * DUNGEON_PACE.humanPace).toBeLessThanOrEqual(300);
+    // Review B-7: the file carries the human estimate, the SPEC target and the low-pace warning (P50 under 3:30), so
+    // A's per-hour rates cannot inherit a short floor silently.
+    expect(DUNGEON_PACE.humanFloorSecP50).toBeCloseTo(DUNGEON_PACE.botFloorSecP50 * DUNGEON_PACE.humanPace, 0);
+    expect(DUNGEON_PACE.targetFloorSecP50).toBe(TARGET_FLOOR_SEC.p50);
+    expect(DUNGEON_PACE.lowPaceWarning != null).toBe(DUNGEON_PACE.humanFloorSecP50! < LOW_PACE_WARN_SEC);
   });
 });

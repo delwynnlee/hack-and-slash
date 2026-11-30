@@ -4,10 +4,10 @@
  * validation and generation time. The 1 000 / 10 000-seed sweeps and the role × R histogram are dungeon-gen.sim.
  */
 import { describe, expect, it } from 'vitest';
-import { ENCOUNTER_VERSION } from '../src/content/dungeons/ossuary/encounters';
+import { ENCOUNTER_VERSION, OSSUARY_BUDGETS, OSSUARY_MOTIFS } from '../src/content/dungeons/ossuary/encounters';
 import { OSSUARY_ROOMS } from '../src/content/dungeons/ossuary/rooms';
 import { UNLIT_TAG } from '../src/content/dungeons/ossuary/theme';
-import { planKnights } from '../src/sim/dungeon/encounters';
+import { planKnights, sealsDoors } from '../src/sim/dungeon/encounters';
 import { GEN_VERSION, dungeonVersions, floorSeed, generateFloor, generatorStats, layoutHash, validateLayout } from '../src/sim/dungeon/generate';
 import { mapDungeonInfo, roomFootprint } from '../src/sim/dungeon/layout';
 import { floorMap, roomMap } from '../src/sim/dungeon/stamp';
@@ -16,6 +16,21 @@ import type { DungeonLayout, RoomInstance } from '../src/sim/dungeon/types';
 import type { MapData, Vec2 } from '../src/sim/types';
 
 const SEEDS = Array.from({ length: 20 }, (_, i) => i + 1);
+
+/** The encounter tables (ENCOUNTER_VERSION data), writable for a tuning probe; `withEncounterTables` restores them. */
+const tables = {
+  budgets: OSSUARY_BUDGETS as unknown as Record<keyof typeof OSSUARY_BUDGETS, number>,
+  motifs: OSSUARY_MOTIFS as unknown as { weight: number }[],
+};
+function withEncounterTables<T>(patch: () => void, run: () => T): T {
+  const budgets = { ...tables.budgets }, weights = tables.motifs.map((m) => m.weight);
+  try { patch(); return run(); } finally {
+    Object.assign(tables.budgets, budgets);
+    tables.motifs.forEach((m, i) => { m.weight = weights[i]; });
+  }
+}
+/** Every stamped output of a MapData (tiles, masks, variants, props, lights, spawns) as one string. */
+const mapSnap = (m: MapData): string => JSON.stringify(m, (_k, v: unknown) => (ArrayBuffer.isView(v) ? Array.from(v as Uint8Array) : v));
 const regular = (l: DungeonLayout): RoomInstance[] => l.rooms.filter((r) => r.role !== 'secret');
 const byId = (l: DungeonLayout, id: number): RoomInstance => l.rooms.find((r) => r.id === id)!;
 
@@ -215,6 +230,33 @@ describe('determinism, versions and golden layout hashes (SPEC §6.6)', () => {
     expect(l.contentHash).toMatch(/^[0-9a-z]{14}$/);
   });
 
+  it('an encounter-only tuning change (guard chance 0 / 1, motif weights) keeps every golden hash, door and stamp; sealable follows the new plans', () => {
+    // Review B-2: PlacedDoor.sealable follows the plans, so it must stay out of the hash (and the stamp seed it feeds).
+    const base = [1, 2, 3].flatMap((s) => [1, 2, 3].map((f) => generateFloor(s, 1, f)));
+    const geometry = (l: DungeonLayout): unknown => l.rooms.map((r) => ({ id: r.id, t: r.templateId, rot: r.rot, mirror: r.mirror, cells: r.cells, doors: r.doors.map((d) => [d.id, d.edge, d.to, d.tiles]) }));
+    const stamps = (l: DungeonLayout): string => [floorMap(l), ...l.rooms.slice(0, 4).map((r) => roomMap(l, r.id))].map(mapSnap).join('|');
+    const variants: [string, () => void][] = [
+      ['guard 0', () => { tables.budgets.treasureGuardChance = 0; }],
+      ['guard 1', () => { tables.budgets.treasureGuardChance = 1; }],
+      ['motif weights', () => { tables.motifs.forEach((m, i) => { m.weight = 1 + ((i * 3) % 4); }); }],
+    ];
+    for (const [name, patch] of variants) {
+      const got = withEncounterTables(patch, () => [1, 2, 3].flatMap((s) => [1, 2, 3].map((f) => generateFloor(s, 1, f))));
+      expect(got.map((l) => l.hash), name).toEqual(GOLDEN.flat());
+      expect(got.some((l, k) => JSON.stringify(l.rooms.map((r) => r.encounter)) !== JSON.stringify(base[k].rooms.map((r) => r.encounter))), `${name} took effect`).toBe(true);
+      got.forEach((l, k) => {
+        expect(geometry(l), `${name} #${k}`).toEqual(geometry(base[k]));
+        for (const r of l.rooms) for (const d of r.doors) expect(d.sealable, `${name} #${k} room ${r.id}`).toBe(sealsDoors(r.role, r.encounter));
+      });
+      // The stamp (floor variants, props, lights) of every map is seeded from the hash only: identical.
+      expect(stamps(got[1]), name).toBe(stamps(base[1]));
+      expect(stamps(got[5]), name).toBe(stamps(base[5]));
+    }
+    // Guard chance 0 / 1 really flip treasure sealing somewhere (the old leak: sealable inside the hash).
+    const flips = withEncounterTables(() => { tables.budgets.treasureGuardChance = 0; }, () => generateFloor(2, 1, 1));
+    expect(flips.rooms.filter((r) => r.role === 'treasure').every((r) => r.encounter === null && r.doors.every((d) => !d.sealable))).toBe(true);
+  });
+
   it('validateLayout reports broken layouts (regression guard for the retry path)', () => {
     const l = generateFloor(3, 1, 2);
     expect(validateLayout({ ...l, edges: l.edges.filter((e) => e.kind !== 'secretLink') })).toContain('secret link');
@@ -235,9 +277,14 @@ describe('determinism, versions and golden layout hashes (SPEC §6.6)', () => {
   });
 });
 
-/** Golden layout hashes (Descent I): [seed 1, 2, 3] × [floor 1, 2, 3]. Re-capture only with a GEN_VERSION bump. */
+/**
+ * Golden layout hashes (Descent I): [seed 1, 2, 3] × [floor 1, 2, 3]. Re-capture only with a GEN_VERSION bump.
+ * [Re-captured before any release (Inc 2 review fixes): B-2 — `layoutHash` stopped covering `PlacedDoor.sealable`
+ * (encounter data; layouts unchanged, 2 400 floors compared without `hash`); B-6 — R is drawn once per floor and kept by
+ * the retries (seed 2 floor 3 needed a retry with another R; 174 of 2 400 sweep floors and none of the loot-ci set move).]
+ */
 const GOLDEN: string[][] = [
-  ['11mfa3t1jk0lp3', '1va4qby0ix8gud', '08019us03yrjod'],
-  ['1ij1sug049eg4s', '1nxzpph1dk13br', '1iccxj709gw1yl'],
-  ['128f0ev0356yj3', '0n5n71t0bjfd9p', '0ihfkrh18fuhk9'],
+  ['091a3pu1t86o0q', '0tjs8l40an7cgr', '1fwc46y13td1k6'],
+  ['1me7fne1hnifwn', '05yzt4q0acfat2', '13xpz86145so1u'],
+  ['1c5zvnt12hv9oq', '1mzp7yr1akqw8k', '11cdq2w1hblcfl'],
 ];

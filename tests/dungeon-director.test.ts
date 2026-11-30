@@ -7,13 +7,15 @@
  */
 import { describe, expect, it } from 'vitest';
 import { OSSUARY_ROOM_PACING } from '../src/content/dungeons/ossuary/encounters';
+import { UNLIT_TAG } from '../src/content/dungeons/ossuary/theme';
 import { killEntity } from '../src/sim/combat';
 import { cancelExit, dungeonHud, interactables, roomProgress, takeInWorldExit } from '../src/sim/dungeon/director';
 import { planSize } from '../src/sim/dungeon/encounters';
 import { generateFloor } from '../src/sim/dungeon/generate';
 import { mapDungeonInfo, roomFootprint } from '../src/sim/dungeon/layout';
 import { doorArrival } from '../src/sim/dungeon/ossuary';
-import type { DungeonLayout, EncounterPlan, InteractableView, RoomInstance, RoomStart } from '../src/sim/dungeon/types';
+import type { DungeonLayout, EncounterPlan, InteractableView, PlacedDoor, RoomInstance, RoomStart } from '../src/sim/dungeon/types';
+import { createEnemy } from '../src/sim/enemies/factory';
 import { inLastStand } from '../src/sim/enemies/kit';
 import { routeWaypoint } from '../src/sim/enemies/route';
 import { SIM_DT, stepWorld } from '../src/sim/step';
@@ -58,6 +60,34 @@ const local = (d: D, p: Vec2): Vec2 => { const o = mapDungeonInfo(d.w.map)!.orig
 const doorSolid = (d: D, room: RoomInstance): number[] => room.doors.flatMap((dr) => dr.tiles.map((t) => {
   const p = local(d, t); return d.w.map.solid[p.y * d.w.map.width + p.x];
 }));
+const INWARD = { n: { x: 0, y: 1 }, s: { x: 0, y: -1 }, w: { x: 1, y: 0 }, e: { x: -1, y: 0 } } as const;
+/** Map-frame point `depth` u OUTWARD past the inner face of `door` (negative = inside the room), on the door's axis. */
+function atDepth(d: D, door: PlacedDoor, depth: number): Vec2 {
+  const a = doorArrival(door.tiles.map((t) => local(d, t)), door.edge);
+  const i = INWARD[door.edge];
+  const inset = OSSUARY_ROOM_PACING.arrivalInset;
+  return { x: a.pos.x - i.x * (inset + depth), y: a.pos.y - i.y * (inset + depth) };
+}
+/** How far the hero's centre is past `door`'s inner face, outward (negative = inside). */
+function depthOf(d: D, door: PlacedDoor): number {
+  const a = doorArrival(door.tiles.map((t) => local(d, t)), door.edge);
+  const i = INWARD[door.edge];
+  return -((d.hero.pos.x - a.pos.x) * i.x + (d.hero.pos.y - a.pos.y) * i.y) - OSSUARY_ROOM_PACING.arrivalInset;
+}
+/** The hero's centre on the room side of every door's inner face. */
+const heroInside = (d: D, room: RoomInstance): boolean => room.doors.every((dr) => depthOf(d, dr) < 0);
+const put = (d: D, p: Vec2): void => { d.hero.pos.x = p.x; d.hero.pos.y = p.y; d.hero.prevPos.x = p.x; d.hero.prevPos.y = p.y; d.hero.vel.x = 0; d.hero.vel.y = 0; };
+const doorViews = (d: D, roomId: number): InteractableView[] => interactables(d.w).filter((v) => v.kind === 'door' && v.roomId === roomId);
+const seals = (d: D): number => interactFx(d).filter((f) => f.phase === 'seal').length;
+/** Walk out through `door`: the move intent pointing outward. */
+const outward = (door: PlacedDoor): InputIntent => { const i = emptyIntent(); i.move = { x: -INWARD[door.edge].x, y: -INWARD[door.edge].y }; return i; };
+/** A Ruinous Leap (slot 0) aimed 5 u outward through `door`. */
+const leapOut = (door: PlacedDoor): InputIntent => {
+  const i = emptyIntent();
+  i.abilityPressed = [true, false, false];
+  i.abilityAim = [{ x: -INWARD[door.edge].x * 5 / 7, y: -INWARD[door.edge].y * 5 / 7 }, null, null];
+  return i;
+};
 
 /** The first generated Descent-I floor (seeds 1..) matching `pred`. */
 function findLayout(floor: number, pred: (l: DungeonLayout) => boolean): DungeonLayout {
@@ -71,12 +101,11 @@ describe('activation, seal, clear and unseal in a chamber (SPEC §6.8)', () => {
   const l = findLayout(1, (x) => !!combat1(x));
   const room = combat1(l);
 
-  it('arrival + 0.6 s → roomEntered; doors seal (FX + door_seal, roomId) → 0.4 s → solid + routes invalidated → pack 1 0.6 s later', () => {
+  it('arrival + 0.6 s → activation: roomEntered; doors seal at once (FX + door_seal, roomId, solid, routes invalidated) → 0.4 s drop → pack 1 0.6 s later', () => {
     const door = room.doors[0];
     const d = world(l, room.id, { arrival: 'door', fromDoor: door.id });
-    expect(d.entered).toEqual([]); // raised on the world's first step (listeners subscribe after startDungeonRoom)
     step(d);
-    expect(d.entered).toEqual([room.id]);
+    expect(d.entered).toEqual([]); // SPEC §6.8: roomEntered marks the activation, not the arrival
     expect(d.w.director.phase).toBe('intermission');
     // A route from the corridor stub outside the door to a corner socket (no line of sight): cached now, dead once sealed.
     const laneEnd = (() => {
@@ -89,21 +118,31 @@ describe('activation, seal, clear and unseal in a chamber (SPEC §6.8)', () => {
     expect(routeWaypoint(d.w, laneEnd, corner, { x: 0, y: 0 })).not.toBeNull();
     step(d, Math.round(0.5 / SIM_DT));
     expect(interactFx(d).filter((f) => f.phase === 'seal')).toEqual([]);
-    step(d, Math.round(0.2 / SIM_DT));
-    const seals = interactFx(d).filter((f) => f.phase === 'seal');
-    expect(seals.map((f) => [f.kind, f.id, f.roomId])).toEqual(room.doors.map((dr) => ['door', dr.id, room.id]));
+    expect(d.entered).toEqual([]);
+    let sealedAt = -1;
+    until(d, () => seals(d) > 0, 0.5);
+    sealedAt = d.w.time;
+    expect(d.entered).toEqual([room.id]);
+    const sealFx = interactFx(d).filter((f) => f.phase === 'seal');
+    expect(sealFx.map((f) => [f.kind, f.id, f.roomId])).toEqual(room.doors.map((dr) => ['door', dr.id, room.id]));
     expect(sfx(d, 'door_seal')).toBe(room.doors.length);
     expect(view(d, 'door')!.state).toBe('locked');
-    expect(doorSolid(d, room).every((v) => v === 0)).toBe(true);
+    // The door tiles close to bodies the moment the seal starts (the 0.4 s drop is presentation only).
+    expect(doorSolid(d, room).every((v) => v === 1)).toBe(true);
+    expect(d.w.map.wallMask!.some((v, i) => v === 0 && d.w.map.solid[i] === 1)).toBe(true);
+    expect(routeWaypoint(d.w, laneEnd, corner, { x: 0, y: 0 })).toBeNull(); // invalidateRoutes on the seal
+    expect(dungeonHud(d.w)!.sealed).toBe(true);
     expect(d.w.director.phase).toBe('fighting');
     step(d, Math.round(0.45 / SIM_DT));
     expect(doorSolid(d, room).every((v) => v === 1)).toBe(true);
-    expect(dungeonHud(d.w)!.sealed).toBe(true);
-    expect(d.w.map.wallMask!.some((v, i) => v === 0 && d.w.map.solid[i] === 1)).toBe(true);
-    expect(routeWaypoint(d.w, laneEnd, corner, { x: 0, y: 0 })).toBeNull(); // invalidateRoutes on the seal
     expect(living(d.w)).toHaveLength(0);
-    step(d, Math.round(1.2 / SIM_DT));
+    // Pack 1 is queued 0.4 s drop + 0.6 s rise after the seal started.
+    until(d, () => d.w.director.enemiesRemainingInWave > 0, 1.2);
+    expect(d.w.time - sealedAt).toBeGreaterThanOrEqual(1.0 - 1e-6);
+    expect(d.w.time - sealedAt).toBeLessThan(1.0 + 2 * SIM_DT);
+    until(d, () => living(d.w).length > 0, 1.0);
     expect(living(d.w).length).toBeGreaterThan(0);
+    expect(d.entered).toEqual([room.id]);
   });
 
   it('spawns ≥ 4 u from the hero and every door; enemiesAlive / remaining every step; roomCleared once; doors reopen; chests', () => {
@@ -156,6 +195,86 @@ describe('activation, seal, clear and unseal in a chamber (SPEC §6.8)', () => {
     expect(living(d.w)).toHaveLength(0);
     expect(d.cleared).toEqual([]);
     expect(dungeonHud(d.w)!.checkpointSeq).toBe(0);
+  });
+});
+
+describe('the seal waits for clear door tiles and the hero inside; nobody is shut out (SPEC §6.8)', () => {
+  // Review B-1 (soft-lock): Descent I seed 1 floor 1, the first 1 × 1 combat room, arrival through its 's' door.
+  const l = generateFloor(1, 1, 1);
+  const room = roomWhere(l, (r) => r.role === 'combat' && r.cells.w * r.cells.h === 1 && !!r.encounter && r.id !== l.secret.hostId);
+  const door = room.doors.find((x) => x.edge === 's') ?? room.doors[0];
+  const at = (start: Partial<RoomStart> = {}): D => world(l, room.id, { arrival: 'door', fromDoor: door.id, ...start });
+  /** The invariant: whenever any door tile of the room is solid, the hero's centre is inside every inner face. */
+  const neverShutOut = (d: D) => (): void => {
+    if (doorSolid(d, room).some((v) => v === 1)) expect(heroInside(d, room), `t ${d.w.time.toFixed(3)} depth ${depthOf(d, door).toFixed(2)}`).toBe(true);
+  };
+
+  it('a foe standing on a door tile delays the seal; once it leaves, the doors drop (and close) on the next step', () => {
+    const d = at();
+    const t = local(d, door.tiles[0]);
+    const dummy = createEnemy(d.w, 'training_dummy', { x: t.x + 0.5, y: t.y + 0.5 });
+    step(d, Math.round(1.5 / SIM_DT));
+    expect(d.entered).toEqual([room.id]); // activated (0.6 s), waiting for the tiles
+    expect(seals(d)).toBe(0);
+    expect(sfx(d, 'door_seal')).toBe(0);
+    expect(doorViews(d, room.id).every((v) => v.state === 'open')).toBe(true);
+    expect(doorSolid(d, room).every((v) => v === 0)).toBe(true);
+    expect(d.w.director.phase).toBe('intermission');
+    dummy.remove = true;
+    step(d, 2);
+    expect(seals(d)).toBe(room.doors.length);
+    expect(doorSolid(d, room).every((v) => v === 1)).toBe(true);
+  });
+
+  it('the hero overlapping a door tile, or standing in the lane beyond it, delays the seal', () => {
+    const d = at();
+    put(d, atDepth(d, door, -0.2)); // centre inside the inner face, body over the door tile
+    step(d, Math.round(1.5 / SIM_DT));
+    expect(seals(d)).toBe(0);
+    put(d, atDepth(d, door, 1 + d.hero.radius + 0.03)); // fully past the door tile, in the lane
+    step(d, Math.round(1.0 / SIM_DT));
+    expect(seals(d)).toBe(0);
+    expect(doorSolid(d, room).every((v) => v === 0)).toBe(true);
+    expect(dungeonHud(d.w)!.exit).toBeNull(); // standing still in the lane is not an exit (moving outward is)
+    put(d, atDepth(d, door, -1.2));
+    step(d, 2);
+    expect(seals(d)).toBe(room.doors.length);
+    expect(doorSolid(d, room).every((v) => v === 1)).toBe(true);
+    expect(heroInside(d, room)).toBe(true);
+  });
+
+  it('walking out during the 0.4 s drop: the hero stays inside, pack 1 rises, the room clears and reopens', () => {
+    const d = at();
+    until(d, () => doorViews(d, room.id).some((v) => v.state === 'locked'), 2);
+    expect(seals(d)).toBe(room.doors.length);
+    for (let n = 0; n < Math.round(1.0 / SIM_DT); n++) { step(d, 1, outward(door)); neverShutOut(d)(); }
+    expect(heroInside(d, room)).toBe(true);
+    expect(depthOf(d, door)).toBeLessThan(-d.hero.radius + 0.05); // stopped at the closed gap
+    until(d, () => living(d.w).length > 0, 3);
+    expect(living(d.w).length).toBeGreaterThan(0);
+    until(d, () => d.cleared.length > 0, 20, () => killAll(d));
+    expect(d.cleared).toEqual([room.id]);
+    expect(doorSolid(d, room).every((v) => v === 0)).toBe(true);
+    expect(doorViews(d, room.id).every((v) => v.state === 'open')).toBe(true);
+  });
+
+  it('Ruinous Leap aimed out through the door, pressed on any frame around the seal, never lands outside a sealed room', () => {
+    for (let k = 0; k < 24; k++) {
+      const d = at();
+      const pressAt = 0.45 + k * 2 * SIM_DT; // 0.45 s … 1.22 s: before, on and after the seal start (≈ 0.62 s)
+      const check = neverShutOut(d);
+      let pressed = false;
+      for (let n = 0; n < Math.round(3 / SIM_DT); n++) {
+        const go = !pressed && d.w.time >= pressAt - 1e-9;
+        if (go) pressed = true;
+        step(d, 1, go ? leapOut(door) : emptyIntent());
+        check();
+      }
+      expect(pressed).toBe(true);
+      // Either the room sealed with the hero inside, or the hero left before it could seal (doors open, room waiting).
+      if (seals(d) > 0) expect(heroInside(d, room), `press ${pressAt.toFixed(3)}`).toBe(true);
+      else expect(doorSolid(d, room).every((v) => v === 0), `press ${pressAt.toFixed(3)}`).toBe(true);
+    }
   });
 });
 
@@ -377,21 +496,24 @@ describe('secrets: the trapdoor and the reliquary (SPEC §6.9; dungeon-secret)',
 describe('floor view: one world, the room follows the hero (R8, RoomProgress)', () => {
   const l = findLayout(1, () => true);
 
-  it('crossing a door moves roomId and raises roomEntered; doors never exit; roomProgress lists the rooms entered', () => {
+  it('crossing a door moves roomId; roomEntered only at the activation (≥ 1.5 tiles in); doors never exit; roomProgress lists the rooms entered', () => {
     const entry = roomWhere(l, (r) => r.id === l.entry);
     const d = world(l, l.entry, {}, 'floor');
     expect(new Set(interactables(d.w).map((v) => v.roomId)).size).toBeGreaterThan(5);
-    const door = entry.doors[0];
+    const door = entry.doors.find((dr) => roomWhere(l, (r) => r.id === dr.to).encounter !== null)!;
+    expect(door).toBeDefined();
     const a = doorArrival(door.tiles, door.edge);
     const out = emptyIntent();
     out.move = { x: -Math.cos(a.facing), y: -Math.sin(a.facing) };
     for (let n = 0; n < 240 && dungeonHud(d.w)!.roomId === entry.id; n++) step(d, 1, out);
     expect(dungeonHud(d.w)!.roomId).toBe(door.to);
     expect(dungeonHud(d.w)!.exit).toBeNull();
-    expect(d.entered).toEqual([entry.id, door.to]);
+    expect(d.entered).toEqual([]); // the entry has no encounter; the next room is not activated on the crossing
     const p = roomProgress(d.w)!;
     expect(p).toMatchObject({ presentation: 'floor', roomId: door.to, arrival: 'door', fromDoor: door.id });
     expect(p.rooms!.map((r) => r.roomId).sort()).toEqual([entry.id, door.to].sort());
+    for (let n = 0; n < 120 && d.entered.length === 0; n++) step(d, 1, out);
+    expect(d.entered).toEqual([door.to]);
   });
 
   it('takeInWorldExit: the trapdoor teleports into the reliquary inside the same world', () => {
@@ -406,5 +528,173 @@ describe('floor view: one world, the room follows the hero (R8, RoomProgress)', 
     expect(d.hero.pos).toEqual(l.secret.arrival);
     step(d);
     expect(roomProgress(d.w)).toMatchObject({ roomId: l.secret.roomId, arrival: 'trapdoor', fromDoor: null });
+  });
+});
+
+describe('floor view: rooms left behind stand down (no live foe outside the active room, no half-sealed room)', () => {
+  /** The other side of `door` (the same edge id in room `door.to`), 1.2 u inside that room (floor frame = map frame). */
+  const beyond = (l: DungeonLayout, door: PlacedDoor): Vec2 => {
+    const nb = roomWhere(l, (r) => r.id === door.to).doors.find((x) => x.id === door.id)!;
+    return doorArrival(nb.tiles, nb.edge).pos;
+  };
+  const urns = (d: D): InteractableView[] => interactables(d.w).filter((v) => v.kind === 'urn');
+  const inRoom = (l: DungeonLayout, roomId: number, p: Vec2): boolean => {
+    const fp = roomFootprint(l, roomId);
+    return p.x >= fp.x0 && p.x < fp.x1 && p.y >= fp.y0 && p.y < fp.y1;
+  };
+
+  it('transit stragglers: the hero crosses on → they are removed (not killed), their kills kept; on return the rest re-arm', () => {
+    const two = (r: RoomInstance): boolean => r.role === 'transit' && !!r.encounter && planSize(r.encounter) === 2;
+    const l = findLayout(1, (x) => x.rooms.some(two));
+    const tr = roomWhere(l, two);
+    const door = tr.doors[0];
+    const d = world(l, tr.id, { arrival: 'door', fromDoor: door.id }, 'floor');
+    let kills = 0;
+    d.w.events.on('killed', () => { kills++; });
+    put(d, atDepth(d, door, -3));
+    until(d, () => living(d.w).length === 2, 5);
+    expect(d.entered).toEqual([tr.id]);
+    expect(dungeonHud(d.w)!.sealed).toBe(false); // transit stragglers never seal
+    const [first, second] = living(d.w);
+    killEntity(d.w, first, d.hero, null);
+    step(d);
+    expect(kills).toBe(1);
+    const killed = roomProgress(d.w)!.killedSpawns;
+    expect(killed).toHaveLength(1);
+    put(d, beyond(l, door));
+    step(d);
+    expect(dungeonHud(d.w)!.roomId).toBe(door.to);
+    expect(second.remove || !d.w.entities.includes(second)).toBe(true);
+    step(d, 2);
+    expect(d.w.entities.filter((e) => e.kind === 'enemy' && e.alive && !e.remove && inRoom(l, tr.id, e.pos))).toEqual([]);
+    expect(kills).toBe(1); // removed, never killed
+    expect(roomProgress(d.w)!.rooms!.find((r) => r.roomId === tr.id)).toEqual({ roomId: tr.id, cleared: false, killedSpawns: killed });
+    // Back in: only the straggler not killed rises again.
+    put(d, atDepth(d, door, -3));
+    until(d, () => living(d.w).length > 0 && d.w.director.enemiesRemainingInWave === living(d.w).length, 5);
+    expect(living(d.w)).toHaveLength(1);
+    expect(d.entered).toEqual([tr.id, tr.id]); // every activation raises roomEntered (as a chamber revisit does)
+    until(d, () => d.cleared.includes(tr.id), 10, () => killAll(d));
+    expect(roomProgress(d.w)!.rooms!.find((r) => r.roomId === tr.id)).toEqual({ roomId: tr.id, cleared: true, killedSpawns: [0, 1] });
+  });
+
+  const l = findLayout(1, (x) => x.rooms.some((r) => r.role === 'combat' && r.doors.length >= 2 && !!r.encounter && r.id !== x.secret.hostId));
+  const cr = roomWhere(l, (r) => r.role === 'combat' && r.doors.length >= 2 && !!r.encounter && r.id !== l.secret.hostId);
+  const [A, B] = cr.doors;
+
+  it('no urn listed at the start; the first sealed room to activate lists exactly one; it goes when the hero leaves before the seal', () => {
+    const d = world(l, cr.id, { arrival: 'door', fromDoor: A.id }, 'floor');
+    expect(urns(d)).toEqual([]); // review B-5: not one per candidate room
+    const dummy = createEnemy(d.w, 'training_dummy', { x: B.tiles[0].x + 0.5, y: B.tiles[0].y + 0.5 });
+    put(d, atDepth(d, A, -2.5));
+    step(d, Math.round(1.0 / SIM_DT));
+    expect(d.entered).toEqual([cr.id]);
+    expect(urns(d)).toEqual([expect.objectContaining({ roomId: cr.id, state: 'idle' })]);
+    // A body on door B holds the seal: no FX, no solid tiles.
+    expect(seals(d)).toBe(0);
+    expect(doorSolid(d, cr).every((v) => v === 0)).toBe(true);
+    // Walk out through A while the room waits: it stands down (idle, doors open, the urn view gone).
+    for (let n = 0; n < 240 && dungeonHud(d.w)!.roomId === cr.id; n++) step(d, 1, outward(A));
+    expect(dungeonHud(d.w)!.roomId).toBe(A.to);
+    expect(urns(d)).toEqual([]);
+    dummy.remove = true;
+    step(d, Math.round(1.0 / SIM_DT));
+    expect(seals(d)).toBe(0); // never sealed behind the hero's back
+    expect(doorSolid(d, cr).every((v) => v === 0)).toBe(true);
+    expect(doorViews(d, cr.id).every((v) => v.state === 'open')).toBe(true);
+    // Back in: it re-activates and seals with the hero inside.
+    put(d, atDepth(d, A, -2.5));
+    step(d, 3);
+    expect(d.entered).toEqual([cr.id, cr.id]);
+    expect(seals(d)).toBe(cr.doors.length);
+    expect(doorSolid(d, cr).every((v) => v === 1)).toBe(true);
+    expect(heroInside(d, cr)).toBe(true);
+    expect(urns(d)).toEqual([expect.objectContaining({ roomId: cr.id })]);
+  });
+
+  it('a fast move out of a sealing or sealed room (simulated teleport) reopens its doors, removes its foes, keeps their kills; it re-arms on return', () => {
+    // During the 0.4 s drop.
+    const s = world(l, cr.id, { arrival: 'door', fromDoor: A.id }, 'floor');
+    put(s, atDepth(s, A, -2.5));
+    until(s, () => seals(s) > 0, 2);
+    expect(doorSolid(s, cr).every((v) => v === 1)).toBe(true);
+    put(s, beyond(l, A));
+    step(s);
+    expect(dungeonHud(s.w)!.roomId).toBe(A.to);
+    expect(doorSolid(s, cr).every((v) => v === 0)).toBe(true);
+    expect(doorViews(s, cr.id).every((v) => v.state === 'open')).toBe(true);
+    expect(interactFx(s).filter((f) => f.phase === 'open' && f.kind === 'door' && f.roomId === cr.id)).toHaveLength(cr.doors.length);
+    expect(dungeonHud(s.w)!.sealed).toBe(false);
+    step(s, Math.round(2 / SIM_DT));
+    expect(living(s.w)).toEqual([]); // pack 1 never rises in a room the hero left
+    // During the fight.
+    const d = world(l, cr.id, { arrival: 'door', fromDoor: A.id }, 'floor');
+    // A route from beyond door A to a socket out of sight: cached now, dead while sealed, alive again once reopened.
+    const goal = cr.spawns.map((x) => x.pos).find((p) => routeWaypoint(d.w, beyond(l, A), p, { x: 0, y: 0 }) !== null)!;
+    expect(goal).toBeDefined();
+    put(d, atDepth(d, A, -2.5));
+    until(d, () => living(d.w).length === planSize(cr.encounter!), 6);
+    expect(routeWaypoint(d.w, beyond(l, A), goal, { x: 0, y: 0 })).toBeNull();
+    killEntity(d.w, living(d.w)[0], d.hero, null);
+    step(d);
+    const killed = roomProgress(d.w)!.killedSpawns;
+    expect(killed).toHaveLength(1);
+    put(d, beyond(l, A));
+    step(d);
+    expect(dungeonHud(d.w)!.roomId).toBe(A.to);
+    expect(doorSolid(d, cr).every((v) => v === 0)).toBe(true);
+    expect(doorViews(d, cr.id).every((v) => v.state === 'open')).toBe(true);
+    expect(routeWaypoint(d.w, beyond(l, A), goal, { x: 0, y: 0 })).not.toBeNull(); // routes invalidated on the reopen
+    step(d, 2);
+    expect(living(d.w)).toEqual([]);
+    expect(d.w.director.phase).toBe('intermission');
+    expect(roomProgress(d.w)!.rooms!.find((r) => r.roomId === cr.id)).toEqual({ roomId: cr.id, cleared: false, killedSpawns: killed });
+    put(d, atDepth(d, A, -2.5));
+    until(d, () => living(d.w).length === planSize(cr.encounter!) - 1 && d.w.director.enemiesRemainingInWave === living(d.w).length, 6);
+    expect(living(d.w)).toHaveLength(planSize(cr.encounter!) - 1);
+    expect(doorSolid(d, cr).every((v) => v === 1)).toBe(true);
+    expect(heroInside(d, cr)).toBe(true);
+  });
+});
+
+describe('room_bell and roomEntered (R9, SPEC §6.8)', () => {
+  const l = findLayout(1, (x) => x.rooms.some((r) => r.tags.includes(UNLIT_TAG) && !!r.encounter));
+  const unlit = roomWhere(l, (r) => r.tags.includes(UNLIT_TAG));
+  const lit = roomWhere(l, (r) => r.role === 'combat' && !r.tags.includes(UNLIT_TAG));
+
+  it('entering an uncleared unlit room rings the bell once; a cleared one, or a lit one, does not', () => {
+    const d = world(l, unlit.id, { arrival: 'door', fromDoor: unlit.doors[0].id });
+    step(d);
+    expect(sfx(d, 'room_bell')).toBe(1);
+    step(d, Math.round(2 / SIM_DT));
+    expect(sfx(d, 'room_bell')).toBe(1);
+    const c = world(l, unlit.id, { arrival: 'door', fromDoor: unlit.doors[0].id, cleared: true, clearedRooms: [unlit.id] });
+    step(c, 30);
+    expect(sfx(c, 'room_bell')).toBe(0);
+    const k = world(l, lit.id, { arrival: 'door', fromDoor: lit.doors[0].id });
+    step(k, 30);
+    expect(sfx(k, 'room_bell')).toBe(0);
+  });
+
+  it('roomEntered: never for the entry, an empty room or a cleared room; once per activation of an uncleared encounter room', () => {
+    const e = world(l, l.entry);
+    step(e, Math.round(2 / SIM_DT));
+    expect(e.entered).toEqual([]);
+    const empty = roomWhere(l, (r) => r.encounter === null && r.role !== 'entry' && r.role !== 'secret');
+    const m = world(l, empty.id, { arrival: 'door', fromDoor: empty.doors[0].id });
+    step(m, Math.round(2 / SIM_DT));
+    expect(m.entered).toEqual([]);
+    expect(m.cleared).toEqual([empty.id]);
+    const c = world(l, unlit.id, { cleared: true, clearedRooms: [unlit.id] });
+    step(c, Math.round(2 / SIM_DT));
+    expect(c.entered).toEqual([]);
+    const u = world(l, unlit.id);
+    step(u, Math.round(0.5 / SIM_DT));
+    expect(u.entered).toEqual([]);
+    step(u, Math.round(0.2 / SIM_DT));
+    expect(u.entered).toEqual([unlit.id]);
+    step(u, Math.round(3 / SIM_DT));
+    expect(u.entered).toEqual([unlit.id]);
+    expect(u.entered.every((id) => id === unlit.id)).toBe(true);
   });
 });

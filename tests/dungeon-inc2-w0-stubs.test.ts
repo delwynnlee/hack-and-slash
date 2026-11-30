@@ -347,9 +347,16 @@ describe('room director W0 stubs for Ossuary worlds (B)', () => {
     });
     // B, Inc 2: the real director; a cleared room re-entered starts calm and spawns nothing (tests/dungeon-director).
     expect(w.entities.filter((e) => e.kind === 'enemy')).toEqual([]);
+    const solid = w.map.solid.slice();
     for (let i = 0; i < 120; i++) updateDungeon(w, 1 / 60);
     expect(w.entities.filter((e) => e.kind === 'enemy')).toEqual([]);
-    expect(worldHash(w)).toMatch(/:/);
+    // Calm: no seal (map untouched, doors open), no phase change, and deterministic (a twin world hashes the same).
+    expect(Array.from(w.map.solid)).toEqual(Array.from(solid));
+    expect(interactables(w).filter((v) => v.kind === 'door').every((v) => v.state === 'open')).toBe(true);
+    expect(w.director.phase).toBe('intermission');
+    const twin = makeChamberWorld({ roomId: 2, start: { clearedRooms: [2, 1, 13], cleared: true, visit: 2 } }).w;
+    for (let i = 0; i < 120; i++) updateDungeon(twin, 1 / 60);
+    expect(worldHash(twin)).toBe(worldHash(w));
   });
 
   it('interactable views from the room sockets in the map frame: open doors with edge / to; trapdoor hidden with its tell', () => {

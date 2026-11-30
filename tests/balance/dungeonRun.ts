@@ -10,9 +10,13 @@
  * through the reliquary: the runner reveals the trapdoor the way a Sundering Slam does (a 'slam' `strikeResolved` at the
  * trapdoor, A's emitter in the shipped build) once the host room is calm.
  *
- * Time: every world's sim seconds + 0.38 s per chamber swap (fade 160 + 220 ms, SPEC §6.1) + 2 s per death (the rise).
+ * Time: every world's sim seconds + 0.46 s per chamber swap (fade 160 + 220 ms, SPEC §6.1, and the bake inside the black:
+ * 80 ms, the chamber bake the owner's iPhone measured on Inc 1, PLAYTEST_LOG build 2066288) + 2 s per death (the rise).
  * A death (SPEC §5.6) rises at the floor entry with full vitals; the dead room keeps its killed spawns.
  * Hit-stop is skipped (a real-time pause in the game loop).
+ * NOT modelled (review B-7; the human-pace factor and report v3 must cover them): loot — no loot runtime is installed, so
+ * no gather cascade, walk-over / tap pickups, bag management or item decisions —, reading banners and the floor summary,
+ * and any hesitation or backtracking beyond the full-clear tour. The bot is an efficient full-clearer, not a human.
  */
 import { Rng } from '../../src/core/rng';
 import { cancelExit, dungeonHud, interactables, roomProgress, startDungeonRoom } from '../../src/sim/dungeon/director';
@@ -31,8 +35,14 @@ import { World } from '../../src/sim/world';
 import { makeBot, withDungeonNav } from './bots';
 import type { BotName, DungeonNavGoal } from './bots';
 
-/** Seconds of one chamber swap (fade out 160 ms + fade in 220 ms, SPEC §6.1). */
-export const SWAP_SEC = 0.38;
+/** The chamber bake inside the black (the owner's iPhone, Inc 1 courtyard chamber: 77 ms; STATUS / PLAYTEST_LOG). */
+export const BAKE_SEC = 0.08;
+/** Seconds of one chamber swap (fade out 160 ms + the bake + fade in 220 ms, SPEC §6.1). */
+export const SWAP_SEC = 0.38 + BAKE_SEC;
+/** SPEC §1.4 floor-time targets (human seconds; dungeon.sim asserts them as upper bounds). */
+export const TARGET_FLOOR_SEC = { p50: 300, p90: 390 } as const;
+/** Below this human P50 dungeon.sim warns: floors far shorter than the 5:00 target (review B-7). */
+export const LOW_PACE_WARN_SEC = 210;
 /** Seconds a death costs besides the walk back (the rise, SPEC §5.6). */
 export const RISE_SEC = 2;
 

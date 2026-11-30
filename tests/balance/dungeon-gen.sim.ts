@@ -1,7 +1,11 @@
 /**
  * `npm run sim` — dungeon-gen.sim (SPEC §6.2, §6.6; M2_PLAN §3.7 C1): the 1 000-seed sweep (every template used, every
  * floor valid) and the 10 000-seed sweep (0 fallbacks, the retry histogram), and the role × R histogram asserted
- * against the SPEC §6.2 allocation within ± 3 points (mean rooms per floor × 100).
+ * against the SPEC §6.2 allocation within ± 3 points (mean rooms per floor × 100) at 10 000 seeds; a smaller sweep
+ * widens that by sqrt(10 000 / seeds), the noise of its smaller sample.
+ * The realised R split itself is asserted against SPEC §6.2's `int(12, 13)` (50 / 50) within 3 binomial sigma, and the
+ * per-floor-class expectations weight R = 12 / 13 by the SPEC's 50 / 50, never by the realised split (review B-6: a
+ * retry that redrew R biased the split toward 12 and moved the old expectation with it).
  *
  * Expected means follow from the allocation order (fixed 9 rooms; spares S = R − 9 → font p 0.6, a second treasure
  * p 0.4, transits up to 3, combat): combat 4 + E[extra] with E = 1 (+ Bernoulli 0.5 on floors 2–3 replacing a combat
@@ -57,6 +61,7 @@ it(`dungeon-gen.sim: ${SMALL} seeds (validity, every template) and ${LARGE} seed
   // 10 000 seeds: fallbacks, retries, the histogram by floor class (1, 2–3) and R.
   const attempts = new Map<number, number>();
   const sums = new Map<string, { n: number; c: Record<Role, number> }>();
+  const rSplit = { f1: { n: 0, r12: 0 }, f23: { n: 0, r12: 0 } };
   const t1 = performance.now();
   for (let s = 1; s <= LARGE; s++) {
     for (const f of [1, 2, 3]) {
@@ -64,6 +69,9 @@ it(`dungeon-gen.sim: ${SMALL} seeds (validity, every template) and ${LARGE} seed
       const a = generatorStats().lastAttempts;
       attempts.set(a, (attempts.get(a) ?? 0) + 1);
       const R = l.rooms.filter((r) => r.role !== 'secret').length;
+      const split = f === 1 ? rSplit.f1 : rSplit.f23;
+      split.n++;
+      if (R === 12) split.r12++;
       for (const key of [`f${f === 1 ? 1 : 23}:R${R}`, `f${f === 1 ? 1 : 23}`]) {
         const e = sums.get(key) ?? { n: 0, c: { combat: 0, elite: 0, treasure: 0, transit: 0, font: 0 } };
         e.n++;
@@ -78,15 +86,17 @@ it(`dungeon-gen.sim: ${SMALL} seeds (validity, every template) and ${LARGE} seed
   const lines = [`dungeon-gen.sim: ${SMALL} x 3 floors in ${smallSec.toFixed(1)} s, ${LARGE} x 3 floors in ${largeSec.toFixed(1)} s `
     + `(${((largeSec * 1000) / (LARGE * 3)).toFixed(2)} ms/floor); fallbacks ${fallbacks}`,
   `  attempts per floor: ${[...attempts].sort((a, b) => a[0] - b[0]).map(([k, v]) => `${k}: ${v}`).join(', ')}`,
-  `  templates used: ${used.size} / ${OSSUARY_ROOMS.length}`];
+  `  templates used: ${used.size} / ${OSSUARY_ROOMS.length}`,
+  `  R split (R = 12 share, SPEC 0.500): floor 1 ${(rSplit.f1.r12 / rSplit.f1.n).toFixed(4)} (n ${rSplit.f1.n}), `
+    + `floors 2-3 ${(rSplit.f23.r12 / rSplit.f23.n).toFixed(4)} (n ${rSplit.f23.n})`];
   const checks: { key: string; role: Role; got: number; want: number }[] = [];
   for (const [key, e] of [...sums].sort()) {
     const floor = key.startsWith('f1') ? 1 : 2;
     const R = key.includes(':R') ? Number(key.split(':R')[1]) : null;
+    // The floor-class row: R = 12 and 13 weighted 50 / 50 as SPEC §6.2 draws them (not by the realised split).
     const want = R !== null ? expectedRoles(R, floor) : (() => {
       const a = expectedRoles(12, floor), b = expectedRoles(13, floor);
-      const n12 = sums.get(`${key}:R12`)?.n ?? 0, n13 = sums.get(`${key}:R13`)?.n ?? 0;
-      return Object.fromEntries(ROLES.map((k) => [k, (a[k] * n12 + b[k] * n13) / Math.max(1, n12 + n13)])) as Record<Role, number>;
+      return Object.fromEntries(ROLES.map((k) => [k, (a[k] + b[k]) / 2])) as Record<Role, number>;
     })();
     const got = Object.fromEntries(ROLES.map((k) => [k, e.c[k] / e.n])) as Record<Role, number>;
     lines.push(`  ${key.padEnd(9)} n ${String(e.n).padStart(5)}  ${ROLES.map((k) => `${k} ${got[k].toFixed(2)} (${want[k].toFixed(2)})`).join('  ')}`);
@@ -96,5 +106,9 @@ it(`dungeon-gen.sim: ${SMALL} seeds (validity, every template) and ${LARGE} seed
   expect(problems.slice(0, 5)).toEqual([]);
   expect(fallbacks).toBe(0);
   expect(OSSUARY_ROOMS.filter((t) => !used.has(t.id)).map((t) => t.id)).toEqual([]);
-  for (const c of checks) expect(Math.abs(c.got - c.want), `${c.key} ${c.role} ${c.got.toFixed(3)} vs ${c.want.toFixed(3)}`).toBeLessThanOrEqual(0.03);
+  for (const s of [rSplit.f1, rSplit.f23]) {
+    expect(Math.abs(s.r12 / s.n - 0.5), `R split ${s.r12} / ${s.n}`).toBeLessThanOrEqual(3 * Math.sqrt(0.25 / s.n));
+  }
+  const tol = 0.03 * Math.max(1, Math.sqrt(10000 / LARGE));
+  for (const c of checks) expect(Math.abs(c.got - c.want), `${c.key} ${c.role} ${c.got.toFixed(3)} vs ${c.want.toFixed(3)} (tol ${tol.toFixed(3)})`).toBeLessThanOrEqual(tol);
 });

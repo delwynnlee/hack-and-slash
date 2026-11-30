@@ -4,15 +4,22 @@
  *
  * One runtime per world, one `RoomRt` per room it holds (chamber: the room; floor view: every room, the hero's room is
  * `current`). Per room:
- *   idle ─(chamber: arrival + 0.6 s; floor: hero ≥ 1.5 tiles past the doorway)→ roomEntered →
- *     sealed encounter: waitClear (door tiles clear of bodies) → sealing 0.4 s (FX interact/seal, door_seal; then
- *       `solid = 1` on the room's door tiles and `invalidateRoutes`) → rising 0.6 s → fighting (pack 1; phase 'fighting',
- *       HUD sealed) → clear;
+ *   entering (chamber: the world's first step; floor: crossing into its footprint): `room_bell` if unlit and uncleared
+ *     (first entry per world); a room without an encounter clears on its first visit (R12);
+ *   idle ─(chamber: arrival + 0.6 s; floor: hero ≥ 1.5 tiles past the doorway)→ activation of an uncleared encounter
+ *     room → roomEntered (SPEC §6.8; the same rule in both presentations, so every activation raises it) →
+ *     sealed encounter: waitClear (the hero's centre inside every door's inner face AND no living body overlapping a
+ *       door tile) → seal: FX interact/seal + door_seal, `solid = 1` on the room's door tiles and `invalidateRoutes` AT
+ *       ONCE (nobody can be pushed: the tiles are clear; nobody can leave: the gaps are shut), then the 0.4 s portcullis
+ *       drop (presentation only; HUD sealed) → rising 0.6 s → fighting (pack 1; phase 'fighting') → clear;
  *     transit stragglers: fighting at once (unsealed) → clear;
- *     no encounter (or every spawn killed before): clear at once;
+ *     every spawn killed before: clear at once;
  *   clear → (first sealed clear of the expedition: the opening urn breaks) → roomCleared → doors open (FX interact/open,
  *     door_open; `invalidateRoutes`) → chests unlock → `checkpointSeq++` → phase 'intermission' → calm.
  * A cleared room re-entered starts calm. Every 'interact' FX and `interacted` event carries `roomId` (R2).
+ * Floor view: a room the hero leaves before its clear stands down (`standDown`: its foes removed, not killed — their
+ * kills kept —, the encounter aborted, sealed doors reopened, the stage back to idle), so it re-activates on return and
+ * no room is ever left half-sealed. The opening urn (R13) is listed in the room whose sealed encounter activates first.
  *
  * Interactables (`views`, map frame, updated in place): doors 'open' / 'locked'; chests 'locked' → 'idle' → 'open'
  * (opens within 1.2 u once calm: `dropFrom` chest / secret); the urn 'idle' → 'open'; the font 'idle' → 'used' (within
@@ -24,7 +31,7 @@
  *
  * Death (R7): phase 'defeat', exit null, the world intact (queued arrivals dropped); `roomProgress` reports the kills.
  * No live foe outside the active room: in a floor world, foes of a room the hero leaves are removed (not killed; they
- * re-arm on return). Never draws world.rng outside spawning (as the lab's arrivals); planning is the layout's.
+ * re-arm on return, `standDown`). Never draws world.rng outside spawning (as the lab's arrivals); planning is the layout's.
  */
 import type { Vec2 } from '../../core/math';
 import { OSSUARY_FLOORS } from '../../content/dungeons/ossuary/descents';
@@ -178,10 +185,9 @@ export function startOssuaryRoom(w: WorldLike, s: RoomStart): void {
       rt.chests.push(view);
       views.push(view);
     }
-    if (seals && !isCleared && st.urnPending) {
-      rt.urn = { id: room.id, kind: 'urn', pos: nearestFreeTile(w.map, { x: (rect.x0 + rect.x1) / 2 + 1.5, y: (rect.y0 + rect.y1) / 2 + 1.5 }), state: 'idle', roomId: room.id };
-      views.push(rt.urn);
-    }
+    // Chamber: the one room's urn is listed from the start. Floor view: only the room whose sealed encounter activates
+    // first gets one (`activate`), never every candidate room at once.
+    if (!floorView && seals && !isCleared && st.urnPending) placeUrn(w, st, rt);
     if (room.font) views.push({ id: room.id, kind: 'font', pos: local(room.font), state: st.fontsUsed.includes(room.id) ? 'used' : 'idle', roomId: room.id });
     if (room.stairs) views.push({ id: room.id, kind: 'stairs', pos: local(room.stairs), state: 'idle', roomId: room.id });
     if (room.gate) views.push({ id: room.id, kind: 'gate', pos: local(room.gate), state: 'locked', roomId: room.id });
@@ -260,7 +266,7 @@ export function updateOssuary(w: WorldLike, dt: number): void {
   const hero = w.player();
   if (!st.defeated && (!hero || !hero.alive)) defeat(w, st);
   if (!st.defeated && hero) {
-    if (st.pendingEnter) { st.pendingEnter = false; enterRoom(w, st, st.current, false); }
+    if (st.pendingEnter) { st.pendingEnter = false; enterRoom(w, st, st.current); }
     if (st.floorView) trackRoom(w, st, hero);
     stepRoom(w, st, st.current, hero, dt);
     if (st.hud.exit === null) interact(w, st, hero);
@@ -269,7 +275,8 @@ export function updateOssuary(w: WorldLike, dt: number): void {
   if (d.phase === 'fighting' || d.phase === 'intermission') d.elapsed += dt;
   const enc = st.current.stage === 'fighting' ? st.current.enc : null;
   st.hud.remaining = writeEncounterCounts(w, enc);
-  st.hud.sealed = st.current.stage === 'fighting' && st.current.seals || st.current.stage === 'rising';
+  const stage = st.current.stage;
+  st.hud.sealed = stage === 'fighting' && st.current.seals || stage === 'sealing' || stage === 'rising';
   st.hud.roomId = st.current.room.id;
   st.hud.roomRole = st.current.room.role;
   d.dungeon = st.hud;
@@ -291,21 +298,11 @@ function stepRoom(w: WorldLike, st: OssWorld, rt: RoomRt, hero: Entity, dt: numb
       if (!st.floorView ? rt.since >= P.introSec - 1e-9 : pastDoorway(rt, hero)) activate(w, st, rt);
       break;
     case 'waitClear':
-      if (doorsClear(w, rt)) {
-        for (const dr of rt.doors) {
-          dr.view.state = 'locked';
-          fx(w, 'door', 'seal', dr.view);
-          w.emitFx({ type: 'sfx', id: 'door_seal', pos: { ...dr.view.pos } });
-        }
-        rt.stage = 'sealing';
-        rt.timer = P.sealSec;
-        w.director.phase = 'fighting';
-      }
+      if (heroInside(rt, hero) && doorsClear(w, rt)) seal(w, rt);
       break;
     case 'sealing':
       rt.timer -= dt;
       if (rt.timer <= 1e-9) {
-        setDoorsSolid(w, rt, 1);
         rt.stage = 'rising';
         rt.timer = P.riseDelaySec;
       }
@@ -331,12 +328,72 @@ function pastDoorway(rt: RoomRt, hero: Entity): boolean {
   return !near || doorDepth(near.tiles, near.door.edge, p) <= -P.activationDepth + 1e-9;
 }
 
+/** Activation (SPEC §6.8): an uncleared encounter room raises `roomEntered`, then seals, fights or clears. */
 function activate(w: WorldLike, st: OssWorld, rt: RoomRt): void {
   const plan = rt.room.encounter;
   if (rt.cleared) { rt.stage = 'calm'; return; }
-  if (!plan || planSpawns(plan) <= rt.killed.size && allKilled(plan, rt.killed)) { clear(w, st, rt); return; }
-  if (rt.seals) { rt.stage = 'waitClear'; return; }
+  if (!plan) { clear(w, st, rt); return; }
+  const hero = w.player();
+  if (hero) w.events.emit('roomEntered', { entity: hero, roomId: rt.room.id });
+  if (planSpawns(plan) <= rt.killed.size && allKilled(plan, rt.killed)) { clear(w, st, rt); return; }
+  if (rt.seals) {
+    if (st.urnPending && !rt.urn && ![...st.rooms.values()].some((o) => o.urn)) placeUrn(w, st, rt);
+    rt.stage = 'waitClear';
+    return;
+  }
   begin(w, st, rt);
+}
+
+/** The opening urn's view in `rt` (R13; idle until the expedition's first sealed clear breaks it). */
+function placeUrn(w: WorldLike, st: OssWorld, rt: RoomRt): void {
+  const r = rt.rect;
+  rt.urn = { id: rt.room.id, kind: 'urn', pos: nearestFreeTile(w.map, { x: (r.x0 + r.x1) / 2 + 1.5, y: (r.y0 + r.y1) / 2 + 1.5 }), state: 'idle', roomId: rt.room.id };
+  st.views.push(rt.urn);
+}
+
+/** The hero's centre on the room side of every door's inner face (never in a door gap or the lane beyond). */
+function heroInside(rt: RoomRt, hero: Entity): boolean {
+  for (const dr of rt.doors) if (doorDepth(dr.tiles, dr.door.edge, hero.pos) >= -1e-9) return false;
+  return true;
+}
+
+/**
+ * Seal the room: portcullises down (FX + door_seal) and the door tiles solid at once (they are clear of bodies, so nobody
+ * is pushed through; nobody can step or leap out during the 0.4 s drop), routes invalidated; pack 1 rises 1.0 s later.
+ */
+function seal(w: WorldLike, rt: RoomRt): void {
+  for (const dr of rt.doors) {
+    dr.view.state = 'locked';
+    fx(w, 'door', 'seal', dr.view);
+    w.emitFx({ type: 'sfx', id: 'door_seal', pos: { ...dr.view.pos } });
+  }
+  setDoorsSolid(w, rt, 1);
+  rt.stage = 'sealing';
+  rt.timer = P.sealSec;
+  w.director.phase = 'fighting';
+}
+
+/**
+ * Floor view: the hero left `rt` before its clear (on foot during `waitClear`, or by any other move). Its foes are
+ * removed (not killed: their kills stay in `rt.killed`), the encounter aborted, sealed doors reopened (solid 0, views
+ * 'open', routes invalidated) and the stage set back to idle, so the room re-activates on return. Its urn view, if the
+ * first sealed clear is still pending, goes with it (the next sealed room to activate lists it).
+ */
+function standDown(w: WorldLike, st: OssWorld, rt: RoomRt): void {
+  if (rt.stage === 'idle' || rt.stage === 'calm') return;
+  for (const [e] of rt.spawned) if (e.alive && !e.remove) e.remove = true;
+  if (rt.enc) abortEncounter(rt.enc);
+  rt.spawned.clear();
+  rt.enc = null;
+  rt.host = null;
+  if (rt.doors.some((dr) => dr.view.state === 'locked')) {
+    setDoorsSolid(w, rt, 0);
+    for (const dr of rt.doors) { dr.view.state = 'open'; fx(w, 'door', 'open', dr.view); }
+  }
+  if (rt.urn && rt.urn.state === 'idle') removeView(st, rt);
+  rt.stage = 'idle';
+  rt.since = 0;
+  w.director.phase = 'intermission';
 }
 
 const planSpawns = (plan: NonNullable<RoomInstance['encounter']>): number => plan.packs.reduce((k, p) => k + p.defs.length, 0);
@@ -473,16 +530,9 @@ function trackRoom(w: WorldLike, st: OssWorld, hero: Entity): void {
   const next = st.rooms.get(id);
   if (!next) return;
   const prev = st.current;
-  // No live foe outside the active room: an unsealed room's foes left behind are removed (they re-arm on return).
-  if (prev.stage === 'fighting' && prev.enc) {
-    for (const [e] of prev.spawned) if (e.alive && !e.remove) e.remove = true;
-    abortEncounter(prev.enc);
-    prev.spawned.clear();
-    prev.enc = null;
-    prev.host = null;
-    prev.stage = 'idle';
-    w.director.phase = 'intermission';
-  }
+  // No live foe outside the active room, and no room left half-sealed: the room left behind stands down (it re-arms on
+  // return with its kills kept).
+  standDown(w, st, prev);
   let best: PlacedDoor | null = null, bd = Infinity;
   for (const dr of next.doors) {
     const dd = dist(dr.view.pos, hero.pos);
@@ -492,17 +542,18 @@ function trackRoom(w: WorldLike, st: OssWorld, hero: Entity): void {
   st.arrival = 'door';
   st.fromDoor = best ? best.id : null;
   next.since = 0;
-  enterRoom(w, st, next, true);
+  enterRoom(w, st, next);
 }
 
-/** First entry of a room in this world: roomEntered (+ the bell of an unlit room). */
-function enterRoom(w: WorldLike, st: OssWorld, rt: RoomRt, crossing: boolean): void {
-  void crossing;
+/**
+ * The hero enters a room (the world's first step, a door crossing, a trapdoor / ladder move): the bell of an uncleared
+ * unlit room (R9; first entry per world), and an empty room's first-visit clear (R12). `roomEntered` is NOT raised here:
+ * it marks the activation of an uncleared encounter room (`activate`, SPEC §6.8).
+ */
+function enterRoom(w: WorldLike, st: OssWorld, rt: RoomRt): void {
   rt.touched = true;
   if (rt.entered) return;
   rt.entered = true;
-  const hero = w.player();
-  if (hero) w.events.emit('roomEntered', { entity: hero, roomId: rt.room.id });
   if (rt.room.tags.includes(UNLIT_TAG) && !rt.cleared) w.emitFx({ type: 'sfx', id: 'room_bell' });
   // A room without an encounter counts as cleared on its first visit (R12).
   if (!rt.cleared && rt.room.encounter === null) clear(w, st, rt);
@@ -654,11 +705,12 @@ export function ossuaryInWorldExit(w: WorldLike): boolean {
   st.lastExit = null;
   const next = st.rooms.get(e.to);
   if (next) {
+    if (next !== st.current) standDown(w, st, st.current);
     st.current = next;
     st.arrival = e.kind;
     st.fromDoor = null;
     next.since = 0;
-    enterRoom(w, st, next, false);
+    enterRoom(w, st, next);
     for (const v of st.views) if (v.kind === 'ladder' || v.kind === 'trapdoor') st.armed.set(v, !inTrigger(w, st, v));
   }
   return true;

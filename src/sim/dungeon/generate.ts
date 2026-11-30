@@ -18,8 +18,9 @@
  *  8. validation (`validateLayout`, SPEC §6.6, incl. a tile flood fill of `floorMap`); on failure the next attempt runs on
  *     `fork('retry:' + k)` (k = 1..20), then the authored fallback floor (content/dungeons/ossuary/fallback.ts).
  *
- * `hash` (the golden layout hash) covers the layout WITHOUT encounter plans (SPEC §6.6: encounter tables are versioned
- * apart), so an ENCOUNTER_VERSION bump never changes it. `contentHash` covers the generator inputs that change layouts
+ * `hash` (the golden layout hash) covers the layout WITHOUT encounter data — the plans and `PlacedDoor.sealable`, which
+ * follows them — (SPEC §6.6: encounter tables are versioned apart), so an ENCOUNTER_VERSION bump never changes it, nor
+ * the stamp seeded from it (floor variants, props). `contentHash` covers the generator inputs that change layouts
  * (templates, recipe, grid, GEN_VERSION), computed once, lazily.
  */
 import { Rng, hashString, hashString64 } from '../../core/rng';
@@ -78,9 +79,12 @@ export function generateFloor(runSeed: number, descent: number, floor: number): 
   const seed = floorSeed(runSeed, descent, f);
   const root = new Rng(seed);
   stats.floors++;
+  // R (SPEC §6.2 `int(12, 13)`) is a per-FLOOR draw: the first attempt that reaches it draws it and every retry keeps it.
+  // Redrawing it per attempt biased the realised split toward 12 (R = 13 attempts fail validation more often).
+  const keep: { R: number | null } = { R: null };
   for (let k = 0; k <= OSSUARY_RECIPE.retries; k++) {
     const rng = k === 0 ? new Rng(seed) : root.fork(`retry:${k}`);
-    const layout = attempt(rng, seed, runSeed >>> 0, descent, f);
+    const layout = attempt(rng, seed, runSeed >>> 0, descent, f, keep);
     if (layout && validateLayout(layout).length === 0) {
       stats.retries += k;
       stats.lastAttempts = k + 1;
@@ -191,7 +195,7 @@ function distances(n: number, edges: readonly GEdge[], from: number): Int16Array
 
 // ───────────────────────────── one attempt ─────────────────────────────
 
-function attempt(rng: Rng, seed: number, runSeed: number, descent: number, floor: number): DungeonLayout | null {
+function attempt(rng: Rng, seed: number, runSeed: number, descent: number, floor: number, keep: { R: number | null }): DungeonLayout | null {
   const RC = OSSUARY_RECIPE;
   const grid = new Grid();
   const L = rng.int(RC.mainPath.min, RC.mainPath.max);
@@ -209,7 +213,10 @@ function attempt(rng: Rng, seed: number, runSeed: number, descent: number, floor
   for (let i = 1; i < L; i++) edges.push({ a: i - 1, b: i, ca: path[i - 1], cb: path[i] });
 
   // Step 3: branches (+ merges) until R regular rooms.
-  const R = rng.int(RC.regularRooms.min, RC.regularRooms.max);
+  // Every attempt consumes its draw (the stream stays aligned); a retry builds to the floor's first R.
+  const drawnR = rng.int(RC.regularRooms.min, RC.regularRooms.max);
+  if (keep.R === null) keep.R = drawnR;
+  const R = keep.R;
   let merges = 0, branches = 0;
   for (let guard = 0; rooms.length < R && guard < RC.branch.attempts; guard++) {
     const parents = rooms.filter((r) => r.main >= 1 && r.main <= L - 2 && grid.freeNeighbours(r.cells).length > 0);
@@ -459,9 +466,14 @@ function markerOf(role: RoomRole, floor: number): RoomInstance['marker'] {
   }
 }
 
-/** Golden layout hash (SPEC §6.6): the layout without encounter plans, `hash` and `contentHash`. */
+/**
+ * Golden layout hash (SPEC §6.6): the layout without encounter data — the plans AND `PlacedDoor.sealable`, which follows
+ * the plans (`sealsDoors(role, encounter)`: a guarded treasure room seals, an unguarded one does not) — and without
+ * `hash` / `contentHash`. The stamp seeds its floor variants and props from this hash, so an encounter-only tuning change
+ * (ENCOUNTER_VERSION) never changes a saved floor's hash or its look (review fix B-2).
+ */
 export function layoutHash(layout: DungeonLayout): string {
-  const rooms = layout.rooms.map((r) => ({ ...r, encounter: null }));
+  const rooms = layout.rooms.map((r) => ({ ...r, encounter: null, doors: r.doors.map(({ sealable: _encounterData, ...d }) => d) }));
   return hashString64(JSON.stringify({ ...layout, rooms, hash: '', contentHash: '' }));
 }
 
