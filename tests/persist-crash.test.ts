@@ -16,10 +16,11 @@
  *    Ossuary spawn key, killEntity, collectGround): the kill's item and XP reach the stored hero, the run write is
  *    refused, the app dies; Continue re-arms the spawn (it is not in the stored checkpoint) and killing it again drops
  *    nothing, grants no currency and no XP, and the bag is unchanged (SPEC §8.4, §8.5);
- *  - an expedition session (begin, transitions, kills with pickups and ground, a death, the stairs, Enhance) killed after
- *    write k for every k: on reload the stored checkpoint never holds a kill whose key the stored hero lacks (destination
- *    first), no uid is both held and on the saved ground, items held at the last hero write are held, currency counts
- *    once, and Continue resumes whatever checkpoint landed.
+ *  - an expedition session (begin, transitions, kills with pickups, XP and ground, a death, the stairs) killed after
+ *    write k for every k, and with one transient refusal at write k for every k (later safe points retry): on reload the
+ *    stored checkpoint never holds a kill whose key the stored hero lacks (destination first), no uid is both held and on
+ *    the saved ground, items held and XP / level at the last hero write are held, currency counts once, and Continue
+ *    resumes whatever checkpoint landed; a refusal before the final flush reloads to the final state.
  */
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/rng';
@@ -326,10 +327,10 @@ describe('persist-crash (Inc 2): "hero saved, run write failed, re-kill" on the 
 });
 
 /** The expedition session's oracle: what a reload must show (see the module doc). */
-interface RunOracle { held: Set<string>; currency: number }
+interface RunOracle { held: Set<string>; currency: number; level: number; xp: number }
 
-/** An expedition session over a fault-injecting storage (deterministic; no real world: keys, pickups and ground by hand). */
-function expeditionSession(storage: FaultyStorage): { oracle: RunOracle; final: ProfileView } {
+/** An expedition session over a fault-injecting storage (deterministic; no real world: keys, pickups, XP and ground by hand). */
+function expeditionSession(storage: FaultyStorage): { oracle: RunOracle; final: ProfileView; opsBeforeFlush: number } {
   const p = ossuaryProfile(storage);
   const heroWrites = (): number => storage.writtenKeys().filter((k) => k.startsWith('hc.hero.')).length;
   let doc: RunDoc | null = null;
@@ -338,9 +339,11 @@ function expeditionSession(storage: FaultyStorage): { oracle: RunOracle; final: 
   let ground: GroundSnapshot[] = [];
   let picked = 0;
   let n = 0;
-  let oracle: RunOracle = { held: new Set(), currency: 0 };
+  let level = 1;
+  let xp = 0;
+  let oracle: RunOracle = { held: new Set(), currency: 0, level: 1, xp: 0 };
   const source = (): ProfileWorldSource => ({
-    ledger: () => ledger, hero: () => ({ level: 1, xp: 0 }),
+    ledger: () => ledger, hero: () => ({ level, xp }),
     runDoc: () => (doc ? recordRoom(doc, progress(), ground.filter((g) => g.roomId === doc!.current.roomId), CARRY) : null),
   });
   const progress = (): RoomProgress => ({
@@ -360,6 +363,9 @@ function expeditionSession(storage: FaultyStorage): { oracle: RunOracle; final: 
     ledger!.rolledKeys.push(ossuarySpawnKey(ledger!.run, doc!.descent, doc!.floor, doc!.current.roomId, spawn));
     killed.push(spawn);
     n++;
+    // The kill's XP (levels up along the way): it reaches the profile through the world source, as in the game.
+    xp += 85;
+    while (level < 20 && xp >= xpToNextLevel(level)) { xp -= xpToNextLevel(level); level++; }
     const item = rollItem(new Rng(500 + n), {
       uid: `oss${String(n).padStart(11, '0')}`, rarity: RARITIES[n % RARITIES.length], itemLevel: 2, source: 'kill', areaId: 'ossuary', areaLevel: 2,
       heroLevel: 1, playSec: n, baseId: BASES[n % BASES.length],
@@ -379,16 +385,19 @@ function expeditionSession(storage: FaultyStorage): { oracle: RunOracle; final: 
     () => enter(1, 0), pump(4), () => kill(true), pump(1),
     // The stairs: the next floor's entry.
     () => { p.completeFloor(1, 1); doc = nextFloor(source().runDoc!()!, fixtureLayout(2), CARRY); killed = []; ground = []; p.checkpoint(doc, 'stairs'); },
-    () => kill(true), () => { p.flushNow('hidden'); },
+    () => kill(true),
   ];
-  const record = (): void => { oracle = { held: new Set(heldUids(p.view())), currency: picked }; };
+  const record = (): void => { oracle = { held: new Set(heldUids(p.view())), currency: picked, level, xp }; };
   let hw = heroWrites();
-  for (const op of ops) {
+  const step = (op: () => void): void => {
     op();
     if (oracle.held.size === 0) record();
     if (heroWrites() > hw) { record(); hw = heroWrites(); }
-  }
-  return { oracle, final: p.view() };
+  };
+  for (const op of ops) step(op);
+  const opsBeforeFlush = (storage as unknown as { attempts?: number }).attempts ?? storage.writes;
+  step(() => { p.flushNow('hidden'); });
+  return { oracle, final: p.view(), opsBeforeFlush };
 }
 
 describe('persist-crash (Inc 2): an expedition killed after write k, for every k', () => {
@@ -405,6 +414,7 @@ describe('persist-crash (Inc 2): an expedition killed after write k, for every k
     expect(new Set(held).size, `${label}: no uid twice`).toBe(held.length);
     expect([...held].sort(), `${label}: items of the last hero write`).toEqual([...oracle.held].sort());
     expect(v.wallet.ash, `${label}: currency once`).toBe(oracle.currency);
+    expect([v.hero.level, v.hero.xp], `${label}: XP and level of the last hero write, counted once`).toEqual([oracle.level, oracle.xp]);
     const heroId = v.heroId;
     const storedHero = createHeroStore(heroId, { storage: s }).load();
     const storedRun = createRunStore(heroId, { storage: s }).load();
@@ -428,13 +438,33 @@ describe('persist-crash (Inc 2): an expedition killed after write k, for every k
     q.load();
     expect(heldUids(q.view()).sort()).toEqual(heldUids(base.final).sort());
     expect(q.expedition()).toMatchObject({ floor: 2, current: { roomId: 0, arrival: 'entry' } });
+    // The session's XP crossed at least one level (so "XP once" is a real check across the k loops).
+    expect(base.oracle.level).toBeGreaterThan(1);
+    expect([q.view().hero.level, q.view().hero.xp]).toEqual([base.final.hero.level, base.final.hero.xp]);
   });
 
-  it('dies after write k: the checkpoint never outruns the hero, nothing held is lost or doubled, currency once', () => {
+  it('dies after write k: the checkpoint never outruns the hero, nothing held is lost or doubled, currency and XP once', () => {
     for (let k = 0; k <= total; k++) {
       const s = new FaultyStorage({ failAfterWrites: k });
       const { oracle } = expeditionSession(s);
       check(s, oracle, `die after write ${k}`);
+    }
+  });
+
+  it('one transient refusal at write k, for every k: later safe points retry; a refusal before the final flush loses nothing', () => {
+    for (let k = 1; k <= total + 2; k++) {
+      const s = new TransientStorage(k);
+      const { oracle, final, opsBeforeFlush } = expeditionSession(s);
+      check(s, oracle, `transient refusal at write ${k}`);
+      if (k <= opsBeforeFlush) {
+        const q = ossuaryProfile(s);
+        q.load();
+        const v = q.view();
+        expect(heldUids(v).sort(), `refusal ${k}: final items`).toEqual(heldUids(final).sort());
+        expect(v.wallet, `refusal ${k}: final wallet`).toEqual(final.wallet);
+        expect([v.hero.level, v.hero.xp], `refusal ${k}: final XP`).toEqual([final.hero.level, final.hero.xp]);
+        expect(q.expedition(), `refusal ${k}: the final checkpoint`).toMatchObject({ floor: 2, current: { roomId: 0 } });
+      }
     }
   });
 });

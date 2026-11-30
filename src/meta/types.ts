@@ -57,6 +57,12 @@ export const RUN_DOC_MAX_CHARS = 32_000;
  * rules.ts GROUND_SAVED_PER_FLOOR for persist, which may not import content (tests/w0-contracts.test.ts pins them equal).
  */
 export const RUN_GROUND_MAX = 40;
+/**
+ * Inc 2 (C): flask and dodge charges a "full" carry asks for (a new expedition, a rise, a carry repaired without them):
+ * `applyCarry` (sim/hero/create.ts) clamps them to the world's potionMax / dodgeMax, so a deeper flask belt is honoured.
+ * Here (not meta/expedition.ts) so persist/run.ts can default a missing charge count to it.
+ */
+export const FULL_CHARGES = 99;
 
 /** Health of the profile's last writes (SPEC §7.13). 'readOnly' = a newer build owns the slots. */
 export type SaveHealth = 'ok' | 'failing' | 'readOnly';

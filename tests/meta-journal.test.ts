@@ -46,6 +46,13 @@ describe('meta/journal.ts', () => {
     expect(same.journal).toBe(f.journal);
     // A new world starts at {}: its kills add up.
     expect(foldBestiary(f.journal, { husk: 2 }, {}).journal.bestiary).toEqual({ husk: 7, gorehound: 1 });
+    // Review fix: the marks need not be reset by the caller. A count below its mark (or a marked defId missing) is a new
+    // world whose counts restarted: its whole counts are added and the marks restart.
+    const restarted = foldBestiary(f.journal, { husk: 2 }, f.folded);
+    expect([restarted.journal.bestiary, restarted.folded]).toEqual([{ husk: 7, gorehound: 1 }, { husk: 2 }]);
+    expect(foldBestiary(f.journal, { husk: 5 }, f.folded).journal.bestiary).toEqual({ husk: 10, gorehound: 1 });
+    // A non-finite count neither restarts nor folds anything.
+    expect(foldBestiary(f.journal, { husk: 5, gorehound: Number.NaN }, f.folded).journal).toBe(f.journal);
   });
 });
 
@@ -74,5 +81,39 @@ describe('ProfileService records the journal', () => {
     p.attachWorld({ ledger: () => info.ledger, hero: () => ({ level: 1, xp: 0 }), kills: () => ({ husk: 1 }) });
     p.savePoint('runEnd');
     expect(createAccountStore({ storage: s }).load()!.journal.bestiary).toEqual({ husk: 7, ash_cultist: 1 });
+  });
+
+  it('a world attached again (a new source object over the same world) never counts its kills twice', () => {
+    const s = new MemoryStorage();
+    const p = createProfileService({ storage: s, now: () => 1, clock: () => 0, seed: () => 4 });
+    p.load();
+    const info = p.beginRun('courtyard');
+    const kills: Record<string, number> = { husk: 3 };
+    const src = () => ({ ledger: () => info.ledger, hero: () => ({ level: 1, xp: 0 }), kills: () => kills });
+    p.attachWorld(src());
+    p.savePoint('menu');
+    p.attachWorld(src());                       // e.g. a suspend / unsuspend re-attaches the same world
+    p.savePoint('menu');
+    p.attachWorld(null);
+    p.attachWorld(src());
+    kills.husk = 4;                              // a kill after the re-attach still counts
+    p.savePoint('menu');
+    expect(createAccountStore({ storage: s }).load()!.journal.bestiary).toEqual({ husk: 4 });
+  });
+
+  it('one source object whose kills() follows the current world: the next world\'s kills count in full', () => {
+    const s = new MemoryStorage();
+    const p = createProfileService({ storage: s, now: () => 1, clock: () => 0, seed: () => 4 });
+    p.load();
+    const info = p.beginRun('courtyard');
+    let current: Record<string, number> = { husk: 5 };
+    p.attachWorld({ ledger: () => info.ledger, hero: () => ({ level: 1, xp: 0 }), kills: () => current });
+    p.savePoint('menu');
+    current = { husk: 3 };                       // the next chamber's world, never re-attached
+    p.savePoint('menu');
+    expect(createAccountStore({ storage: s }).load()!.journal.bestiary).toEqual({ husk: 8 });
+    current = { husk: 0, gorehound: 1 };          // and the one after
+    p.savePoint('menu');
+    expect(createAccountStore({ storage: s }).load()!.journal.bestiary).toEqual({ husk: 8, gorehound: 1 });
   });
 });

@@ -16,12 +16,13 @@ import { describe, expect, it } from 'vitest';
 import { createProfileService, type RealProfileService } from '../src/app/profile/ProfileService';
 import type { ProfileWorldSource } from '../src/app/profile/types';
 import { SHIFTED_NOTICE } from '../src/content/dungeons/ossuary/descents';
-import { emptyExpeditionStats, enterRoom, expeditionSeed, newRunDoc, nextFloor, recordDeath, recordRoom, roomStartOf } from '../src/meta/expedition';
+import { emptyExpeditionStats, enterRoom, expeditionSeed, fullCarry, newRunDoc, nextFloor, recordDeath, recordRoom, rescueNotice, roomStartOf } from '../src/meta/expedition';
 import type { ExpeditionStats, HeroCarry, LootLedger, RunDoc } from '../src/meta/types';
 import { RUN_GROUND_MAX } from '../src/meta/types';
 import { createAccountStore } from '../src/persist/account';
 import { createHeroStore, sanitizeHeroDoc } from '../src/persist/hero';
-import { createRunStore, runKey, sanitizeRunDoc } from '../src/persist/run';
+import { createRunStore, runKey, sanitizeCarry, sanitizeRunDoc } from '../src/persist/run';
+import { encodeSlot } from '../src/persist/saveCodec';
 import { MemoryStorage } from '../src/persist/storage';
 import { dungeonVersions, generateFloor } from '../src/sim/dungeon/generate';
 import { ossuarySpawnKey } from '../src/sim/dungeon/keys';
@@ -60,6 +61,8 @@ class FakeWorld implements ProfileWorldSource {
   ground: GroundSnapshot[] = [];
   cleared = false;
   readonly byDef: Record<string, number> = {};
+  /** Floor view: the world holds the whole floor and reports the room the hero walked into (null = a chamber world). */
+  floorRoom: number | null = null;
   constructor(p: RealProfileService, readonly base: RunDoc) {
     const info = p.runInfo();
     this.l = info.ledger;
@@ -73,9 +76,16 @@ class FakeWorld implements ProfileWorldSource {
   kills(): Readonly<Record<string, number>> { return this.byDef; }
   progress(): RoomProgress {
     const b = this.base;
+    if (this.floorRoom !== null && this.floorRoom !== b.current.roomId) {
+      return {
+        roomId: this.floorRoom, arrival: 'door', fromDoor: 0, presentation: 'floor', cleared: false, killedSpawns: [...this.killed],
+        chestsOpened: b.rooms.chestsOpened, fontsUsed: b.rooms.fontsUsed, secretRevealed: b.rooms.secretRevealed, visit: b.current.visit,
+      };
+    }
     return {
       roomId: b.current.roomId, arrival: b.current.arrival, fromDoor: b.current.fromDoor, cleared: this.cleared, killedSpawns: [...this.killed],
       chestsOpened: b.rooms.chestsOpened, fontsUsed: b.rooms.fontsUsed, secretRevealed: b.rooms.secretRevealed, visit: b.current.visit,
+      ...(this.floorRoom !== null ? { presentation: 'floor' as const } : {}),
     };
   }
   runDoc(): RunDoc { return recordRoom(this.base, this.progress(), this.ground, CARRY); }
@@ -136,6 +146,13 @@ describe('persist/run.ts: sanitizeRunDoc and the store', () => {
     expect(r.floorStats).toEqual(emptyExpeditionStats());
     // Idempotent.
     expect(sanitizeRunDoc(JSON.parse(JSON.stringify(r)))).toEqual(r);
+    // A carry with fields missing repairs to FULL vitals (review fix: flasks and dodges were repaired to 0): every charge
+    // asked for (applyCarry clamps it to the hero's maxima), as a new expedition's carry.
+    expect(sanitizeCarry({})).toEqual(fullCarry());
+    expect(sanitizeCarry({ lifeFrac: 0.5, potions: 1 })).toMatchObject({ lifeFrac: 0.5, potions: 1, dodgeCharges: 99 });
+    const noCarry = JSON.parse(JSON.stringify(d)) as Record<string, unknown>;
+    delete noCarry.carry;
+    expect(sanitizeRunDoc(noCarry)?.carry).toEqual(fullCarry());
   });
 
   it('rejects what is not an Ossuary checkpoint (the other slot is then tried)', () => {
@@ -284,14 +301,19 @@ describe('ProfileService: starting and checkpointing an expedition', () => {
     p.checkpoint(w.runDoc(), 'roomClear');
     p.pump(); p.pump();                       // hold, hero
     w.kill(1);                                // a kill (its key) lands between the hero and the run write
-    p.pump();                                 // run: the hero is written again first
+    p.pump();                                 // the run's turn: the hero is written again first — alone (one document per frame)
+    expect(writes(s, n)).toEqual(['hc.hero', 'hc.hero']);
+    w.kill(2);                                // another kill before the next frame
+    p.pump();                                 // the checkpoint pulled with that hero write (kills 0, 1; not 2)
     expect(writes(s, n)).toEqual(['hc.hero', 'hc.hero', 'hc.run']);
     const heroKeys = createHeroStore(p.view().heroId, { storage: s }).load()!.ledger.rolledKeys;
     expect(heroKeys).toContain(ossuarySpawnKey(1, 1, 1, 2, 1));
+    expect(heroKeys).not.toContain(ossuarySpawnKey(1, 1, 1, 2, 2));
+    expect(createRunStore(p.view().heroId, { storage: s }).load()?.current.killedSpawns).toEqual([0, 1]);
+    p.pump();                                 // account
+    expect(writes(s, n)).toEqual(['hc.hero', 'hc.hero', 'hc.run', 'hc.account']);
     // Hero writes refused: the run is not written either (it would hold kills the stored hero has not seen).
-    p.pump();
     s.plan = { failKeys: /^hc\.hero/ };
-    w.kill(2);
     n = s.writes;
     expect(p.checkpoint(w.runDoc(), 'stairs')).toBe(false);
     expect(writes(s, n).filter((k) => k === 'hc.run')).toEqual([]);
@@ -303,6 +325,163 @@ describe('ProfileService: starting and checkpointing an expedition', () => {
     expect(p.savePoint('menu')).toBe(true);
     expect(writes(s, n).slice(0, 2)).toEqual(['hc.hero', 'hc.run']);
     expect(createRunStore(p.view().heroId, { storage: s }).load()?.current.killedSpawns).toEqual([0, 1, 2]);
+  });
+});
+
+describe('ProfileService: one document per frame and the pulled checkpoint (review fixes)', () => {
+  it('a queued run write stays one document per frame while the hero changes every frame (no starvation, never ahead of the hero)', () => {
+    const s = new FaultyStorage();
+    const p = storedHero(s, 0);
+    const info = p.beginExpedition(1, V);
+    for (let i = 0; i < 4; i++) p.pump();
+    const w = new FakeWorld(p, enterRoom(info.doc, 2, 'door', 1));
+    p.attachWorld(w);
+    w.kill(0);
+    p.checkpoint(w.runDoc(), 'roomClear');
+    const heroId = p.view().heroId;
+    const perFrame: string[][] = [];
+    for (let f = 0; f < 8; f++) {
+      w.kill(f + 1);                            // the gather cascade: the hero changes every frame
+      const n = s.writes;
+      p.pump();
+      perFrame.push(writes(s, n));
+    }
+    for (const docs of perFrame) expect(docs.length).toBeLessThanOrEqual(1);
+    // hold · hero · hero (changed since: the run's turn) · the run pulled with that hero · account.
+    expect(perFrame.slice(0, 5)).toEqual([[], ['hc.hero'], ['hc.hero'], ['hc.run'], ['hc.account']]);
+    expect(p.saveStats().maxSpreadFrames).toBeLessThanOrEqual(13);
+    const keys = new Set(createHeroStore(heroId, { storage: s }).load()!.ledger.rolledKeys);
+    const run = createRunStore(heroId, { storage: s }).load()!;
+    // Pulled at the instant of the third frame's hero write (kills 0–3); the kill of the fourth frame waits for the next safe point.
+    expect(run.current.killedSpawns).toEqual([0, 1, 2, 3]);
+    for (const sp of run.current.killedSpawns) expect(keys.has(ossuarySpawnKey(1, 1, 1, 2, sp))).toBe(true);
+  });
+
+  it('a chamber swap checkpointed while the previous chamber\'s world is still attached keeps the room the hero went to', () => {
+    const s = new FaultyStorage();
+    const p = storedHero(s, 0);
+    const info = p.beginExpedition(1, V);
+    for (let i = 0; i < 4; i++) p.pump();
+    const heroId = p.view().heroId;
+    const stored = (): RunDoc => createRunStore(heroId, { storage: s }).load()!;
+    const w2 = new FakeWorld(p, enterRoom(info.doc, 2, 'door', 1));
+    p.attachWorld(w2);
+    w2.kill(0);
+    w2.cleared = true;
+    // Written at once, room 2's world still attached (the W0 recipe checkpoints before any attachWorld).
+    const room3 = enterRoom(w2.runDoc(), 3, 'door', 2);
+    expect(p.checkpoint(room3, 'menu')).toBe(true);
+    expect(stored().current).toMatchObject({ roomId: 3, arrival: 'door', fromDoor: 2, visit: 1 });
+    expect(stored().rooms.cleared).toContain(2);
+    // A frame-spread transition whose writes land before the next world attaches; a pagehide in between.
+    const room4 = enterRoom(room3, 4, 'door', 3);
+    p.checkpoint(room4, 'transition');
+    for (let i = 0; i < 4; i++) p.pump();
+    expect(stored().current.roomId).toBe(4);
+    p.flushNow('hidden');
+    expect(stored().current.roomId).toBe(4);
+    // The new world attaches: its live state is pulled; a checkpoint made from it never pins it (its later kills are pulled).
+    const w4 = new FakeWorld(p, room4);
+    p.attachWorld(w4);
+    w4.kill(2);
+    p.checkpoint(w4.runDoc(), 'menu');
+    w4.kill(3);
+    p.flushNow('pagehide');
+    expect(stored().current).toMatchObject({ roomId: 4, killedSpawns: [2, 3] });
+  });
+
+  it('a floor world level with the explicit checkpoint is still pulled as the hero walks its floor (the pin never freezes the floor view)', () => {
+    const s = new FaultyStorage();
+    const p = storedHero(s, 0);
+    const info = p.beginExpedition(1, V, { presentation: 'floor' });
+    for (let i = 0; i < 4; i++) p.pump();
+    const fw = new FakeWorld(p, info.doc);
+    fw.floorRoom = info.doc.current.roomId;
+    p.attachWorld(fw);
+    p.checkpoint(fw.runDoc(), 'roomClear');
+    for (let i = 0; i < 4; i++) p.pump();
+    fw.floorRoom = 5;                           // the hero walks through a door into room 5 of the same world
+    fw.kill(1);
+    p.flushNow('hidden');
+    expect(createRunStore(p.view().heroId, { storage: s }).load()?.current).toMatchObject({ roomId: 5, arrival: 'door', killedSpawns: [1] });
+  });
+});
+
+describe('ProfileService: removing the checkpoint keeps the store protections (SPEC §8.3; review fix)', () => {
+  it('two instances: a stale Continue in tab 1 never deletes tab 2\'s live checkpoint; tab 1 turns read only', () => {
+    const s = new FaultyStorage();
+    const seed = storedHero(s, 5);
+    const heroId = seed.view().heroId;
+    expect(createRunStore(heroId, { storage: s }).save({ ...sampleRunDoc(), run: 4, ground: [] })).toBe(true);
+    const tab1 = makeProfile(s); tab1.load();
+    const tab2 = makeProfile(s); tab2.load();
+    // Tab 2: Continue (stale: removed), then a new expedition, checkpointed once with a ground item.
+    expect(tab2.resumeExpedition(V)).toBeNull();
+    const info = tab2.beginExpedition(1, V);
+    for (let i = 0; i < 4; i++) tab2.pump();
+    const heater = sampleInc2Item('heater');
+    expect(tab2.checkpoint({ ...enterRoom(info.doc, 2, 'door', 1), ground: [{ item: heater, x: 9.5, y: 9.5, roomId: 2 }] }, 'menu')).toBe(true);
+    // Tab 1 (loaded before): Continue on its stale copy. Its rescue is empty (no hero write to trip the hero store).
+    expect(tab1.resumeExpedition(V)).toBeNull();
+    expect(createRunStore(heroId, { storage: s }).load()).toMatchObject({ run: 6, ground: [{ item: { uid: heater.uid } }] });
+    expect(tab1.saveHealth).toBe('readOnly');
+    // Tab 2's expedition resumes intact.
+    const q = makeProfile(s);
+    q.load();
+    expect(q.resumeExpedition(V)).toMatchObject({ kind: 'exact', doc: { run: 6, current: { roomId: 2 } } });
+  });
+
+  it('a newer build\'s run slot survives endExpedition (one newer slot: the profile stays writable)', () => {
+    const s = new FaultyStorage();
+    const p = storedHero(s, 0);
+    const heroId = p.view().heroId;
+    const info = p.beginExpedition(1, V);
+    for (let i = 0; i < 4; i++) p.pump();
+    const mine = s.entries().filter(([k]) => k.startsWith(`hc.run.${heroId}`)).map(([k]) => k);
+    expect(mine).toHaveLength(1);
+    const other = mine[0].endsWith('.a') ? `hc.run.${heroId}.b` : `hc.run.${heroId}.a`;
+    const newer = encodeSlot(99, 2, JSON.stringify({ ...info.doc, futureField: 1 }));
+    s.setItem(other, newer);
+    const q = makeProfile(s);
+    q.load();
+    expect(q.saveHealth).toBe('ok');
+    expect(q.checkpoint({ ...info.doc }, 'menu')).toBe(true);
+    expect(s.getItem(other)).toBe(newer);
+    q.endExpedition('abandoned', emptyExpeditionStats());
+    expect(s.getItem(other)).toBe(newer);
+    expect(s.getItem(mine[0])).toBeNull();
+    expect(q.saveHealth).toBe('ok');
+    expect(q.expedition()).toBeNull();
+  });
+
+  it('both run slots from a newer build lock only the expedition: never written or removed; the courtyard and inventory stay usable', () => {
+    const s = new FaultyStorage();
+    const p = storedHero(s, 0);
+    const heroId = p.view().heroId;
+    const a = encodeSlot(10, 2, JSON.stringify(sampleRunDoc()));
+    const b = encodeSlot(11, 2, JSON.stringify(sampleRunDoc()));
+    s.setItem(`hc.run.${heroId}.a`, a);
+    s.setItem(`hc.run.${heroId}.b`, b);
+    const slots = (): (string | null)[] => [s.getItem(`hc.run.${heroId}.a`), s.getItem(`hc.run.${heroId}.b`)];
+    const q = makeProfile(s);
+    const r = q.load();
+    expect(r.saveHealth).toBe('ok');
+    expect(r.notes).toContain(`hc.run.${heroId}: both slots written by a newer build, kept untouched`);
+    expect([q.expedition(), q.view().expedition]).toEqual([null, null]);
+    // A courtyard run and an inventory action save as usual; the newer build's slots are untouched.
+    q.beginRun('courtyard');
+    expect(q.savePoint('transition')).toBe(true);
+    const junk = q.view().bag.find((c) => !!c);
+    if (junk) expect(q.actions.markJunk(junk.uid, true).ok).toBe(true);
+    expect(q.flushNow('pagehide')).toBe(true);
+    expect(q.saveHealth).toBe('ok');
+    expect(slots()).toEqual([a, b]);
+    // An expedition started here cannot be checkpointed: its first run write is refused, the profile turns read only.
+    q.beginExpedition(1, V);
+    for (let i = 0; i < 4; i++) q.pump();
+    expect(q.saveHealth).toBe('readOnly');
+    q.endExpedition('abandoned', emptyExpeditionStats());
+    expect(slots()).toEqual([a, b]);
   });
 });
 
@@ -420,6 +599,57 @@ describe('ProfileService: judging a stored checkpoint (kill switch, R18, R19; SP
     for (let i = 0; i < 4; i++) p.pump();
     expect(createHeroStore(heroId, { storage: s }).load()!.recovered.map((i) => i.uid)).toEqual(sampleRunDoc().ground.map((g) => g.item.uid));
     expect(createRunStore(heroId, { storage: s }).load()).toEqual(info.doc);
+    expect([info.rescue, info.notice]).toEqual([{ rescued: 2, lost: 0 }, null]);
+    // A stale one is not this hero's last expedition: no footer is written for it.
+    expect(p.view().lastExpedition).toBeNull();
+  });
+
+  it('Descend over a LIVE saved expedition (Continue offered, not abandoned first): recorded as abandoned, its ground rescued', () => {
+    const { s, heroId } = withDoc(sampleRunDoc(), 5);
+    const p = makeProfile(s);
+    p.load();
+    expect(p.view().expedition).not.toBeNull();
+    const info = p.beginExpedition(1, V);
+    expect(info.run).toBe(6);
+    expect(info.rescue).toEqual({ rescued: 2, lost: 0 });
+    for (let i = 0; i < 4; i++) p.pump();
+    const d = sampleRunDoc();
+    const expected = { descent: 1, floorReached: 2, roomsCleared: d.stats.roomsCleared, deaths: d.stats.deaths, end: 'abandoned', endedAt: T0 };
+    expect(p.view().lastExpedition).toMatchObject(expected);
+    const q = makeProfile(s);
+    q.load();
+    expect(q.view().lastExpedition).toMatchObject(expected);
+    expect(createHeroStore(heroId, { storage: s }).load()!.lastExpedition?.run).toBe(5);
+    expect(q.view().recovered.map((i) => i.uid)).toEqual(d.ground.map((g) => g.item.uid));
+    // Abandoned: no fastest time.
+    expect(createAccountStore({ storage: s }).load()?.records.fastestExpeditionSec).toBeNull();
+    expect(q.expedition()).toEqual(info.doc);
+  });
+
+  it('a rescue that overflows recovered (RECOVERED_MAX): rescued and lost counted for report v3, the loss announced', () => {
+    const heater = sampleInc2Item('heater');
+    const many = (n: number): RunDoc['ground'] => Array.from({ length: n }, (_, i) => ({ item: { ...heater, uid: `resc${String(i).padStart(10, '0')}` }, x: 9.5, y: 9.5, roomId: 3 }));
+    // A stale checkpoint replaced by Descend: 25 ground items, 20 fit.
+    const st = withDoc({ ...sampleRunDoc(), run: 4, ground: many(25) }, 5);
+    const p = makeProfile(st.s);
+    p.load();
+    const info = p.beginExpedition(1, V);
+    expect(info.rescue).toEqual({ rescued: 20, lost: 5 });
+    expect(info.notice).toBe(rescueNotice(5));
+    expect(info.notice).toBe('5 items left in the Ossuary could not be recovered: Recovered is full.');
+    expect(p.saveStats()).toMatchObject({ rescuedItems: 20, rescueLostItems: 5 });
+    expect(p.view().recovered).toHaveLength(20);
+    // A shifted floor: the notice gains the loss line.
+    const sh = withDoc({ ...sampleRunDoc(), ground: many(21) }, 5);
+    const shifted = fixtureDungeon({ ...V, contentHash: 'next' });
+    const q = makeProfile(sh.s, { dungeon: shifted });
+    q.load();
+    const r = q.resumeExpedition(shifted.versions())!;
+    expect(r.rescue).toEqual({ rescued: 20, lost: 1 });
+    expect(r.notice).toBe(`${SHIFTED_NOTICE} 1 item left in the Ossuary could not be recovered: Recovered is full.`);
+    expect(q.saveStats()).toMatchObject({ rescuedItems: 20, rescueLostItems: 1 });
+    // Nothing lost: the plain notices.
+    expect(rescueNotice(0)).toBeNull();
   });
 });
 
@@ -513,11 +743,19 @@ describe('ProfileService: death, floors, keys and the end of an expedition', () 
     expect(q.view().lastExpedition).toEqual(last);
     expect(q.expedition()).toBeNull();
     expect(createAccountStore({ storage: s }).load()?.records.fastestExpeditionSec).toBe(900);
-    // An abandoned one never sets a fastest time; a slower gate keeps the faster one.
+    // An abandoned one never sets a fastest time; a slower gate keeps the faster one; a faster victory replaces it.
     q.beginExpedition(1, V);
     q.endExpedition('abandoned', stats({ floorSec: [30] }));
     expect(createAccountStore({ storage: s }).load()?.records.fastestExpeditionSec).toBe(900);
     expect(q.view().lastExpedition?.end).toBe('abandoned');
+    q.beginExpedition(1, V);
+    q.endExpedition('gate', stats({ floorSec: [400, 400, 400] }));
+    expect(q.view().lastExpedition).toMatchObject({ end: 'gate', timeSec: 1200 });
+    expect(createAccountStore({ storage: s }).load()?.records.fastestExpeditionSec).toBe(900);
+    q.beginExpedition(1, V);
+    q.endExpedition('victory', stats({ floorSec: [200, 250, 250] }));
+    expect(q.view().lastExpedition).toMatchObject({ end: 'victory', timeSec: 700 });
+    expect(createAccountStore({ storage: s }).load()?.records.fastestExpeditionSec).toBe(700);
     // The removal failed (a slot left behind): the ended run's checkpoint is discarded, never resumed, its ground not rescued.
     const r = new FaultyStorage();
     const a = storedHero(r, 0);

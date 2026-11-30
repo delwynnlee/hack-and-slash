@@ -2,9 +2,10 @@
  * Hand-written RunDoc checkpoints (M2_PLAN §1.3 day-2 fixtures; SPEC §8.2 final v1 shape). Seeded by the lead at the
  * Inc 2 W0 delta; OWNER AFTER W0: stream C (`tests/fixtures/runDoc.ts`, beside profileView.ts).
  *
- * Built on the authored floor 2 (`fixtureLayout(2)`, Descent I, runSeed 0 — so a resume regenerates exactly it with the
- * W0 `generateFloor(0, 1, 2)`), for E's floor map and Chapel Continue card and F's resume / transition / death tests
- * before C's run store lands:
+ * Built on the authored floor 2 (`fixtureLayout(2)`, Descent I, runSeed 0), for E's floor map and Chapel Continue card and
+ * F's resume / transition / death tests. Lead ruling (after W0): B's real generator replaces the authored floors in
+ * `generateFloor`, so `generateFloor(0, 1, 2)` no longer reproduces this floor — a test that resumes these fixtures through
+ * a ProfileService passes `dungeon: fixtureDungeon()` (below), and a test that needs the layout uses `fixtureLayout(2)`:
  *  - `sampleRunDoc()`: mid floor 2 after floor 1. Visited 0 → 1 → 8 (the trapdoor revealed) → 12 (the reliquary, its
  *    chest 1 opened) → 8 (ladder) → 1 → 2 → 9 → 10 (the branch elite) → 3 through the loop door (edge 11), the current,
  *    uncleared, unlit combat room with plan spawns 0 and 2 dead. Ground: a Rare heater left in room 10, a Common bow in

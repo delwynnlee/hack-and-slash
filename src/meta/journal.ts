@@ -8,7 +8,9 @@
  *  - `named[namedId]` = how many of that named item were taken (Inc 3 content; recorded already);
  *  - `glyphs[glyphId] = 1` for every glyph picked up (Inc 4 content);
  *  - `bestiary[defId]` = kills of that enemy definition, folded from the world's kill counts
- *    (`ProfileWorldSource.kills`) as deltas, so a world's kills count once whenever they are folded.
+ *    (`ProfileWorldSource.kills`, cumulative per world) as deltas against marks the profile keeps ACROSS attaches, so a
+ *    world's kills count once however often it is folded or re-attached; a count below its mark means a new world
+ *    (the counts restarted) and its whole counts are added.
  * `verses` and `bosses` arrive with their content (Inc 3–4). Unknown ids are recorded as they are (the journal is
  * keyed by frozen content ids, tests/fixtures/content-ids.json). Recording is not exactly-once critical: it only grows,
  * and a lost account write loses at most the newest entries (re-found by play).
@@ -41,22 +43,35 @@ export function recordGlyphFound(j: Readonly<Journal>, id: GlyphId): Journal {
   return { ...j, glyphs: { ...j.glyphs, [id]: 1 } };
 }
 
+/** A kill count as folded (whole, ≥ 0), or null when it is not a finite number (ignored). */
+const countOf = (n: unknown): number | null => (typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : null);
+
 /**
- * Fold a world's cumulative kill counts into the bestiary: adds `kills − folded` per defId (negative or non-finite
- * deltas ignored) and returns the new journal and the new folded marks (pass them back on the next fold of the same
- * world; start each world with `{}`).
+ * Fold a world's cumulative kill counts into the bestiary: adds `kills − folded` per defId and returns the new journal
+ * and the new marks (pass them back on every later fold: the same world again adds only what is new, never twice).
+ * Counts only rise while a world lives, so a count BELOW its mark (or a marked defId missing) means the counts restarted
+ * — a new world (ProfileWorldSource.kills rules): the marks restart at zero and the whole counts are added. A
+ * non-finite count is ignored (it neither folds nor restarts). `{}` as the marks folds everything.
  */
 export function foldBestiary(j: Readonly<Journal>, kills: Readonly<Record<string, number>>, folded: Readonly<Record<string, number>>): { journal: Journal; folded: Record<string, number> } {
+  let restarted = false;
+  for (const [id, mark] of Object.entries(folded)) {
+    if (!(mark > 0)) continue;
+    const raw = kills[id];
+    const now = raw === undefined ? 0 : countOf(raw);
+    if (now !== null && now < mark) { restarted = true; break; }
+  }
+  const base: Readonly<Record<string, number>> = restarted ? {} : folded;
   let bestiary: Record<string, number> | null = null;
-  const marks: Record<string, number> = { ...folded };
+  const marks: Record<string, number> = { ...base };
   for (const [id, n] of Object.entries(kills)) {
-    if (typeof n !== 'number' || !Number.isFinite(n)) continue;
-    const total = Math.floor(n);
-    const delta = total - (folded[id] ?? 0);
+    const total = countOf(n);
+    if (total === null) continue;
+    const delta = total - (base[id] ?? 0);
+    marks[id] = total;
     if (delta <= 0) continue;
     bestiary ??= { ...j.bestiary };
     bestiary[id] = (bestiary[id] ?? 0) + delta;
-    marks[id] = total;
   }
   return { journal: bestiary ? { ...j, bestiary } : (j as Journal), folded: marks };
 }
