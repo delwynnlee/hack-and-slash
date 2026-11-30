@@ -444,7 +444,7 @@ Blazing Iron Scepter  [MAGIC notch]  (ranges include ×1.3)
 Iron Band  [RARE double]
   Smouldering  T5  Adds 1–2 fire damage to attacks  [1–3]
   Whetted  T5  +8% physical damage  [6–10%]
-  of Austerity  T5  +3% Rage cost reduction  [2–3%]
+  of Austerity  T5  −3% Rage cost of abilities  [2–3%]
   of Cinderward  T5  +8% fire resistance  [6–10%]
   Ring · Relic · Item level 8 · Requires Lv 5
   Implicit  +6 maximum life
@@ -483,7 +483,7 @@ Notched Great Axe  [RARE double]
 
 Crownbreaker's Bone Talisman of Austerity  [MAGIC notch]  (ranges include ×1.3)
   Crownbreaker's  T5  +10% damage to elites and bosses  [8–12%]
-  of Austerity  T5  +4% Rage cost reduction  [3–4%]
+  of Austerity  T5  −4% Rage cost of abilities  [3–4%]
   Amulet · Relic · Item level 10 · Requires Lv 7
   Implicit  +5% fire resistance
   Implicit  +5% cold resistance
