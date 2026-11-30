@@ -72,6 +72,8 @@ export class Hud implements FxConsumer {
   private readonly hasPlayer: ClassSlot;
   /** M2: dungeon worlds (room label instead of the wave counter; narrower vitals bars). */
   private readonly dungeonMode: ClassSlot;
+  /** Inc 2: an Ossuary room (the wider room label "Ossuary · II · Floor 2 · 7/13" has its own budget, hud.css). */
+  private readonly ossuaryMode: ClassSlot;
   private readonly edge: EdgeArrows;
   private readonly room: RoomLabel;
   private readonly toasts: LootToasts;
@@ -135,6 +137,7 @@ export class Hud implements FxConsumer {
     win?.addEventListener('orientationchange', this.onResize);
     this.hasPlayer = new ClassSlot(el, 'has-player');
     this.dungeonMode = new ClassSlot(el, 'hc-hud--dungeon');
+    this.ossuaryMode = new ClassSlot(el, 'hc-hud--ossuary');
     root.appendChild(el);
     this.setSettings(settings);
   }
@@ -169,6 +172,7 @@ export class Hud implements FxConsumer {
     this.wave.update(world.director);
     this.room.update(world.director);
     this.dungeonMode.set(world.director.mode === 'dungeon');
+    this.ossuaryMode.set(world.director.mode === 'dungeon' && !!world.director.dungeon && world.director.dungeon.areaId !== 'courtyard');
     // The DPS meter lingers on the simulation clock, the same clock as the director's 5 s DPS window
     // (banners and bar trails stay on real time).
     this.dps.update(world.director.dummyDps, world.time, step);
