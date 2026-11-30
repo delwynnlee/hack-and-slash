@@ -13,6 +13,9 @@
  *  - firstInterestingRareP50 and level10P50 also read stream C's `isInterestingRare` / `estimate` and XP curve.
  * 2026-11-30 (Inc 2 A, w0-stub layouts): first baseline, 2.3 s on the shared 4-CPU machine.
  * 2026-11-30 (Inc 2 A review fix): `layoutsHash` added (the same w0-stub layouts; metrics unchanged).
+ * 2026-11-30 (Inc 2 integration, A+B merge): re-baselined on B's 20 committed dumps (`layouts: 'dump'`, generator after
+ *   the B review fix: hash and stamp free of encounter data). Every metric was already within ± 25 % of the w0-stub
+ *   baseline (largest move: embers/h −11.6 %, first interesting Rare −8.3 %); this records the real-layout numbers.
  */
 import { hashString64 } from '../../src/core/rng';
 import type { DungeonLayout } from '../../src/sim/dungeon/types';
@@ -36,11 +39,11 @@ export function lootCiMetrics(s: HarnessSummary): Record<LootCiKey, number | nul
 }
 
 export const LOOT_CI_BASELINE: { layouts: 'w0-stub' | 'dump'; layoutsHash: string; date: string; metrics: Record<LootCiKey, number> } = {
-  layouts: 'w0-stub',
-  layoutsHash: '14pb8dr1mm79yw', // ciLayoutsHash(ciLayouts()) of the 20 W0-stub layouts
+  layouts: 'dump',
+  layoutsHash: '1quci0x0356isr', // ciLayoutsHash(ciLayouts()) of B's 20 committed dumps (tests/fixtures/layouts/ci)
   date: '2026-11-30',
   metrics: {
-    floorP50: 4.5, firstRareP50: 15.35, firstInterestingRareP50: 27.5, level10P50: 59.8,
-    itemRollsPerHour: 98.7, rarePerHour: 7.65, ashPerHour: 464.5, embersPerHour: 10.93,
+    floorP50: 4.93, firstRareP50: 15.82, firstInterestingRareP50: 25.23, level10P50: 59.01,
+    itemRollsPerHour: 96.33, rarePerHour: 7.16, ashPerHour: 466.2, embersPerHour: 9.67,
   },
 };
