@@ -633,6 +633,23 @@ export function provisionalTags(contentHash: string, paceMeasured: boolean): str
 
 const policyText = (s: HarnessSummary): string => `Descent ${s.descentPolicy}${s.bag ? ' + bag' : ''}`;
 
+/** Item rolls per floor of a summary (all sources; the urn counted once per expedition). */
+export const itemRollsPerFloor = (s: HarnessSummary): number => (s.floors > 0 ? (s.itemRollsPerHour * s.players * s.hours) / s.floors : 0);
+
+/** The generated reading of the model sensitivities: does a model variant close the C7 / 30-minute misses? */
+export function modelReading(g: HarnessSummary, model: readonly HarnessSummary[]): string {
+  const all = [g, ...model];
+  const best = all.reduce((a, b) => (b.floorC7 > a.floorC7 ? b : a));
+  const p30 = all.map((s) => s.pInterestingBy30);
+  const c7 = best.floorC7 >= 0.8
+    ? `the C7 proxy reaches ${pc(best.floorC7)} under ${policyText(best)}: the miss is a model artefact of the gating policy`
+    : `the model variants move the C7 proxy from ${pc(g.floorC7)} to at most ${pc(best.floorC7)} (${policyText(best)}), still below 80 %: the miss is not the Descent policy or the missing bag alone but the per-floor item stream (${itemRollsPerFloor(g).toFixed(1)} item rolls per floor over 10 slots; mixed-delta items ${pc(best.floorMixed)}, competing upgrades ${pc(best.floorCompeting)} of floors at best)`;
+  const r30 = Math.max(...p30) >= 0.8
+    ? `P(interesting Rare by 30 min) reaches ${pc(Math.max(...p30))} in a model variant`
+    : `P(interesting Rare by 30 min) stays between ${pc(Math.min(...p30))} and ${pc(Math.max(...p30))} without the anchors (parity lowers it: Rares need area ≥ 4, Descent I floor 3), so the 30-minute guarantee rests on the interesting-Rare anchor (SPEC §4.6, Inc 3; see the anchors-on sensitivity)`;
+  return `Reading (generated): ${c7}; ${r30}.`;
+}
+
 /** Markdown report of one or more summaries (C2 bands and the §1.2 guarantees next to the measured values). */
 export function renderReport(summaries: readonly HarnessSummary[], meta: ReportMeta): string {
   const out: string[] = [
@@ -683,7 +700,7 @@ export function renderReport(summaries: readonly HarnessSummary[], meta: ReportM
       for (const s of [g, ...model]) {
         out.push(`| ${policyText(s)} | ${pc(s.floorC7)} (${pc(s.floorMixed)} · ${pc(s.floorCompeting)}) | ${pc(s.pInterestingBy30)} | ${fmt(s.pct.firstInterestingRare[1])} min | ${pc(s.aboveLevelShare)} | ${s.descent30 ?? '—'} | ${s.bag ? `${s.bagKeptPerPlayer.toFixed(1)} / ${s.bagOfferedPerPlayer.toFixed(1)}` : '—'} |`);
       }
-      out.push('');
+      out.push('', `${tag}${modelReading(g, model)}`, '');
     }
   }
   for (const s of summaries) {

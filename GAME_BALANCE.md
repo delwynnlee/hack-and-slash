@@ -79,6 +79,7 @@ hooks, and `tests/lab-golden.test.ts` proves it):
   is > 0. Default magnitudes for Grave Cleave: Bleed 3 s at 20 %/s of the hit, Burn 3 s at 15 %/s, Poison 3 s at
   10 %/s per stack.
 - **Thorns** on the defender side: physical, unscaled, `proc` tag, depth 1, only against melee hits that dealt damage.
+  The reflection grants no attacker sustain: `lifeOnHit` and `lifeSteal` skip proc hits (procDepth > 0), as on-hit Rage does.
 - **knockbackTaken** multiplies the knockback impulse.
 - **Hit-hook order** (item powers, Inc 3): outgoing conversion 100 → more 200 → crit 300, before attacker scaling;
   incoming reduce 100 → defer 200, before the guard step; `lethal` runs before lethal damage is applied (survive at 1

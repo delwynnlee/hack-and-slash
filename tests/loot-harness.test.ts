@@ -9,7 +9,8 @@ import { describe, expect, it } from 'vitest';
 import { fallbackLayout } from '../src/content/dungeons/ossuary/fallback';
 import { Rng } from '../src/core/rng';
 import {
-  fixedLayouts, generatorLayouts, parityDescent, percentile, provisionalTags, renderReport, simulatePlayer, summarize, tfOf, walkOrder,
+  fixedLayouts, generatorLayouts, itemRollsPerFloor, modelReading, parityDescent, percentile, provisionalTags, renderReport, simulatePlayer,
+  summarize, tfOf, walkOrder,
 } from './balance/lootHarness';
 import type { LayoutSource } from './balance/lootHarness';
 import type { DungeonLayout } from '../src/sim/dungeon/types';
@@ -112,6 +113,12 @@ describe('loot harness v1', () => {
     const s = summarize([bag], { hours: 1, profile: 'ossuary', bag: true });
     expect([s.bag, s.descentPolicy]).toEqual([true, 'highest']);
     expect(s.descent30).not.toBeNull();
+    // The generated reading names the best variant and says whether 80 % is reached.
+    const g = summarize([base], { hours: 1, profile: 'ossuary' });
+    const text = modelReading(g, [s]);
+    expect(text).toMatch(/^Reading \(generated\): /);
+    expect(text).toContain(Math.max(g.floorC7, s.floorC7) >= 0.8 ? 'model artefact' : 'still below 80 %');
+    expect(itemRollsPerFloor(g)).toBeGreaterThan(1);
   });
 
   it('the M2 end-state preview (pool inc4, anchors and the Vigil on) still runs', () => {

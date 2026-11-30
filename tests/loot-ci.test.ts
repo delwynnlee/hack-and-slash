@@ -40,7 +40,8 @@ describe('loot-ci: the baseline belongs to the layouts ciLayouts() returns now',
           `${REBASELINE}: CI layout ${k} is not the W0 stub's authored floor`).toEqual(authored);
       });
     }
-    expect(ciLayoutsHash(layouts), REBASELINE).toBe(LOOT_CI_BASELINE.layoutsHash);
+    const hash = ciLayoutsHash(layouts);
+    expect(hash, `${REBASELINE}: set layoutsHash: '${hash}' with the metrics the guard below prints`).toBe(LOOT_CI_BASELINE.layoutsHash);
   });
 });
 
