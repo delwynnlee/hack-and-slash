@@ -279,11 +279,12 @@ describe('determinism, versions and golden layout hashes (SPEC §6.6)', () => {
 
 /**
  * Golden layout hashes (Descent I): [seed 1, 2, 3] × [floor 1, 2, 3]. Re-capture only with a GEN_VERSION bump.
- * [Re-captured once before any release (Inc 2 review fix B-2): `layoutHash` stopped covering `PlacedDoor.sealable`
- * (encounter data). The layouts themselves are unchanged — 2 400 floors compared without `hash`, same retry counts.]
+ * [Re-captured before any release (Inc 2 review fixes): B-2 — `layoutHash` stopped covering `PlacedDoor.sealable`
+ * (encounter data; layouts unchanged, 2 400 floors compared without `hash`); B-6 — R is drawn once per floor and kept by
+ * the retries (seed 2 floor 3 needed a retry with another R; 174 of 2 400 sweep floors and none of the loot-ci set move).]
  */
 const GOLDEN: string[][] = [
   ['091a3pu1t86o0q', '0tjs8l40an7cgr', '1fwc46y13td1k6'],
-  ['1me7fne1hnifwn', '05yzt4q0acfat2', '1ypzkhf06faqz5'],
+  ['1me7fne1hnifwn', '05yzt4q0acfat2', '13xpz86145so1u'],
   ['1c5zvnt12hv9oq', '1mzp7yr1akqw8k', '11cdq2w1hblcfl'],
 ];
