@@ -1631,7 +1631,12 @@ for floor 3's sealed gate. `roomMap` / `floorMap` live in `sim/dungeon/stamp.ts`
 - **Activation:** hero ≥ 1.5 tiles past the doorway into an uncleared encounter room (chamber: on arrival + 0.6 s
   intro) → `roomEntered`; doors seal once their tiles are clear of bodies (0.4 s, `door_seal`, FX `interact/seal`;
   `map.solid = 1` on the door tiles, then `invalidateRoutes(map)`); pack 1 rises 0.6 s later; `phase =
-  'fighting'`, `sealed = true`.
+  'fighting'`, `sealed = true`. [r2.7, Inc 2 integration] As built: the seal starts only when no body (hero or foe)
+  overlaps a door tile, and the door tiles turn solid at the **start** of the 0.4 s seal (not its end), so nothing can
+  slip through or be trapped inside the portcullis. `roomEntered` fires at this activation and only for an uncleared
+  encounter room (R8 wording: never for a cleared room, a room without an encounter, or the reliquary). A room
+  without an encounter — the entry room, a quiet transit, the reliquary — is `cleared` on its first visit (R12); the
+  reliquary and the Vigil never count as regular rooms (HUD, `ExpeditionStats.roomsCleared`, the stairs summary).
 - **Every step** `updateDungeon` sets `director.enemiesAlive` (live hostiles of the active encounter) and
   `director.enemiesRemainingInWave` (alive + queued arrivals), as the lab director does, so `inLastStand`
   (pending = remaining − alive), the HUD "5 remain", off-screen arrows and `combatIntensity` work unchanged;
@@ -2087,7 +2092,7 @@ reveal (Inc 3, §7.7), Export/Import save and the playtest profile picker (Inc 4
 | `hc.reports` | reports | 1 (unchanged format) | results screen, pause, hidden, copy (never during play, §8.4) | **≤ 150 K per slot** (≤ 300 K across both slots; oldest dropped first; the 3 newest always kept, so ≤ 180 K worst case) |
 | `hc.account` | AccountDoc | 1 (Inc 1) | salvage, currency, journal, records; safe points | 20 K |
 | `hc.hero.<heroId>` | HeroDoc | 1 (Inc 1) | pickup batches, equip, level, ledger; safe points | **60 K** (70 items + a full ledger of 512 `rolledKeys`; measured 58 750, Inc 1 integration) |
-| `hc.run.<heroId>` | RunDoc | 1 (Inc 2) | room clear, door, stairs, boss phase, pause, hidden | 30 K (40 ground items) |
+| `hc.run.<heroId>` | RunDoc | 1 (Inc 2) | room clear, door, stairs, boss phase, pause, hidden | **32 K** (`RUN_DOC_MAX_CHARS`, lead ruling after W0; 40 ground items; worst case measured 30.6 K, Inc 2) |
 | `hc.stash` | StashDoc | 1 (Inc 4) | stash change (Chapel only) | **220 K** (7 tabs × 48 = 336 items × 650) |
 | `hc.p<n>.account`, `hc.p<n>.hero.<heroId>`, `hc.p<n>.run.<heroId>`, `hc.p<n>.stash` (n = 1..3) | tester profiles (Inc 4) | as above | as above | 20 K + 60 K + 30 K + **31 K** (stash capped at 1 tab of 48) = 141 K |
 
@@ -2114,7 +2119,9 @@ interface HeroDoc { heroId: string; classId: 'revenant'; createdAt: number; leve
   ledger: LootLedger;
   progress: { descentsUnlocked: number; vigilKills: number[] /* per Descent */; floorsCleared: number; runs: number; deaths: number };
   firsts: Partial<Record<'magic' | 'rare' | 'interestingRare' | 'legendary', { sec: number; mode: 'courtyard' | 'ossuary' }>>;
-  unbanked: CurrencyBatch[] }   // Inc 1 (C): world pickups not yet banked into the account (§8.4)
+  unbanked: CurrencyBatch[];   // Inc 1 (C): world pickups not yet banked into the account (§8.4)
+  lastExpedition?: LastExpeditionRecord }   // [r2.7] Inc 2 (C): the Chapel footer (§7.2) + the ledger run it ended;
+  // OPTIONAL (lead ruling after W0): no HeroDoc / AccountDoc version bump, Inc 1 validators tolerate it
   // C2 evidence: playSec of each first and the mode it came from (§4.13)
 interface CurrencyBatch { seq: number; currency: Partial<Record<CurrencyId, number>>; glyphs: Partial<Record<GlyphId, number>> }
 interface AccountDoc { heroes: { id: string; classId: ClassId; level: number }[]; activeHero: string | null;
