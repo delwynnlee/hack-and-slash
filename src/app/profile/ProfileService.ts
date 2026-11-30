@@ -17,7 +17,9 @@
  * was changed." (SPEC §7.13); `saveHealth` is 'failing' until a write succeeds again (a failed document stays
  * dirty, so every safe point retries it); salvage is refused while failing. 'readOnly' = a newer build owns both
  * slots of a document, or another app instance (a second tab) wrote the profile since this one loaded it (the
- * stores refuse to overwrite it: persist/save.ts `refuseExternalWrites`; reload to continue).
+ * stores refuse to overwrite it: persist/save.ts `refuseExternalWrites`; reload to continue). Read only refuses EVERY
+ * document, and each safe-point or inventory write first checks all three stores for another instance's newer record
+ * (`staleCheck`, QA Q5): an instance stale on one store never writes another, so only the stale instance turns read only.
  *
  * While a world runs, `attachWorld` makes every hero write (and the view) use the loot runtime's ledger copy
  * and the hero entity's level / XP, so nothing the world did is written half.
@@ -311,8 +313,25 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     dirty.add('run');
   };
 
+  /**
+   * Another instance (a second tab) wrote ANY of the profile's stores since this one loaded or wrote it: turn read only
+   * BEFORE writing anything (SPEC §8.3 r2.3: only the stale instance turns read only; QA Q5). Without it an instance stale
+   * on one store kept writing the others (it banked and journalled into the account first), and the live instance was
+   * then refused there and turned read only too, its expedition checkpoint frozen. A non-writing check on every store
+   * (persist/save.ts `hasExternalWrite`: string compares while the cache holds). Run at the start of each safe-point
+   * write (`writeAllDirty`, the first pump of a queued spread) and of each inventory write.
+   */
+  const staleCheck = (): boolean => {
+    if (!readOnly && (accountStore.hasExternalWrite() || !!heroStore?.hasExternalWrite() || !!runStore?.hasExternalWrite())) readOnly = true;
+    return readOnly;
+  };
+  /** The first pump of a queued spread runs `staleCheck` before its first document. */
+  let staleCheckDue = false;
+
   // ── writes ──
   const writeDoc = (id: DocId): boolean => {
+    // Read only refuses EVERY document (QA Q5), kept dirty: nothing this instance holds is written again until a reload.
+    if (readOnly) { dirty.add(id); return false; }
     if (id === 'hero') {
       if (needsRegistration && !writeDoc('account')) return false;
       snapshotWorld();
@@ -344,7 +363,6 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     }
     if (id === 'run') {
       if (!runStore) { dirty.delete('run'); return true; }
-      if (readOnly) { dirty.add('run'); return false; }
       // Destination first (module doc): the hero this checkpoint's kills, ground and pickups belong to is stored first.
       snapshotWorld();
       if (heroCore && (failing.has('hero') || !writeDoc('hero'))) { dirty.add('run'); return false; }
@@ -403,6 +421,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     heldRun = null;
     snapshotWorld();
     pullRun();
+    if (dirty.size > 0) staleCheck();
     let ok = true;
     let wrote = false;
     for (const id of WRITE_ORDER) {
@@ -420,7 +439,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     snapshotWorld();
     pullRun();
     queue.enqueue(dirty);
-    if (queue.pending.length > 0) stats.autosaves++;
+    if (queue.pending.length > 0) { stats.autosaves++; staleCheckDue = true; }
     return health() !== 'failing';
   };
 
@@ -432,6 +451,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     const prevHero = hero;
     setHero(r.hero, loadout);
     if (isDebug) { dirty.delete('hero'); return { ok: true }; }
+    staleCheck();
     if (writeDoc('hero')) { touch(); return { ok: true }; }
     // Roll the operation back. The hero stays dirty (writeFailed): the next safe point retries the write, so
     // saveHealth recovers once storage does. The failed write's world snapshot is rolled back with it, so the
@@ -453,7 +473,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     unequip: (slot: EquipSlot) => { ensure(); return commitHero(unequipSlot(hero, slot), true); },
     salvage: (uids) => {
       ensure();
-      if (health() !== 'ok' && !isDebug) return { ok: false, reason: SALVAGE_DISABLED_TEXT };
+      if (!isDebug && (staleCheck() || health() !== 'ok')) return { ok: false, reason: SALVAGE_DISABLED_TEXT };
       const r = salvageItems(hero, account, uids);
       if (!r.ok) return { ok: false, reason: r.reason };
       if (isDebug) { account = r.account; setHero(r.hero); dirty.delete('hero'); touch(); return { ok: true }; }
@@ -495,7 +515,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     takeRecovered: (uid) => { ensure(); return commitHero(takeRecovered(hero, uid), false); },
     enhance: (uid) => {
       ensure();
-      if (health() !== 'ok' && !isDebug) return { ok: false, reason: ENHANCE_DISABLED_TEXT };
+      if (!isDebug && (staleCheck() || health() !== 'ok')) return { ok: false, reason: ENHANCE_DISABLED_TEXT };
       snapshotWorld();
       // R17: only the banked wallet is spent (every sealed batch banked first); hero first, then the account.
       const r = enhanceItem(hero, bankedAccount(), uid);
@@ -739,6 +759,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       if (isDebug) { queue.clear(); return; }
       const id = queue.next();
       if (!id) return;
+      if (staleCheckDue) { staleCheckDue = false; staleCheck(); }
       if (id === 'run' && heldRun) {
         // The checkpoint pulled with the hero written by the previous pump (its kills, ground and pickups are all in it).
         const held = heldRun.doc;

@@ -3,6 +3,7 @@
  * a save writes one encoded document and decodes nothing (two cheap signature reads, one write); an external
  * edit between saves (another tab, a newer build) is detected and the full read takes over, so no newer record
  * is ever overwritten; a failed write and `invalidate()` drop the cache. tests/save.test.ts covers the rest.
+ * Inc 2 QA Q5: `hasExternalWrite()`, the non-writing two-instance check the profile runs on every store before a write.
  */
 import { describe, expect, it } from 'vitest';
 import { SaveStore } from '../src/persist/save';
@@ -96,5 +97,75 @@ describe('SaveStore write-path cache', () => {
     st.save({ n: 3 });
     expect(store(s).load()).toEqual({ n: 3 });
     expect(slot(s, 'a')).toMatchObject({ data: { n: 1 } });
+  });
+});
+
+describe('SaveStore.hasExternalWrite (Inc 2 QA Q5: the non-writing two-instance check)', () => {
+  const guarded = (s: FaultyStorage): SaveStore<Doc> => new SaveStore<Doc>({
+    key: 't.doc', version: 1, defaults: () => ({ n: 0 }), legacyKey: null, storage: s, refuseExternalWrites: true,
+    validate: (d) => (d && typeof (d as Doc).n === 'number' ? { n: (d as Doc).n } : null),
+  });
+  const sets = (s: FaultyStorage, from: number): number => s.log.slice(from).filter((o) => o.op !== 'get').length;
+
+  it('false for this instance\'s own writes: two signature reads while cached, header reads after invalidate(), no decode', () => {
+    const s = new FaultyStorage();
+    const st = guarded(s);
+    st.load();
+    st.save({ n: 1 });
+    st.save({ n: 2 });
+    const from = s.log.length;
+    expect(st.hasExternalWrite()).toBe(false);
+    expect(s.log.slice(from).map((o) => o.op)).toEqual(['get', 'get']);
+    st.invalidate();
+    const reads = st.fullReads;
+    expect(st.hasExternalWrite()).toBe(false);
+    expect(st.fullReads).toBe(reads);
+    expect(st.conflict).toBe(false);
+    expect(sets(s, from)).toBe(0);
+    expect(st.save({ n: 3 })).toBe(true);
+  });
+
+  it('true when another instance wrote since this one loaded: conflict set, nothing written, the next save refused', () => {
+    const s = new FaultyStorage();
+    guarded(s).save({ n: 1 });
+    const mine = guarded(s);
+    const other = guarded(s);
+    mine.load();
+    other.load();
+    expect(other.save({ n: 2 })).toBe(true);
+    const from = s.log.length;
+    const before = s.entries();
+    expect(mine.hasExternalWrite()).toBe(true);
+    expect(mine.conflict).toBe(true);
+    expect(mine.hasExternalWrite()).toBe(true);
+    expect(sets(s, from)).toBe(0);
+    expect(s.entries()).toEqual(before);
+    expect(mine.save({ n: 3 })).toBe(false);
+    expect(guarded(s).load()).toEqual({ n: 2 });
+    // The other (live) instance is never affected, and a load() clears the conflict.
+    expect(other.hasExternalWrite()).toBe(false);
+    mine.load();
+    expect(mine.hasExternalWrite()).toBe(false);
+  });
+
+  it('a corrupt record with a high header sequence is confirmed by the full read and ignored; no option or no load = false', () => {
+    const s = new FaultyStorage();
+    const st = guarded(s);
+    st.load();
+    st.save({ n: 1 });
+    const bad = encodeSlot(99, 1, JSON.stringify({ n: 9 })).replace('"n":9', '"n":8');   // checksum no longer matches
+    s.setItem('t.doc.b', bad);
+    const reads = st.fullReads;
+    expect(st.hasExternalWrite()).toBe(false);
+    expect(st.fullReads).toBe(reads + 1);
+    expect(st.conflict).toBe(false);
+    // Without refuseExternalWrites (settings, records, reports) and before any load or save: never a conflict.
+    s.setItem('t.doc.b', encodeSlot(100, 1, JSON.stringify({ n: 100 })));
+    const plain = store(s);
+    plain.load();
+    s.setItem('t.doc.a', encodeSlot(101, 1, JSON.stringify({ n: 101 })));
+    expect(plain.hasExternalWrite()).toBe(false);
+    expect(guarded(s).hasExternalWrite()).toBe(false);
+    expect(st.hasExternalWrite()).toBe(true);
   });
 });

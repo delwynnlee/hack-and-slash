@@ -10,10 +10,15 @@
  *  - fix 2 (QA saves-1): when the account names a hero whose document is missing or unusable, load() keeps the
  *    hero store it loaded (its known seq), so a second instance's first hero write is refused instead of
  *    replacing the first instance's saved hero.
+ *  - Inc 2 QA Q5 (SPEC §8.3 r2.3, only the stale instance turns read only): a read-only instance writes NOTHING (every
+ *    document refused, not only the one it was refused on), and every write path — a synchronous safe point, a queued
+ *    (frame-spread) one, an inventory action, Enhance, Salvage — first checks all three stores, so an instance stale on
+ *    one store never writes another and the live instance stays 'ok'. The expedition order is in tests/persist-run.test.ts.
  */
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/rng';
-import { createProfileService } from '../src/app/profile/ProfileService';
+import { SALVAGE_DISABLED_TEXT, SAVE_FAILED_TEXT, createProfileService, type RealProfileService } from '../src/app/profile/ProfileService';
+import { ENHANCE_DISABLED_TEXT } from '../src/meta/forge';
 import { createAccountStore } from '../src/persist/account';
 import { createHeroStore } from '../src/persist/hero';
 import { docChars } from '../src/persist/quota';
@@ -102,6 +107,85 @@ describe('two app instances on one storage', () => {
     s.plan = {};
     expect(p.savePoint('menu')).toBe(true);
     expect(p.saveHealth).toBe('ok');
+  });
+});
+
+describe('a read-only (stale) instance writes nothing, so the live instance stays ok (Inc 2 QA Q5; SPEC §8.3 r2.3)', () => {
+  /** Tab A stores a profile (40 banked Ash, a Rare in the bag); tab B then loads it (a second tab at the title). */
+  const twoTabs = (): { s: FaultyStorage; a: RealProfileService; b: RealProfileService } => {
+    const s = new FaultyStorage();
+    const a = createProfileService({ storage: s, seed: () => 31, now: () => 1, clock: () => 0 });
+    a.load();
+    a.beginRun('courtyard');
+    a.lootSink().addCurrency('ash', 40);
+    expect(a.lootSink().tryTakeItem(drop('q5rare0000001'))).toBe(true);
+    expect(a.flushNow('hidden')).toBe(true);
+    const b = createProfileService({ storage: s, seed: () => 32, now: () => 2, clock: () => 0 });
+    b.load();
+    expect(b.view().wallet.ash).toBe(40);
+    return { s, a, b };
+  };
+  /** Keys written or removed since log position `from` (slot suffix kept). */
+  const setsSince = (s: FaultyStorage, from: number): string[] => s.log.slice(from).filter((o) => o.op !== 'get').map((o) => o.key);
+  /** Tab A writes the hero store only (sorts the bag): B is stale on the hero alone. */
+  const aWritesHeroOnly = (s: FaultyStorage, a: RealProfileService): void => {
+    const from = s.log.length;
+    expect(a.actions.sort().ok).toBe(true);
+    expect(setsSince(s, from).map((k) => k.split('.')[1])).toEqual(['hero']);
+  };
+  /** Tab A writes the account store only (a new deepest Descent): B is stale on the account alone. */
+  const aWritesAccountOnly = (s: FaultyStorage, a: RealProfileService): void => {
+    const from = s.log.length;
+    a.enterFloor(1, 1, 3);
+    expect(a.savePoint('menu')).toBe(true);
+    expect(setsSince(s, from).map((k) => k.split('.')[1])).toEqual(['account']);
+  };
+  /** B wrote nothing since `from` and is read only; A keeps saving (hero and account) and stays 'ok'. */
+  const liveStaysOk = (s: FaultyStorage, a: RealProfileService, b: RealProfileService, from: number): void => {
+    expect(b.saveHealth).toBe('readOnly');
+    expect(setsSince(s, from)).toEqual([]);
+    a.onVisible();
+    a.lootSink().addCurrency('ash', 2);
+    expect(a.savePoint('menu')).toBe(true);
+    expect(a.saveHealth).toBe('ok');
+    const c = createProfileService({ storage: s, seed: () => 33 });
+    c.load();
+    expect(c.view().wallet.ash).toBe(42);
+  };
+
+  it('stale on the hero: once refused B writes no document at all (the account it was not refused on included)', () => {
+    const { s, a, b } = twoTabs();
+    aWritesHeroOnly(s, a);
+    const from = s.log.length;
+    b.onVisible();
+    b.beginRun('courtyard');                       // dirties the hero and the account
+    expect(b.flushNow('hidden')).toBe(false);
+    expect(b.savePoint('menu')).toBe(false);        // still refused, still nothing written
+    liveStaysOk(s, a, b, from);
+  });
+
+  const accountStalePaths: [string, (b: RealProfileService) => void][] = [
+    ['a synchronous safe point (menu)', (b) => { b.lootSink().addCurrency('ash', 1); expect(b.savePoint('menu')).toBe(false); }],
+    ['a queued room clear (one document per frame)', (b) => { b.lootSink().addCurrency('ash', 1); b.savePoint('roomClear'); for (let i = 0; i < 5; i++) b.pump(); }],
+    ['an inventory action (hero only)', (b) => { expect(b.actions.favourite(b.view().equipped.weapon!.uid, true)).toEqual({ ok: false, reason: SAVE_FAILED_TEXT }); }],
+    ['Enhance (hero, then the account)', (b) => { expect(b.actions.enhance(b.view().equipped.weapon!.uid)).toEqual({ ok: false, reason: ENHANCE_DISABLED_TEXT }); }],
+  ];
+  for (const [name, act] of accountStalePaths) {
+    it(`stale on the account only: ${name} checks every store first and writes nothing`, () => {
+      const { s, a, b } = twoTabs();
+      aWritesAccountOnly(s, a);
+      const from = s.log.length;
+      act(b);
+      liveStaysOk(s, a, b, from);
+    });
+  }
+
+  it('stale on the hero only: Salvage (the account first) is refused and writes nothing', () => {
+    const { s, a, b } = twoTabs();
+    aWritesHeroOnly(s, a);
+    const from = s.log.length;
+    expect(b.actions.salvage(['q5rare0000001'])).toEqual({ ok: false, reason: SALVAGE_DISABLED_TEXT });
+    liveStaysOk(s, a, b, from);
   });
 });
 

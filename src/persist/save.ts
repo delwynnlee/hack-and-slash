@@ -32,12 +32,13 @@
  * of a save finds a HIGHER one, another instance wrote since: the store refuses this write and every later one
  * (`conflict` = true; nothing is kept in memory for load(), which reads the other instance's data) instead of
  * overwriting the other instance's newer document with its stale copy. A later `load()` clears it. Without the
- * option (settings, records, reports: M1 behaviour) the last writer wins, as before.
+ * option (settings, records, reports: M1 behaviour) the last writer wins, as before. `hasExternalWrite()` asks the
+ * same question without writing (Inc 2 QA Q5: the profile checks every store before writing any).
  *
  * Removal (Inc 2, the expedition checkpoint): `remove()` deletes the document with the same two protections — refused
  * on another instance's newer write, never deleting a newer build's slot. `clear()` stays the unconditional wipe.
  */
-import { decodeExport, decodeSlot, encodeExport, encodeSlot, type ExportDecodeError } from './saveCodec';
+import { decodeExport, decodeSlot, encodeExport, encodeSlot, slotHeaderSeq, type ExportDecodeError } from './saveCodec';
 import { defaultStorage, safeGet, safeRemove, safeSet, type KeyValueStorage } from './storage';
 
 export type SlotId = 'a' | 'b';
@@ -210,6 +211,32 @@ export class SaveStore<T> {
     c.sigs[target] = sigOf(record);
     const newerSlots = c.newer.length;
     this.lastLoad = { source: 'newest', slot: target, seq, migratedFrom: null, rejectedSlots: newerSlots, ...(newerSlots ? { newerSlots } : {}) };
+    return true;
+  }
+
+  /**
+   * Non-writing check (Inc 2 QA Q5): with `refuseExternalWrites`, has another instance written a record above every
+   * sequence number this one loaded or wrote? (Always true while `conflict` is set; always false without the option or
+   * before the first load / save.) Cheap: while the cached slot state matches storage, the two string compares a save
+   * makes; otherwise the two slot headers' sequence numbers (no checksum, no JSON parse), and only a header above the
+   * known one is confirmed by the full read (which refreshes the cached slot state, as a save's full read would). A
+   * confirmed newer record sets `conflict`: this store then refuses every write until the next load(), as a refused
+   * save would. Never writes storage. ProfileService calls it for all three stores before a safe point's first write, so
+   * an instance stale on ONE store never writes the others (it turns read only first).
+   */
+  hasExternalWrite(): boolean {
+    if (this.conflict) return true;
+    const known = this.knownSeq;
+    if (!this.refuseExternal || known === null) return false;
+    if (this.cache && this.cacheValid(this.cache)) return false;
+    let headerMax = 0;
+    for (const s of SLOTS) headerMax = Math.max(headerMax, slotHeaderSeq(safeGet(this.storage, this.slotKey(s))));
+    if (headerMax <= known) return false;
+    const state = this.read();
+    this.fullReads++;
+    if (state.maxSeq <= known) return false;
+    this.conflict = true;
+    this.lastLoad = state.report;
     return true;
   }
 
