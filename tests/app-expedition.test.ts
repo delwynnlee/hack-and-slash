@@ -244,6 +244,25 @@ describe('ExpeditionSession: chamber transitions (SPEC §6.1, R8, R20)', () => {
     expect(rows[1].rtMB).toBe(6);
   });
 
+  it('the fade-out is timed from the frame AFTER the overlay toggled (the CSS transition starts at its style recalc)', () => {
+    // Regression (smoke "ossuary", headless ~5 fps): timed from the toggling frame, the chamber baked under a 0.83-opaque
+    // overlay. Slow frames: the toggle at frame 1; frame 2 starts the clock; no swap before FADE_OUT_MS after frame 2.
+    const c = cProfile();
+    const s = new ExpeditionSession(opts(c.profile));
+    const h = fakeHost();
+    s.start(h);
+    const door = s.layout.rooms.find((r) => r.id === s.layout.entry)!.doors[0];
+    const old = s.world;
+    setExit(old, { kind: 'door', doorId: door.id, to: door.to });
+    frame(s, h, 100);          // the exit: suspend + fade(true)
+    expect(h.fades.at(-1)).toEqual([true, FADE_OUT_MS]);
+    frame(s, h, 100);          // the transition has started: the clock starts here
+    frame(s, h, 100);          // 100 ms of fade < 160: still the old chamber (timed from the toggle it would swap now)
+    expect(s.world).toBe(old);
+    frame(s, h, 100);          // 200 ms ≥ 160: the swap
+    expect(s.world).not.toBe(old);
+  });
+
   it('going back through the same door revisits the room: visit 2, arrival by the door, no new run', () => {
     const c = cProfile();
     const s = new ExpeditionSession(opts(c.profile));

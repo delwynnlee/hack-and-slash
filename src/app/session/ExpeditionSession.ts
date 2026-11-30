@@ -331,7 +331,11 @@ export class ExpeditionSession implements GameSession {
         if (now - this.phaseAt >= RISE_DELAY_MS) this.beginFade({ kind: 'rise' }, now, host, 'rise');
         break;
       case 'fadeOut':
-        if (now - this.phaseAt >= this.fadeOutMs) this.atBlack(now, host);
+        // The CSS transition starts at the style recalc AFTER the frame that toggled the overlay, not at that frame's
+        // rAF time: the fade-out is timed from the next frame, so the overlay is fully opaque when the chamber bakes
+        // (smoke "ossuary" measured 0.83 opacity at the swap when timed from the toggling frame).
+        if (this.phaseAt < 0) this.phaseAt = now;
+        else if (now - this.phaseAt >= this.fadeOutMs) this.atBlack(now, host);
         break;
       case 'fadeIn':
         if (now - this.phaseAt >= this.fadeInMs) this.phase = 'play';
@@ -577,9 +581,10 @@ export class ExpeditionSession implements GameSession {
   }
 
   private beginFade(p: Pending, now: number, host: SessionHost, why: 'transition' | 'rise', outMs = FADE_OUT_MS, inMs = FADE_IN_MS): void {
+    void now;
     this.pending = p;
     this.phase = 'fadeOut';
-    this.phaseAt = now;
+    this.phaseAt = -1;
     this.fadeOutMs = outMs;
     this.fadeInMs = inMs;
     host.suspend?.(why);
