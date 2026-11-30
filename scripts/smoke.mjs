@@ -6,7 +6,7 @@
  *   npm run smoke -- --build          rebuild dist/ first
  *   npm run smoke -- --url <base>     test an already running server instead (e.g. the dev server)
  *   npm run smoke -- --headed         show the browser
- *   npm run smoke -- --only staged,soak   run only these passes (mobile, staged, soak, rotate, desktop, spoils; development aid)
+ *   npm run smoke -- --only staged,soak   run only these passes (mobile, staged, soak, rotate, desktop, spoils, ossuary; development aid)
  *
  * Every page is opened with `?noGovernor` (the renderer's adaptive-resolution governor would otherwise
  * step the resolution down under software WebGL and make screenshots blurry and runs incomparable).
@@ -44,6 +44,11 @@
  *      the loot filter, a tap-through, a label tap, bag → Equip in ≤ 2 taps, stats changed, report v3, and a reload
  *      that keeps the equipped item.
  *
+ *   4. M2 "ossuary" (SPEC §12.5 #2, scripts/smoke/ossuary.mjs; Inc 2): The Ossuary with `?devSave=1&dungeonSeed=7&
+ *      revealSecret=1` — title → Chapel → Descend, a door (fade to black, the swap inside it, tagged transition frames),
+ *      the trapdoor and the ladder, the stairs → floor 2, reload mid-chamber → Continue → the same chamber within 2 s,
+ *      a context loss in a chamber. Steps that need another stream's merge print PEND lines (never counted as passed).
+ *
  * Screenshots: test-results/smoke/*.png. Frame-time statistics (rAF deltas and the shell's own
  * per-frame CPU work) are printed; headless Chromium renders WebGL in software (SwiftShader), so
  * frame intervals are far slower than on a phone GPU — the CPU work numbers are the useful part.
@@ -58,6 +63,7 @@ import { fxSettled, installRecorders, layoutRects, rafRecording, releaseFreeze, 
 import { ensureBuild, loadPlaywright, startPreview } from './smoke/server.mjs';
 import { TouchScreen } from './smoke/touch.mjs';
 import { spoilsPass } from './smoke/spoils.mjs';
+import { ossuaryPass } from './smoke/ossuary.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'test-results', 'smoke');
@@ -928,13 +934,14 @@ async function main() {
   const errors = [];
   let summary = null;
   try {
-    const only = (option('--only') ?? 'mobile,staged,soak,rotate,desktop,spoils').split(',');
+    const only = (option('--only') ?? 'mobile,staged,soak,rotate,desktop,spoils,ossuary').split(',');
     if (only.includes('mobile')) summary = await mobilePass(browser, url, errors);
     if (only.includes('staged')) await stagedPass(browser, url, errors);
     if (only.includes('soak')) await soakPass(browser, url, errors);
     if (only.includes('rotate')) await rotatePass(browser, url, errors);
     if (only.includes('desktop')) await desktopPass(browser, url, errors);
     if (only.includes('spoils')) await spoilsPass(browser, url, errors, { check, shot, withQuery, MOBILE, collectErrors, openTitle, waitMode });
+    if (only.includes('ossuary')) await ossuaryPass(browser, url, errors, { check, shot, withQuery, MOBILE, collectErrors, openTitle, waitMode, darkFraction, decodePng });
   } catch (err) {
     check('smoke run completed without exceptions', false, String(err && err.stack ? err.stack : err));
   } finally {

@@ -337,6 +337,7 @@ export class RunTelemetry {
   private transitionMax = 0;
   private afterFadeMax = -1;
   private afterFadePending = false;
+  private fadesTracked = false;
   /** M2 report v3 collector (courtyard / expedition recorders only; the shell sets it). */
   m2: M2Telemetry | null = null;
 
@@ -491,7 +492,19 @@ export class RunTelemetry {
     if (!(intervalMs >= 0) || !Number.isFinite(intervalMs)) return;
     this.transitionCount++;
     this.transitionMax = Math.max(this.transitionMax, intervalMs);
-    this.afterFadePending = true;
+    if (!this.fadesTracked) this.afterFadePending = true;
+  }
+
+  /**
+   * Inc 2 (SPEC §9 "the first frame after the fade-in"): the session announces when each fade-in ENDS (`fadeInEnded`),
+   * so the frame recorded apart is the first ordinary frame after it, not the first one inside the 220 ms fade-in.
+   * Without this call (no fades known) the first ordinary frame after a transition frame is taken.
+   */
+  trackFades(): void { this.fadesTracked = true; }
+
+  /** The fade-in after a swap has ended: the next ordinary frame is "the frame after fade-in" (`trackFades`). */
+  fadeInEnded(): void {
+    if (this.endedAt === null && this.transitionCount > 0) this.afterFadePending = true;
   }
 
   /**

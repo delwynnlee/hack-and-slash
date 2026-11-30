@@ -209,7 +209,13 @@ function deathsSection(r: TelemetryReport, lines: string[]): void {
 
 /** One-line title for lists (recent reports). */
 export function reportTitle(r: TelemetryReport): string {
-  if (r.meta.kind === 'courtyard' || r.meta.kind === 'expedition') {
+  if (r.meta.kind === 'expedition') {
+    const m = r.m2;
+    const x = m?.expedition;
+    const cleared = m ? m.rooms.filter((y) => y.result === 'cleared').length : 0;
+    return `Ossuary · ${x ? `${ROMAN[x.descent - 1] ?? x.descent} · floor ${x.floor}/${x.floors}` : '?'} · ${r.status} · ${cleared} rooms cleared${m?.hero ? ` · Lv ${m.hero.level}` : ''}`;
+  }
+  if (r.meta.kind === 'courtyard') {
     const m = r.m2;
     const cleared = m ? m.rooms.filter((x) => x.result === 'cleared').length : 0;
     return `Courtyard · ${r.status} · ${cleared}/${r.totalWaves} · ${clock(r.gameSec)}${m?.hero ? ` · Lv ${m.hero.level}` : ''}`;
@@ -319,7 +325,26 @@ const kch = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(1)} K` : S
 const mbOf = (bytes: number): string => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`);
 const na = (v: number | null | undefined, f: (x: number) => string = String): string => (v === null || v === undefined ? 'n/a' : f(v));
 
+const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
+
+/** Expedition rooms (SPEC §9): one row per room visit with its swap, bake and resident RT. */
+function expeditionRooms(m: M2Report, lines: string[]): void {
+  lines.push('#### Rooms (one row per room visit)');
+  if (m.rooms.length === 0) {
+    lines.push('No room was entered.');
+    return;
+  }
+  lines.push('| floor | room | role | template | result | clear s | kills | dmg taken | flasks | drops C/M/R/L | swap ms | bake ms | RT MB |',
+    '|---:|---:|---|---|---|---:|---:|---:|---:|---|---:|---:|---:|');
+  for (const x of m.rooms) {
+    const d = x.drops;
+    lines.push(`| ${x.floor ?? '?'} | ${x.roomId ?? '?'} | ${x.role ?? '?'} | ${x.template ?? '?'} | ${x.result} | ${x.clearSec === null ? '–' : f1(x.clearSec)} | ${x.kills} | ${x.damageTaken} | ${x.flasks}`
+      + ` | ${d.common}/${d.magic}/${d.rare}/${d.legendary} | ${na(x.swapMs, (v) => String(Math.round(v)))} | ${na(x.bakeMs, (v) => String(Math.round(v)))} | ${na(x.rtMB, (v) => f1(v))} |`);
+  }
+}
+
 function roomsSection(m: M2Report, lines: string[]): void {
+  if (m.mode === 'expedition') { expeditionRooms(m, lines); return; }
   lines.push('#### Rooms (courtyard: one row per encounter)');
   if (m.rooms.length === 0) {
     lines.push('No encounter was fought.');
@@ -367,7 +392,14 @@ function inventorySection(m: M2Report, lines: string[]): void {
     + ` · open time ${clock(i.openSec)} · viewed ${i.viewed} · equips ${i.equips}`
     + ` · taps bag→equip p50 ${na(i.tapsP50, (x) => f1(x).replace(/\.0$/, ''))} / max ${na(i.tapsMax)} · dead taps ${i.deadTaps}`
     + ` · salvaged ${i.salvaged}${i.salvaged ? ` (+${i.salvageAsh} Ash)` : ''}`);
-  lines.push(`C7  decisions ${m.decisions.length}${m.droppedDecisions ? ` (+${m.droppedDecisions} not listed)` : ''} (courtyard: no floors)`);
+  const fd = m.expedition?.floorDecisions;
+  if (fd && fd.length > 0) {
+    // SPEC §9: "C7  floors with a decision 2/3 (floor 1: 2 · floor 2: 1 · floor 3: 0)" — floors in play order.
+    lines.push(`C7  floors with a decision ${fd.filter((f) => f.decisions > 0).length}/${fd.length} (${fd.map((f) => `floor ${f.floor}: ${f.decisions}`).join(' · ')})`
+      + ` · decisions ${m.decisions.length}${m.droppedDecisions ? ` (+${m.droppedDecisions} not listed)` : ''}`);
+  } else {
+    lines.push(`C7  decisions ${m.decisions.length}${m.droppedDecisions ? ` (+${m.droppedDecisions} not listed)` : ''}${m.mode === 'courtyard' ? ' (courtyard: no floors)' : ''}`);
+  }
   if (m.decisions.length > 0) {
     lines.push('Decisions: ' + m.decisions.map((d) => `${clock(d.at)} ${d.text} — Strike ${signedDelta(d.strikeDelta)} · Toughness ${signedDelta(d.toughnessDelta)} · ${d.kind}`).join(' · '));
   }
@@ -378,6 +410,18 @@ function inventorySection(m: M2Report, lines: string[]): void {
 
 const signedDelta = (f: number): string => `${f >= 0 ? '+' : '−'}${Math.abs(f * 100).toFixed(1)} %`;
 
+/**
+ * Report v3 floor times (M2_PLAN §3.7 C7 "owner floor times from report v3"): the expedition's play time on each floor
+ * reached, across resumes, the current floor still running ("floor times 4:52 · 5:10 · 1:03 (floor 3 in progress)").
+ */
+function floorTimes(sec: readonly number[] | null | undefined, floor: number): string {
+  if (!sec) return 'floor times n/a';
+  const n = Math.max(sec.length, floor);
+  const parts: string[] = [];
+  for (let i = 0; i < n; i++) parts.push(sec[i] === undefined ? '—' : clock(sec[i]));
+  return `floor times ${parts.join(' · ') || '—'}`;
+}
+
 function savesSection(m: M2Report, lines: string[]): void {
   const s = m.saves;
   if (!s) {
@@ -385,7 +429,9 @@ function savesSection(m: M2Report, lines: string[]): void {
     return;
   }
   const est = s.estimateBytes !== null && s.quotaBytes !== null ? ` · estimate ${mbOf(s.estimateBytes)} / quota ${mbOf(s.quotaBytes)}` : ' · estimate n/a';
-  lines.push(`#### Saves     autosaves ${s.autosaves} · max write ${f1(s.maxWriteMs)} ms (spread over ${s.maxSpreadFrames} frames) · hero ${kch(s.heroChars)} · account ${kch(s.accountChars)}`
+  // SPEC §9 "hero 14.2 K · run 3.1 K · account 1.2 K": the run document (hc.run) is an expedition's.
+  const run = s.runChars !== undefined ? ` · run ${kch(s.runChars)}` : m.mode === 'expedition' ? ' · run n/a' : '';
+  lines.push(`#### Saves     autosaves ${s.autosaves} · max write ${f1(s.maxWriteMs)} ms (spread over ${s.maxSpreadFrames} frames) · hero ${kch(s.heroChars)}${run} · account ${kch(s.accountChars)}`
     + ` · failures ${s.failures} · health ${s.saveHealth}${s.overBudget ? ` · over budget ${s.overBudget}` : ''}`
     + ` · storage ${s.storageChars === null ? 'n/a' : `${kch(s.storageChars)} chars`}${est}`);
 }
@@ -428,12 +474,23 @@ export function probeReportText(p: BakeProbeResult, build: string, at: number, d
 
 function formatCourtyard(r: TelemetryReport): string {
   const m = r.m2;
-  const lines = header(r, `Courtyard Spoils · ${r.status}`);
+  const lines = header(r, r.meta.kind === 'expedition' ? `Ossuary expedition · ${r.status}` : `Courtyard Spoils · ${r.status}`);
   const hero = m?.hero ? `hero Lv ${m.hero.level} (${Math.round(m.hero.xp)}/${m.hero.xpToNext} xp)${m.hero.level > m.heroLevelStart ? `, from Lv ${m.heroLevelStart}` : ''}` : 'hero n/a';
   const cleared = m ? m.rooms.filter((x) => x.result === 'cleared').length : 0;
-  lines.push(`**Run** Courtyard Spoils · **${r.status}** · encounters ${cleared}/${r.totalWaves} · area ${m ? m.areaLevel : '?'} · ${hero}`
-    + ` · game time ${clock(r.gameSec)} · wall ${clock(r.wallSec)} · seed ${r.meta.seed} · resumed: no · debug drops: ${r.meta.debugDrops || m?.debugDrops ? 'yes' : 'no'}`
-    + ` · started ${localStamp(r.meta.startedAt, true)} local  `);
+  const debug = `debug drops: ${r.meta.debugDrops || m?.debugDrops ? 'yes' : 'no'}`;
+  const x = m?.expedition;
+  if (r.meta.kind === 'expedition' && x) {
+    const resumed = x.resumed ? `yes (${x.resumed.kind}, chamber ${x.resumed.chamber}, ${na(x.resumeMs, (v) => `${f1(v / 1000)} s`)} to playable)` : 'no';
+    lines.push(`**Run** Ossuary · Descent ${ROMAN[x.descent - 1] ?? x.descent} · floor ${x.floor}/${x.floors} · area ${m ? m.areaLevel : '?'} · rooms ${x.roomsCleared}/${x.roomsTotal}`
+      + ` · presentation ${x.presentation} · ${hero} · **${r.status}** · visits ${m ? m.rooms.length : 0} · game time ${clock(r.gameSec)} · wall ${clock(r.wallSec)}`
+      + ` · ${floorTimes(x.floorSec, x.floor)} · secrets found ${na(x.secretsFound)}`
+      + ` · seed ${r.meta.seed} · resumed: ${resumed} · ${debug}`
+      + ` · started ${localStamp(r.meta.startedAt, true)} local  `);
+  } else {
+    lines.push(`**Run** Courtyard Spoils · **${r.status}** · encounters ${cleared}/${r.totalWaves} · area ${m ? m.areaLevel : '?'} · ${hero}`
+      + ` · game time ${clock(r.gameSec)} · wall ${clock(r.wallSec)} · seed ${r.meta.seed} · resumed: no · ${debug}`
+      + ` · started ${localStamp(r.meta.startedAt, true)} local  `);
+  }
   const s = r.stats;
   lines.push(`**Stats** ${s.kills} kills · ${s.damageDealt} damage dealt · ${s.damageTaken} taken · highest hit ${s.highestHit} · `
     + `${s.potionsUsed} flasks · ${s.dodges} dodges · ripostes ${r.ripostes.ready} (${r.ripostes.landed} landed, ${r.ripostes.expired} expired)  `);
