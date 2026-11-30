@@ -1,9 +1,9 @@
 # Hollow Covenant — Simulation Report (Milestone 1 combat laboratory)
 
-> **Generated** by `npm run sim` (tests/balance/) on 2026-11-27. Do not edit by hand — rerun the harness.
+> **Generated** by `npm run sim` (tests/balance/) on 2026-11-30. Do not edit by hand — rerun the harness.
 
 - Seeds: 1–64 (64 per tier × bot); TTK scenario seeds: 1001–1160; DPS seeds 1–4.
-- Runs: 576 full labs (10 waves, real `startLab` + `stepWorld` at 60 Hz, bots drive `InputIntent`). Wall time 56.8 s.
+- Runs: 576 full labs (10 waves, real `startLab` + `stepWorld` at 60 Hz, bots drive `InputIntent`). Wall time 51.3 s.
 - Times are **simulation** seconds (hit-stop pauses the real-time loop, not the sim). A wave's clear time starts at its banner and includes the tier's arrival (Hollow ~2.3 s trickle + 0.9 s husk rise; Risen ≤ 1.2 s; Ascendant one 0.6 s surge + 0.45 s rise). **Engagement time** runs from the first enemy of the wave becoming active (spawn grace / rise over) to the last kill.
 - Bots: **naive** walks to the nearest enemy, holds attack, never dodges or uses abilities, drinks < 35 % life. **skilled** dodges/walks out of heavy telegraphs (and stacked light ones when hurt), side-steps bolts, flanks guarded knights, Earthsplitter on guards / lines, Leap onto casters / clusters, Gale into ≥ 3 enemies, drinks < 45 %; perfect information, no reaction time. **reactive** = the skilled policies seen 0.25 s late, missing 15 % of threat reactions (seeded), blind to foes > 11 u away (walks the arena / follows the HUD edge arrows when ≤ 3 foes remain), and swinging at a foe in reach while a Riposte is armed.
 
@@ -266,4 +266,4 @@ Idle Hollow Revenant, no flask charges, three husks already in their ring slots;
 
 ## Simulation cost (TEST_PLAN.md §2.3)
 
-60 mixed enemies (+ projectiles and summons, peak 100 entities) around an idle Revenant, 10 000 steps: **0.374 ms per step** on the machine that generated this report (target ≤ 1.0 ms on the CI runner; not an iPhone measurement).
+60 mixed enemies (+ projectiles and summons, peak 100 entities) around an idle Revenant, 10 000 steps: **0.324 ms per step** on the machine that generated this report (target ≤ 1.0 ms on the CI runner; not an iPhone measurement).

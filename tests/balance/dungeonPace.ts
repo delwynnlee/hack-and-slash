@@ -20,44 +20,44 @@ export const DUNGEON_PACE: DungeonPace = {
   "seeds": 64,
   "humanPace": 1.3,
   "floors": 128,
-  "botFloorSecP50": 122.6,
-  "botFloorSecP90": 145.1,
-  "swapsPerFloor": 17.8,
+  "botFloorSecP50": 118.6,
+  "botFloorSecP90": 141.9,
+  "swapsPerFloor": 17.7,
   "killsPerFloor": 30.8,
-  "deathsPerFloor": 0.125,
-  "humanFloorSecP50": 159.4,
-  "humanFloorSecP90": 188.6,
+  "deathsPerFloor": 0.117,
+  "humanFloorSecP50": 154.2,
+  "humanFloorSecP90": 184.4,
   "targetFloorSecP50": 300,
   "targetFloorSecP90": 390,
-  "lowPaceWarning": "human P50 159.4 s is under 210 s (target 300 s, ratio 1.88x): per-hour rates derived from these seconds run that much above the SPEC 1.4 / 4.12 activity profile; loot pickup and decisions are not modelled",
+  "lowPaceWarning": "human P50 154.2 s is under 210 s (target 300 s, ratio 1.95x): per-hour rates derived from these seconds run that much above the SPEC 1.4 / 4.12 activity profile; loot pickup and decisions are not modelled",
   "roles": {
     "entry": {
       "firstSec": 1.4,
       "firstP90": 1.5,
-      "revisitSec": 1.3,
+      "revisitSec": 1.4,
       "n": 128
     },
     "combat": {
-      "firstSec": 11.9,
-      "firstP90": 15.6,
+      "firstSec": 11.5,
+      "firstP90": 15,
       "revisitSec": 2.3,
       "n": 555
     },
     "elite": {
-      "firstSec": 18.2,
-      "firstP90": 24,
-      "revisitSec": 4.1,
+      "firstSec": 17,
+      "firstP90": 22.9,
+      "revisitSec": 3.9,
       "n": 175
     },
     "treasure": {
-      "firstSec": 6.3,
-      "firstP90": 11.1,
+      "firstSec": 6.2,
+      "firstP90": 10.4,
       "revisitSec": 1.3,
       "n": 171
     },
     "transit": {
-      "firstSec": 4.4,
-      "firstP90": 7.3,
+      "firstSec": 4.3,
+      "firstP90": 7.1,
       "revisitSec": 1.8,
       "n": 370
     },
