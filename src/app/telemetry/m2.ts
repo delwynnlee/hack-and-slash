@@ -140,7 +140,11 @@ export interface M2Report {
   prompt: PromptAnswer | null;
   probe: BakeProbeResult | null;
   /** Expedition only (Inc 2): Descent, presentation, resume (kind, chamber, ms from the Continue tap to playable), the floor and room now. */
-  expedition?: ExpeditionReportInfo & { resumeMs: number | null; floor: number; roomsCleared: number; roomsTotal: number };
+  expedition?: ExpeditionReportInfo & {
+    resumeMs: number | null; floor: number; roomsCleared: number; roomsTotal: number;
+    /** C7 (SPEC §9): decisions per floor played, in play order (a decision belongs to the floor whose play time holds its `at`). */
+    floorDecisions: { floor: number; decisions: number }[];
+  };
 }
 
 const zeroTally = (): DropTally => ({ common: 0, magic: 0, rare: 0, legendary: 0 });
@@ -215,6 +219,8 @@ export class M2Telemetry {
   private floorNow = 0;
   /** The world of the open expedition row (its hero counters close the row, also after a swap). */
   private roomWorld: M2World | null = null;
+  /** Expedition floors in play order with the play time (playSec) each began (C7 per floor). */
+  private readonly floorStarts: { floor: number; at: number }[] = [];
   private hudCleared = 0;
   private hudTotal = 0;
 
@@ -287,6 +293,7 @@ export class M2Telemetry {
     if (this.room) this.closeVisit((this.roomWorld ?? w).player()?.player?.stats, this.room.clearSec !== null ? 'cleared' : 'left');
     this.roomWorld = w;
     this.time = w.time;
+    if (info.floor !== this.floorNow && this.floorStarts.length < 16) this.floorStarts.push({ floor: info.floor, at: this.sources.playSec?.() ?? w.time });
     this.floorNow = info.floor;
     const hud = w.director.dungeon;
     this.hudCleared = hud?.roomsCleared ?? 0;
@@ -529,6 +536,10 @@ export class M2Telemetry {
         expedition: {
           ...this.expedition, resumed: this.expedition.resumed ? { ...this.expedition.resumed } : null, resumeMs: this.resumeMs,
           floor: this.floorNow, roomsCleared: this.hudCleared, roomsTotal: this.hudTotal,
+          floorDecisions: this.floorStarts.map((f, i) => {
+            const end = i + 1 < this.floorStarts.length ? this.floorStarts[i + 1].at : Infinity;
+            return { floor: f.floor, decisions: this.decisions.filter((d) => d.at >= f.at && d.at < end).length };
+          }),
         },
       } : {}),
     };

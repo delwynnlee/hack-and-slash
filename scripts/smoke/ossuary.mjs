@@ -173,22 +173,30 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
   // A fade screenshot: start another door and film the black.
   const door2 = await page.evaluate(firstDoor);
   if (door2) {
-    await page.evaluate(setExit, { kind: 'door', doorId: door2.id, to: door2.to });
-    // Film the black: once the overlay is opaque during the fade-out, the frame loop is held (rAF callbacks queued,
-    // test scaffolding) so the slow software screenshot cannot race the swap and the fade-in; then released.
-    await page.waitForFunction(() => {
-      const d = window.__hc.game.expeditionDiag();
-      return d && d.state === 'fadeOut' && d.fadeBlack;
-    }, null, { timeout: 5000, polling: 'raf' }).catch(() => undefined);
-    await page.evaluate(() => {
-      const q = [];
-      window.__smokeRafQueue = q;
-      window.__smokeRafOrig = window.requestAnimationFrame;
-      window.requestAnimationFrame = (cb) => { q.push(cb); return 0; };
-    });
+    // Film the black: the exit is set and, on the first frame the session is fading out, the frame loop is held (rAF
+    // callbacks queued; test scaffolding) — all inside one evaluate, so no CDP round trip lets the swap and the fade-in
+    // pass unobserved — and the slow software screenshot is taken once the CSS fade has completed; then released.
+    const held = await page.evaluate(async (exit) => {
+      const orig = window.requestAnimationFrame.bind(window);
+      window.__hc.world.director.dungeon.exit = exit;
+      for (let i = 0; i < 120; i++) {
+        await new Promise((r) => orig(() => r()));
+        const d = window.__hc.game.expeditionDiag();
+        if (d && d.state === 'fadeOut' && d.fadeBlack) {
+          const q = [];
+          window.__smokeRafQueue = q;
+          window.__smokeRafOrig = orig;
+          window.requestAnimationFrame = (cb) => { q.push(cb); return 0; };
+          return true;
+        }
+      }
+      return false;
+    }, { kind: 'door', doorId: door2.id, to: door2.to });
+    check('ossuary: the session fades out before the swap (frame loop held for the screenshot)', held);
     await sleep(400);   // the CSS opacity transition completes while the frame loop is held
     const shotBuf = await shot(page, 'ossuary-03-fade-black');
     await page.evaluate(() => {
+      if (!window.__smokeRafOrig) return;
       window.requestAnimationFrame = window.__smokeRafOrig;
       for (const cb of window.__smokeRafQueue.splice(0)) window.requestAnimationFrame(cb);
     });

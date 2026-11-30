@@ -20,6 +20,9 @@ export class Fade {
     if (!el) return;
     el.style.setProperty('--hc-fade-ms', `${Math.max(0, Math.round(ms))}ms`);
     el.classList.toggle('is-black', on);
+    // An instant cut (ms 0) is committed at once (one style read), so a fade started in the same task — black at once,
+    // then `set(false, 220)` after a synchronous swap — animates from black instead of collapsing into no change.
+    if (ms <= 0) void el.ownerDocument.defaultView?.getComputedStyle(el).opacity;
   }
 
   get black(): boolean { return this.el?.classList.contains('is-black') ?? false; }

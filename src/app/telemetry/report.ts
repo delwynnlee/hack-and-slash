@@ -392,7 +392,14 @@ function inventorySection(m: M2Report, lines: string[]): void {
     + ` · open time ${clock(i.openSec)} · viewed ${i.viewed} · equips ${i.equips}`
     + ` · taps bag→equip p50 ${na(i.tapsP50, (x) => f1(x).replace(/\.0$/, ''))} / max ${na(i.tapsMax)} · dead taps ${i.deadTaps}`
     + ` · salvaged ${i.salvaged}${i.salvaged ? ` (+${i.salvageAsh} Ash)` : ''}`);
-  lines.push(`C7  decisions ${m.decisions.length}${m.droppedDecisions ? ` (+${m.droppedDecisions} not listed)` : ''}${m.mode === 'courtyard' ? ' (courtyard: no floors)' : ''}`);
+  const fd = m.expedition?.floorDecisions;
+  if (fd && fd.length > 0) {
+    // SPEC §9: "C7  floors with a decision 2/3 (floor 1: 2 · floor 2: 1 · floor 3: 0)" — floors in play order.
+    lines.push(`C7  floors with a decision ${fd.filter((f) => f.decisions > 0).length}/${fd.length} (${fd.map((f) => `floor ${f.floor}: ${f.decisions}`).join(' · ')})`
+      + ` · decisions ${m.decisions.length}${m.droppedDecisions ? ` (+${m.droppedDecisions} not listed)` : ''}`);
+  } else {
+    lines.push(`C7  decisions ${m.decisions.length}${m.droppedDecisions ? ` (+${m.droppedDecisions} not listed)` : ''}${m.mode === 'courtyard' ? ' (courtyard: no floors)' : ''}`);
+  }
   if (m.decisions.length > 0) {
     lines.push('Decisions: ' + m.decisions.map((d) => `${clock(d.at)} ${d.text} — Strike ${signedDelta(d.strikeDelta)} · Toughness ${signedDelta(d.toughnessDelta)} · ${d.kind}`).join(' · '));
   }

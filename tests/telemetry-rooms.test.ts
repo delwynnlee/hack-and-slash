@@ -106,6 +106,34 @@ describe('M2Telemetry expedition rooms (one row per visit)', () => {
   });
 });
 
+describe('C7 per floor (SPEC §9 "floors with a decision")', () => {
+  it('each decision belongs to the floor whose play time holds it', () => {
+    let play = 0;
+    const m = new M2Telemetry('expedition', 2, 1, false);
+    m.setSources({ playSec: () => play });
+    m.setExpedition({ descent: 1, floors: 3, presentation: 'chamber', resumed: null });
+    m.enterRoom(world(), visit(0, 'entry', { floor: 1 }));
+    const decision = (at: number) => m.uiMetric({ kind: 'decision', decision: { at, text: 'x', strikeDelta: 0.02, toughnessDelta: -0.02, kind: 'mixed' } as never });
+    decision(30);
+    decision(200);
+    play = 300;
+    m.enterRoom(world(), visit(5, 'combat', { floor: 1 }));   // same floor: no new boundary
+    play = 320;
+    m.enterRoom(world(), visit(0, 'entry', { floor: 2 }));
+    play = 700;
+    m.enterRoom(world(), visit(0, 'entry', { floor: 3 }));
+    decision(710);
+    const r = m.report();
+    expect(r.expedition?.floorDecisions).toEqual([{ floor: 1, decisions: 2 }, { floor: 2, decisions: 0 }, { floor: 3, decisions: 1 }]);
+    const t = new RunTelemetry({
+      kind: 'expedition', id: 'e', tier: 'hollow', seed: 1, build: 'test', startedAt: 0, settings: { ...DEFAULT_SETTINGS },
+      device: { userAgent: 't', platform: 't', touchPoints: 0, standalone: false, orientation: 'landscape', dpr: 1, screen: '1x1', viewport: '1x1', cores: 1 } as never,
+    }, { now: () => 0 });
+    t.m2 = m;
+    expect(formatReport(t.report())).toContain('C7  floors with a decision 2/3 (floor 1: 2 · floor 2: 0 · floor 3: 1) · decisions 3');
+  });
+});
+
 describe('Report v3 for an expedition (SPEC §9 format)', () => {
   it('the Run line, the Rooms table with swap / bake / RT columns, and the list title', () => {
     const t = new RunTelemetry({
