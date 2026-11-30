@@ -48,9 +48,17 @@
  *  - Report v3: room rows per visit, the fade-in ends (RunTelemetry.fadeInEnded), the expedition's floor times and
  *    secrets (M2Sources.expedition), the navigation log's 'branch' (a room off the main path entered after the exit was
  *    seen) and 'secretDetour' (the trapdoor). Results: flasks, dodges and the highest hit summed over every world.
+ *    The Loot section and the pickup counters (M2Sources.loot) are the session's (QA Q9): every world's `lootStats` is
+ *    folded into `LootTotals` before the world is discarded (`launch`, `bookDeath`, the gate, `end`), plus the live
+ *    world. "Rare+ left" (M2Sources.rarePlusLeft): the Rare+ items left on the floors this session descended from (the
+ *    stairs' "Leave it?" list when Descend / Rest was taken) plus the Rare+ ground of the live checkpoint (every room of
+ *    this floor, the live world's included).
  *  - Abandon (pause → Abandon, R21): `abandon()` ends the expedition (`ops.end('abandoned')`); `end(status)` from the
  *    shell (title, a new session) keeps it resumable: the live checkpoint is written first. Every world left for good
- *    (a swap, the gate, end, abandon) is settled (A's `settleLoot`) before its ground is snapshotted; never on a death.
+ *    (a swap, the stairs, the gate, end, abandon; also the app hidden) is settled with `settleLoot(w, { leaving: true })`
+ *    before its ground is snapshotted: the gather completes and EVERY currency pile is banked, those of a room still
+ *    being fought included (QA Q11: a transit room is left mid-fight through an open door; its kills stay checkpointed).
+ *    A death banks the currency piles only (`currencyOnly`: nothing is picked up), before the detach.
  * Shell hooks beyond GameSession (the CourtyardSession shape): `bagView`, `inventoryChanged`, `refreshLoadout`,
  * `applySettings`, `tapThroughAllowed`, `floorMap` (UiCallbacks.getFloorMap), `report`.
  */
@@ -71,7 +79,7 @@ import { applyLoadout } from '../../sim/hero/loadout';
 import type { HeroCarry } from '../../sim/hero/types';
 import { itemTitle } from '../../sim/items/describe';
 import type { ItemInstance } from '../../sim/items/types';
-import { groundSnapshots, installLoot, lootLedger, lootStats, lootView, rarePlusLeft, setLootFilter, setLootOptions, settleLoot } from '../../sim/loot/runtime';
+import { groundSnapshots, installLoot, lootLedger, lootStats, lootView, setLootFilter, setLootOptions, settleLoot } from '../../sim/loot/runtime';
 import { isRarePlus } from '../../sim/loot/snapshots';
 import type { GroundSnapshot, LootLedger } from '../../sim/loot/types';
 import type { DungeonExit, Entity, FxEvent, Rarity } from '../../sim/types';
@@ -85,6 +93,7 @@ import { bagViewOf, bestFind, type BagView } from './CourtyardSession';
 import { expeditionOps, type ExpeditionOps } from './expeditionOps';
 import { worldKillCounts } from './killCounts';
 import { RESULTS_DELAY_MS } from './LabSession';
+import { LootTotals } from './lootTotals';
 import type { GameSession, SessionEnd, SessionHost } from './types';
 
 /** Chamber transition fade (SPEC §6.1): out, swap inside the black, in. */
@@ -166,6 +175,11 @@ export class ExpeditionSession implements GameSession {
   readonly notice: string | null;
   readonly ops: ExpeditionOps;
   private readonly opts: ExpeditionSessionOptions;
+  /**
+   * Settings → Loot as last applied (`applySettings`; the shell hands a NEW object per change): every later world is
+   * built with it, so a change made mid-expedition holds past the next door (never `opts.settings`, the start's copy).
+   */
+  private settings: Settings;
   private readonly profile: ProfileService;
   private layoutValue: DungeonLayout;
   private docValue: RunDoc;
@@ -202,6 +216,10 @@ export class ExpeditionSession implements GameSession {
   /** The stairs summary's spoils ("this floor only"): what the profile held when this floor (or the resume) started. */
   private floorBase: SpoilsBase;
   private heroTotals: HeroTotals = { potionsUsed: 0, dodges: 0, highestHit: 0 };
+  /** Report v3 Loot (QA Q9): the loot counters of every world left (each folded once), read with the live world's. */
+  private readonly lootTotals = new LootTotals();
+  /** Report v3 "Rare+ left": the Rare+ items on the ground of the floors this session left by the stairs. */
+  private rareLeftBefore = 0;
   /** The summary on screen while the session waits at the stairs (re-shown after a pause replaced it). */
   private stairsValue: StairsSummary | null = null;
   private bagCache: BagView = { badge: 0, rarity: null, full: false };
@@ -216,6 +234,7 @@ export class ExpeditionSession implements GameSession {
 
   constructor(opts: ExpeditionSessionOptions) {
     this.opts = opts;
+    this.settings = opts.settings;
     const profile = opts.profile;
     this.profile = profile;
     this.ops = opts.ops ?? expeditionOps(profile);
@@ -302,7 +321,8 @@ export class ExpeditionSession implements GameSession {
     const m2 = new M2Telemetry('expedition', this.areaLevel, this.startLevel, this.opts.debugDrops);
     const rep = this.opts.report ?? {};
     m2.setSources({
-      loot: () => lootStats(this.worldValue),
+      // The expedition's, not the live chamber's (QA Q9): every world left plus the live one.
+      loot: () => this.lootTotals.with(this.worldValue),
       saves: () => this.profile.saveStats?.() ?? null,
       storage: () => rep.storage?.() ?? null,
       render: () => host.renderer.bakeStats(),
@@ -311,7 +331,7 @@ export class ExpeditionSession implements GameSession {
         const h = this.worldValue.player()?.player;
         return h ? { level: h.level, xp: h.xp ?? 0, xpToNext: h.xpToNext ?? 0 } : null;
       },
-      rarePlusLeft: () => rarePlusLeft(this.worldValue),
+      rarePlusLeft: () => this.rareLeftBefore + rarePlusOf(this.liveDoc().ground),
       playSec: () => this.profile.playSec(),
       heroFirsts: () => this.profile.firsts?.() ?? null,
       // Report v3 floor times (C7 evidence) and secrets: the expedition's statistics with the live floor folded in.
@@ -425,7 +445,8 @@ export class ExpeditionSession implements GameSession {
     // gather completes first (A's settle: into the bag, or back on the ground with the bag full). Never after a death (A),
     // across the stairs fade (the next floor's entry is already the checkpoint) or once the expedition has ended (the
     // gate, Abandon: nothing is pulled then, and writing a checkpoint would bring it back).
-    if (!this.ended && this.endResult === null && !this.dead && this.pending?.kind !== 'floor') settleLoot(this.worldValue);
+    // Every currency pile is banked too (`leaving`: a pile is not in the ground snapshot, its kill is in the checkpoint).
+    if (!this.ended && this.endResult === null && !this.dead && this.pending?.kind !== 'floor') settleLoot(this.worldValue, { leaving: true });
     this.profile.flushNow('hidden');
   }
 
@@ -443,10 +464,11 @@ export class ExpeditionSession implements GameSession {
         this.ops.checkpoint(this.docValue, 'runEnd');
       } else {
         // The live world (play, fade-in, the stairs, a door's fade-out): items mid-gather reach the bag first (A).
-        settleLoot(this.worldValue);
+        settleLoot(this.worldValue, { leaving: true });
         this.commit(this.foldLive(), 'runEnd');
       }
     }
+    this.lootTotals.fold(this.worldValue);
     this.ended = true;
     this.phase = 'over';
     if (!host) return;
@@ -515,7 +537,7 @@ export class ExpeditionSession implements GameSession {
     let doc: RunDoc;
     if (this.dead || this.pending?.kind === 'floor') doc = this.docValue;
     else {
-      settleLoot(this.worldValue);
+      settleLoot(this.worldValue, { leaving: true });
       doc = this.foldLive();
     }
     this.docValue = doc;
@@ -567,6 +589,7 @@ export class ExpeditionSession implements GameSession {
   }
 
   applySettings(s: Settings): void {
+    this.settings = s;
     setLootFilter(this.worldValue, { commonBelow: s.lootHideCommonBelow, magicBelow: s.lootHideMagicBelow });
     setLootOptions(this.worldValue, { gather: s.lootGather, autoPickup: s.autoPickup });
   }
@@ -607,7 +630,7 @@ export class ExpeditionSession implements GameSession {
     startDungeonRoom(w, start);
     const origin = mapDungeonInfo(map)?.origin ?? { x: 0, y: 0 };
     const saved = this.presentation === 'floor' ? doc.ground : doc.ground.filter((g) => g.roomId === start.room.id);
-    const s = this.opts.settings;
+    const s = this.settings;
     installLoot(w, {
       ledger,
       ctx: {
@@ -651,6 +674,7 @@ export class ExpeditionSession implements GameSession {
   /** Swap to `next` inside the black (the profile attached BEFORE the checkpoint, C's order). */
   private launch(next: World, reason: string, host: SessionHost, t0: number): void {
     this.addHeroTotals(this.worldValue);
+    this.lootTotals.fold(this.worldValue);
     this.worldValue = next;
     this.attach(next);
     this.ops.checkpoint(this.docValue, reason === 'stairs' ? 'stairs' : 'transition');
@@ -756,11 +780,16 @@ export class ExpeditionSession implements GameSession {
    * says "died" whenever the app is killed afterwards (SPEC §5.6, MASTER §9). C's order: `attachWorld(null)` (the detach
    * snapshot: the live ledger, level / XP), `recordDeath` (the room of death keeps its kills and ground; the checkpoint
    * moves to the floor entry with arrival 'respawn' and the risen hero's full vitals; deaths + 1),
-   * `noteDeath()` (attempt + 1), then the death checkpoint. No settleLoot on a death (A). The 1.5 s fall and the rise
+   * `noteDeath()` (attempt + 1), then the death checkpoint. Before the detach the world's currency piles are banked
+   * (`settleLoot` `currencyOnly`, QA Q11: their kills stay dead, a pile is not in the ground snapshot); nothing is picked
+   * up — the gather in progress stays on the room of death's ground (A). The 1.5 s fall and the rise
    * fade that follow are visual only: a DoT kill during the fall is neither recorded nor tallied, and its roll, ground
    * and XP are dropped with the world (consistent: the spawn re-arms with its key unrolled, so nothing is lost or doubled).
    */
   private bookDeath(w: World): void {
+    settleLoot(w, { leaving: true, currencyOnly: true });
+    // Report v3 Loot: the world of death counts as it stands now (a roll during the fall is dropped with it).
+    this.lootTotals.fold(w);
     const p0 = roomProgress(w);
     const g = this.floorGround(w);
     const hero = w.player();
@@ -778,17 +807,19 @@ export class ExpeditionSession implements GameSession {
     this.commit(doc, 'transition');
   }
 
-  /** Leaving `w` for another world: settle its loot (A: not on death), hand its ledger over (R20). */
+  /** Leaving `w` for another world: settle its loot (every pile banked: `leaving`), hand its ledger over (R20). */
   private leave(w: World, settle: boolean): LootLedger {
-    if (settle) settleLoot(w);
+    if (settle) settleLoot(w, { leaving: true });
     return lootLedger(w) ?? this.ops.runInfo().ledger;
   }
 
   /** The current floor done (stairs): fold, completeFloor, nextFloor at the new layout's entry, enterFloor. */
   private toNextFloor(): void {
     const w = this.worldValue;
-    settleLoot(w);
+    settleLoot(w, { leaving: true });
     const doc = this.foldLive();
+    // Report v3 "Rare+ left": this floor's Rare+ ground (the "Leave it?" list) is left for good.
+    this.rareLeftBefore += rarePlusOf(doc.ground);
     const hero = w.player();
     const carry = hero ? heroCarry(w, hero) : doc.carry;
     this.ops.completeFloor(doc.descent, doc.floor);
@@ -804,6 +835,7 @@ export class ExpeditionSession implements GameSession {
 
   private openStairs(host: SessionHost): void {
     const w = this.worldValue;
+    // Not `leaving`: Go back returns to this world (Descend and Rest settle it for good in toNextFloor).
     settleLoot(w);
     this.phase = 'stairs';
     host.suspend?.('stairs');
@@ -826,7 +858,8 @@ export class ExpeditionSession implements GameSession {
   /** Floor 3's sealed Vigil gate (R8): the expedition is cleared; results after the banner. */
   private finishGate(now: number, host: SessionHost): void {
     // The world is left for good: items mid-gather reach the bag first (A's settle, as at every swap).
-    settleLoot(this.worldValue);
+    settleLoot(this.worldValue, { leaving: true });
+    this.lootTotals.fold(this.worldValue);
     const doc = this.foldLive();
     this.docValue = doc;
     const r = this.ops.completeFloor(doc.descent, doc.floor);
@@ -1144,6 +1177,13 @@ function exitSeen(layout: DungeonLayout, visited: readonly number[]): boolean {
     if ((e.a === layout.exit && visited.includes(e.b)) || (e.b === layout.exit && visited.includes(e.a))) return true;
   }
   return false;
+}
+
+/** Rare+ items of a saved ground (RunDoc.ground; report v3 "Rare+ left"). */
+function rarePlusOf(ground: readonly GroundSnapshot[]): number {
+  let n = 0;
+  for (const g of ground) if (isRarePlus(g.item.rarity)) n++;
+  return n;
 }
 
 function safeView(p: ProfileService): ProfileView | null {

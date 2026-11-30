@@ -3,9 +3,11 @@
  * 'gathering' go to the sink, or back to 'ground' when the bag is full "so groundSnapshots keeps it"; `groundSnapshots`
  * keeps state 'ground' only, so an item snapshotted mid-gather is in neither the bag nor the saved ground). Every world
  * the session leaves for good is settled BEFORE its ground is snapshotted: a chamber door, the floor-3 gate, leaving to
- * the title, Abandon, and the floor view's rebuild of an in-world exit the director refuses. Never on a death (A), and
- * not when the floor view's trapdoor is taken in place (the world is not left). Stream F, Inc 2 integration: real worlds
- * from B's generator / director, A's real loot runtime and C's real ProfileService.
+ * the title, Abandon, and the floor view's rebuild of an in-world exit the director refuses — each with `{ leaving: true }`
+ * (every currency pile banked, a fight's included: QA Q11). A death banks the currency piles only (`currencyOnly`,
+ * before the detach; nothing is picked up), and nothing is settled when the floor view's trapdoor is taken in place (the
+ * world is not left). Stream F, Inc 2 integration: real worlds from B's generator / director, A's real loot runtime and
+ * C's real ProfileService.
  *
  * Two kinds of checks: the ORDER (the loot runtime's two calls are wrapped, delegating to the real ones, and logged
  * with the world they ran on) and the OUTCOME with A's real gather — a full bag and an item mid-gather when the world is
@@ -14,13 +16,16 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-const calls: { fn: 'settleLoot' | 'groundSnapshots'; w: object }[] = [];
+const calls: { fn: 'settleLoot' | 'groundSnapshots'; w: object; o?: object }[] = [];
 const ctl = vi.hoisted(() => ({ refuseInWorld: false }));
 vi.mock('../src/sim/loot/runtime', async (orig) => {
   const m = await orig<typeof import('../src/sim/loot/runtime')>();
   return {
     ...m,
-    settleLoot: (w: Parameters<typeof m.settleLoot>[0]) => { calls.push({ fn: 'settleLoot', w }); return m.settleLoot(w); },
+    settleLoot: (w: Parameters<typeof m.settleLoot>[0], o?: Parameters<typeof m.settleLoot>[1]) => {
+      calls.push({ fn: 'settleLoot', w, ...(o ? { o } : {}) });
+      return m.settleLoot(w, o);
+    },
     groundSnapshots: (w: Parameters<typeof m.groundSnapshots>[0]) => { calls.push({ fn: 'groundSnapshots', w }); return m.groundSnapshots(w); },
   };
 });
@@ -39,9 +44,11 @@ import { createHeroStore } from '../src/persist/hero';
 import { createRunStore } from '../src/persist/run';
 import { MemoryStorage } from '../src/persist/storage';
 import { killEntity } from '../src/sim/combat';
+import { sealsDoors } from '../src/sim/dungeon/encounters';
+import { generateFloor } from '../src/sim/dungeon/generate';
 import { mapDungeonInfo } from '../src/sim/dungeon/layout';
 import type { ItemInstance } from '../src/sim/items/types';
-import { lootView } from '../src/sim/loot/runtime';
+import { dropFrom, lootView } from '../src/sim/loot/runtime';
 import { SIM_DT, stepWorld } from '../src/sim/step';
 import { emptyIntent, type DungeonExit } from '../src/sim/types';
 import type { World } from '../src/sim/world';
@@ -81,6 +88,8 @@ function frame(sess: ExpeditionSession, h: { clock: number; suspended: boolean }
 
 /** The settle / snapshot calls made on world `w`, in order. */
 const on = (w: object): string[] => calls.filter((c) => c.w === w).map((c) => c.fn);
+/** The options of every settle made on world `w` (QA Q11: a world left for good is settled `{ leaving: true }`). */
+const settles = (w: object): (object | undefined)[] => calls.filter((c) => c.w === w && c.fn === 'settleLoot').map((c) => c.o);
 
 function exitTo(w: World, exit: DungeonExit): void { w.director.dungeon!.exit = exit; }
 
@@ -99,6 +108,7 @@ describe('order: settleLoot runs before the groundSnapshots of every world left 
     // The swap at the black: the last calls on the world left are settle, then its snapshot (nothing after).
     expect(seq.slice(-2)).toEqual(['settleLoot', 'groundSnapshots']);
     expect(seq.filter((x) => x === 'settleLoot')).toHaveLength(1);
+    expect(settles(old)).toEqual([{ leaving: true }]);
   });
 
   it('the floor view\'s trapdoor taken in place (B: takeInWorldExit): the world is not left, so nothing is settled', () => {
@@ -138,6 +148,7 @@ describe('order: settleLoot runs before the groundSnapshots of every world left 
       expect(mapDungeonInfo(b.world.map)?.presentation).toBe('floor');
       expect(b.doc.current).toMatchObject({ roomId: b.layout.secret.roomId, arrival: 'trapdoor' });
       expect(on(old).slice(-2)).toEqual(['settleLoot', 'groundSnapshots']);
+      expect(settles(old)).toEqual([{ leaving: true }]);
     } finally {
       ctl.refuseInWorld = false;
     }
@@ -154,6 +165,7 @@ describe('order: settleLoot runs before the groundSnapshots of every world left 
     frame(g, h);
     expect(g.state).toBe('ending');
     expect(on(w).slice(0, 2)).toEqual(['settleLoot', 'groundSnapshots']);
+    expect(settles(w)).toEqual([{ leaving: true }]);
   });
 
   it('leaving to the title and Abandon settle before the fold', () => {
@@ -164,6 +176,7 @@ describe('order: settleLoot runs before the groundSnapshots of every world left 
     calls.length = 0;
     e.end('abandoned');
     expect(on(e.world).slice(0, 2)).toEqual(['settleLoot', 'groundSnapshots']);
+    expect(settles(e.world)).toEqual([{ leaving: true }]);
 
     const two = host();
     const a = new ExpeditionSession(opts(realProfile()));
@@ -172,22 +185,24 @@ describe('order: settleLoot runs before the groundSnapshots of every world left 
     calls.length = 0;
     expect(a.abandon()).toBe('abandoned');
     expect(on(a.world).slice(0, 2)).toEqual(['settleLoot', 'groundSnapshots']);
+    expect(settles(a.world)).toEqual([{ leaving: true }]);
   });
 
-  it('never on a death, nor when leaving during the fall (the death checkpoint is already written)', () => {
+  it('a death banks the currency only (nothing picked up); nothing more at the rise or when leaving during the fall', () => {
     // The hero dies through the sim: B's director enters 'defeat' on the next step (R7).
     const { h, s } = host();
     const d = new ExpeditionSession(opts(realProfile()));
     d.start(s);
     frame(d, h);
     calls.length = 0;
+    const dead = d.world;
     killEntity(d.world, d.world.player()!, null, null);
     frame(d, h);
     expect(d.state).toBe('dying');
     h.clock += RISE_DELAY_MS;
     for (let i = 0; i < 40 && d.transitions === 0; i++) frame(d, h);
     expect(d.transitions).toBe(1);
-    expect(calls.some((c) => c.fn === 'settleLoot')).toBe(false);
+    expect(calls.filter((c) => c.fn === 'settleLoot').map((c) => [c.w, c.o])).toEqual([[dead, { leaving: true, currencyOnly: true }]]);
     // Killed in the very first frame (before the entry's first-visit clear could run): still a death, still no settle.
     const { h: h2, s: s2 } = host();
     const f = new ExpeditionSession(opts(realProfile()));
@@ -318,5 +333,110 @@ describe('outcome: an item mid-gather when the world is left survives in the bag
     // Resumed after the kill: the item is back (on the ground of the entry, or in the bag).
     const again = new ExpeditionSession(opts(realProfile(full.storage), { start: { kind: 'continue' } }));
     expect(lootView(again.world)!.ground.some((x) => x.item.uid === full.b.uid)).toBe(true);
+  });
+});
+
+// ───────────── QA Q11: currency piles of a room still being fought are never lost ─────────────
+
+/** Ash and Embers of the profile's wallet (visibleWallet: banked plus the hero's unbanked batches). */
+const purse = (p: ProfileService): number => p.view().wallet.ash + p.view().wallet.embers;
+
+/** The live piles of `w` (Ash + Embers). */
+const piles = (w: World): number => (lootView(w)?.currency ?? []).reduce((a, c) => a + c.amount, 0);
+
+/**
+ * A real unsealed fight: the first floor (Descent I) whose main path goes entry → a TRANSIT room with an encounter
+ * (B: its stragglers arrive at once and fight unsealed, so its doors stay open), entered through the entry's door. A
+ * chest-row pile (always Ash) is rolled in it ≥ 8 u from the hero, out of the magnet's reach, while the director fights.
+ */
+function transitFight() {
+  for (let runSeed = 1; runSeed < 400; runSeed++) {
+    const l = generateFloor(runSeed, 1, 1);
+    const t = l.rooms.find((r) => r.id === l.mainPath[1]);
+    if (!t || t.role !== 'transit' || !t.encounter || sealsDoors(t.role, t.encounter)) continue;
+    const storage = new MemoryStorage();
+    const profile = realProfile(storage);
+    const hh = host();
+    const s = new ExpeditionSession(opts(profile, { runSeed }));
+    s.start(hh.s);
+    const there = l.rooms.find((r) => r.id === l.entry)!.doors.find((d) => d.to === t.id)!;
+    exitTo(s.world, { kind: 'door', doorId: there.id, to: t.id });
+    for (let i = 0; i < 60 && !(s.transitions === 1 && s.state === 'play'); i++) frame(s, hh.h);
+    expect(s.transitions).toBe(1);
+    const w = s.world;
+    for (let i = 0; i < 30 && w.director.phase !== 'fighting'; i++) frame(s, hh.h);
+    expect(w.director.phase).toBe('fighting');
+    expect(w.director.dungeon?.sealed).toBe(false);
+    const hero = w.player()!;
+    dropFrom(w, { kind: 'chest', key: 'qa-q11:chest', pos: { x: hero.pos.x + 8, y: hero.pos.y }, roomId: t.id });
+    expect(piles(w)).toBeGreaterThan(0);
+    const back = t.doors.find((d) => d.to === l.entry)!;
+    return { s, h: hh.h, w, profile, storage, transit: t.id, entry: l.entry, back, runSeed };
+  }
+  throw new Error('no Descent I floor-1 layout starts entry → unsealed transit');
+}
+
+describe('QA Q11: currency piles of a room still being fought reach the wallet whenever the world is left', () => {
+  it('a transit room left through its open door mid-fight: the pile is banked at the swap (its kills stay checkpointed)', () => {
+    const f = transitFight();
+    const before = purse(f.profile);
+    const pile = piles(f.w);
+    const items = lootView(f.w)!.ground.filter((g) => g.state !== 'taken').map((g) => g.item.uid);
+    calls.length = 0;
+    exitTo(f.w, { kind: 'door', doorId: f.back.id, to: f.entry });
+    frame(f.s, f.h);
+    expect(f.w.director.phase).toBe('fighting');   // still mid-fight when the swap settles it
+    for (let i = 0; i < 60 && f.s.transitions === 1; i++) frame(f.s, f.h);
+    expect(f.s.transitions).toBe(2);
+    expect(settles(f.w)).toEqual([{ leaving: true }]);
+    expect(purse(f.profile) - before).toBe(pile);
+    // The room is not cleared: its items are not gathered, they stay on its saved ground (floor frame) for a return.
+    expect(f.s.doc.ground.filter((g) => g.roomId === f.transit).map((g) => g.item.uid).sort()).toEqual(items.sort());
+  });
+
+  it('the app hidden mid-fight banks the pile into the flushed hero (an iOS kill in the background loses nothing)', () => {
+    const f = transitFight();
+    const before = purse(f.profile);
+    const pile = piles(f.w);
+    f.s.onHidden();
+    expect(piles(f.w)).toBe(0);
+    expect(purse(f.profile) - before).toBe(pile);
+    // The app is killed: a fresh service on the same storage holds the banked pile.
+    expect(purse(realProfile(f.storage)) - before).toBe(pile);
+  });
+
+  it('a death banks the piles before the detach, picks nothing up, and an app kill during the fall keeps them', () => {
+    const f = transitFight();
+    const before = purse(f.profile);
+    const bag = f.profile.view().bag.filter((x) => !!x).length;
+    const pile = piles(f.w);
+    const items = lootView(f.w)!.ground.filter((g) => g.state !== 'taken').map((g) => g.item.uid);
+    expect(items.length).toBeGreaterThan(0);
+    // Queue a gather of the room's items as a clear would: a death must still pick nothing up.
+    f.w.events.emit('roomCleared', { roomId: f.transit });
+    killEntity(f.w, f.w.player()!, null, null);
+    frame(f.s, f.h);
+    expect(f.s.state).toBe('dying');
+    expect(purse(f.profile) - before).toBe(pile);
+    expect(f.profile.view().bag.filter((x) => !!x).length).toBe(bag);
+    // The room of death keeps its ground in the death checkpoint (SPEC §5.6).
+    expect(f.s.doc.ground.filter((g) => g.roomId === f.transit).map((g) => g.item.uid).sort()).toEqual(items.sort());
+    f.profile.flushNow('pagehide');
+    expect(purse(realProfile(f.storage)) - before).toBe(pile);
+  });
+
+  it('the stairs (Descend) settle the floor\'s last world with leaving', () => {
+    const { h, s } = host();
+    const d = new ExpeditionSession(opts(realProfile()));
+    d.start(s);
+    frame(d, h);
+    const w = d.world;
+    calls.length = 0;
+    exitTo(w, { kind: 'stairs' });
+    frame(d, h);
+    expect(d.state).toBe('stairs');
+    expect(settles(w)).toEqual([undefined]);   // the summary: Go back returns to this world
+    d.stairsDescend();
+    expect(settles(w)).toEqual([undefined, { leaving: true }]);
   });
 });

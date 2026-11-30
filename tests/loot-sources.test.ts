@@ -256,6 +256,53 @@ describe('settleLoot (the swap settle)', () => {
     expect(settleLoot(makeDungeonWorld().w)).toEqual({ taken: 0, returned: 0, currency: 0 });
   });
 
+  it('regression (QA Q11): leaving banks the piles of a room still being fought (a transit room walked out of mid-fight)', () => {
+    // A transit room's stragglers fight unsealed: the hero can leave through a door while the director is 'fighting'.
+    // The kills stay checkpointed, and currency is not part of a ground snapshot: a pile kept on the ground is lost.
+    const s = lootWorld();
+    dropFrom(s.w, secretAt(s.hero, 8));
+    s.w.director.phase = 'fighting';
+    const piles = lootView(s.w)!.currency.reduce((a, c) => a + c.amount, 0);
+    expect(piles).toBeGreaterThan(0);
+    const rng = s.w.rng.state;
+    const r = settleLoot(s.w, { leaving: true });
+    expect(r.currency).toBe(piles);
+    expect(s.sink.wallet.ash + s.sink.wallet.embers).toBe(piles);
+    expect(lootView(s.w)!.currency).toHaveLength(0);
+    expect(s.w.drainFx().filter((f) => f.type === 'currency' && f.phase === 'pickup')).toHaveLength(2);
+    // The room is not cleared: its items stay on the ground for the snapshot (nothing gathered without a clear).
+    expect([r.taken, r.returned]).toEqual([0, 0]);
+    expect(groundSnapshots(s.w)).toHaveLength(2);
+    expect(s.w.rng.state).toBe(rng);
+    // A sealed fight left for good (end, the app hidden) banks its piles the same way.
+    const t = lootWorld();
+    dropFrom(t.w, secretAt(t.hero, 8));
+    t.w.director.dungeon!.sealed = true;
+    expect(settleLoot(t.w, { leaving: true }).currency).toBeGreaterThan(0);
+    expect(lootView(t.w)!.currency).toHaveLength(0);
+  });
+
+  it('currencyOnly (a death) banks every pile and leaves the gather alone: nothing is picked up, the snapshot keeps it', () => {
+    const s = lootWorld();
+    dropFrom(s.w, secretAt(s.hero, 8));
+    s.w.events.emit('roomCleared', { roomId: 0 });
+    let k = 0;
+    while (k++ < 600 && !lootView(s.w)!.ground.some((g) => g.state === 'gathering')) s.step(); // an item in flight
+    const bag = s.sink.bag.length;
+    const left = lootView(s.w)!.ground.filter((g) => g.state !== 'taken').map((g) => [g.item.uid, g.state]);
+    expect(left.some(([, state]) => state === 'gathering')).toBe(true);
+    s.w.director.phase = 'fighting';
+    s.w.drainFx();
+    const r = settleLoot(s.w, { leaving: true, currencyOnly: true });
+    expect([r.taken, r.returned]).toEqual([0, 0]);
+    expect(r.currency).toBeGreaterThan(0);
+    expect(lootView(s.w)!.currency).toHaveLength(0);
+    expect(s.sink.bag).toHaveLength(bag);
+    expect(lootView(s.w)!.ground.filter((g) => g.state !== 'taken').map((g) => [g.item.uid, g.state])).toEqual(left);
+    expect(groundSnapshots(s.w).map((g) => g.item.uid).sort()).toEqual(left.map(([uid]) => uid).sort());
+    expect(s.w.drainFx().some((f) => f.type === 'loot')).toBe(false);
+  });
+
   it('with gather off (Settings → Loot) nothing is queued: the items stay for the snapshot, the piles are banked', () => {
     const s = lootWorld(40, false);
     dropFrom(s.w, secretAt(s.hero, 8));
