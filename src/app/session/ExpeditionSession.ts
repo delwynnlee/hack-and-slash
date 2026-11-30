@@ -56,7 +56,7 @@
  */
 import { OSSUARY_FLOORS, SEALED_GATE_TEXT, SHIFTED_NOTICE, ossuaryArea } from '../../content/dungeons/ossuary/descents';
 import { GROUND_CAP_FLOOR } from '../../content/loot/rules';
-import { addStats, enterRoom, nextFloor, recordDeath, recordRoom, roomStartOf } from '../../meta/expedition';
+import { addStats, enterRoom, nextFloor, recordDeath, recordRoom, regularRoomIds, roomStartOf } from '../../meta/expedition';
 import type { ExpeditionStats, ProfileView, RunDoc } from '../../meta/types';
 import { cancelExit, dungeonHud, roomProgress, startDungeonRoom, takeInWorldExit } from '../../sim/dungeon/director';
 import { sealsDoors } from '../../sim/dungeon/encounters';
@@ -902,7 +902,8 @@ export class ExpeditionSession implements GameSession {
 
   /**
    * Statistics since the last fold of `w` (hero counters, FX tallies, floor time) and against the committed doc: the
-   * room's first clear (a sealed room also counts an encounter, R13), chests opened, the secret revealed.
+   * room's first clear (a regular room counts a room, R12; a sealed one also counts an encounter, R13), chests opened,
+   * the secret revealed.
    */
   private statsDelta(w: World, p: Readonly<RoomProgress> | null = roomProgress(w)): Partial<ExpeditionStats> {
     const st = w.player()?.player?.stats;
@@ -917,7 +918,8 @@ export class ExpeditionSession implements GameSession {
       kills: Math.max(0, (st?.kills ?? 0) - b.kills),
       damageDealt: Math.max(0, Math.round((st?.damageDealt ?? 0) - b.dealt)),
       damageTaken: Math.max(0, Math.round((st?.damageTaken ?? 0) - b.taken)),
-      roomsCleared: newlyCleared ? 1 : 0,
+      // R12: regular rooms only (the HUD's count; the reliquary clears on its first visit but is no chamber of R).
+      roomsCleared: newlyCleared && room && regularRoomIds(this.layoutValue).includes(room.id) ? 1 : 0,
       // R13 / ExpeditionStats: SEALED encounters only — a transit's stragglers never seal, never hold the opening urn,
       // and must not end `urnPending` (QA Q2).
       encountersCleared: newlyCleared && room && sealsDoors(room.role, room.encounter) ? 1 : 0,

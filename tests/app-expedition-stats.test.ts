@@ -15,7 +15,7 @@ import { RunTelemetry } from '../src/app/telemetry/RunTelemetry';
 import type { RunDoc } from '../src/meta/types';
 import { MemoryStorage } from '../src/persist/storage';
 import { killEntity } from '../src/sim/combat';
-import { interactables, roomProgress } from '../src/sim/dungeon/director';
+import { dungeonHud, interactables, roomProgress } from '../src/sim/dungeon/director';
 import { sealsDoors } from '../src/sim/dungeon/encounters';
 import { generateFloor } from '../src/sim/dungeon/generate';
 import { ossuaryUrnKey } from '../src/sim/dungeon/keys';
@@ -23,6 +23,7 @@ import { lootLedger } from '../src/sim/loot/runtime';
 import { SIM_DT, stepWorld } from '../src/sim/step';
 import { emptyIntent, type FxEvent } from '../src/sim/types';
 import type { RunSummary, StairsSummary } from '../src/ui/types';
+import { makeChamberWorld } from './helpers/dungeonWorld';
 
 interface Host extends SessionHost {
   clock: number;
@@ -198,5 +199,70 @@ describe('the urn is never listed once its key rolled (R13 belt and braces: the 
     expect(interactables(r.world).some((v) => v.kind === 'urn')).toBe(false);
     clearRoom(r, h2);
     expect(urnRolls(r, key)).toBe(1);
+  });
+});
+
+/** The door path from the entry to `to` (BFS over the layout's doors). */
+function doorPath(layout: ReturnType<typeof generateFloor>, to: number): number[] {
+  const prev = new Map<number, number>([[layout.entry, -1]]);
+  const q = [layout.entry];
+  while (q.length > 0) {
+    const c = q.shift()!;
+    for (const d of layout.rooms.find((r) => r.id === c)!.doors) if (!prev.has(d.to)) { prev.set(d.to, c); q.push(d.to); }
+  }
+  const path: number[] = [];
+  for (let c = to; c !== -1; c = prev.get(c)!) path.unshift(c);
+  return path;
+}
+
+describe('ExpeditionStats.roomsCleared counts regular rooms only (R12, QA Q3/Q21/Q24)', () => {
+  it('the reliquary\'s first-visit clear moves neither stats nor floorStats roomsCleared: they equal the HUD', () => {
+    const layout = generateFloor(SEED, 1, 1);
+    const secret = layout.rooms.find((r) => r.id === layout.secret.roomId)!;
+    expect(secret.role).toBe('secret');
+    expect(secret.encounter).toBeNull();
+    // `?revealSecret=1` replaces the slam (SPEC §8.7); the trapdoor exit is raised the way the director raises it (R8).
+    const s = new ExpeditionSession(opts(realProfile(), { runSeed: SEED, debug: { revealSecret: true } }));
+    const h = fakeHost();
+    s.start(h);
+    until(s, h, () => s.state === 'play');
+    for (const id of doorPath(layout, layout.secret.hostId).slice(1)) { go(s, h, id); clearRoom(s, h); }
+    const hud = () => dungeonHud(s.world)!;
+    const before = { stats: s.doc.stats.roomsCleared, floor: s.doc.floorStats.roomsCleared, hud: hud().roomsCleared };
+    expect(before.hud).toBeGreaterThan(1);
+    expect(before.stats).toBe(before.hud);
+    expect(before.floor).toBe(before.hud);
+    s.world.director.dungeon!.exit = { kind: 'trapdoor', to: secret.id };
+    until(s, h, () => s.doc.current.roomId === secret.id && s.state === 'play');
+    for (let i = 0; i < 4; i++) frame(s, h);
+    // B's director cleared the reliquary on its first visit (R12) and the session folded that clear …
+    expect(roomProgress(s.world)).toMatchObject({ roomId: secret.id, cleared: true });
+    expect(s.doc.rooms.cleared).toContain(secret.id);
+    // … but it is no chamber of R: every count stays where the HUD (and the floor map, the Continue line) say.
+    expect(hud().roomsCleared).toBe(before.hud);
+    expect(s.doc.stats.roomsCleared).toBe(before.stats);
+    expect(s.doc.floorStats.roomsCleared).toBe(before.floor);
+    // The stairs summary ("Chambers cleared") reads the same floorStats.
+    s.world.director.dungeon!.exit = { kind: 'ladder', to: layout.secret.hostId };
+    until(s, h, () => s.doc.current.roomId === layout.secret.hostId && s.state === 'play');
+    s.world.director.dungeon!.exit = { kind: 'stairs' };
+    frame(s, h);
+    expect(h.stairs.at(-1)?.stats.roomsCleared).toBe(hud().roomsCleared);
+    expect(hud().roomsTotal).toBe(layout.rooms.filter((r) => r.role !== 'secret' && r.role !== 'boss').length);
+    // Its "Encounters" row: the sealed rooms cleared (transits with stragglers on the way are not encounters, R13).
+    const sealed = s.doc.rooms.cleared.filter((id) => { const r = layout.rooms.find((x) => x.id === id)!; return sealsDoors(r.role, r.encounter); });
+    expect(h.stairs.at(-1)?.stats.encountersCleared).toBe(sealed.length);
+  });
+
+  it('director: the reliquary\'s first-visit clear raises checkpointSeq, never the HUD\'s roomsCleared', () => {
+    const layout = generateFloor(SEED, 1, 1);
+    const cleared = doorPath(layout, layout.secret.hostId);
+    const { w } = makeChamberWorld({ layout, roomId: layout.secret.roomId, start: { arrival: 'trapdoor', secretRevealed: true, clearedRooms: cleared } });
+    const before = { ...dungeonHud(w)! };
+    expect(before.roomsCleared).toBe(cleared.length);
+    stepWorld(w, emptyIntent(), SIM_DT);
+    expect(roomProgress(w)).toMatchObject({ roomId: layout.secret.roomId, cleared: true });
+    expect(dungeonHud(w)!.checkpointSeq).toBe(before.checkpointSeq + 1);
+    expect(dungeonHud(w)!.roomsCleared).toBe(cleared.length);
   });
 });
