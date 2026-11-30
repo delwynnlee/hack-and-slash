@@ -8,15 +8,22 @@
  *    and "All Commons" fill the selection; the armed button reads "Salvage 7 → +31 Ash · +1 Ember" from the exact quote.
  *  - Enhance tab: one item, from the bag or worn (Bag / Worn view); the far side shows before → after (weapon damage,
  *    armour, block, implicits: +3 % per level), the exact cost and the wallet, and the ladder +1…+10.
+ *  - Save health (SPEC §7.13): while saving is failing Salvage and Enhance are disabled with that reason; a read-only
+ *    profile (a newer build owns the save) locks both, as the inventory does; the wallet carries the matching seal.
+ *  - C7 Forge decisions (SPEC §9 (d), report v3): salvaging a Rare+ item (`salvageDecisions`, one per item) and an
+ *    Enhance while another item was also affordable to enhance (`enhanceAlternative`). Socketing is Inc 4.
  */
+import { RARITY_LABELS } from '../../content/items/names';
 import { ENHANCE_COSTS, ENHANCE_MAX, ENHANCE_STEP } from '../../content/items/rules';
-import type { EnhanceQuote, ProfileView, SalvageQuote } from '../../meta/types';
+import type { EnhanceQuote, ProfileView, Rarity, SalvageQuote } from '../../meta/types';
 import { BAG_SIZE } from '../../meta/types';
 import { describeItem, fmtNum, itemTitle, type ItemDescription } from '../../sim/items/describe';
 import type { CurrencyId, ItemInstance } from '../../sim/items/types';
 import { formatInt } from '../format';
 import { gridCells, WORN_ORDER, type CellModel } from '../items/grid';
 import { typeset } from '../items/tooltip';
+import type { DecisionLog } from '../types';
+import { saveHealthText } from './chapel';
 
 export type ForgeTab = 'salvage' | 'enhance';
 export type ForgeView = 'bag' | 'worn';
@@ -42,6 +49,17 @@ export function costText(cost: { ash: number; embers: number }): string {
   const parts = [`${formatInt(cost.ash)} Grave Ash`];
   if (cost.embers > 0) parts.push(`${formatInt(cost.embers)} Oath ${cost.embers === 1 ? 'Ember' : 'Embers'}`);
   return parts.join(' + ');
+}
+
+/** Every Forge action is locked on a read-only profile (a newer build owns the save; the inventory locks likewise). */
+export const FORGE_READ_ONLY = 'Read only — a newer version of the game owns this save';
+export const SALVAGE_FAILING = 'Saving is failing — salvage is disabled until it works again';
+export const ENHANCE_FAILING = 'Saving is failing — Enhance is disabled until it works again';
+
+/** The wallet's seal (SPEC §7.13): "Not saved" while failing, "Read only", "Debug, not saved"; null when saving works. */
+export function forgeSeal(v: ProfileView | null): string | null {
+  const sh = saveHealthText(v);
+  return sh.seal ? sh.text : null;
 }
 
 /** The wallet line on the far side ("Grave Ash 260 · Oath Embers 3"; Tears only once found). */
@@ -117,9 +135,9 @@ export interface SalvageBar {
 export function salvageBar(v: ProfileView | null, sel: readonly string[]): SalvageBar {
   if (!v) return { label: 'Salvage', disabled: true, note: 'No hero yet', quote: null };
   if (sel.length === 0) return { label: 'Salvage', disabled: true, note: 'Tap items to select them, or use Select junk', quote: null };
-  if (v.saveHealth === 'failing') {
-    return { label: `Salvage ${sel.length}`, disabled: true, note: 'Saving is failing — salvage is disabled until it works again', quote: null };
-  }
+  // The UI's own guards (whatever the quote says): read-only locks every action, failing disables salvage (§7.13).
+  if (v.saveHealth === 'readOnly') return { label: `Salvage ${sel.length}`, disabled: true, note: FORGE_READ_ONLY, quote: null };
+  if (v.saveHealth === 'failing') return { label: `Salvage ${sel.length}`, disabled: true, note: SALVAGE_FAILING, quote: null };
   const q = v.salvageQuote?.(sel) ?? null;
   if (!q) return { label: `Salvage ${sel.length}`, disabled: false, note: null, quote: null };
   if (q.blocked) return { label: `Salvage ${q.uids.length}`, disabled: true, note: q.blocked, quote: q };
@@ -211,12 +229,16 @@ export function enhanceDetail(v: ProfileView | null, item: ItemInstance | null):
   const to = level + 1;
   const after: ItemInstance = { ...item, enhance: to };
   const rows = enhanceRows(item, after);
+  if (v.saveHealth === 'readOnly') {
+    return { title, step: `+${level} → +${to}`, rows, cost: `Cost ${costText(ENHANCE_COSTS[to - 1])}`, ladder, button: 'Enhance', disabled: true, note: FORGE_READ_ONLY, quote: null };
+  }
   if (!v.enhanceQuote) {
     return { title, step: `+${level} → +${to}`, rows, cost: `Cost ${costText(ENHANCE_COSTS[to - 1])}`, ladder, button: 'Enhance', disabled: true, note: 'Enhance is not available in this build', quote: null };
   }
   const q = v.enhanceQuote(item.uid);
   if (!q) return { title, step: `+${level} → +${to}`, rows, cost: null, ladder, button: 'Enhance', disabled: true, note: 'This item cannot be enhanced here', quote: null };
-  const blocked = v.saveHealth === 'failing' ? q.blocked ?? 'Saving is failing — Enhance is disabled until it works again' : q.blocked;
+  // Failing is the UI's own guard: the button is disabled with the save reason even when the quote does not block.
+  const blocked = v.saveHealth === 'failing' ? q.blocked ?? ENHANCE_FAILING : q.blocked;
   return {
     title, step: `+${q.from} → +${q.to}`, rows: q.after ? enhanceRows(item, q.after) : rows, cost: `Cost ${costText(q.cost)}`, ladder,
     button: `Enhance +${q.to} · ${shortCost(q.cost)}`, disabled: blocked !== null || !q.affordable, note: blocked ?? (q.affordable ? null : `Need ${costText(q.cost)}`), quote: q,
@@ -241,4 +263,25 @@ export function enhanceAlternative(v: ProfileView, uid: string): string | null {
     if (q && q.affordable && !q.blocked) return u;
   }
   return null;
+}
+
+const RARE_PLUS: ReadonlySet<Rarity> = new Set<Rarity>(['rare', 'legendary', 'set', 'mythic']);
+
+/**
+ * The C7 Forge decisions of a salvage (SPEC §9 (d): "salvaging a Rare+ item"; the alternative is keeping it): one per
+ * salvaged bag item of rarity Rare, Set, Legendary or Mythic, read from the view BEFORE the salvage (the items are gone
+ * after it). Commons and Magics are never a decision; favourites are never salvaged. `uids` = the uids the quote accepted.
+ */
+export function salvageDecisions(v: ProfileView, uids: readonly string[], at: number): DecisionLog[] {
+  const bag = bagItems(v);
+  const out: DecisionLog[] = [];
+  for (const uid of uids) {
+    const it = bag.find((i) => i.uid === uid);
+    if (!it || it.flags.favourite || !RARE_PLUS.has(it.rarity)) continue;
+    out.push({
+      at, kind: 'forge', action: 'salvage', uid, otherUid: null, slot: null, strikeDelta: 0, toughnessDelta: 0,
+      text: `salvaged ${RARITY_LABELS[it.rarity]} ${itemTitle(it)} (ilvl ${it.itemLevel}) at the Forge`,
+    });
+  }
+  return out;
 }

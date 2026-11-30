@@ -7,8 +7,9 @@
  * after rows, the exact cost and the ladder +1…+10). Words come from the pure `ui/expedition/forge.ts`.
  *
  * Every operation goes through `InventoryActions.salvage / enhance` (C's ProfileService; the shell saves at the Chapel's
- * safe point) and then re-reads the ProfileView. An Enhance while another item could also be enhanced is logged as a C7
- * Forge decision (SPEC §9 (d)).
+ * safe point) and then re-reads the ProfileView. C7 Forge decisions (SPEC §9 (d)) are logged after a successful
+ * operation: one per Rare+ item salvaged (`salvageDecisions`), and an Enhance while another item could also be
+ * enhanced (`enhanceAlternative`). A read-only profile locks both actions; a failing save disables them (§7.13).
  *
  * Selectors: .hc-screen--forge, .hc-forge__tab[data-tab="salvage|enhance"], .hc-forge__view[data-view="bag|worn"],
  * .hc-forge__close, .hc-forge__cell, .hc-forge__junk, .hc-forge__commons, .hc-forge__salvage, .hc-forge__enhance.
@@ -18,8 +19,8 @@ import type { ItemInstance } from '../../sim/items/types';
 import { button, h } from '../dom';
 import { ArmedPress, place, readSafe, tapMetrics } from '../expedition/dom';
 import {
-  commonSelection, enhanceAlternative, enhanceDetail, forgeCells, junkSelection, pruneSelection, salvageBar, salvageSummary, toggleSelection,
-  walletText, wornUids, type ForgeCell, type ForgeTab, type ForgeView,
+  commonSelection, enhanceAlternative, enhanceDetail, forgeCells, forgeSeal, junkSelection, pruneSelection, salvageBar, salvageDecisions,
+  salvageSummary, toggleSelection, walletText, wornUids, type ForgeCell, type ForgeTab, type ForgeView,
 } from '../expedition/forge';
 import { forgeLayout, type ForgeLayout } from '../expedition/layout';
 import { itemTitle } from '../../sim/items/describe';
@@ -232,8 +233,12 @@ export class ForgeScreen extends Screen {
     const bar = salvageBar(v, this.sel);
     if (bar.disabled) { this.statusText = bar.note ?? ''; this.renderStatus(); return; }
     const gain = bar.quote ? bar.label.split(' → ')[1] ?? '' : '';
-    const n = bar.quote ? bar.quote.uids.length : this.sel.length;
-    this.finish(this.host.actions.salvage(bar.quote ? bar.quote.uids : this.sel), `Salvaged ${n}${gain ? ` → ${gain}` : ''}`);
+    const uids = bar.quote ? bar.quote.uids : this.sel;
+    // Read before the salvage: the items leave the view with it.
+    const decisions = salvageDecisions(v, uids, this.host.playSec());
+    const r = this.host.actions.salvage(uids);
+    if (r.ok) for (const decision of decisions) this.host.metric({ kind: 'decision', decision });
+    this.finish(r, `Salvaged ${uids.length}${gain ? ` → ${gain}` : ''}`);
     this.sel = [];
   }
 
@@ -323,8 +328,9 @@ export class ForgeScreen extends Screen {
 
   private renderWallet(v: ProfileView | null): void {
     this.walletMain.textContent = v ? walletText(v) : '';
-    this.seal.hidden = !v || (v.saveHealth !== 'failing' && !v.isDebug);
-    this.seal.textContent = v?.isDebug ? 'Debug, not saved' : 'Not saved';
+    const seal = forgeSeal(v);
+    this.seal.hidden = seal === null;
+    this.seal.textContent = seal ?? '';
   }
 
   private renderBar(): void {

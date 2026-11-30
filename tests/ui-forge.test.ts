@@ -4,14 +4,16 @@
  * nothing below the usable bottom; the wallet and detail on the far side — and the pure model (`ui/expedition/forge.ts`):
  * Salvage selection rules (favourites never, Select junk, All Commons), the exact armed label from the quote, the
  * save-failing refusal; Enhance before → after rows, the button from the exact quote, the ladder from ENHANCE_COSTS, the
- * absent-member defaults, and the C7 Forge decision's alternative.
+ * absent-member defaults, and the C7 Forge decisions (SPEC §9 (d): an Enhance with an affordable alternative, and every
+ * Rare+ item salvaged); the save-health guards are the UI's own (tested with quotes that do not block): failing
+ * disables Salvage and Enhance, read-only locks both, and the wallet seal names the state.
  */
 import { describe, expect, it } from 'vitest';
 import { ENHANCE_COSTS, ENHANCE_MAX } from '../src/content/items/rules';
 import type { ProfileView } from '../src/meta/types';
 import {
-  commonSelection, costText, enhanceAlternative, enhanceDetail, enhanceLadder, enhanceRows, forgeCells, gainText, junkSelection, pruneSelection,
-  salvageBar, salvageSummary, shortCost, toggleSelection, walletText,
+  commonSelection, costText, ENHANCE_FAILING, enhanceAlternative, enhanceDetail, enhanceLadder, enhanceRows, FORGE_READ_ONLY, forgeCells, forgeSeal,
+  gainText, junkSelection, pruneSelection, SALVAGE_FAILING, salvageBar, salvageDecisions, salvageSummary, shortCost, toggleSelection, walletText,
 } from '../src/ui/expedition/forge';
 import { forgeControls, forgeLayout } from '../src/ui/expedition/layout';
 import { INV, overlaps, type Rect } from '../src/ui/items/layout';
@@ -211,5 +213,81 @@ describe('Forge model: Enhance', () => {
     const poor: ProfileView = { ...v, enhanceQuote: (uid: string) => ({ ...v.enhanceQuote!(uid)!, affordable: false, blocked: 'Need' }) };
     expect(enhanceAlternative(poor, weapon.uid)).toBeNull();
     expect(enhanceAlternative(sampleProfileView(), weapon.uid)).toBeNull();
+  });
+});
+
+describe('Forge model: save health is the UI\'s own guard (SPEC §7.13), whatever the quotes say', () => {
+  /** The view with quotes that never block: only the UI's rule can disable the actions. */
+  const permissive = (v: ProfileView): ProfileView => ({
+    ...v,
+    salvageQuote: (u) => ({ ...v.salvageQuote!(u), blocked: null }),
+    enhanceQuote: (u) => {
+      const q = v.enhanceQuote!(u);
+      return q && { ...q, affordable: true, blocked: null };
+    },
+  });
+  const pick = (v: ProfileView): string[] => bagItems(v).filter((i) => !i.flags.favourite).map((i) => i.uid);
+
+  it('saving works: the permissive quotes enable both actions (the control case)', () => {
+    const v = permissive(chapelProfileView());
+    expect(salvageBar(v, pick(v))).toMatchObject({ disabled: false, note: null });
+    expect(enhanceDetail(v, v.equipped.weapon!)).toMatchObject({ disabled: false, note: null });
+  });
+
+  it('failing: Salvage and Enhance are disabled with the save reason even when the quote does not block', () => {
+    const v = permissive(chapelProfileView({ saveHealth: 'failing' }));
+    expect(salvageBar(v, pick(v))).toMatchObject({ disabled: true, note: SALVAGE_FAILING });
+    expect(enhanceDetail(v, v.equipped.weapon!)).toMatchObject({ disabled: true, note: ENHANCE_FAILING });
+  });
+
+  it('read only: both actions are locked with the read-only reason (not "saving is failing"), as the inventory', () => {
+    const v = permissive(chapelProfileView({ saveHealth: 'readOnly' }));
+    const bar = salvageBar(v, pick(v));
+    expect(bar).toMatchObject({ disabled: true, note: FORGE_READ_ONLY });
+    const d = enhanceDetail(v, v.equipped.weapon!);
+    expect(d).toMatchObject({ disabled: true, note: FORGE_READ_ONLY, button: 'Enhance' });
+    // The preview stays readable: before → after rows and the ladder cost.
+    expect(d.rows.length).toBeGreaterThan(0);
+    expect(d.cost).toMatch(/^Cost /);
+    // No quote member (an Inc 1 view) is locked too.
+    const inc1 = { ...sampleProfileView(), saveHealth: 'readOnly' as const };
+    expect(salvageBar(inc1, pick(inc1)).disabled).toBe(true);
+    expect(enhanceDetail(inc1, inc1.equipped.weapon!).note).toBe(FORGE_READ_ONLY);
+  });
+
+  it('the wallet seal: "Not saved" while failing, "Read only", "Debug, not saved"; none when saving works', () => {
+    expect(forgeSeal(chapelProfileView())).toBeNull();
+    expect(forgeSeal(chapelProfileView({ saveHealth: 'failing' }))).toBe('Not saved');
+    expect(forgeSeal(chapelProfileView({ saveHealth: 'readOnly' }))).toBe('Read only');
+    expect(forgeSeal({ ...chapelProfileView(), isDebug: true })).toBe('Debug, not saved');
+    expect(forgeSeal(null)).toBeNull();
+  });
+});
+
+describe('Forge model: C7 Forge decisions of a salvage (SPEC §9 (d) "salvaging a Rare+ item")', () => {
+  const v = chapelProfileView();
+
+  it('one decision per Rare / Set / Legendary / Mythic item salvaged; Commons and Magics are not decisions', () => {
+    const all = bagItems(v).filter((i) => !i.flags.favourite);
+    const rarities = new Set(all.map((i) => i.rarity));
+    expect(rarities.has('common') && rarities.has('magic') && rarities.has('rare')).toBe(true);
+    const ds = salvageDecisions(v, all.map((i) => i.uid), 42);
+    const want = all.filter((i) => ['rare', 'set', 'legendary', 'mythic'].includes(i.rarity));
+    expect(ds.map((d) => d.uid)).toEqual(want.map((i) => i.uid));
+    expect(want.length).toBeGreaterThanOrEqual(3);
+    for (const d of ds) {
+      expect(d).toMatchObject({ at: 42, kind: 'forge', action: 'salvage', otherUid: null, slot: null, strikeDelta: 0, toughnessDelta: 0 });
+      expect(d.text).toMatch(/^salvaged (Rare|Set|Legendary|Mythic) .+ \(ilvl \d+\) at the Forge$/);
+    }
+    const lows = all.filter((i) => i.rarity === 'common' || i.rarity === 'magic').map((i) => i.uid);
+    expect(salvageDecisions(v, lows, 42)).toEqual([]);
+  });
+
+  it('only the uids salvaged count (the quote\'s accepted list); unknown uids and favourites never log', () => {
+    const fav = bagItems(v).find((i) => i.flags.favourite)!;
+    expect(fav.rarity).toBe('rare');
+    expect(salvageDecisions(v, [fav.uid, 'gone', v.equipped.weapon!.uid], 1)).toEqual([]);
+    const rare = bagItems(v).find((i) => i.rarity === 'rare' && !i.flags.favourite)!;
+    expect(salvageDecisions(v, [rare.uid], 1).map((d) => d.uid)).toEqual([rare.uid]);
   });
 });
