@@ -21,9 +21,13 @@ import type { TextureBank } from '../src/render/paint/bank';
 import { runChamberProbe } from '../src/render/probe/bakeProbe';
 import type { BakeStats } from '../src/render/Renderer';
 import { killEntity } from '../src/sim/combat';
+import { dungeonHud } from '../src/sim/dungeon/director';
 import { generateFloor } from '../src/sim/dungeon/generate';
+import { dropFrom, lootStats, lootView } from '../src/sim/loot/runtime';
+import type { LootStats } from '../src/sim/loot/state';
 import { SIM_DT, stepWorld } from '../src/sim/step';
 import { emptyIntent } from '../src/sim/types';
+import type { World } from '../src/sim/world';
 import { salvageDecisions } from '../src/ui/expedition/forge';
 import { sampleItems } from './fixtures/items/sample';
 
@@ -154,6 +158,139 @@ describe('report v3 Render: the floor view\'s stream and door bursts ("doors max
     expect(formatReport(r)).not.toContain('Floor view');
     expect(floorViewLine({ bakes: 1, entryMaxMs: 99.6, stream: { chunks: 1, maxMs: 1 }, burst: { frames: 1, chunks: 2, maxChunks: 2, maxMs: 3 } }))
       .toBe('Floor view    entry bake max 100 ms (1 floor bake) · stream 1 chunks (max 1.0 ms) · doors max frame 3.0 ms chunk work (1 burst frame, 2 chunks, worst 2 on one frame)');
+  });
+});
+
+describe('report v3 Loot: the expedition\'s counters, not the live chamber\'s (QA Q9)', () => {
+  /** The report's view of the loot counters, summed by hand over `stats` (independent of the session's fold). */
+  function expected(stats: readonly LootStats[]) {
+    const bySource: Record<string, { rolls: number; items: number; ash: number; embers: number }> = {};
+    const pickups = { walk: 0, gather: 0, tap: 0, nearest: 0, runEnd: 0 };
+    let skippedKeys = 0, xp = 0, samples = 0;
+    for (const st of stats) {
+      for (const [k, b] of Object.entries(st.bySource)) {
+        const e = (bySource[k] ??= { rolls: 0, items: 0, ash: 0, embers: 0 });
+        e.rolls += b.sources;
+        e.items += b.items.common + b.items.magic + b.items.rare + b.items.legendary + b.items.set + b.items.mythic;
+        e.ash += b.ash;
+        e.embers += b.embers;
+      }
+      for (const k of Object.keys(pickups) as (keyof typeof pickups)[]) pickups[k] += st.pickups[k];
+      skippedKeys += st.skippedKeys;
+      xp += st.xp;
+      samples += st.dropToPickupSec.length;
+    }
+    return { bySource, pickups, skippedKeys, xp: Math.round(xp * 10) / 10, samples };
+  }
+
+  function reported(m2: NonNullable<ReturnType<RunTelemetry['report']>['m2']>) {
+    const bySource: Record<string, { rolls: number; items: number; ash: number; embers: number }> = {};
+    for (const b of m2.loot!.bySource) {
+      bySource[b.source] = { rolls: b.rolls, items: b.items.common + b.items.magic + b.items.rare + b.items.legendary + b.items.mythic, ash: b.ash, embers: b.embers };
+    }
+    const p = m2.pickups;
+    return { bySource, pickups: { walk: p.walk, gather: p.gather, tap: p.tap + p.tapThrough, nearest: p.nearest, runEnd: p.runEnd }, skippedKeys: m2.loot!.skippedKeys, xp: m2.loot!.xp };
+  }
+
+  it('four chamber worlds (two doors, a death and the rise): rolls, Ash, pickups and XP are summed over every world, once', () => {
+    const { h, host } = reportHost('chamber');
+    const s = new ExpeditionSession({ profile: profile(), settings: { ...DEFAULT_SETTINGS }, start: { kind: 'new', descent: 1 }, presentation: 'chamber', runSeed: 7, debugDrops: false });
+    s.start(host);
+    const worlds: World[] = [];
+    const play = (n: number): void => {
+      for (let i = 0; i < n; i++) {
+        frame(s, h);
+        if (!worlds.includes(s.world)) worlds.push(s.world);
+        for (const e of s.world.entities) if (e.kind === 'enemy' && e.team === 'enemy' && e.alive && !e.remove) killEntity(s.world, e, s.world.player() ?? null, null);
+      }
+    };
+    /** A guaranteed roll in the live chamber (a chest row: an item and Ash), beside the hero (walk-over, magnet). */
+    const chest = (key: string): void => {
+      const hero = s.world.player()!;
+      dropFrom(s.world, { kind: 'chest', key, pos: { x: hero.pos.x, y: hero.pos.y }, roomId: dungeonHud(s.world)!.roomId });
+    };
+    const through = (to: number): void => {
+      const from = dungeonHud(s.world)!.roomId;
+      const door = s.layout.rooms.find((r) => r.id === from)!.doors.find((d) => d.to === to)!;
+      const n = s.transitions;
+      s.world.director.dungeon!.exit = { kind: 'door', doorId: door.id, to };
+      for (let i = 0; i < 80 && !(s.transitions > n && s.state === 'play'); i++) play(1);
+      expect(s.transitions).toBe(n + 1);
+    };
+    play(5);
+    chest('qa-q9:entry');
+    play(120);
+    const entry = s.layout.entry;
+    const next = s.layout.rooms.find((r) => r.id === entry)!.doors[0].to;
+    through(next);
+    chest('qa-q9:second');
+    play(240);
+    through(entry);
+    chest('qa-q9:back');
+    play(120);
+    // A death in the third world: its counters are folded at the defeat; a roll during the fall is not tallied.
+    const third = s.world;
+    killEntity(third, third.player()!, null, null);
+    play(1);
+    expect(s.state).toBe('dying');
+    const atDeath = structuredClone(lootStats(third)!) as LootStats;
+    dropFrom(third, { kind: 'chest', key: 'qa-q9:fall', pos: { x: 0, y: 0 }, roomId: entry });
+    expect(lootStats(third)!.bySource.chest.sources).toBe(atDeath.bySource.chest.sources + 1);
+    h.clock += RISE_DELAY_MS;
+    for (let i = 0; i < 80 && !(s.transitions === 3 && s.state === 'play'); i++) play(1);
+    expect(s.transitions).toBe(3);
+    chest('qa-q9:risen');
+    play(60);
+    expect(worlds).toHaveLength(4);
+    const per = [lootStats(worlds[0])!, lootStats(worlds[1])!, atDeath, lootStats(worlds[3])!];
+    for (const st of per) expect(st.bySource.chest?.sources ?? 0).toBeGreaterThan(0);
+    const want = expected(per);
+    expect(want.bySource.chest.rolls).toBe(4);
+    const m2 = s.report!.report();
+    expect(reported(m2)).toEqual({ bySource: want.bySource, pickups: want.pickups, skippedKeys: want.skippedKeys, xp: want.xp });
+    expect(m2.loot!.suppressedDuplicates).toBe(0);
+    // The drop→pickup median reads every world's samples (each world's walk-overs).
+    expect(want.samples).toBeGreaterThan(per[3].dropToPickupSec.length);
+    // The results' end: the last world is folded once (the report after the end equals the report before it).
+    s.end('abandoned');
+    expect(reported(s.report!.report())).toEqual(reported(m2));
+  });
+
+  it('"Rare+ left" counts the other rooms\' saved ground and the floors left by the stairs, the live room once', () => {
+    const p = profile();
+    // Gather and walk-over off: nothing picks the Rares up; the test reads what is left on the ground.
+    const settings = { ...DEFAULT_SETTINGS, lootGather: false, autoPickup: false };
+    const s0 = new ExpeditionSession({ profile: p, settings, start: { kind: 'new', descent: 1 }, presentation: 'chamber', runSeed: 7, debugDrops: false });
+    s0.start(reportHost('chamber').host);
+    const layout = s0.layout;
+    s0.end('abandoned');
+    const rare = sampleItems().find((i) => i.rarity === 'rare' && !i.veiled)!;
+    const entry = layout.rooms.find((r) => r.id === layout.entry)!;
+    const other = layout.rooms.find((r) => r.id !== layout.entry && r.role !== 'secret')!;
+    const at = (r: typeof entry, dx: number) => ({ x: 1 + 16 * r.cell.cx + 8 + dx, y: 1 + 16 * r.cell.cy + 8 });
+    const saved = p.expedition!()!;
+    p.checkpoint!({
+      ...saved,
+      ground: [
+        { item: { ...rare, uid: 'qa-q9-rare-live' }, ...at(entry, 3), roomId: entry.id },
+        { item: { ...rare, uid: 'qa-q9-rare-other' }, ...at(other, 0), roomId: other.id },
+      ],
+    }, 'menu');
+    const { h, host } = reportHost('chamber');
+    const s = new ExpeditionSession({ profile: p, settings, start: { kind: 'continue' }, presentation: 'chamber', runSeed: 7, debugDrops: false });
+    s.start(host);
+    for (let i = 0; i < 5; i++) frame(s, h);
+    expect(lootView(s.world)!.ground.map((g) => g.item.uid)).toEqual(['qa-q9-rare-live']);
+    expect(s.report!.report().pickups.rarePlusLeft).toBe(2);
+    // The stairs: both are on the "Leave it?" list; Descend leaves them on floor 1 for good.
+    s.world.director.dungeon!.exit = { kind: 'stairs' };
+    frame(s, h);
+    expect(s.state).toBe('stairs');
+    s.stairsDescend();
+    for (let i = 0; i < 80 && !(s.floor === 2 && s.state === 'play'); i++) frame(s, h);
+    expect(s.floor).toBe(2);
+    expect(s.liveDoc().ground).toEqual([]);
+    expect(s.report!.report().pickups.rarePlusLeft).toBe(2);
   });
 });
 

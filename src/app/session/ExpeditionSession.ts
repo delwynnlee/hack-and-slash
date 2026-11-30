@@ -48,6 +48,11 @@
  *  - Report v3: room rows per visit, the fade-in ends (RunTelemetry.fadeInEnded), the expedition's floor times and
  *    secrets (M2Sources.expedition), the navigation log's 'branch' (a room off the main path entered after the exit was
  *    seen) and 'secretDetour' (the trapdoor). Results: flasks, dodges and the highest hit summed over every world.
+ *    The Loot section and the pickup counters (M2Sources.loot) are the session's (QA Q9): every world's `lootStats` is
+ *    folded into `LootTotals` before the world is discarded (`launch`, `bookDeath`, the gate, `end`), plus the live
+ *    world. "Rare+ left" (M2Sources.rarePlusLeft): the Rare+ items left on the floors this session descended from (the
+ *    stairs' "Leave it?" list when Descend / Rest was taken) plus the Rare+ ground of the live checkpoint (every room of
+ *    this floor, the live world's included).
  *  - Abandon (pause → Abandon, R21): `abandon()` ends the expedition (`ops.end('abandoned')`); `end(status)` from the
  *    shell (title, a new session) keeps it resumable: the live checkpoint is written first. Every world left for good
  *    (a swap, the stairs, the gate, end, abandon; also the app hidden) is settled with `settleLoot(w, { leaving: true })`
@@ -72,7 +77,7 @@ import { applyLoadout } from '../../sim/hero/loadout';
 import type { HeroCarry } from '../../sim/hero/types';
 import { itemTitle } from '../../sim/items/describe';
 import type { ItemInstance } from '../../sim/items/types';
-import { groundSnapshots, installLoot, lootLedger, lootStats, lootView, rarePlusLeft, setLootFilter, setLootOptions, settleLoot } from '../../sim/loot/runtime';
+import { groundSnapshots, installLoot, lootLedger, lootStats, lootView, setLootFilter, setLootOptions, settleLoot } from '../../sim/loot/runtime';
 import { isRarePlus } from '../../sim/loot/snapshots';
 import type { GroundSnapshot, LootLedger } from '../../sim/loot/types';
 import type { DungeonExit, Entity, FxEvent, Rarity } from '../../sim/types';
@@ -86,6 +91,7 @@ import { bagViewOf, bestFind, type BagView } from './CourtyardSession';
 import { expeditionOps, type ExpeditionOps } from './expeditionOps';
 import { worldKillCounts } from './killCounts';
 import { RESULTS_DELAY_MS } from './LabSession';
+import { LootTotals } from './lootTotals';
 import type { GameSession, SessionEnd, SessionHost } from './types';
 
 /** Chamber transition fade (SPEC §6.1): out, swap inside the black, in. */
@@ -208,6 +214,10 @@ export class ExpeditionSession implements GameSession {
   /** The stairs summary's spoils ("this floor only"): what the profile held when this floor (or the resume) started. */
   private floorBase: SpoilsBase;
   private heroTotals: HeroTotals = { potionsUsed: 0, dodges: 0, highestHit: 0 };
+  /** Report v3 Loot (QA Q9): the loot counters of every world left (each folded once), read with the live world's. */
+  private readonly lootTotals = new LootTotals();
+  /** Report v3 "Rare+ left": the Rare+ items on the ground of the floors this session left by the stairs. */
+  private rareLeftBefore = 0;
   /** The summary on screen while the session waits at the stairs (re-shown after a pause replaced it). */
   private stairsValue: StairsSummary | null = null;
   private bagCache: BagView = { badge: 0, rarity: null, full: false };
@@ -309,7 +319,8 @@ export class ExpeditionSession implements GameSession {
     const m2 = new M2Telemetry('expedition', this.areaLevel, this.startLevel, this.opts.debugDrops);
     const rep = this.opts.report ?? {};
     m2.setSources({
-      loot: () => lootStats(this.worldValue),
+      // The expedition's, not the live chamber's (QA Q9): every world left plus the live one.
+      loot: () => this.lootTotals.with(this.worldValue),
       saves: () => this.profile.saveStats?.() ?? null,
       storage: () => rep.storage?.() ?? null,
       render: () => host.renderer.bakeStats(),
@@ -318,7 +329,7 @@ export class ExpeditionSession implements GameSession {
         const h = this.worldValue.player()?.player;
         return h ? { level: h.level, xp: h.xp ?? 0, xpToNext: h.xpToNext ?? 0 } : null;
       },
-      rarePlusLeft: () => rarePlusLeft(this.worldValue),
+      rarePlusLeft: () => this.rareLeftBefore + rarePlusOf(this.liveDoc().ground),
       playSec: () => this.profile.playSec(),
       heroFirsts: () => this.profile.firsts?.() ?? null,
       // Report v3 floor times (C7 evidence) and secrets: the expedition's statistics with the live floor folded in.
@@ -455,6 +466,7 @@ export class ExpeditionSession implements GameSession {
         this.commit(this.foldLive(), 'runEnd');
       }
     }
+    this.lootTotals.fold(this.worldValue);
     this.ended = true;
     this.phase = 'over';
     if (!host) return;
@@ -658,6 +670,7 @@ export class ExpeditionSession implements GameSession {
   /** Swap to `next` inside the black (the profile attached BEFORE the checkpoint, C's order). */
   private launch(next: World, reason: string, host: SessionHost, t0: number): void {
     this.addHeroTotals(this.worldValue);
+    this.lootTotals.fold(this.worldValue);
     this.worldValue = next;
     this.attach(next);
     this.ops.checkpoint(this.docValue, reason === 'stairs' ? 'stairs' : 'transition');
@@ -771,6 +784,8 @@ export class ExpeditionSession implements GameSession {
    */
   private bookDeath(w: World): void {
     settleLoot(w, { leaving: true, currencyOnly: true });
+    // Report v3 Loot: the world of death counts as it stands now (a roll during the fall is dropped with it).
+    this.lootTotals.fold(w);
     const p0 = roomProgress(w);
     const g = this.floorGround(w);
     const hero = w.player();
@@ -799,6 +814,8 @@ export class ExpeditionSession implements GameSession {
     const w = this.worldValue;
     settleLoot(w, { leaving: true });
     const doc = this.foldLive();
+    // Report v3 "Rare+ left": this floor's Rare+ ground (the "Leave it?" list) is left for good.
+    this.rareLeftBefore += rarePlusOf(doc.ground);
     const hero = w.player();
     const carry = hero ? heroCarry(w, hero) : doc.carry;
     this.ops.completeFloor(doc.descent, doc.floor);
@@ -838,6 +855,7 @@ export class ExpeditionSession implements GameSession {
   private finishGate(now: number, host: SessionHost): void {
     // The world is left for good: items mid-gather reach the bag first (A's settle, as at every swap).
     settleLoot(this.worldValue, { leaving: true });
+    this.lootTotals.fold(this.worldValue);
     const doc = this.foldLive();
     this.docValue = doc;
     const r = this.ops.completeFloor(doc.descent, doc.floor);
@@ -1138,6 +1156,13 @@ function exitSeen(layout: DungeonLayout, visited: readonly number[]): boolean {
     if ((e.a === layout.exit && visited.includes(e.b)) || (e.b === layout.exit && visited.includes(e.a))) return true;
   }
   return false;
+}
+
+/** Rare+ items of a saved ground (RunDoc.ground; report v3 "Rare+ left"). */
+function rarePlusOf(ground: readonly GroundSnapshot[]): number {
+  let n = 0;
+  for (const g of ground) if (isRarePlus(g.item.rarity)) n++;
+  return n;
 }
 
 function safeView(p: ProfileService): ProfileView | null {
