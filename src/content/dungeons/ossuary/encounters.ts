@@ -93,7 +93,10 @@ export const OSSUARY_ROOM_PACING = {
   introSec: 0.6,
   /** Floor view: the hero activates a room once this far past the doorway (inner face of the door tiles). */
   activationDepth: 1.5,
-  /** The portcullis drop: the seal completes (door tiles solid) this long after it starts. */
+  /**
+   * The portcullis drop (presentation): the door tiles are solid from the seal's start (it starts only with the hero
+   * inside and the tiles clear of bodies), the drop takes this long, then the rise delay runs.
+   */
   sealSec: 0.4,
   /** Pack 1 rises this long after the doors are down. */
   riseDelaySec: 0.6,

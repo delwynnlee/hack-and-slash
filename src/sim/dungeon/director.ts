@@ -23,7 +23,9 @@
  * performs the rise (SPEC §5.6; no defeat exit, as the courtyard); (3) PlacedDoor.id === Edge.id, so `exit { kind:
  * 'door', doorId, to }` becomes `RoomStart { fromDoor: doorId, arrival: 'door' }` in room `to` (`exitTarget`,
  * sim/dungeon/flow.ts); (4) chamber: doors, stairs, trapdoor, ladder and the gate set `dungeon.exit`; floor view: doors
- * never set an exit (the director moves `dungeon.roomId` and raises `roomEntered`), the rest do; (5) the director emits
+ * never set an exit (the director moves `dungeon.roomId`), the rest do; `roomEntered` marks the ACTIVATION of an
+ * uncleared encounter room in both presentations (SPEC §6.8: chamber arrival + 0.6 s; floor view ≥ 1.5 tiles past the
+ * doorway), never a mere arrival or crossing (review fix; R8's "raises roomEntered" read accordingly); (5) the director emits
  * `{ type: 'sfx', id }` beside each 'interact' FxEvent (door_seal, door_open, trapdoor_reveal, font_drink, chest_open,
  * urn_break) plus `trapdoor_hollow` (the hero within 1.2 u of a hidden trapdoor, ≤ once per 1.2 s) and `room_bell`
  * (entering an unlit room); `stairs_descend` is the shell's, at the transition; every 'interact' FxEvent and
