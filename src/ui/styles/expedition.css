@@ -266,3 +266,66 @@
 .hc-stairs__label--rest { font-size: 15px; }
 .hc-leaveit__back, .hc-leaveit__leave { min-height: 0; font-size: 16px; }
 .is-lh .hc-stairs__note { text-align: left; }
+
+/* ───────── Floor map (SPEC §7.2) ───────── */
+
+.hc-floormap__title { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 4px; pointer-events: none; }
+.is-lh .hc-floormap__title { align-items: flex-end; text-align: right; }
+.hc-floormap__name { font: 600 18px/1.15 var(--hc-serif); color: var(--hc-bone); letter-spacing: 0.03em; }
+.hc-floormap__sub { font: 400 12px/1.2 var(--hc-serif); color: var(--hc-bone-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hc-floormap__close { min-height: 0; padding: 0; font-size: 18px; }
+
+.hc-floormap__map {
+  border: 1px solid rgba(184, 145, 58, 0.25);
+  border-radius: 3px;
+  background: radial-gradient(90% 90% at 50% 50%, rgba(30, 26, 22, 0.85), rgba(12, 10, 9, 0.92));
+  pointer-events: none;
+}
+
+.hc-floormap__map > * { position: absolute; box-sizing: border-box; }
+.hc-floormap__empty { inset: 0; display: flex; align-items: center; justify-content: center; font: italic 400 13px/1 var(--hc-serif); color: var(--hc-bone-dim); }
+
+.hc-floormap__room {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed rgba(200, 190, 170, 0.45);
+  border-radius: 2px;
+  background: rgba(10, 9, 8, 0.6);
+}
+
+.hc-floormap__room.is-visited { border-style: solid; border-color: rgba(200, 190, 170, 0.6); background: rgba(40, 34, 28, 0.85); }
+.hc-floormap__room.is-cleared { border-style: solid; border-color: rgba(184, 145, 58, 0.55); background: linear-gradient(180deg, #4a3c27, #2e261a); }
+.hc-floormap__room.is-current { border: 2px solid var(--hc-gold-hi); background: rgba(60, 46, 28, 0.9); box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.8), 0 0 14px rgba(227, 196, 124, 0.45); }
+.hc-floormap__room.is-secret { border-color: rgba(176, 140, 230, 0.75); }
+
+.hc-floormap__mark { position: static !important; font: 700 16px/1 var(--hc-serif); color: #e9dcc0; text-shadow: 0 1px 0 #000; }
+.hc-floormap__room[data-marker='elite'] .hc-floormap__mark { color: #e0705e; }
+.hc-floormap__room[data-marker='stairs'] .hc-floormap__mark,
+.hc-floormap__room[data-marker='gate'] .hc-floormap__mark { color: var(--hc-gold-hi); }
+.hc-floormap__room[data-marker='font'] .hc-floormap__mark { color: #7fd0c8; }
+.hc-floormap__room[data-marker='unknown'] .hc-floormap__mark { color: #9a917f; font-weight: 400; }
+
+.hc-floormap__dot {
+  position: absolute !important;
+  right: 4px;
+  top: 4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--r);
+  box-shadow: 0 0 0 1px #000, 0 0 6px var(--r);
+}
+
+.hc-floormap__dot.is-inline { position: relative !important; display: inline-block; right: auto; top: auto; vertical-align: 0; }
+
+.hc-floormap__door { background: #c9b78f; border-radius: 1px; box-shadow: 0 0 0 1px #000; }
+.hc-floormap__door.is-link { background: #b08ce6; }
+
+.hc-floormap__legend { display: flex; gap: 12px; padding: 0 8px 4px; font: 400 11px/14px var(--hc-serif); color: #a9a08f; white-space: nowrap; }
+.hc-floormap__lg b { color: #e9dcc0; font-weight: 700; }
+
+/* Pause: Inventory · Floor map share a row in an expedition. */
+.hc-pause__invrow.is-single { grid-template-columns: 1fr; }
+.hc-pause__invrow[hidden] { display: none; }
+.hc-screen--floorMap { background: rgba(6, 5, 4, 0.95); }

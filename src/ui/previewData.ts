@@ -24,6 +24,8 @@ import { droppableBases, rollItem, starterWeapon } from '../sim/items/roll';
 import type { EquipSlot, ItemInstance, Rarity } from '../sim/items/types';
 import type { InventoryActions, OpResult, SpoilsSummary, StairsSummary } from './types';
 import { OSSUARY_FLOORS } from '../content/dungeons/ossuary/descents';
+import { OSSUARY_FALLBACK_FLOORS } from '../content/dungeons/ossuary/fallback';
+import type { FloorMapInput } from './types';
 import { groupOf, rarityRank } from './items/grid';
 
 export interface PreviewProfileOptions {
@@ -374,5 +376,21 @@ export function previewStairs(spoils: SpoilsSummary, floor: 1 | 2, left: number)
     },
     spoils: { ...spoils, bestFindUid: best?.uid ?? null },
     leftBehind: Array.from({ length: left }, (_, k) => ({ uid: `left-${k}`, rarity: k === 0 ? 'legendary' as const : 'rare' as const, name: k === 0 ? 'Veiled relic' : `Gravesteel Heater ${k}`, roomId: 3 + k })),
+  };
+}
+
+/**
+ * Inc 2: floor map inputs on the authored fallback floors (screen=floormap; as tests/fixtures/expeditionUi.ts
+ * sampleFloorMapInput): floor 2 mid-floor (secret revealed, a Rare left in room 10) or a floor at its entry.
+ */
+export function previewFloorMap(floor: 1 | 2 | 3, visitedCsv: string | null): FloorMapInput {
+  const layout = OSSUARY_FALLBACK_FLOORS[floor - 1];
+  const visited = visitedCsv ? visitedCsv.split(',').map(Number).filter((n) => Number.isFinite(n)) : floor === 2 ? [0, 1, 8, 12, 2, 9, 10, 3] : [layout.entry];
+  const current = visited[visited.length - 1];
+  return {
+    layout, floorName: OSSUARY_FLOORS[floor - 1].name, currentRoomId: current, visited,
+    cleared: visited.filter((id) => id !== current && id !== layout.secret.roomId),
+    secretRevealed: visited.includes(layout.secret.roomId),
+    groundRare: floor === 2 ? [{ roomId: 10, rarity: 'rare' }, { roomId: 9, rarity: 'legendary' }] : [],
   };
 }

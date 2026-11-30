@@ -31,6 +31,7 @@
  *            "Mauling Watch Halberd of the Breaker" (`ownerRunSpoils`)
  * Inc 2 (stream E; the `ossuary` and `forge` preview rows are opted in unless ossuary=0 / forge=0):
  *   screen   chapel (hl=1 Forge highlighted after a Rest; notice=… an arrival line)
+ *            xpause (the expedition pause menu with Floor map) · floormap (floor=1|2|3, visited=0,1,8 …)
  *            stairs (lb=N Rare+ items left → "Leave it?" first; floor=2)
  *            forge (tab=enhance, view=worn, sel=K,K… cells to tap, junk=1 Select junk)
  *   exp=none|entry|shifted  the saved expedition (default mid-floor);  descents=N unlocked (default 2);  last=0 no footer
@@ -56,7 +57,7 @@ import { ENEMIES } from '../content/enemies';
 import type { DirectorState, EnemyBehaviour, EnemyDef, Entity, FxEvent, PlayerState, Rarity, StatusInstance } from '../sim/types';
 import { UiManager, type RunSummary } from './UiManager';
 import { m2CallbackStubs } from './callbackStubs';
-import { ownerRunSpoils, previewProfile, PreviewIcons, previewStairs, worstSpoils } from './previewData';
+import { ownerRunSpoils, previewFloorMap, previewProfile, PreviewIcons, previewStairs, worstSpoils } from './previewData';
 import type { PreviewFeatureRow } from '../app/contracts';
 import type { DungeonHudState } from '../sim/types';
 import '../style.css';
@@ -230,6 +231,8 @@ const ui = new UiManager(document.getElementById('ui') as HTMLElement, document.
   onRest: () => push('rest'),
   onStairsDescend: () => push('stairsDescend'),
   onLeaveIt: (c) => push('leaveIt', c),
+  getFloorMap: () => (q.get('screen') === 'floormap' || q.get('screen') === 'xpause'
+    ? previewFloorMap((Math.min(3, Math.max(1, num('floor', 2))) as 1 | 2 | 3), q.get('visited')) : null),
   onLeaveChapel: () => push('leaveChapel'),
   onEnterCourtyard: () => push('enterCourtyard'),
   onOpenInventory: () => push('openInventory'),
@@ -320,6 +323,8 @@ switch (screen) {
   }
   case 'cytitle': ui.showTitle(); break;
   case 'chapel': ui.showChapel({ highlightForge: flag('hl'), notice: q.get('notice') }); break;
+  case 'xpause': ui.setRunKind('expedition'); ui.hideMenus(); ui.showPause(); break;
+  case 'floormap': ui.setRunKind('expedition'); ui.hideMenus(); ui.showPause(); (document.querySelector('.hc-pause__map') as HTMLButtonElement | null)?.click(); break;
   case 'stairs': ui.setRunKind('expedition'); ui.showStairsSummary(previewStairs(profile.spoils(), num('floor', 1) === 2 ? 2 : 1, num('lb', 0))); break;
   case 'forge': {
     ui.showChapel({});

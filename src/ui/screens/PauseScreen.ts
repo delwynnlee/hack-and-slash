@@ -6,6 +6,7 @@
  *
  * M2 (SPEC §7.2), mode 'dungeon' (Courtyard Spoils, expeditions): Resume · Inventory · Settings | How to Play ·
  * Copy playtest report · Abandon (armed). Restart, Quit and the Sandbox are hidden. The lab mode is unchanged.
+ * Inc 2 (SPEC §7.2): in an expedition **Floor map** (`.hc-pause__map`) shares the Inventory row (`setFloorMap(true)`).
  */
 import { ENEMIES } from '../../content/enemies';
 import type { EnemyBehaviour } from '../../sim/types';
@@ -28,6 +29,8 @@ export interface PauseActions {
   inventory?(): void;
   /** M2 dungeon mode: Abandon (armed). */
   abandon?(): void;
+  /** Inc 2 expedition: open the floor map. */
+  floorMap?(): void;
 }
 
 export type PauseMode = 'lab' | 'dungeon';
@@ -58,6 +61,9 @@ export class PauseScreen extends Screen {
   private readonly labOnly: HTMLElement[] = [];
   private readonly dungeonOnly: HTMLElement[] = [];
   private readonly inventoryBtn: HTMLButtonElement;
+  private readonly mapBtn: HTMLButtonElement;
+  private readonly invRow: HTMLElement;
+  private mapShown = false;
   private readonly sandboxEl: HTMLElement;
 
   constructor(private readonly actions: PauseActions) {
@@ -73,6 +79,8 @@ export class PauseScreen extends Screen {
     this.inventoryBtn = button('hc-btn hc-pause__inventory', 'Inventory', () => this.actions.inventory?.(), { hidden: true });
     const abandon = h('button', { type: 'button', class: 'hc-btn hc-pause__abandon', hidden: true });
     this.armed.push(makeArmed(abandon, 'Abandon run', 'Confirm abandon', () => this.actions.abandon?.()));
+    this.mapBtn = button('hc-btn hc-pause__map', 'Floor map', () => this.actions.floorMap?.(), { hidden: true });
+    this.invRow = h('div', { class: 'hc-pause__row hc-pause__invrow is-single', hidden: true }, [this.inventoryBtn, this.mapBtn]);
     this.labOnly.push(restart, quit);
     this.dungeonOnly.push(this.inventoryBtn, abandon);
 
@@ -82,7 +90,7 @@ export class PauseScreen extends Screen {
       h('div', { class: 'hc-stack' }, [
         this.resumeBtn,
         restart,
-        this.inventoryBtn,
+        this.invRow,
         h('div', { class: 'hc-pause__row' }, [
           button('hc-btn', 'Settings', () => this.actions.settings()),
           button('hc-btn', 'How to Play', () => this.actions.howTo()),
@@ -128,7 +136,21 @@ export class PauseScreen extends Screen {
     for (const el of this.dungeonOnly) el.hidden = !dungeon;
     this.sandboxEl.hidden = dungeon;
     this.el.classList.toggle('is-dungeon', dungeon);
+    this.invRow.hidden = !dungeon;
+    this.applyMap();
     for (const a of this.armed) a.disarm();
+  }
+
+  /** Inc 2: show Floor map (an expedition in dungeon mode). */
+  setFloorMap(on: boolean): void {
+    this.mapShown = on;
+    this.applyMap();
+  }
+
+  private applyMap(): void {
+    const on = this.mapShown && this.modeValue === 'dungeon';
+    this.mapBtn.hidden = !on;
+    this.invRow.classList.toggle('is-single', !on);
   }
 
   get mode(): PauseMode { return this.modeValue; }

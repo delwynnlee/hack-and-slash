@@ -72,6 +72,7 @@ import { HowToScreen } from './screens/HowToScreen';
 import { ChapelScreen } from './screens/ChapelScreen';
 import { ForgeScreen } from './screens/ForgeScreen';
 import { StairsScreen } from './screens/StairsScreen';
+import { FloorMapScreen } from './screens/FloorMapScreen';
 import { navDetail } from './expedition/stairs';
 import { continueLine, savedExpedition } from './expedition/chapel';
 import { InventoryScreen, type InventoryVia } from './screens/InventoryScreen';
@@ -132,6 +133,7 @@ export class UiManager {
   private readonly chapel: ChapelScreen;
   private readonly forge: ForgeScreen;
   private readonly stairs: StairsScreen;
+  private readonly floorMap: FloorMapScreen;
   /** What the running (or last) run is: decides the pause menu's mode. */
   private runKind: 'lab' | 'courtyard' | 'expedition' = 'lab';
   /** Where the inventory returns to on close. */
@@ -176,6 +178,7 @@ export class UiManager {
       copyReport: (btn) => this.copyReport(btn, 'pause'),
       inventory: () => this.openInventoryFromPause(),
       abandon: () => this.abandon(),
+      floorMap: () => this.openFloorMap(),
     });
     this.devTests = new DeviceTestsPanel({
       startSoak: (minutes) => this.callbacks.onStartSoak?.(minutes),
@@ -251,6 +254,11 @@ export class UiManager {
       rest: (st) => this.stairsRest(st),
       metric: (ev) => this.callbacks.onUiMetric(ev),
     }, this.win);
+    this.floorMap = new FloorMapScreen({
+      leftHanded: () => this.value.leftHanded,
+      close: () => this.closeFloorMap(),
+      metric: (ev) => this.callbacks.onUiMetric(ev),
+    }, this.win);
     this.report = new ReportScreen({ back: () => this.reportBack() }, this.win);
     this.soak = new SoakOverlay({
       stop: () => this.callbacks.onStopSoak?.(),
@@ -258,7 +266,7 @@ export class UiManager {
     });
     this.screens = {
       title: this.title, pause: this.pause, settings: this.settingsScreen, howto: this.howTo, results: this.results, report: this.report,
-      inventory: this.inventory, chapel: this.chapel, forge: this.forge, stairs: this.stairs,
+      inventory: this.inventory, chapel: this.chapel, forge: this.forge, stairs: this.stairs, floorMap: this.floorMap,
     };
 
     this.installHint = new InstallHint(this.win);
@@ -267,7 +275,7 @@ export class UiManager {
 
     this.el = h('div', { class: 'hc-ui' }, [
       this.soak.el, this.title.el, this.pause.el, this.settingsScreen.el, this.howTo.el, this.results.el, this.report.el, this.inventory.el, this.chapel.el,
-      this.forge.el, this.stairs.el, this.rotate.el,
+      this.forge.el, this.stairs.el, this.floorMap.el, this.rotate.el,
     ]);
     root.appendChild(this.el);
 
@@ -385,6 +393,7 @@ export class UiManager {
   showPause(): void {
     this.hud.setVisible(true);
     this.pause.setMode(this.runKind === 'lab' ? 'lab' : 'dungeon');
+    this.pause.setFloorMap(this.runKind === 'expedition');
     this.pause.el.classList.toggle('is-lh', this.value.leftHanded);
     this.open(this.pause);
   }
@@ -459,6 +468,7 @@ export class UiManager {
     this.chapel.destroy();
     this.forge.destroy();
     this.stairs.destroy();
+    this.floorMap.destroy();
     if (this.notifyRaf) this.win.cancelAnimationFrame(this.notifyRaf);
     this.nav.destroy();
     this.gesture.dispose();
@@ -693,6 +703,24 @@ export class UiManager {
     this.callbacks.onRest();
     this.showChapel({ highlightForge: true });
   }
+
+  /** Pause → Floor map (expeditions; read-only). */
+  private openFloorMap(): void {
+    let input = null;
+    try { input = this.callbacks.getFloorMap(); } catch { input = null; }
+    this.floorMap.show(input);
+    this.hud.setVisible(false);
+    this.open(this.floorMap);
+  }
+
+  /** Floor map ✕ / Escape → the pause menu. */
+  private closeFloorMap(): void {
+    if (this.current !== this.floorMap) return;
+    this.hud.setVisible(true);
+    this.open(this.pause);
+  }
+
+  get floorMapOpen(): boolean { return this.current === this.floorMap; }
 
   /** Chapel → Title. */
   private leaveChapel(): void {
