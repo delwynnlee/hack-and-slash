@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { updatePhysics, PROP_SLIDE_MIN_SPEED } from '../src/sim/physics';
 import type { Entity, PropDef } from '../src/sim/types';
 import type { World } from '../src/sim/world';
-import { DT, makeWorld, spawnFighter, spawnPlayer } from './helpers/combatHarness';
+import { DT, makeWorld, solidRect, spawnFighter, spawnPlayer } from './helpers/combatHarness';
 
 const pillar = (x: number, y: number, radius = 0.8): PropDef => ({ id: 1, kind: 'pillar', pos: { x, y }, radius, solid: true, variant: 0, rot: 0 });
 
@@ -75,5 +75,49 @@ describe('player slides around round props', () => {
     push(w, p, 1, 0, 1.5);
     expect(p.pos.y).toBeCloseTo(8.5, 6);
     expect(p.pos.x).toBeCloseTo(12 + 5 * 1.5, 1);
+  });
+
+  // QA Q4: a prop flush against a wall, approached along that wall. The plain tangent turns INTO the wall (the hero's
+  // centre is nearer the face than the prop's), static collision cancels the step and the hero stopped dead.
+  describe('a prop against a wall, approached along the wall (QA Q4)', () => {
+    /** A wall whose face is x = 15 (tiles x ≥ 15), the prop at (15 - gap - r, 12.5), the hero hugging the face. */
+    const setup = (radius: number, gap: number, startY: number, side?: 1 | -1): { w: World; p: Entity; prop: PropDef } => {
+      const w = makeWorld(30, 30);
+      solidRect(w, 15, 0, 29, 29);
+      const prop = pillar(15 - gap - radius, 12.5, radius);
+      w.map.props.push(prop);
+      const p = spawnPlayer(w, { pos: { x: 15 - 0.42, y: startY } });
+      if (side !== undefined) p.data['physics.slideSide'] = side;
+      return { w, p, prop };
+    };
+    const cases = [
+      { name: 'a niche r 0.5 flush to the face (QA probe geometry)', radius: 0.5, gap: 0 },
+      { name: 'a crypt urn r 0.35, 0.2 u off the face', radius: 0.35, gap: 0.2 },
+      { name: 'a reliquary plinth r 0.8, 0.7 u off the face (narrower than the hero)', radius: 0.8, gap: 0.7 },
+    ];
+    for (const c of cases) {
+      for (const dir of [1, -1] as const) {
+        for (const side of [undefined, 1, -1] as const) {
+          it(`${c.name}: walking ${dir > 0 ? 'down' : 'up'} the wall (slide side ${side ?? 'unset'}) rounds it on the room side`, () => {
+            const startY = 12.5 - dir * (c.radius + 0.42 + 1.5);
+            const { w, p, prop } = setup(c.radius, c.gap, startY, side);
+            for (let i = 0; i < Math.round(2 / DT); i++) {
+              push(w, p, 0, dir, DT);
+              expect(Math.hypot(p.pos.x - prop.pos.x, p.pos.y - prop.pos.y)).toBeGreaterThanOrEqual(prop.radius + p.radius - 1e-6);
+              expect(p.pos.x).toBeLessThanOrEqual(15 - p.radius + 1e-6);
+            }
+            // Past the prop (was stopping dead at contact: 0.000 u for every slide side).
+            expect((p.pos.y - 12.5) * dir).toBeGreaterThan(c.radius + 0.42 + 1);
+          });
+        }
+      }
+    }
+
+    it('with room to pass between the prop and the wall, the hugging hero is not deflected', () => {
+      const { w, p } = setup(0.5, 1.0, 9);
+      push(w, p, 0, 1, 1.5);
+      expect(p.pos.x).toBeCloseTo(15 - 0.42, 6);
+      expect(p.pos.y).toBeCloseTo(9 + 5 * 1.5, 1);
+    });
   });
 });

@@ -205,6 +205,7 @@ export function startOssuaryRoom(w: WorldLike, s: RoomStart): void {
   worlds.set(w, st);
   placeHero(w, st);
   for (const v of views) st.armed.set(v, !inTrigger(w, st, v));
+  if (st.arrival === 'ladder' && st.trap && s.room.id === l.secret.hostId) st.armed.set(st.trap, false); // Q1: re-armed by rearmTriggers
   w.events.on('killed', (ev) => {
     for (const rt of st.rooms.values()) {
       const i = rt.spawned.get(ev.target);
@@ -238,7 +239,8 @@ function placeHero(w: WorldLike, st: OssWorld): void {
   else if ((s.arrival === 'entry' || s.arrival === 'respawn') && room.entryPoint) pos = { x: room.entryPoint.x - o.x, y: room.entryPoint.y - o.y };
   else if (s.arrival === 'trapdoor' && room.id === l.secret.roomId) pos = { x: l.secret.arrival.x - o.x, y: l.secret.arrival.y - o.y };
   else if (s.arrival === 'ladder' && room.id === l.secret.hostId) pos = besideTrapdoor(w, { x: l.secret.trapdoor.x - o.x, y: l.secret.trapdoor.y - o.y }, hero.radius);
-  if (!door && st.current.doors.length > 0) {
+  if (s.arrival === 'ladder' && room.id === l.secret.hostId) facing = awayFromTrapdoor(st, pos);
+  else if (!door && st.current.doors.length > 0) {
     const t = st.current.doors[0].view.pos;
     facing = Math.atan2(t.y - pos.y, t.x - pos.x);
   }
@@ -246,6 +248,12 @@ function placeHero(w: WorldLike, st: OssWorld): void {
   hero.prevPos.x = pos.x; hero.prevPos.y = pos.y;
   hero.vel.x = 0; hero.vel.y = 0;
   hero.facing = facing;
+}
+
+/** Ladder arrival: face away from the trapdoor (not through it at a door behind it; QA Q1). */
+function awayFromTrapdoor(st: OssWorld, pos: Vec2): number {
+  const t = st.layout.secret.trapdoor, o = st.origin;
+  return Math.atan2(pos.y - (t.y - o.y), pos.x - (t.x - o.x));
 }
 
 /** A free spot beside the trapdoor (ladder arrival): E, W, S, N at `ladderOffset`, else the nearest free tile. */
@@ -270,7 +278,7 @@ export function updateOssuary(w: WorldLike, dt: number): void {
     if (st.floorView) trackRoom(w, st, hero);
     stepRoom(w, st, st.current, hero, dt);
     if (st.hud.exit === null) interact(w, st, hero);
-    for (const [v, armed] of st.armed) if (!armed && !inTrigger(w, st, v)) st.armed.set(v, true);
+    rearmTriggers(w, st, hero);
   }
   if (d.phase === 'fighting' || d.phase === 'intermission') d.elapsed += dt;
   const enc = st.current.stage === 'fighting' ? st.current.enc : null;
@@ -280,6 +288,19 @@ export function updateOssuary(w: WorldLike, dt: number): void {
   st.hud.roomId = st.current.room.id;
   st.hud.roomRole = st.current.room.role;
   d.dungeon = st.hud;
+}
+
+/**
+ * Re-arm the exit triggers the hero has left. The trapdoor uses hysteresis (QA Q1/Q22): it re-arms only once the hero
+ * has been farther than `hatchRadius + hatchRearmMargin` from it, so the ladder arrival (1.2 u beside it) and a cancelled
+ * trapdoor exit cannot drop the hero back in on the next steps toward a door.
+ */
+function rearmTriggers(w: WorldLike, st: OssWorld, hero: Entity): void {
+  for (const [v, armed] of st.armed) {
+    if (armed || inTrigger(w, st, v)) continue;
+    if (v.kind === 'trapdoor' && dist(hero.pos, v.pos) <= P.hatchRadius + P.hatchRearmMargin + 1e-9) continue;
+    st.armed.set(v, true);
+  }
 }
 
 function defeat(w: WorldLike, st: OssWorld): void {
@@ -712,6 +733,8 @@ export function ossuaryInWorldExit(w: WorldLike): boolean {
     next.since = 0;
     enterRoom(w, st, next);
     for (const v of st.views) if (v.kind === 'ladder' || v.kind === 'trapdoor') st.armed.set(v, !inTrigger(w, st, v));
+    // Q1/Q22: the ladder lands 1.2 u beside the trapdoor; it stays disarmed until the hero has walked clear of it.
+    if (e.kind === 'ladder' && st.trap) { st.armed.set(st.trap, false); hero.facing = awayFromTrapdoor(st, pos); }
   }
   return true;
 }

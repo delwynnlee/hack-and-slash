@@ -32,6 +32,18 @@ describe('dungeon floor runner (B; dungeon.sim)', () => {
       expect(r.visits.some((v) => v.role === 'secret')).toBe(true);
       expect(r.kills).toBeGreaterThan(15);
       expect(r.seconds).toBeLessThan(300);
+      expect(r.ladderRefalls).toBe(0);
+    }
+  });
+
+  it('QA Q1/Q22: after the ladder the bot walks on to the next door without falling back through the trapdoor (counted, not hidden)', () => {
+    // dungeon.sim seeds where the ladder arrival used to re-arm the trapdoor at once (D I s2 / D V s2: floor 3).
+    for (const [d, s] of [[1, 2], [5, 2]] as const) {
+      const r = runFloor('reactive', generateFloor(1000 + s, d, 1 + (s % 3)), s, { secret: true, immortal: true });
+      expect(r.done, r.note).toBe(true);
+      expect(r.visits.some((v) => v.role === 'secret')).toBe(true);
+      expect(r.ladderRefalls).toBe(0);
+      expect(r.unplannedTrapdoorExits).toBe(0);
     }
   });
 

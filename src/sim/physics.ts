@@ -3,7 +3,8 @@
  *
  *  - Locomotion: vel × (action ? spec.moveMult : 1) × status moveSpeedFactor; zero while dead,
  *    staggered or stunned. External `push` (knockback, corpse fling) is added and decays at 10/s.
- *    The player's locomotion slides around solid round props it drives into (≥ 80 % speed kept).
+ *    The player's locomotion slides around solid round props it drives into (≥ 80 % speed kept),
+ *    on the room side of a prop that stands against a wall.
  *  - Collision: circle vs solid tiles (closest point on each tile AABB) and vs solid prop circles,
  *    sub-stepped whenever a step's displacement exceeds half the radius, so fast bodies (charges,
  *    knockback, 30 u/s) cannot tunnel through one-tile walls.
@@ -42,9 +43,8 @@ function tileSolid(map: MapData, tx: number, ty: number): boolean {
   return map.solid[ty * map.width + tx] === 1;
 }
 
-/** True if a circle at (x, y) with radius r overlaps a solid tile or solid prop. */
-export function circleBlocked(w: WorldLike, x: number, y: number, r: number): boolean {
-  const map = w.map;
+/** True if a circle at (x, y) with radius r overlaps a solid tile (props ignored). */
+function circleHitsTiles(map: MapData, x: number, y: number, r: number): boolean {
   const rr = r - EPS;
   const x0 = Math.floor(x - rr), x1 = Math.floor(x + rr), y0 = Math.floor(y - rr), y1 = Math.floor(y + rr);
   for (let ty = y0; ty <= y1; ty++) {
@@ -56,6 +56,14 @@ export function circleBlocked(w: WorldLike, x: number, y: number, r: number): bo
       if (dx * dx + dy * dy < rr * rr) return true;
     }
   }
+  return false;
+}
+
+/** True if a circle at (x, y) with radius r overlaps a solid tile or solid prop. */
+export function circleBlocked(w: WorldLike, x: number, y: number, r: number): boolean {
+  const map = w.map;
+  const rr = r - EPS;
+  if (circleHitsTiles(map, x, y, r)) return true;
   const props = map.props;
   for (let i = 0; i < props.length; i++) {
     const p = props[i];
@@ -152,13 +160,20 @@ export const PROP_SLIDE_MIN_SPEED = 0.8;
 /** Approaches closer than this to dead-centre (|tangent| / speed) use the remembered side. */
 const SLIDE_HEAD_ON = 0.05;
 const SLIDE_SIDE_KEY = 'physics.slideSide';
+/**
+ * 1 + the index of the prop the player is rounding on a side a wall forced (QA Q4), else 0: while it holds, the slide
+ * keeps that side even where the plain tangent would turn back toward the wall.
+ */
+const SLIDE_LOCK_KEY = 'physics.slideLock';
 const slide: Vec2 = { x: 0, y: 0 };
 
 /**
  * Player locomotion only: when the intended move drives into a solid round prop (pillar, brazier,
  * gravestone…) the into-the-prop component is turned along its surface, keeping at least
  * PROP_SLIDE_MIN_SPEED of the speed, so pushing into a pillar off-centre (or even head-on) rounds it
- * instead of stopping dead. Writes the new velocity to `slide`; false when nothing applies.
+ * instead of stopping dead. A prop against a wall (QA Q4): when the tangent step would run into the wall
+ * and the other way round is open, the player rounds the room side, and keeps that side while in contact
+ * with the prop. Writes the new velocity to `slide`; false when nothing applies.
  */
 function slideAroundProps(map: MapData, e: Entity, vx: number, vy: number, dt: number): boolean {
   const speed = Math.hypot(vx, vy);
@@ -177,27 +192,46 @@ function slideAroundProps(map: MapData, e: Entity, vx: number, vy: number, dt: n
     if (dx * vx + dy * vy >= 0) continue;
     best = i; bestGap = gap;
   }
-  if (best < 0) return false;
+  const lockWas = e.data[SLIDE_LOCK_KEY] ?? 0;
+  if (best < 0) {
+    if (lockWas !== 0) e.data[SLIDE_LOCK_KEY] = 0;
+    return false;
+  }
   const p = props[best];
   let nx = e.pos.x - p.pos.x, ny = e.pos.y - p.pos.y;
   const d = Math.hypot(nx, ny);
   if (d < 1e-9) return false;
   nx /= d; ny /= d;
   const vn = vx * nx + vy * ny;
-  let tx = vx - vn * nx, ty = vy - vn * ny;
-  let tl = Math.hypot(tx, ty);
-  if (tl < SLIDE_HEAD_ON * speed) {
-    // (Nearly) dead-centre: keep rounding on the side chosen last time (default: by body id).
-    const stored = e.data[SLIDE_SIDE_KEY];
-    const side = stored === 1 || stored === -1 ? stored : e.id % 2 === 0 ? 1 : -1;
-    tx = -ny * side; ty = nx * side; tl = 1;
-  } else {
-    // Remember the side (sign of the tangent relative to the left-hand perpendicular of n).
-    e.data[SLIDE_SIDE_KEY] = tx * -ny + ty * nx >= 0 ? 1 : -1;
+  const tx = vx - vn * nx, ty = vy - vn * ny;
+  const tl = Math.hypot(tx, ty);
+  // Sides are signs relative to the left-hand perpendicular of n: the tangent is (-ny, nx) × side.
+  const stored = e.data[SLIDE_SIDE_KEY];
+  const hasStored = stored === 1 || stored === -1;
+  const headOn = tl < SLIDE_HEAD_ON * speed;
+  const natural = tx * -ny + ty * nx >= 0 ? 1 : -1;
+  let lock = lockWas === best + 1 && hasStored && (headOn || natural !== stored);
+  // (Nearly) dead-centre: keep rounding on the side chosen last time (default: by body id).
+  let side: number = lock ? stored as number : headOn ? (hasStored ? stored as number : e.id % 2 === 0 ? 1 : -1) : natural;
+  // QA Q4: the step along that side runs into a wall (a prop flush to a wall, approached along it) and the other way
+  // round is open: round the other side, and hold it while this prop is in contact.
+  if (circleHitsTiles(map, e.pos.x - ny * side * reach, e.pos.y + nx * side * reach, r)
+    && !circleHitsTiles(map, e.pos.x + ny * side * reach, e.pos.y - nx * side * reach, r)) {
+    side = -side;
+    lock = true;
   }
-  const keep = Math.max(PROP_SLIDE_MIN_SPEED * speed, Math.hypot(vx - vn * nx, vy - vn * ny));
-  slide.x = (tx / tl) * keep;
-  slide.y = (ty / tl) * keep;
+  const lockNow = lock ? best + 1 : 0;
+  if (lockNow !== lockWas) e.data[SLIDE_LOCK_KEY] = lockNow;
+  e.data[SLIDE_SIDE_KEY] = side;
+  const keep = Math.max(PROP_SLIDE_MIN_SPEED * speed, tl);
+  if (side === natural && !headOn) {
+    // The plain tangent (bit-identical to the M1 slide: the Laboratory golden hashes depend on it).
+    slide.x = (tx / tl) * keep;
+    slide.y = (ty / tl) * keep;
+  } else {
+    slide.x = -ny * side * keep;
+    slide.y = nx * side * keep;
+  }
   return true;
 }
 
