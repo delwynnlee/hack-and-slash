@@ -2,10 +2,12 @@
  * The shell's expedition routes (SPEC §7.2, R18, R21; stream F), DOM-free so tests/app-expedition-routes.test.ts drives
  * the very functions Game.ts wires (Game constructs a renderer and cannot run under Vitest).
  *
- *  - `expeditionCallbacks(host)`: the UiCallbacks of the Chapel / Ossuary flow. Every entry is inert while the `ossuary`
- *    feature is not enabled on this device (M2_PLAN §1.1 #7: nothing new is reachable without the flag): Chapel,
- *    Descend, Continue and Rest do nothing, the stairs / Leave it? / floor map act only on a running expedition, and
- *    pause → Abandon of a run that is not an expedition returns to the title as before.
+ *  - `expeditionCallbacks(host)`: the UiCallbacks of the Chapel / Ossuary flow. Every ENTRY point is inert while the
+ *    `ossuary` feature is not enabled on this device (M2_PLAN §1.1 #7: nothing new is reachable without the flag):
+ *    Chapel, Descend, Continue and the results' Rest do nothing. The stairs, Leave it?, Rest at the stairs, the floor map
+ *    and Abandon act only on a running expedition — which only the flag can start — and keep working if the preview is
+ *    switched off mid-run (Device tests), so the stairs never strand the player. Pause → Abandon of a run that is not an
+ *    expedition returns to the title as before.
  *  - `courtyardAbandonsExpedition`: R18 — a courtyard start abandons a saved expedition only while `ossuary` is enabled
  *    AND the profile shows a VALIDATED one (`ProfileView.expedition`, the same value E's armed confirm keys on). A stale
  *    RunDoc (its run advanced) is left for C's rescue in `resumeExpedition` / `beginExpedition` (R19: its ground goes to
@@ -44,8 +46,7 @@ export type ExpeditionCallbacks = Pick<UiCallbacks,
 
 /** The Chapel / Ossuary UiCallbacks (see the module doc). */
 export function expeditionCallbacks(h: ExpeditionRouteHost): ExpeditionCallbacks {
-  /** The running expedition, only while the feature is enabled. */
-  const exp = (): ExpeditionControls | null => (h.ossuaryEnabled() ? h.expedition() : null);
+  const exp = (): ExpeditionControls | null => h.expedition();
   return {
     // Pause → Abandon (R21): an expedition ends and the Chapel opens — unless it had already ended at the floor-3 gate
     // (the pause opened during the results banner): then its results show and the Chapel must not cover them.
@@ -59,10 +60,9 @@ export function expeditionCallbacks(h: ExpeditionRouteHost): ExpeditionCallbacks
     onDescend: (descent) => { if (h.ossuaryEnabled()) h.startExpedition({ kind: 'new', descent: h.debugDescent() ?? descent }); },
     onContinueExpedition: () => { if (h.ossuaryEnabled()) h.startExpedition({ kind: 'continue' }); },
     onRest: () => {
-      if (!h.ossuaryEnabled()) return;
-      const e = h.expedition();
+      const e = exp();
       if (e) e.rest();
-      else h.enterChapel({ highlightForge: true });   // results → Rest (the expedition already ended)
+      else if (h.ossuaryEnabled()) h.enterChapel({ highlightForge: true });   // results → Rest (the expedition already ended)
     },
     onStairsDescend: () => { exp()?.stairsDescend(); },
     onLeaveIt: (choice) => { exp()?.leaveIt(choice); },

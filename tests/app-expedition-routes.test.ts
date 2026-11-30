@@ -47,9 +47,8 @@ function host(o: { ossuary: boolean; expedition?: ExpeditionControls | null; des
 }
 
 describe('expedition routes while `ossuary` is not enabled (M2_PLAN §1.1 #7: nothing new is reachable)', () => {
-  it('Chapel, Descend, Continue, Rest, the stairs, Leave it? and the floor map are inert', () => {
-    const x = fakeExpedition();
-    const { h, calls } = host({ ossuary: false, expedition: x.e });
+  it('Chapel, Descend, Continue, Rest, the stairs, Leave it? and the floor map are inert (no expedition can exist)', () => {
+    const { h, calls } = host({ ossuary: false });
     const cb = expeditionCallbacks(h);
     cb.onEnterChapel();
     cb.onDescend(2);
@@ -59,7 +58,23 @@ describe('expedition routes while `ossuary` is not enabled (M2_PLAN §1.1 #7: no
     cb.onLeaveIt('goBack');
     expect(cb.getFloorMap()).toBeNull();
     expect(calls).toEqual([]);
-    expect(x.calls).toEqual([]);
+  });
+
+  it('an expedition started before the preview was switched off keeps its controls (the stairs never strand it)', () => {
+    const x = fakeExpedition();
+    const { h, calls } = host({ ossuary: false, expedition: x.e });
+    const cb = expeditionCallbacks(h);
+    cb.onStairsDescend();
+    cb.onLeaveIt('goBack');
+    cb.onRest();
+    expect(cb.getFloorMap()).toEqual({ floorName: 'x' });
+    cb.onAbandonExpedition();
+    expect(x.calls).toEqual(['stairsDescend', 'leaveIt:goBack', 'rest', 'floorMap', 'abandon']);
+    // New entries stay closed.
+    cb.onDescend(1);
+    cb.onContinueExpedition();
+    cb.onEnterChapel();
+    expect(calls).toEqual(['enterChapel:{}']);   // only Abandon's Chapel (the expedition it ended)
   });
 
   it('pause → Abandon returns to the title (the M1 / courtyard behaviour)', () => {
@@ -70,16 +85,13 @@ describe('expedition routes while `ossuary` is not enabled (M2_PLAN §1.1 #7: no
 
   it('a `preview` flag without this device\'s opt-in keeps them inert; the opt-in takes effect at the next tap', () => {
     const f = new Features({ ...FEATURES, ossuary: 'preview' }, new MemoryStorage(), false);
-    const x = fakeExpedition();
-    const { h, calls } = host({ ossuary: true, expedition: x.e });
+    const { h, calls } = host({ ossuary: true });
     const cb = expeditionCallbacks({ ...h, ossuaryEnabled: () => f.enabled('ossuary') });
     cb.onEnterChapel();
     cb.onDescend(1);
     cb.onContinueExpedition();
     cb.onRest();
-    cb.onStairsDescend();
     expect(calls).toEqual([]);
-    expect(x.calls).toEqual([]);
     f.setPreview('ossuary', true);
     cb.onDescend(1);
     expect(calls).toEqual(['start:{"kind":"new","descent":1}']);

@@ -588,8 +588,10 @@ describe('ExpeditionSession: stairs, Rest and Continue (SPEC §1.4, §6.1, §8.5
 
 describe('ExpeditionSession: navigation log (SPEC §9: branch after the exit was seen, secret detour)', () => {
   /** A main-path room with a door to a room off the main path (not the reliquary). */
-  function branchDoor(layout: DungeonLayout): { from: number; door: { id: number; to: number } } {
+  /** A main-path room (not in `exclude`) with a door to a room off the main path (not the reliquary). */
+  function branchDoor(layout: DungeonLayout, exclude: ReadonlySet<number>): { from: number; door: { id: number; to: number } } {
     for (const id of layout.mainPath) {
+      if (exclude.has(id)) continue;
       const room = layout.rooms.find((r) => r.id === id)!;
       for (const d of room.doors) {
         const to = layout.rooms.find((r) => r.id === d.to)!;
@@ -605,11 +607,12 @@ describe('ExpeditionSession: navigation log (SPEC §9: branch after the exit was
     const s0 = new ExpeditionSession(opts(c.profile));
     s0.start(fakeHost());
     const layout = s0.layout;
-    const { from, door } = branchDoor(layout);
+    // The exit room and its door neighbours: visiting any of them makes the exit "seen" (R22).
     const near = new Set<number>([layout.exit]);
     for (const e of layout.edges) if (e.kind === 'door' && (e.a === layout.exit || e.b === layout.exit)) { near.add(e.a); near.add(e.b); }
+    const { from, door } = branchDoor(layout, near);
     const visited = seenExit ? [...new Set([layout.entry, from, layout.exit])] : [...new Set([layout.entry, from])].filter((id) => !near.has(id));
-    expect(visited).toContain(from);   // the fixture layout can show both cases (never a vacuous pass)
+    expect(visited).toContain(from);   // never a vacuous pass
     const doc: RunDoc = {
       ...(c.doc() as RunDoc),
       current: { roomId: from, fromDoor: null, arrival: 'entry', visit: 1, killedSpawns: [] },

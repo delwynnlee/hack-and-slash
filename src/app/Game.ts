@@ -496,7 +496,8 @@ export class Game {
    * running session ends first (the world is dropped, ambience off); the hero is loaded before E's screen reads it.
    */
   private enterChapel(opts: ChapelOpenOpts = {}): void {
-    if (!this.features.enabled('ossuary')) return;
+    // The preview switched off mid-expedition (Device tests): Rest / Abandon of that expedition land on the title.
+    if (!this.features.enabled('ossuary')) { this.quitToTitle(); return; }
     const s = this.session;
     if (s) {
       this.session = null;
@@ -997,7 +998,7 @@ export class Game {
       t.m2.uiMetric(ev);
       // SPEC §9 (d): a Forge or inventory decision in the Chapel after Rest (or on the results screen) arrives after the
       // expedition's recorder closed: store its report again so the decision reaches the C7 line (as the prompt does).
-      if (t.finished && (ev.kind === 'decision' || ev.kind === 'navigation')) this.storeReport(true);
+      if (t.finished && t.meta.kind === 'expedition' && (ev.kind === 'decision' || ev.kind === 'navigation')) this.storeReport(true);
     },
     getPreviewFeatures: () => this.features.rows(),
     setPreviewFeature: (id, on) => { this.features.setPreview(id, on); },

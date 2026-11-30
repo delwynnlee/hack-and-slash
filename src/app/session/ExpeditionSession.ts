@@ -441,8 +441,9 @@ export class ExpeditionSession implements GameSession {
       this.m2?.finish(this.worldValue);
       host.closeTelemetry(this.endResult === 'gate' ? 'victory' : status === 'rest' || status === 'completed' || status === 'stopped' ? 'abandoned' : status);
     }
-    this.profile.savePoint('runEnd');
+    // Detach first (the last hero snapshot), then the safe point: no run write can pull this ended session's runDoc().
     this.profile.attachWorld?.(null);
+    this.profile.savePoint('runEnd');
     host.unsuspend?.();
   }
 
@@ -455,6 +456,7 @@ export class ExpeditionSession implements GameSession {
     const host = this.host;
     if (!host || this.phase !== 'stairs') return;
     if (this.floor >= OSSUARY_FLOORS.length) return;
+    this.stairsValue = null;
     this.toNextFloor();
     host.audio.play?.('stairs_descend', undefined);
     this.beginFade({ kind: 'floor' }, host.now(), host, 'transition');
@@ -827,8 +829,9 @@ export class ExpeditionSession implements GameSession {
     this.ended = true;
     this.phase = 'over';
     host.detach(this);
-    this.profile.savePoint('runEnd');
+    // Detach first (the last hero snapshot), then the safe point: no run write can pull this ended session's runDoc().
     this.profile.attachWorld?.(null);
+    this.profile.savePoint('runEnd');
     host.unsuspend?.();
     host.ui.showResults(this.summaryValue);
     host.enterResults();
