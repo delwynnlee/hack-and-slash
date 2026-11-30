@@ -6,9 +6,10 @@
  *  - meta/expedition.ts W0 bodies (rule-following; C refines them): seed, stats, newRunDoc, checkRunDoc, roomStartOf,
  *    enterRoom, recordRoom, recordDeath, nextFloor, shift / replan, rescueGround — with the W0 review fixes: a room left
  *    uncleared keeps its kills; a floor world's checkpoint replaces the ground and follows the hero;
- *  - meta/forge.ts: enhanceCost / canEnhance FINAL, enhanceItem STUB (refuses);
- *  - persist/run.ts: the frozen key `hc.run.<id>` and version 1 (the store lands with C);
- *  - ProfileService: the Inc 2 members are absent from createProfileService until C implements them (F feature-detects);
+ *  - meta/forge.ts: enhanceCost / canEnhance FINAL (enhanceItem: REPLACED by C, tests/meta-forge.test.ts);
+ *  - persist/run.ts: the frozen key `hc.run.<id>` and version 1 (the store: C, tests/persist-run.test.ts);
+ *  - ProfileService: REPLACED by C — every Inc 2 member is implemented and the view fills its Inc 2 members
+ *    (tests/persist-run.test.ts, persist-crash, meta-forge, meta-journal);
  *  - the shared fixtures tests/fixtures/runDoc.ts and tests/fixtures/profileView.ts chapelProfileView.
  */
 import { describe, expect, it } from 'vitest';
