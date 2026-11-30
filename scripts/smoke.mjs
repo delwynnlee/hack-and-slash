@@ -119,19 +119,21 @@ const waitMode = (page, mode, timeout = 15000) =>
 
 /**
  * Pause menu → "Quit to title" → "Confirm quit". The second press must land within the armed window
- * (3 s). Playwright's locator.tap() first waits for the button to stop animating, which under
+ * (3 s) and no sooner than 400 ms after arming (the double-tap guard, QA Q19). Playwright's locator.tap() first waits for the button to stop animating, which under
  * software WebGL (~4 fps) can outlast that window and re-arm instead of confirming, so both presses
- * are real touches at the button's centre, sent as soon as the label is right.
+ * are real touches at the button's centre: the second one 450 ms after the first, at the same point (the
+ * button does not move). Under heavy CPU load a press can still miss the window; then it is tried again.
  */
 async function quitToTitle(page) {
-  const pressButton = async (name) => {
-    const btn = page.getByRole('button', { name });
-    await btn.waitFor({ state: 'visible', timeout: 5000 });
+  const btn = page.getByRole('button', { name: 'Quit to title' });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (!(await btn.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false))) break; // left the menu (or slow)
     const b = await btn.boundingBox();
     await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
-  };
-  await pressButton('Quit to title');
-  await pressButton('Confirm quit');
+    await page.waitForTimeout(450); // a press < 400 ms after arming is a double tap and is ignored (QA Q19)
+    await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+    if (await waitMode(page, 'title', 4000).then(() => true, () => false)) return;
+  }
   await waitMode(page, 'title', 10000);
 }
 

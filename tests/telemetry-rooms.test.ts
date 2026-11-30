@@ -132,6 +132,23 @@ describe('C7 per floor (SPEC §9 "floors with a decision")', () => {
     t.m2 = m;
     expect(formatReport(t.report())).toContain('C7  floors with a decision 2/3 (floor 1: 2 · floor 2: 0 · floor 3: 1) · decisions 3');
   });
+
+  it('a competing-upgrades decision (SPEC §9 (b), QA Q12) counts for its floor like any other kind', () => {
+    let play = 0;
+    const m = new M2Telemetry('expedition', 2, 1, false);
+    m.setSources({ playSec: () => play });
+    m.setExpedition({ descent: 1, floors: 3, presentation: 'chamber', resumed: null });
+    m.enterRoom(world(), visit(0, 'entry', { floor: 1 }));
+    play = 300;
+    m.enterRoom(world(), visit(0, 'entry', { floor: 2 }));
+    m.uiMetric({ kind: 'decision', decision: {
+      at: 360, kind: 'competing', action: 'equip', uid: 'a', otherUid: 'b', slot: 'helm', strikeDelta: 0.06, toughnessDelta: 0.01,
+      text: 'equipped Magic A (ilvl 4) over Magic B (ilvl 4): two upgrades from Descent I, floor 2',
+    } });
+    const r = m.report();
+    expect(r.expedition?.floorDecisions).toEqual([{ floor: 1, decisions: 0 }, { floor: 2, decisions: 1 }]);
+    expect(r.decisions.map((d) => [d.kind, d.action])).toEqual([['competing', 'equip']]);
+  });
 });
 
 describe('Report v3 for an expedition (SPEC §9 format)', () => {
