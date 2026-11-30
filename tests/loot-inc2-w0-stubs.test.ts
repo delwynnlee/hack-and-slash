@@ -3,10 +3,10 @@
  * OWNER: stream A. Pins every documented default A works from in Inc 2 — when you replace a stub, edit only this file:
  *  - the pool flip: ACTIVE_POOL 'inc2' (all 46 bases droppable; affix families 4–9, 21, 45, 59, 64 eligible; 66 never
  *    at item level ≤ 19);
- *  - `settleLoot` STUB (zeros, no-op) — A implements the swap settle;
+ *  - `settleLoot`: the W0 stub is REPLACED by the swap settle (tests/loot-sources.test.ts);
  *  - FINAL helpers A owns from now on: `LootInit.groundCap` (default GROUND_CAP), `refillPotions`, the floor ground
  *    merge (sim/loot/snapshots.ts), `enhancePreview`, `ENHANCE_COSTS`;
- *  - `strikeResolved` / `potionDrunk`: nothing emits them yet (W0 default; A's emitters replace this case);
+ *  - `strikeResolved` / `potionDrunk`: REPLACED by the emitters (tests/hit-strike-resolved, tests/potion-charges);
  *  - the shared fixture tests/fixtures/items/sampleInc2.ts is legal under the real content and roll rules.
  */
 import { describe, expect, it } from 'vitest';
@@ -54,12 +54,11 @@ describe('the Inc 2 pool (M2_PLAN §3.2, §3.4 row 1)', () => {
 });
 
 describe('loot runtime W0 additions (A)', () => {
-  it('settleLoot is a W0 STUB: zeros, the world untouched', () => {
+  it('settleLoot (REPLACED the W0 stub; behaviour in tests/loot-sources.test.ts): zeros with nothing to settle', () => {
     const { w } = makeDungeonWorld({ seed: 5 });
     installLoot(w, { ledger: createLedger(3), ctx: CTX, sink: new FakeLootSink(40), filter: { commonBelow: 0, magicBelow: 0 }, gather: true, autoPickup: false });
-    const before = lootView(w)!.version;
     expect(settleLoot(w)).toEqual({ taken: 0, returned: 0, currency: 0 });
-    expect(lootView(w)!.version).toBe(before);
+    expect(lootView(w)!.ground).toHaveLength(0);
     expect(settleLoot(makeDungeonWorld().w)).toEqual({ taken: 0, returned: 0, currency: 0 });
   });
 
