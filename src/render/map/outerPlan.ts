@@ -13,6 +13,7 @@
  */
 import { Rng } from '../../core/rng';
 import type { MapData } from '../../sim/types';
+import { planRock } from '../dungeon/rockPlan';
 import { staticSolid } from './staticSolid';
 
 /** World units painted beyond the map's floor rectangle (the view never reaches much further). */
@@ -21,14 +22,19 @@ export const OUTER_RING = 9;
 export const OUTER_NEAR = 2.75;
 /** Colour the darkness falloff reaches at OUTER_RING; also the renderer's clear colour (seamless). */
 export const OUTER_FAR_COLOR = 0x37323e;
-/** Bump when the outer zone's look changes (part of the floor bake key). */
-export const OUTER_ZONE_VERSION = 3;
+/**
+ * Bump when the outer zone's look changes (part of the floor bake key). 4: Inc 2, the Ossuary rock plan
+ * (render/dungeon/rockPlan.ts) behind `theme 'ossuary'` (SPEC §6.10).
+ */
+export const OUTER_ZONE_VERSION = 4;
 
 export interface OuterRect { x0: number; y0: number; x1: number; y1: number }
 
 export type OuterKind =
   | 'abyss' | 'earth' | 'flag' | 'decal' | 'hole' | 'slabs' | 'roots' | 'chain' | 'bones' | 'fog'
-  | 'heap' | 'rubble' | 'stump' | 'pillar' | 'ruin' | 'grave';
+  | 'heap' | 'rubble' | 'stump' | 'pillar' | 'ruin' | 'grave'
+  /** Ossuary rock plan (render/dungeon/rockPlan.ts). */
+  | 'rock' | 'stub' | 'vein' | 'ember' | 'stack';
 
 export interface OuterItem {
   kind: OuterKind;
@@ -43,6 +49,8 @@ export interface OuterItem {
 }
 
 export interface OuterPlan {
+  /** 'rock' = the Ossuary rock plan (render/dungeon/rockPlan.ts); absent = the courtyard's outer zone. */
+  style?: 'rock';
   rect: OuterRect;
   ring: number;
   /** Earth then paving, tile by tile (drawn first). */
@@ -103,8 +111,12 @@ export function groundShade(d: number): number {
 const ITEM = (kind: OuterKind, x: number, y: number, variant: number, rng: Rng, shade: number, scale = 1, alpha = 1): OuterItem =>
   ({ kind, x, y, variant, flip: rng.chance(0.5), shade, scale, alpha });
 
-/** Lay out the outer zone of a map (deterministic for its content). */
+/**
+ * Lay out the outer zone of a map (deterministic for its content). An Ossuary map (`theme 'ossuary'`) gets the rock
+ * plan instead (SPEC §6.10; render/dungeon/rockPlan.ts, ring 6 u).
+ */
 export function planOuterZone(m: MapData, ring = OUTER_RING): OuterPlan {
+  if (m.theme === 'ossuary') return planRock(m);
   const rect = mapRect(m) ?? { x0: 0, y0: 0, x1: m.width, y1: m.height };
   const plan: OuterPlan = { rect, ring, ground: [], decals: [], objects: [], fog: [], smoulders: [], hazes: [], paths: [] };
   const walls = staticSolid(m);

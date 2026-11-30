@@ -6,6 +6,7 @@ import type { AnimName, EquipmentVisuals, RigId } from '../../sim/types';
 import { emptyMap } from '../../sim/world';
 import type { Renderer } from '../Renderer';
 import { buildArena } from './arena';
+import { buildDungeon } from './dungeon';
 import { buildLoot } from './loot';
 import { buildRealLoot } from './realLoot';
 import { playAnim, PreviewSim } from './sim';
@@ -129,6 +130,8 @@ export function buildScene(q: URLSearchParams): Scene {
     case 'anims': return anims(q);
     case 'loot': return buildLoot(q);
     case 'realloot': return buildRealLoot(q);
+    case 'room': return buildDungeon(q, 'chamber');
+    case 'floor': return buildDungeon(q, 'floor');
     default: return buildArena(q);
   }
 }

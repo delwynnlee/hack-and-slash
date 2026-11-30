@@ -68,6 +68,8 @@ import { LootLayer, type LootFrame } from './loot/LootLayer';
 import { mapBounds } from './map/bounds';
 import { MapView, type ViewRect } from './map/MapView';
 import { OUTER_FAR_COLOR } from './map/outerPlan';
+import { OSSUARY_THEME } from '../content/dungeons/ossuary/theme';
+import { roomAmbient } from './dungeon/unlit';
 import type { TextureBank } from './paint/bank';
 import { DrawCallCounter } from './probe/drawCalls';
 import { runChamberProbe, type ProbeOptions } from './probe/bakeProbe';
@@ -149,6 +151,8 @@ export class Renderer implements CameraView, FxConsumer {
   private sys: Systems | null = null;
   private world: World | null = null;
   private bakedMap: World['map'] | null = null;
+  /** Presentation of the baked map (mapDungeonInfo), null for the lab / courtyard. */
+  private bakedPresentation: PresentationMode | null = null;
   private bakedRes = 0;
   private readonly governor = new ResolutionGovernor();
   private lastWorldTime = Number.NaN;
@@ -193,6 +197,8 @@ export class Renderer implements CameraView, FxConsumer {
   private readonly heroWorld: Vec2 = { x: 0, y: 0 };
   private readonly drawCalls = new DrawCallCounter();
   private probing = false;
+  /** Room whose ambient is applied (NaN = recompute). */
+  private ambientRoom = Number.NaN;
   private contextLost = false;
   private floorLost = false;
   private contextRestores = 0;
@@ -284,7 +290,7 @@ export class Renderer implements CameraView, FxConsumer {
 
     this.sorted.sortableChildren = true;
     this.floorLayer.addChild(mapView.floor);
-    this.groundLayer.addChild(atmosphere.fogLayer, decals.container, marks.container, loot.ground, telegraphs.gfx, target.ground);
+    this.groundLayer.addChild(atmosphere.fogLayer, inter.ground, decals.container, marks.container, loot.ground, telegraphs.gfx, target.ground);
     this.scene.addChild(this.floorLayer, this.groundLayer, this.shadowLayer, this.sorted, particlesNormal.container, atmosphere.ash);
     this.emissive.addChild(this.emissiveGlow, inter.glow, loot.glow, pillars.container, telegraphs.edges, ghosts.container, trails.container, particlesAdd.container, marks.air, atmosphere.embers);
     this.readouts.addChild(loot.labels, this.overlay, numbers.container, target.chevron, loot.flights);
@@ -339,7 +345,7 @@ export class Renderer implements CameraView, FxConsumer {
     s.loot.clear();
     s.interactables.clear();
     s.pillars.clear();
-    s.lighting.setAmbient(world.map.ambientColor);
+    this.applyTheme(world);
     this.bakeMap(world);
     this.camera.setBounds(mapBounds(world.map, MAP_OVERHANG));
     const p = world.player();
@@ -349,11 +355,39 @@ export class Renderer implements CameraView, FxConsumer {
     this.liveFor = Infinity;
   }
 
+  /**
+   * Per-world look (SPEC §6.10, §6.2): the clear colour (Ossuary soot, else the courtyard murk), the ambient light (an
+   * unlit room ×0.7 from its tag, R11: the stamp never pre-dims), and the door markers of the layout's rooms.
+   */
+  private applyTheme(world: World): void {
+    const s = this.sys;
+    if (!s) return;
+    const info = mapDungeonInfo(world.map);
+    s.app.renderer.background.color = world.map.theme === 'ossuary' ? OSSUARY_THEME.soot : OUTER_FAR_COLOR;
+    this.ambientRoom = Number.NaN;
+    this.updateAmbient(world);
+    const markers = new Map<number, string>();
+    if (info) for (const r of info.layout.rooms) markers.set(r.id, r.marker);
+    s.interactables.markerOf = (id: number): string => markers.get(id) ?? 'unknown';
+  }
+
+  /** Ambient of the room the hero is in (chamber: the map's room; floor view: the director's current room). */
+  private updateAmbient(world: World): void {
+    const s = this.sys;
+    if (!s) return;
+    const info = mapDungeonInfo(world.map);
+    const roomId = info ? (info.presentation === 'chamber' ? info.roomId ?? -1 : dungeonHud(world)?.roomId ?? -1) : -1;
+    if (roomId === this.ambientRoom) return;
+    this.ambientRoom = roomId;
+    s.lighting.setAmbient(roomAmbient(world.map.ambientColor, info?.layout.rooms.find((r) => r.id === roomId)?.tags ?? []));
+  }
+
   private bakeMap(world: World): void {
     const s = this.sys;
     if (!s) return;
     s.mapView.bake(world.map, s.app.renderer, this.floorResolution());
     this.bakedMap = world.map;
+    this.bakedPresentation = mapDungeonInfo(world.map)?.presentation ?? null;
     this.bakedRes = this.floorResolution();
   }
 
@@ -436,7 +470,8 @@ export class Renderer implements CameraView, FxConsumer {
 
     // M2: interactables (urn, chest) and ground loot (beams, pips, labels, gather flights). Both are no-ops
     // in the lab (no loot view, no dungeon mode).
-    s.interactables.update(this.interactableSource(world), this.clock, dt, this.lights, this.settings.reducedFlashes);
+    if (this.bakedPresentation === 'floor') this.updateAmbient(world);
+    s.interactables.update(this.interactableSource(world), this.clock, dt, this.lights, this.settings.reducedFlashes, this.bakedPresentation === 'floor' ? this.viewRect : null);
     let hero: Vec2 | null = null;
     if (player) { this.heroWorld.x = pv ? pv.wx : player.pos.x; this.heroWorld.y = pv ? pv.wy : player.pos.y; hero = this.heroWorld; }
     this.updateLoot(world, dt, hero);

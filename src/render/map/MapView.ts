@@ -24,6 +24,7 @@ import type { TextureBank } from '../paint/bank';
 import { floorBakeKey } from './bakeKey';
 import { staticSolid } from './staticSolid';
 import { planWalls } from './walls';
+import { lightScaleAt } from '../dungeon/unlit';
 import { OUTER_NEAR, planOuterZone, type OuterPlan, type OuterRect } from './outerPlan';
 import { buildOuterZone } from './outerZone';
 
@@ -40,6 +41,12 @@ const FAR_CHUNK_RES = 0.5;
 const SMOULDER_LIGHT = { z: 0.4, radius: 3.4, color: 0xff7030, intensity: 0.55 } as const;
 /** Render-only cool haze around the outer ring (the outside stays a dim place, never a black hole). */
 const HAZE_LIGHT = { z: 0, radius: 7.5, color: 0x6a7698, intensity: 0.2 } as const;
+
+/** Baked static shadow size per prop kind (key light from the upper left). */
+const PROP_SHADOW: Partial<Record<PropDef['kind'], number>> = {
+  pillar: 1.6, statue: 1.4, sarcophagus: 2.2, gravestone: 0.7, brazier: 0.7, banner: 0.6,
+  bonepile: 1.1, coffins: 1.7, niche: 0.9, altar: 1.6,
+};
 
 interface Chunk { sprite: Sprite; rt: RenderTexture; x0: number; y0: number }
 interface Wall { sprite: Sprite; ix: number; iy: number; depth: number; full: boolean; alpha: number }
@@ -154,10 +161,15 @@ export class MapView {
     }
     this.buildWalls(map);
     this.buildProps(map);
-    for (const l of map.lights) this.lights.push({ def: l, ix: (l.pos.x - l.pos.y) * ISO_X, iy: (l.pos.x + l.pos.y) * ISO_Y, phase: hash(Math.round(l.pos.x * 10), Math.round(l.pos.y * 10)) % 1000 / 159 });
+    // An unlit room's own lamps burn low (render/dungeon/unlit.ts, SPEC §6.2).
+    for (const l0 of map.lights) {
+      const k = lightScaleAt(map, l0.pos.x, l0.pos.y);
+      const l = k === 1 ? l0 : { ...l0, intensity: l0.intensity * k };
+      this.lights.push({ def: l, ix: (l.pos.x - l.pos.y) * ISO_X, iy: (l.pos.x + l.pos.y) * ISO_Y, phase: hash(Math.round(l.pos.x * 10), Math.round(l.pos.y * 10)) % 1000 / 159 });
+    }
     // Props that burn but have no authored light get a small automatic one.
     for (const p of map.props) {
-      if (p.kind !== 'brazier' && p.kind !== 'candles') continue;
+      if (p.kind !== 'brazier' && p.kind !== 'candles' && p.kind !== 'niche' && p.kind !== 'altar') continue;
       if (map.lights.some((l) => Math.hypot(l.pos.x - p.pos.x, l.pos.y - p.pos.y) < 1.2)) continue;
       const def: LightDef = p.kind === 'brazier'
         ? { pos: p.pos, z: 1, radius: 5.5, color: 0xff9040, intensity: 0.95, flicker: true }
@@ -185,15 +197,22 @@ export class MapView {
       s.alpha = alpha;
       layer.addChild(s);
     };
+    // Ossuary (SPEC §6.10): ash flagstones; a wall tile keeps its floor tile only under an edge-wall block (the rock
+    // plan paints the rest of the rock mass).
+    const oss = m.theme === 'ossuary';
+    const edge = oss ? new Set(planWalls(m).map((w) => w.y * m.width + w.x)) : null;
     for (let y = 0; y < m.height; y++) {
       for (let x = 0; x < m.width; x++) {
         const v = m.floor[y * m.width + x];
         if (v === 0) continue;
+        const wallTile = this.isWall(m, x, y);
+        if (edge && wallTile && !edge.has(y * m.width + x)) continue;
         const h = hash(x, y);
         const ix = (x - y) * ISO_X, iy = (x + y + 1) * ISO_Y;
-        const key = v === 5 ? `floor.slate.${h % 3}` : `floor.tile.${(((v - 1) % 4) * 2 + (h >>> 4) % 2) % 8}`;
+        const tv = (((v - 1) % 4) * 2 + (h >>> 4) % 2) % 8;
+        const key = oss ? (v === 5 ? `floor.oss.slate.${h % 3}` : `floor.oss.${tv}`) : v === 5 ? `floor.slate.${h % 3}` : `floor.tile.${tv}`;
         put(tiles, t(key), ix, iy, (h & 1) ? -1 : 1, 1);
-        if (this.isWall(m, x, y)) continue;
+        if (wallTile) continue;
         // Wall ambient occlusion on edges facing a wall behind.
         if (this.isWall(m, x - 1, y)) put(top, t('floor.ao.ul'), ix, iy);
         if (this.isWall(m, x, y - 1)) put(top, t('floor.ao.ur'), ix, iy);
@@ -205,6 +224,14 @@ export class MapView {
         const adj = (this.isWall(m, x - 1, y) ? 1 : 0) + (this.isWall(m, x, y - 1) ? 1 : 0) + (this.isWall(m, x + 1, y) ? 1 : 0) + (this.isWall(m, x, y + 1) ? 1 : 0);
         const jx = rng.range(-10, 10), jy = rng.range(-5, 5), flip = rng.chance(0.5) ? -1 : 1;
         const r = rng.next();
+        if (oss) {
+          if (r < 0.06 + adj * 0.14) put(decals, t(`floor.decal.soot${rng.int(0, 1)}`), ix + jx, iy + jy, flip, 1, 0.9);
+          else if (r < 0.14 + adj * 0.14) put(decals, t(`floor.decal.ash${rng.int(0, 1)}`), ix + jx, iy + jy, flip, 1, 0.85);
+          else if (r < 0.2 + adj * 0.12) put(decals, t(`floor.decal.bonechips${rng.int(0, 1)}`), ix + jx, iy + jy, flip, 1, 0.95);
+          else if (r < 0.25 + adj * 0.12) put(decals, t(`floor.decal.crack${rng.int(0, 1)}`), ix + jx, iy + jy, flip, 1, 0.85);
+          else if (r < 0.265 + adj * 0.1) put(decals, t(`floor.decal.blood${rng.int(0, 2)}`), ix + jx, iy + jy, flip, 1, 0.7);
+          continue;
+        }
         if (r < 0.06 + adj * 0.14) put(decals, t(`floor.decal.moss${rng.int(0, 2)}`), ix + jx, iy + jy, flip, 1, 0.9);
         else if (r < 0.16 + adj * 0.14) put(decals, t(`floor.decal.ash${rng.int(0, 1)}`), ix + jx, iy + jy, flip, 1, 0.85);
         else if (r < 0.2 + adj * 0.14) put(decals, t(`floor.decal.pebbles${rng.int(0, 1)}`), ix + jx, iy + jy, flip, 1);
@@ -222,7 +249,7 @@ export class MapView {
     for (const p of m.props) {
       const ix = (p.pos.x - p.pos.y) * ISO_X, iy = (p.pos.x + p.pos.y) * ISO_Y;
       if (p.kind === 'bones') { put(decals, t(`floor.bones.${p.variant % 2}`), ix, iy, Math.cos(p.rot) < 0 ? -1 : 1, 1); continue; }
-      const sh = p.kind === 'pillar' ? 1.6 : p.kind === 'statue' ? 1.4 : p.kind === 'sarcophagus' ? 2.2 : p.kind === 'gravestone' ? 0.7 : p.kind === 'brazier' ? 0.7 : p.kind === 'banner' ? 0.6 : 0.5;
+      const sh = PROP_SHADOW[p.kind] ?? 0.5;
       // Key light comes from the upper left, so static shadows fall toward the lower right.
       put(top, t('fx.shadow'), ix + 14, iy + 6, sh * 1.25, sh * 0.85, 0.7);
     }
@@ -354,9 +381,10 @@ export class MapView {
   // ───────────────────────── walls ─────────────────────────
   private buildWalls(m: MapData): void {
     // Edge walls only, full at the back and short on the camera side, from the static wall layout (map/walls.ts).
+    const oss = m.theme === 'ossuary';
     for (const wt of planWalls(m, mapDungeonInfo(m)?.rooms ?? [])) {
       const { x, y, full } = wt;
-      const tex = this.bank.tex(full ? `wall.full.${wt.hash % 3}` : `wall.short.${wt.hash % 2}`);
+      const tex = this.bank.tex(`wall.${oss ? 'oss.' : ''}${full ? `full.${wt.hash % 3}` : `short.${wt.hash % 2}`}`);
       const s = new Sprite(tex);
       s.anchor.copyFrom(tex.defaultAnchor ?? { x: 0.5, y: 0.5 });
       const ix = (x - y) * ISO_X, iy = (x + y + 1) * ISO_Y;
@@ -419,6 +447,10 @@ export class MapView {
       case 'sarcophagus': return 'prop.sarcophagus';
       case 'statue': return 'prop.statue';
       case 'banner': return `prop.banner.${p.variant % 2}`;
+      case 'bonepile': return `prop.bonepile.${p.variant % 2}`;
+      case 'coffins': return 'prop.coffins';
+      case 'niche': return 'prop.niche';
+      case 'altar': return 'prop.altar';
       default: return 'prop.rubble.0';
     }
   }

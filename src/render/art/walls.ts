@@ -12,7 +12,8 @@ export const WALL_SHORT = 0.42;
 
 const STONE: [number, number, number] = [86, 80, 74];
 
-function wall(label: string, h: number, variant: number): { p: ReturnType<typeof createPaint>; ay: number } {
+/** One wall block (`h` world units tall) of coursed `stone`; `ay` = its anchor (footprint's bottom vertex). */
+export function wall(label: string, h: number, variant: number, stone: [number, number, number] = STONE): { p: ReturnType<typeof createPaint>; ay: number } {
   const H = h * 32;
   const p = createPaint(TILE_W, TILE_H + H);
   const { ctx } = p;
@@ -21,7 +22,7 @@ function wall(label: string, h: number, variant: number): { p: ReturnType<typeof
   const left = poly([T.l[0], T.l[1], T.b[0], T.b[1], T.b[0], T.b[1] + H, T.l[0], T.l[1] + H]);
   const right = poly([T.b[0], T.b[1], T.r[0], T.r[1], T.r[0], T.r[1] + H, T.b[0], T.b[1] + H]);
   const top = poly([T.t[0], T.t[1], T.r[0], T.r[1], T.b[0], T.b[1], T.l[0], T.l[1]]);
-  const tone = (k: number): [number, number, number] => [STONE[0] * k, STONE[1] * k, STONE[2] * k];
+  const tone = (k: number): [number, number, number] => [stone[0] * k, stone[1] * k, stone[2] * k];
   // Faces.
   ctx.fillStyle = linear(ctx, 0, T.l[1], 0, T.b[1] + H, [[0, shade(tone(1), 0.86)], [0.7, shade(tone(1), 0.62)], [1, shade(tone(1), 0.34)]]);
   ctx.fill(left);

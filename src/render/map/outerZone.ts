@@ -14,6 +14,8 @@ import { Container, Sprite, Texture } from 'pixi.js';
 import { ISO_X, ISO_Y } from '../constants';
 import { AtlasBuilder } from '../paint/atlas';
 import type { TextureBank } from '../paint/bank';
+import { OSSUARY_THEME } from '../../content/dungeons/ossuary/theme';
+import { paintRockArt } from '../dungeon/ossuaryArt';
 import { paintOuter } from './outerArt';
 import { OUTER_FAR_COLOR, outerDistance, type OuterItem, type OuterPlan, type OuterRect } from './outerPlan';
 
@@ -49,7 +51,14 @@ export function falloffAt(d: number, ring: number): { ao: number; far: number } 
   return { ao: 0.42 * a * a, far };
 }
 
-function falloffTexture(plan: OuterPlan): { tex: Texture; x: number; y: number; w: number; h: number } {
+/** Warm, dark tint of Ossuary rock for a brightness multiplier (rock fades to soot, not to cool murk). */
+export function rockTint(shade: number): number {
+  const k = Math.max(0, Math.min(1, shade));
+  const r = Math.round(255 * k), g = Math.round(255 * k * 0.93), b = Math.round(255 * k * 0.9);
+  return (r << 16) | (g << 8) | b;
+}
+
+function falloffTexture(plan: OuterPlan, far: number): { tex: Texture; x: number; y: number; w: number; h: number } {
   const b = ringIsoBounds(plan.rect, plan.ring + 1);
   const w = Math.ceil((b.x1 - b.x0) / FALLOFF_STEP) + 1, h = Math.ceil((b.y1 - b.y0) / FALLOFF_STEP) + 1;
   const canvas = document.createElement('canvas');
@@ -57,7 +66,7 @@ function falloffTexture(plan: OuterPlan): { tex: Texture; x: number; y: number; 
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D context unavailable');
   const img = ctx.createImageData(w, h);
-  const fr = (OUTER_FAR_COLOR >> 16) & 255, fg = (OUTER_FAR_COLOR >> 8) & 255, fb = OUTER_FAR_COLOR & 255;
+  const fr = (far >> 16) & 255, fg = (far >> 8) & 255, fb = far & 255;
   const r = plan.rect;
   for (let py = 0; py < h; py++) {
     for (let px = 0; px < w; px++) {
@@ -82,12 +91,14 @@ function falloffTexture(plan: OuterPlan): { tex: Texture; x: number; y: number; 
 
 /** Build the outer-zone container for `plan`, using bank textures for reused courtyard art. */
 export function buildOuterZone(plan: OuterPlan, bank: TextureBank): OuterBuild {
-  const atlas = new AtlasBuilder(2048, 'outer');
-  paintOuter(atlas);
+  const rock = plan.style === 'rock';
+  const atlas = new AtlasBuilder(2048, rock ? 'rock' : 'outer');
+  if (rock) paintRockArt(atlas); else paintOuter(atlas);
   const own = atlas.build();
   const tex = (k: string): Texture => own.get(k)?.texture ?? bank.tex(k);
   const root = new Container();
-  const put = (key: string, it: OuterItem, sx = 1, sy = 1, tint = outerTint(it.shade)): Sprite => {
+  const tintOf = rock ? rockTint : outerTint;
+  const put = (key: string, it: OuterItem, sx = 1, sy = 1, tint = tintOf(it.shade)): Sprite => {
     const t = tex(key);
     const s = new Sprite(t);
     const da = t.defaultAnchor;
@@ -101,6 +112,8 @@ export function buildOuterZone(plan: OuterPlan, bank: TextureBank): OuterBuild {
   };
   for (const g of plan.ground) {
     if (g.kind === 'abyss') put('outer.earth.0', g, 1.06, 1.06, 0x0b0a0e);
+    else if (g.kind === 'rock') put(`outer.rock.${g.variant % 4}`, g, 1.02, 1.02);
+    else if (g.kind === 'stub') put(`floor.oss.${g.variant % 8}`, g);
     else put(g.kind === 'earth' ? `outer.earth.${g.variant % 3}` : `floor.tile.${g.variant % 8}`, g);
   }
   for (const d of plan.decals) {
@@ -110,12 +123,14 @@ export function buildOuterZone(plan: OuterPlan, bank: TextureBank): OuterBuild {
       case 'roots': put(`outer.roots.${d.variant % 3}`, d); break;
       case 'chain': put(`outer.chain.${d.variant % 2}`, d); break;
       case 'bones': put(`floor.bones.${d.variant % 2}`, d); break;
+      case 'vein': put(`outer.vein.${d.variant % 3}`, d); break;
+      case 'ember': put(`outer.ember.${d.variant % 2}`, d, 1, 1, 0xffffff); break;
       default: put(FLOOR_DECALS[d.variant % FLOOR_DECALS.length], d);
     }
   }
   // Static shadows (key light from the upper left), then the standing things back to front.
   for (const o of plan.objects) {
-    const sh = o.kind === 'ruin' ? 1.5 : o.kind === 'heap' ? 1.6 : o.kind === 'grave' ? 0.7 : 1.2;
+    const sh = o.kind === 'ruin' ? 1.5 : o.kind === 'heap' ? 1.6 : o.kind === 'grave' ? 0.7 : o.kind === 'stack' ? 1.4 : 1.2;
     const s = put('fx.shadow', { ...o, flip: false, scale: 1, alpha: 0.55 }, sh * 1.25, sh * 0.85, 0x000000);
     s.position.x += 14; s.position.y += 6;
   }
@@ -126,11 +141,12 @@ export function buildOuterZone(plan: OuterPlan, bank: TextureBank): OuterBuild {
       case 'pillar': put('prop.pillar.1', o); break;
       case 'grave': put(`prop.gravestone.${o.variant % 3}`, o); break;
       case 'rubble': put(`prop.rubble.${o.variant % 2}`, o); break;
+      case 'stack': put(`outer.stack.${o.variant % 3}`, o); break;
       default: put(`outer.heap.${o.variant % 4}`, o); break;
     }
   }
   for (const f of plan.fog) put('outer.fog', f, 1, 1, 0xb4b0c4);
-  const fall = falloffTexture(plan);
+  const fall = falloffTexture(plan, rock ? OSSUARY_THEME.soot : OUTER_FAR_COLOR);
   const fs = new Sprite(fall.tex);
   fs.position.set(fall.x, fall.y);
   fs.width = fall.w;

@@ -2,7 +2,8 @@
  * Renderer preview entry (dev only: open /render-preview.html).
  *
  * Query parameters:
- *   scene=gallery|arena|anims|loot|icons|probe   what to show (default arena); loot: see preview/loot.ts;
+ *   scene=gallery|arena|anims|loot|icons|probe|room|floor   what to show (default arena); loot: see preview/loot.ts;
+ *                               room / floor: an Ossuary chamber / the floor view (preview/dungeon.ts);
  *                               icons: the 46 procedural icons beside the generated PNGs (DOM); probe: run the
  *                               Dungeon bake probe once and print its rows
  *   anim=<AnimName>             gallery/anims: force one animation (loops)

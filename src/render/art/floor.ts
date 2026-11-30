@@ -12,7 +12,8 @@ import { artRng, blob, createPaint, crescent, linear, poly, radial, speckle, vol
 import { rgbStr, shade, tileXY, TILE_H, TILE_W } from './isoPaint';
 import { MAT } from './kit';
 
-const LAYOUTS: number[][][] = [
+/** Slab layouts of the flagstone tiles (shared with the Ossuary tiles, render/dungeon/ossuaryArt.ts). */
+export const LAYOUTS: number[][][] = [
   [[0, 0, 1, 1]],
   [[0, 0, 0.55, 1], [0.55, 0, 1, 1]],
   [[0, 0, 0.5, 0.5], [0.5, 0, 1, 0.5], [0, 0.5, 0.5, 1], [0.5, 0.5, 1, 1]],
@@ -68,7 +69,8 @@ function slab(ctx: CanvasRenderingContext2D, rng: Rng, u0: number, v0: number, u
   }
 }
 
-function tile(label: string, layout: number[][], col: [number, number, number], worn: number): Paint {
+/** One flagstone tile diamond (TILE_W × TILE_H) of slabs in `layout`. */
+export function tile(label: string, layout: number[][], col: [number, number, number], worn: number): Paint {
   const p = createPaint(TILE_W, TILE_H);
   const { ctx } = p;
   const rng = artRng(label);
@@ -81,13 +83,13 @@ function tile(label: string, layout: number[][], col: [number, number, number], 
   return p;
 }
 
-function decal(label: string, w: number, h: number, draw: (ctx: CanvasRenderingContext2D, rng: Rng) => void): Paint {
+export function decal(label: string, w: number, h: number, draw: (ctx: CanvasRenderingContext2D, rng: Rng) => void): Paint {
   const p = createPaint(w, h);
   draw(p.ctx, artRng(label));
   return p;
 }
 
-function blotches(ctx: CanvasRenderingContext2D, rng: Rng, w: number, h: number, n: number, color: (rng: Rng) => string, rMin: number, rMax: number): void {
+export function blotches(ctx: CanvasRenderingContext2D, rng: Rng, w: number, h: number, n: number, color: (rng: Rng) => string, rMin: number, rMax: number): void {
   for (let i = 0; i < n; i++) {
     const a = rng.next() * Math.PI * 2, d = Math.sqrt(rng.next()) * 0.38;
     const x = w / 2 + Math.cos(a) * d * w, y = h / 2 + Math.sin(a) * d * h;
