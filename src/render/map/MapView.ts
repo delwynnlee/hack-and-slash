@@ -125,6 +125,9 @@ export class MapView {
     this.floorKey = '';
   }
 
+  /** Inc 2 W0: `floorBakeKey` of the floor on screen ('' before the first bake or after `invalidateFloor`); BakeStats.key. */
+  get bakedKey(): string { return this.floorKey; }
+
   bake(map: MapData, renderer: Renderer, floorResolution: number): void {
     const key = floorBakeKey(map, floorResolution);
     this.clearLevel();

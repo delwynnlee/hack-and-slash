@@ -20,7 +20,7 @@ import type { Renderer } from '../../render/Renderer';
 import type { FxEvent, InputIntent, PowerTierId } from '../../sim/types';
 import type { World } from '../../sim/world';
 import type { UiManager } from '../../ui/UiManager';
-import type { RunSummary } from '../../ui/types';
+import type { ChapelOpenOpts, RunSummary } from '../../ui/types';
 import type { FeatureView } from '../contracts';
 import type { FrameStats } from '../perf';
 import type { ProfileService } from '../profile/types';
@@ -96,6 +96,23 @@ export interface SessionHost {
   readonly profile: ProfileService | null;
   /** performance.now() (ms). */
   now(): number;
+
+  // ── Inc 2 W0 delta (OPTIONAL so older fakes compile; F implements them in Game.ts for the ExpeditionSession) ──
+  /**
+   * Drive the `#fade .hc-fade` overlay (SPEC §2.5, §6.1: fade out 160 ms → `launchWorld(…, { clock: 'transition' })`
+   * inside the black → fade in 220 ms; CSS opacity only, so it keeps running through a synchronous bake).
+   */
+  fade?(black: boolean, ms: number): void;
+  /** The overlay is (fading to) black. */
+  readonly fadeBlack?: boolean;
+  /**
+   * Hold the sim WITHOUT the pause menu (the stairs summary, "Leave it?", the fade's black frames, the death rise): the
+   * shell keeps rendering and pumping saves, played time does not advance, input is off. `unsuspend` returns to play.
+   */
+  suspend?(reason: 'stairs' | 'leaveIt' | 'transition' | 'rise'): void;
+  unsuspend?(): void;
+  /** End the session's world and open the Chapel (Rest, a failed Continue, the expedition's end; ambience off). */
+  enterChapel?(opts?: ChapelOpenOpts): void;
 }
 
 export interface GameSession {

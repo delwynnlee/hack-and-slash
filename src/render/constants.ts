@@ -58,3 +58,9 @@ export const EFFECTS_BUDGETS: Record<EffectsLevel, EffectsBudget> = {
   medium: { particles: 560, density: 0.75, ash: 40, fog: 5, lights: 12, trails: 6 },
   high: { particles: 1000, density: 1, ash: 70, fog: 7, lights: 20, trails: 8 },
 };
+
+/**
+ * Inc 2 W0 (SPEC §6.10 floor view): stream at most one queued neighbour chunk on a frame whose shell CPU work stayed
+ * below this many ms (`Renderer.streamChunks(frameWorkMs)`, called by F's Game.ts once per frame).
+ */
+export const FLOOR_STREAM_WORK_CAP_MS = 6;

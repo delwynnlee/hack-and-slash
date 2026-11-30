@@ -1,0 +1,30 @@
+/**
+ * The three authored Ossuary floors as test fixtures (M2_PLAN §1.3, §3.4 last row; SPEC §6.2, §6.5). Seeded by the lead
+ * at the Inc 2 W0 delta; OWNER AFTER W0: stream B (`tests/fixtures/layouts/**`).
+ *
+ * `floor1.json` … `floor3.json` are byte-equal JSON copies of `OSSUARY_FALLBACK_FLOORS` (src/content/dungeons/ossuary/
+ * fallback.ts), which is what the W0 `generateFloor(0, 1, n)` stub returns; tests/dungeon-inc2-w0-stubs.test.ts pins
+ * the equality, so tests (JSON) and the running app or render probe (src) never see different floors. Shapes: 5 × 4
+ * grids, floor 1 R = 13, floors 2–3 R = 12, 5 / 6 / 5 sealed encounters with filled EncounterPlans (defId, socket,
+ * elite), ≥ 1 chest, exactly 1 secret reachable only through its trapdoor, stairs on floors 1–2 and the sealed Vigil
+ * gate at the end of floor 3 (marker 'gate'). FLOOR-frame positions, door id = edge id, plan spawn indices
+ * (sim/dungeon/types.ts header).
+ *
+ * `fixtureLayout(n)` returns a fresh, mutable copy (tests may edit it); `FIXTURE_LAYOUTS` is frozen.
+ */
+import type { DungeonLayout } from '../../../src/sim/dungeon/types';
+import floor1 from './floor1.json';
+import floor2 from './floor2.json';
+import floor3 from './floor3.json';
+
+export type FixtureFloor = 1 | 2 | 3;
+
+const RAW: readonly unknown[] = [floor1, floor2, floor3];
+
+/** The authored floors as stored (frozen; use `fixtureLayout` for a copy). */
+export const FIXTURE_LAYOUTS: readonly DungeonLayout[] = Object.freeze(RAW.map((l) => Object.freeze(l as DungeonLayout)));
+
+/** A fresh copy of authored floor `floor` (Descent I, runSeed 0). */
+export function fixtureLayout(floor: FixtureFloor): DungeonLayout {
+  return JSON.parse(JSON.stringify(RAW[floor - 1])) as DungeonLayout;
+}

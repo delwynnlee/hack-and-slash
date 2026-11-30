@@ -359,6 +359,18 @@ random-item catalogue and the first Ash sink. Decide the render architecture wit
 | `src/app/session/ExpeditionSession.ts` | skeleton | F |
 | `tests/fixtures/layouts/*.json` | 3 authored floors for D/E/F before B's generator lands (5 × 4 grids; floor 3 with the sealed gate) | B |
 
+[r2.4, as done 2026-11-30 (docs/M2_INC2_HANDOFF.md)] `ENCOUNTER_VERSION` lives in `content/dungeons/ossuary/encounters.ts`
+(SPEC §14; `sim/dungeon/types.ts` stays type-only); `roomMap` / `floorMap` in `sim/dungeon/stamp.ts`, `dungeonLayout` and the
+other side tables in `sim/dungeon/layout.ts`; `weaponFeelOf` already existed in `sim/hero/feel.ts` (Inc 1; only its type is
+in hero/types.ts). The delta also added what the stream scouts needed on day 2: `generateFloor` / `GEN_VERSION` /
+`dungeonVersions` (stub), drop keys, `chamberSeed` / `exitTarget`, the area table and floor names, `RoomProgress` and the
+director stubs, `refillPotions`, `settleLoot`, `LootInit.groundCap`, the floor ground merge, `enhancePreview`,
+`ENHANCE_COSTS`, `meta/expedition.ts` and `meta/forge.ts`, optional ProfileService / ProfileView / SessionHost members, the
+UiCallbacks and UiManager stubs for the stairs, "Leave it?", the floor map and the Chapel, `Settings.lastDescent`,
+`BakeStats` / `BakeProbeResult.floorGate`, two SFX ids, the authored floors in src (`content/dungeons/ossuary/fallback.ts`),
+the loot-ci layout set and per-stream `*-inc2-w0-stubs` tests. The floor-view go/no-go (§3.6) is pending: no device
+chamber-probe data before the owner's 12-02 playtest, so the Inc 2 sparse-floor probe decides.
+
 ### 3.5 Workstream file ownership (Inc 2; changes from Inc 1 in bold)
 
 | Stream | Owns |
@@ -714,3 +726,4 @@ the Inc 3 integration, 12-16). **Inc 3:** Q3 (named items on tier-I bases with s
 | r2.1 | 2026-11-28 | W0 verification fixes: each stream's W0 stub expectations moved out of the lead's `w0-contracts` into a file under that stream's own globs; the §1.3 day-2 fixtures seeded by the lead (W0a table); `courtyard` `preview` at the tag, `on` at integration (§2.2); `manifestIcons` on (Q1 = yes); keyboard pickup `G` (F row, SPEC §4.10) |
 | r2.3 | 2026-11-29 | Inc 1 fix pass: the fix-pass tests recorded (§2.8); C5's "taps bag→equip" counts the bag press (SPEC §9 r2.3); the courtyard breath and the other write-backs are in SPEC r2.3 |
 | r2.2 | 2026-11-28 | Inc 1 integration: `courtyard` on after the spoils smoke pass; renamed F stub tests recorded (§2.4); `loot-urn-upgrade` added and the content-docparity Inc 1 scope noted (§2.8) |
+| r2.4 | 2026-11-30 | Inc 2 W0 delta (started before 12-03 on the owner's request): §3.4 locations as built (`ENCOUNTER_VERSION` in content, `roomMap` / `floorMap` in stamp.ts, side tables in layout.ts, `weaponFeelOf` already in hero/feel.ts) and the scout-driven additions listed under the §3.4 table; floor-view go/no-go deferred to the Inc 2 sparse-floor probe (§3.6); rulings in docs/M2_INC2_HANDOFF.md |

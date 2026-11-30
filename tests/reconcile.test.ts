@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/rng';
 import { newAccountDoc, newHeroDoc, starterUid } from '../src/meta/profile';
 import { reconcileProfile } from '../src/meta/reconcile';
+import { emptyExpeditionStats } from '../src/meta/expedition';
 import type { AccountDoc, ExpeditionStats, HeroDoc, RunDoc, StashDoc } from '../src/meta/types';
 import { ROLLED_KEYS_MAX } from '../src/meta/types';
 import { visibleWallet } from '../src/meta/wallet';
@@ -23,14 +24,15 @@ function heroWith(bag: ItemInstance[], extra: Partial<HeroDoc> = {}): HeroDoc {
   return Object.freeze({ ...h, bag: cells, ...extra });
 }
 
-const stats: ExpeditionStats = { kills: 0, elites: 0, roomsCleared: 0, deaths: 0, damageDealt: 0, damageTaken: 0, itemsByRarity: { common: 0, magic: 0, rare: 0, legendary: 0, set: 0, mythic: 0 }, ash: 0, embers: 0, xp: 0, levels: 0, bestFindUid: null };
+// Inc 2 W0: the RunDoc / ExpeditionStats literals follow the final v1 shapes (meta/types.ts; reconcile reads only `ground`).
+const stats: ExpeditionStats = emptyExpeditionStats();
 const carry = { lifeFrac: 1, rage: 0, potions: 3, potionFill: 0, dodgeCharges: 2, dodgeRecharge: 0, slotCooldowns: [0, 0, 0] as [number, number, number], powerCooldowns: {} };
 const runWith = (ground: ItemInstance[]): RunDoc => ({
   dungeonId: 'ossuary', genVersion: 1, contentHash: 'x', encounterVersion: 1, presentation: 'chamber', runSeed: 1, run: 1,
   descent: 1, floor: 1, areaLevels: [2, 3, 4],
-  rooms: { cleared: [], visited: [], chestsOpened: [], fontsUsed: [], secretRevealed: false },
-  current: { roomId: 0, fromDoor: null, killedSpawns: [] },
-  ground: ground.map((g) => ({ item: g, x: 1, y: 1, roomId: 0 })), carry, stats, playSec: 0, startedAt: 0,
+  rooms: { cleared: [], visited: [], chestsOpened: [], fontsUsed: [], secretRevealed: false, killed: [], visits: [] },
+  current: { roomId: 0, fromDoor: null, arrival: 'entry', visit: 1, killedSpawns: [] },
+  ground: ground.map((g) => ({ item: g, x: 1, y: 1, roomId: 0 })), carry, stats, floorStats: emptyExpeditionStats(), playSec: 0, startedAt: 0,
 });
 
 describe('reconcileProfile (SPEC §8.4)', () => {

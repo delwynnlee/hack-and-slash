@@ -10,14 +10,19 @@
  * tests/audio-w0-stubs.test.ts. When you replace a stub, move or delete its expectation there.
  */
 import { describe, expect, it } from 'vitest';
-import { FEATURE_IDS, FEATURES } from '../src/app/features';
+import { FEATURE_IDS, FEATURES, Features, PREVIEW_KEY } from '../src/app/features';
 import { clearEdges } from '../src/app/intentEdges';
 import { hash32, hashString, hashString64 } from '../src/core/rng';
 import { dungeonHud } from '../src/sim/dungeon/director';
 import type { ItemInstance } from '../src/sim/items/types';
 import { Stats } from '../src/sim/stats';
 import { emptyIntent, type StatModifier } from '../src/sim/types';
-import { makeDungeonWorld } from './helpers/dungeonWorld';
+import { GROUND_SAVED_PER_FLOOR } from '../src/content/loot/rules';
+import { RUN_GROUND_MAX } from '../src/meta/types';
+import { roomProgress } from '../src/sim/dungeon/director';
+import { chamberSeed } from '../src/sim/dungeon/flow';
+import { mapDungeonInfo } from '../src/sim/dungeon/layout';
+import { makeChamberWorld, makeDungeonWorld } from './helpers/dungeonWorld';
 import { FakeLootSink } from './helpers/fakeLootSink';
 import { FaultyStorage, QuotaError } from './helpers/faultyStorage';
 import { driveFrame, edgesOf } from './helpers/frameDriver';
@@ -74,11 +79,23 @@ describe('sim/stats: the 24 M2 stat ids (SPEC §2.3)', () => {
   });
 });
 
-describe('FEATURES values (lead-owned, M2_PLAN §2.2, SPEC §2.6)', () => {
-  it('Inc 1 integration: courtyard on (after the spoils smoke pass, ruling r2.1), manifestIcons on (Q1 = yes), the rest off', () => {
+describe('FEATURES values (lead-owned, M2_PLAN §2.2, §3.4, SPEC §2.6)', () => {
+  it('Inc 2 W0: courtyard and manifestIcons on; ossuary, forge and floorView preview; the rest off', () => {
     expect(FEATURES.courtyard).toBe('on');
     expect(FEATURES.manifestIcons).toBe('on');
-    for (const id of FEATURE_IDS) if (id !== 'courtyard' && id !== 'manifestIcons') expect(FEATURES[id], id).toBe('off');
+    expect([FEATURES.ossuary, FEATURES.forge, FEATURES.floorView]).toEqual(['preview', 'preview', 'preview']);
+    const inc2 = ['courtyard', 'manifestIcons', 'ossuary', 'forge', 'floorView'];
+    for (const id of FEATURE_IDS) if (!inc2.includes(id)) expect(FEATURES[id], id).toBe('off');
+  });
+
+  it('a device without the opt-in sees none of the Inc 2 features (nothing new reachable from the title); opting in shows them', () => {
+    const plain = new Features(FEATURES, new FaultyStorage(), false);
+    for (const id of ['ossuary', 'forge', 'floorView'] as const) expect(plain.enabled(id), id).toBe(false);
+    const opted = new Features(FEATURES, new FaultyStorage({}, { [PREVIEW_KEY]: '["ossuary","forge","floorView"]' }), false);
+    for (const id of ['ossuary', 'forge', 'floorView'] as const) expect(opted.enabled(id), id).toBe(true);
+    // The single-file build forces off only side-file features; the Inc 2 previews behave the same there.
+    const single = new Features(FEATURES, new FaultyStorage({}, { [PREVIEW_KEY]: '["ossuary"]' }), true);
+    expect([single.enabled('ossuary'), single.enabled('manifestIcons')]).toEqual([true, false]);
   });
 });
 
@@ -124,5 +141,32 @@ describe('test helpers (tests/helpers/**, lead)', () => {
     expect(hero?.player?.level).toBe(4);
     expect(w.player()).toBe(hero);
     expect(room.role).toBe('courtyard');
+  });
+});
+
+describe('Inc 2 W0 delta: lead helpers and cross-file invariants', () => {
+  it('makeChamberWorld: an Ossuary chamber (or floor) world built as F builds one — seeded by chamberSeed, hero then startDungeonRoom', () => {
+    const c = makeChamberWorld({ roomId: 4, start: { visit: 2 } });
+    expect(c.w.director.mode).toBe('dungeon');
+    expect(dungeonHud(c.w)).toMatchObject({ areaId: 'ossuary', roomId: 4, floor: 1 });
+    expect(mapDungeonInfo(c.w.map)).toMatchObject({ presentation: 'chamber', roomId: 4 });
+    expect(c.hero?.player?.heroId).toBe('hero-test');
+    expect(c.w.player()).toBe(c.hero);
+    expect(c.start).toMatchObject({ run: 1, arrival: 'entry', visit: 2, urnPending: true });
+    expect(roomProgress(c.w)?.roomId).toBe(4);
+    const again = makeChamberWorld({ roomId: 4, start: { visit: 2 } });
+    expect(again.w.rng.state).toBe(c.w.rng.state);
+    expect(makeChamberWorld({ roomId: 4 }).w.rng.state).not.toBe(c.w.rng.state);
+    expect(chamberSeed(c.layout, 4, 2, 0)).toBeTypeOf('number');
+    const sealed = makeChamberWorld({ roomId: 4, sealed: true });
+    expect([...sealed.w.map.solid]).not.toEqual([...sealed.w.map.wallMask!]);
+    expect([...sealed.w.map.wallMask!]).toEqual([...c.w.map.wallMask!]);
+    const f = makeChamberWorld({ presentation: 'floor', hero: false });
+    expect(f.hero).toBeNull();
+    expect(mapDungeonInfo(f.w.map)?.presentation).toBe('floor');
+  });
+
+  it('RUN_GROUND_MAX (meta/types, read by persist) equals the loot rule GROUND_SAVED_PER_FLOOR (content)', () => {
+    expect(RUN_GROUND_MAX).toBe(GROUND_SAVED_PER_FLOOR);
   });
 });

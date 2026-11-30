@@ -1,0 +1,300 @@
+/**
+ * Pure expedition (RunDoc) operations (SPEC §2.2 `meta/expedition.ts`, §5.6, §8.2, §8.5). Owner: stream C.
+ *
+ * Inc 2 W0 delta (lead): FINAL signatures with simple, rule-following W0 bodies, so F's ExpeditionSession (transitions,
+ * stairs, death, Rest / Continue) and E's fixtures code against real behaviour from day 2. C owns and refines them
+ * (statistics, edge cases, the sanitizer side in persist/run.ts) and replaces tests/meta-inc2-w0-stubs.test.ts cases
+ * as it does. F's checkpoint at a chamber transition, in this order:
+ *   p = roomProgress(world)                       (B, sim/dungeon/director.ts)
+ *   settleLoot(world); g = groundSnapshots(world) → FLOOR frame (+ mapDungeonInfo(map).origin)
+ *   doc = recordRoom(doc, p, g, heroCarry(world, hero))
+ *   doc = enterRoom(doc, target.roomId, target.arrival, target.fromDoor)   (exitTarget, sim/dungeon/flow.ts)
+ *   start = roomStartOf(doc, layout, presentation) → new World(roomMap(…), chamberSeed(…)) → startDungeonRoom
+ *   profile.checkpoint(doc, 'transition')         (C's ProfileService, Inc 2)
+ * `enterRoom` folds the room being left: while it is uncleared its kills move to `rooms.killed` (a transit left with a
+ * living straggler, SPEC §5.6), and they come back as `current.killedSpawns` when the hero returns. A room-clear, pause or
+ * hidden checkpoint is the first three lines only. FLOOR VIEW (one world per floor; `p.presentation === 'floor'`): the
+ * same `g = groundSnapshots(world)` holds the WHOLE floor's ground, so `recordRoom` replaces `RunDoc.ground` with it (a
+ * merge would list every other room's items twice), and `current` follows the hero (`p.roomId`, entered as `p.arrival` /
+ * `p.fromDoor`; the room left keeps its kills as above). Doors and in-world trapdoor / ladder exits are crossed inside
+ * that world: F calls `recordRoom` alone, never `enterRoom` (only `recordDeath` does, for the rise at the entry).
+ *
+ * PURE: imports core, content, sim types and the pure sim/loot/snapshots.ts (tests/arch-boundaries.test.ts). The
+ * build's versions enter as a `DungeonVersions` parameter (meta may not import sim/dungeon/generate.ts). Inputs are
+ * never mutated; every op returns a new doc.
+ */
+import { hash32 } from '../core/rng';
+import { FLOORS_PER_DESCENT, ossuaryArea } from '../content/dungeons/ossuary/descents';
+import type { DungeonLayout, DungeonVersions, PresentationMode, RoomArrival, RoomProgress, RoomStart } from '../sim/dungeon/types';
+import type { HeroCarry } from '../sim/hero/types';
+import { isRarePlus, mergeFloorGround } from '../sim/loot/snapshots';
+import type { GroundSnapshot } from '../sim/loot/types';
+import { RECOVERED_MAX } from './types';
+import type { ExpeditionStats, HeroDoc, ItemInstance, RunDoc } from './types';
+
+/** Salt of the expedition seed (the courtyard's is 0xc0a7, app/session/CourtyardSession.ts). */
+export const EXPEDITION_SEED_SALT = 0x05a7;
+
+/** The `runSeed` of the expedition started as ledger run `run` (SPEC §2.7; one source for C and F). */
+export function expeditionSeed(ledgerSeed: number, run: number): number {
+  return hash32(ledgerSeed, run, EXPEDITION_SEED_SALT) >>> 0;
+}
+
+/** All-zero statistics (also the start of every floor's `floorStats`). */
+export function emptyExpeditionStats(): ExpeditionStats {
+  return {
+    kills: 0, elites: 0, roomsCleared: 0, encountersCleared: 0, floorsCleared: 0, secretsFound: 0, chestsOpened: 0,
+    deaths: 0, damageDealt: 0, damageTaken: 0, itemsByRarity: { common: 0, magic: 0, rare: 0, legendary: 0, set: 0, mythic: 0 },
+    ash: 0, embers: 0, tears: 0, xp: 0, levels: 0, bestFindUid: null, floorSec: [],
+  };
+}
+
+const COUNTERS = ['kills', 'elites', 'roomsCleared', 'encountersCleared', 'floorsCleared', 'secretsFound', 'chestsOpened',
+  'deaths', 'damageDealt', 'damageTaken', 'ash', 'embers', 'tears', 'xp', 'levels'] as const;
+
+/** `a` plus the deltas `d` (counters added, items by rarity merged, floor seconds added per floor; `bestFindUid` from d when set). */
+export function addStats(a: Readonly<ExpeditionStats>, d: Readonly<Partial<ExpeditionStats>>): ExpeditionStats {
+  const out: ExpeditionStats = { ...a, itemsByRarity: { ...a.itemsByRarity }, floorSec: [...a.floorSec] };
+  for (const k of COUNTERS) out[k] = a[k] + (d[k] ?? 0);
+  if (d.itemsByRarity) for (const [r, n] of Object.entries(d.itemsByRarity) as [keyof ExpeditionStats['itemsByRarity'], number][]) out.itemsByRarity[r] += n;
+  if (d.floorSec) d.floorSec.forEach((s, i) => { out.floorSec[i] = (out.floorSec[i] ?? 0) + s; });
+  if (d.bestFindUid !== undefined && d.bestFindUid !== null) out.bestFindUid = d.bestFindUid;
+  return out;
+}
+
+export interface NewRunDocInit {
+  runSeed: number;
+  /** HeroDoc.ledger.run after the expedition's advance (SPEC §8.2: the hero write precedes the first RunDoc write). */
+  run: number;
+  descent: number;
+  /** Usually 1; a debug start (?floor=N) may begin later. */
+  floor: number;
+  versions: DungeonVersions;
+  presentation: PresentationMode;
+  /** The floor's entry room (DungeonLayout.entry). */
+  entryRoomId: number;
+  carry: HeroCarry;
+  playSec: number;
+  startedAt: number;
+  /** Carried over (a later floor); default all zero. */
+  stats?: ExpeditionStats;
+}
+
+/** A fresh RunDoc at the floor's entry (visit 1 of the entry room). */
+export function newRunDoc(i: NewRunDocInit): RunDoc {
+  const visits: number[] = [];
+  visits[i.entryRoomId] = 1;
+  return {
+    dungeonId: 'ossuary', genVersion: i.versions.genVersion, contentHash: i.versions.contentHash, encounterVersion: i.versions.encounterVersion,
+    presentation: i.presentation, runSeed: i.runSeed >>> 0, run: i.run, descent: i.descent, floor: i.floor,
+    areaLevels: Array.from({ length: FLOORS_PER_DESCENT }, (_, k) => ossuaryArea(i.descent, k + 1)),
+    rooms: { cleared: [], visited: [i.entryRoomId], chestsOpened: [], fontsUsed: [], secretRevealed: false, killed: [], visits: fill(visits) },
+    current: { roomId: i.entryRoomId, fromDoor: null, arrival: 'entry', visit: 1, killedSpawns: [] },
+    ground: [], carry: { ...i.carry, slotCooldowns: [...i.carry.slotCooldowns] as HeroCarry['slotCooldowns'], powerCooldowns: { ...i.carry.powerCooldowns } },
+    stats: i.stats ? cloneStats(i.stats) : emptyExpeditionStats(), floorStats: emptyExpeditionStats(),
+    playSec: i.playSec, startedAt: i.startedAt,
+  };
+}
+
+/** What a stored RunDoc means for this hero and build (SPEC §8.2, §8.5). */
+export type RunDocCheck =
+  | { kind: 'none' }
+  /** run ≠ ledger.run: a finished or abandoned expedition — discard; its ground goes to `recovered`. */
+  | { kind: 'stale'; rescue: GroundSnapshot[] }
+  /** genVersion / contentHash differ: regenerate the floor at its entry ("The Ossuary shifted"); ground to `recovered`. */
+  | { kind: 'shifted'; rescue: GroundSnapshot[] }
+  /** encounterVersion differs only: keep the layout and state; uncleared rooms re-plan (no notice). */
+  | { kind: 'replan' }
+  | { kind: 'exact' };
+
+/** Classify a stored RunDoc (null = none). Never mutates. */
+export function checkRunDoc(doc: Readonly<RunDoc> | null, ledgerRun: number, v: DungeonVersions): RunDocCheck {
+  if (!doc) return { kind: 'none' };
+  if (doc.run !== ledgerRun) return { kind: 'stale', rescue: [...doc.ground] };
+  if (doc.genVersion !== v.genVersion || doc.contentHash !== v.contentHash) return { kind: 'shifted', rescue: [...doc.ground] };
+  if (doc.encounterVersion !== v.encounterVersion) return { kind: 'replan' };
+  return { kind: 'exact' };
+}
+
+/**
+ * The RoomStart of the doc's current room (F builds every dungeon world from it). `presentation` = the world being
+ * built (default the doc's; F passes 'chamber' when `floorView` is off on this device). `urnPending` = no sealed
+ * encounter cleared yet this expedition (a resume after a crash may repeat it: the urn key is then in rolledKeys and
+ * drops nothing twice). RangeError for a room the layout lacks.
+ */
+export function roomStartOf(doc: Readonly<RunDoc>, layout: DungeonLayout, presentation: PresentationMode = doc.presentation): RoomStart {
+  const roomId = doc.current.roomId;
+  const room = layout.rooms.find((r) => r.id === roomId);
+  if (!room) throw new RangeError(`RunDoc room ${roomId} is not on this floor`);
+  const start: RoomStart = {
+    layout, room, run: doc.run, fromDoor: doc.current.fromDoor, arrival: doc.current.arrival, presentation,
+    areaLevel: doc.areaLevels[doc.floor - 1] ?? layout.areaLevel, cleared: doc.rooms.cleared.includes(roomId),
+    killedSpawns: [...doc.current.killedSpawns], chestsOpened: [...doc.rooms.chestsOpened], fontsUsed: [...doc.rooms.fontsUsed],
+    secretRevealed: doc.rooms.secretRevealed, clearedRooms: [...doc.rooms.cleared], urnPending: doc.stats.encountersCleared === 0,
+    visit: doc.current.visit,
+  };
+  if (presentation === 'floor') start.roomKills = doc.rooms.killed.map((k) => ({ roomId: k.roomId, spawns: [...k.spawns] }));
+  if (doc.current.bossPhase !== undefined) start.bossPhase = doc.current.bossPhase;
+  return start;
+}
+
+/**
+ * Move the checkpoint into room `roomId` (after `recordRoom` folded the live state of the room being left). The room
+ * being left keeps its kills while it is uncleared: `current.killedSpawns` move to `rooms.killed` (review fix — a transit
+ * left with a living straggler, SPEC §5.6: its dead stay dead when the hero comes back). Then the kills saved for
+ * `roomId` become `current.killedSpawns`, its visit count advances (the new world's `visit`), it joins `visited`.
+ */
+export function enterRoom(doc: Readonly<RunDoc>, roomId: number, arrival: RoomArrival, fromDoor: number | null): RunDoc {
+  const left = doc.current;
+  let killed = doc.rooms.killed.map((k) => ({ roomId: k.roomId, spawns: [...k.spawns] }));
+  if (!doc.rooms.cleared.includes(left.roomId) && left.killedSpawns.length > 0) {
+    const saved = killed.find((k) => k.roomId === left.roomId)?.spawns ?? [];
+    killed = [...killed.filter((k) => k.roomId !== left.roomId), { roomId: left.roomId, spawns: union(saved, left.killedSpawns) }];
+  }
+  const kept = killed.find((k) => k.roomId === roomId);
+  const visits = [...doc.rooms.visits];
+  visits[roomId] = (visits[roomId] ?? 0) + 1;
+  return {
+    ...doc,
+    rooms: {
+      ...doc.rooms,
+      visited: doc.rooms.visited.includes(roomId) ? [...doc.rooms.visited] : [...doc.rooms.visited, roomId],
+      killed: killed.filter((k) => k.roomId !== roomId),
+      visits: fill(visits),
+    },
+    current: { roomId, fromDoor: arrival === 'door' ? fromDoor : null, arrival, visit: visits[roomId], killedSpawns: kept ? [...kept.spawns] : [] },
+  };
+}
+
+/**
+ * Fold the live room state (B's `roomProgress(w)`) and the world's ground (FLOOR frame) into the doc at a safe point
+ * (room clear, transition, pause, hidden). A cleared room forgets its kills; an uncleared one keeps them (kill lists
+ * only accumulate: saved ∪ reported); chests, fonts and the secret accumulate. Statistics and playSec are the caller's
+ * (spread them in).
+ *  - Chamber world (`p.presentation` absent): `current` stays the doc's room (= `p.roomId` in the recipe; a `p` of
+ *    another room is folded like any room left behind); the ground of `p.roomId` is replaced inside the saved floor
+ *    (≤ 16 per room, ≤ 40 per floor, Rare+ first: `mergeFloorGround`).
+ *  - Floor world (`p.presentation === 'floor'`, review fix): the world holds the whole floor, so `roomGround` (every
+ *    room's ground) REPLACES `RunDoc.ground` (`mergeFloorGround([], …)`, same caps), and `current` follows the hero to
+ *    `p.roomId` (arrival / door from `p`; the world's `visit` kept); the room left keeps its kills in `rooms.killed`, as
+ *    `enterRoom` does. `p.rooms` (every room the world entered or changed) joins `visited` and updates its rooms.
+ */
+export function recordRoom(doc: Readonly<RunDoc>, p: Readonly<RoomProgress>, roomGround: readonly GroundSnapshot[], carry: HeroCarry): RunDoc {
+  const floorWorld = p.presentation === 'floor';
+  const cleared = new Set(doc.rooms.cleared);
+  if (p.cleared) cleared.add(p.roomId);
+  for (const r of p.rooms ?? []) if (r.cleared) cleared.add(r.roomId);
+  // Kills per room: saved lists, the doc's current room, this world's other rooms, then p's own room.
+  const kills = new Map<number, number[]>();
+  const addKills = (roomId: number, spawns: readonly number[]): void => { kills.set(roomId, union(kills.get(roomId) ?? [], spawns)); };
+  for (const k of doc.rooms.killed) addKills(k.roomId, k.spawns);
+  addKills(doc.current.roomId, doc.current.killedSpawns);
+  for (const r of p.rooms ?? []) addKills(r.roomId, r.killedSpawns);
+  addKills(p.roomId, p.killedSpawns);
+  const roomId = floorWorld ? p.roomId : doc.current.roomId;
+  const current: RunDoc['current'] = roomId === doc.current.roomId
+    ? { ...doc.current, killedSpawns: [] }
+    : { roomId, fromDoor: p.arrival === 'door' ? p.fromDoor : null, arrival: p.arrival, visit: p.visit, killedSpawns: [] };
+  if (!cleared.has(roomId)) current.killedSpawns = kills.get(roomId) ?? [];
+  if (p.roomId === roomId && p.bossPhase !== undefined) current.bossPhase = p.bossPhase;
+  const killed: RunDoc['rooms']['killed'] = [];
+  for (const [id, spawns] of kills) if (id !== roomId && !cleared.has(id) && spawns.length > 0) killed.push({ roomId: id, spawns });
+  return {
+    ...doc,
+    rooms: {
+      ...doc.rooms, cleared: [...cleared], killed,
+      visited: union(doc.rooms.visited, [p.roomId, ...(p.rooms ?? []).map((r) => r.roomId)]),
+      chestsOpened: union(doc.rooms.chestsOpened, p.chestsOpened), fontsUsed: union(doc.rooms.fontsUsed, p.fontsUsed),
+      secretRevealed: doc.rooms.secretRevealed || p.secretRevealed,
+    },
+    current,
+    ground: mergeFloorGround(floorWorld ? [] : doc.ground, p.roomId, roomGround),
+    carry: { ...carry, slotCooldowns: [...carry.slotCooldowns] as HeroCarry['slotCooldowns'], powerCooldowns: { ...carry.powerCooldowns } },
+  };
+}
+
+/**
+ * The hero died (SPEC §5.6): fold the room of death (`recordRoom`; its ground stays), move the checkpoint to the floor's
+ * entry with arrival 'respawn' and the risen hero's `carry` (full vitals) — `enterRoom` keeps the room of death's kills
+ * in `rooms.killed` while it is uncleared, so they stay dead — and count the death. `ledger.attempt + 1` is the
+ * profile's (it seeds only world.rng).
+ */
+export function recordDeath(doc: Readonly<RunDoc>, p: Readonly<RoomProgress>, roomGround: readonly GroundSnapshot[], entryRoomId: number, carry: HeroCarry): RunDoc {
+  const moved = enterRoom(recordRoom(doc, p, roomGround, carry), entryRoomId, 'respawn', null);
+  return { ...moved, stats: addStats(moved.stats, { deaths: 1 }), floorStats: addStats(moved.floorStats, { deaths: 1 }) };
+}
+
+/**
+ * The stairs (Descend, or Rest at the Chapel: both checkpoint at the next floor's entry, SPEC §6.1): floor + 1, the new
+ * layout's entry room, room state and ground reset (items left on the old floor are lost, SPEC §4.8), `floorStats`
+ * reset, `stats.floorsCleared + 1`.
+ */
+export function nextFloor(doc: Readonly<RunDoc>, layout: DungeonLayout, carry: HeroCarry): RunDoc {
+  const visits: number[] = [];
+  visits[layout.entry] = 1;
+  return {
+    ...doc,
+    floor: layout.floor,
+    rooms: { cleared: [], visited: [layout.entry], chestsOpened: [], fontsUsed: [], secretRevealed: false, killed: [], visits: fill(visits) },
+    current: { roomId: layout.entry, fromDoor: null, arrival: 'entry', visit: 1, killedSpawns: [] },
+    ground: [],
+    carry: { ...carry, slotCooldowns: [...carry.slotCooldowns] as HeroCarry['slotCooldowns'], powerCooldowns: { ...carry.powerCooldowns } },
+    stats: addStats(doc.stats, { floorsCleared: 1 }),
+    floorStats: emptyExpeditionStats(),
+  };
+}
+
+/**
+ * Version mismatch on the layout ("shifted", SPEC §8.5): the same floor regenerated fresh at its entry with this
+ * build's versions; room state and ground reset (rescue the ground with `rescueGround` first); hero, items, ledger,
+ * statistics and played time untouched.
+ */
+export function shiftRunDoc(doc: Readonly<RunDoc>, layout: DungeonLayout, v: DungeonVersions): RunDoc {
+  const visits: number[] = [];
+  visits[layout.entry] = 1;
+  return {
+    ...doc, genVersion: v.genVersion, contentHash: v.contentHash, encounterVersion: v.encounterVersion,
+    rooms: { cleared: [], visited: [layout.entry], chestsOpened: [], fontsUsed: [], secretRevealed: false, killed: [], visits: fill(visits) },
+    current: { roomId: layout.entry, fromDoor: null, arrival: 'entry', visit: 1, killedSpawns: [] },
+    ground: [],
+  };
+}
+
+/**
+ * Version mismatch on encounters only ("replan", SPEC §6.6, §8.5): the layout, cleared rooms, chests, fonts, the
+ * secret and the ground stay; the killed-spawn indices of uncleared rooms are dropped (re-planned packs number their
+ * spawns afresh, so an old index would name another foe — W0 ruling; re-armed spawns whose keys already rolled drop
+ * nothing). No notice.
+ */
+export function replanRunDoc(doc: Readonly<RunDoc>, v: DungeonVersions): RunDoc {
+  return { ...doc, encounterVersion: v.encounterVersion, rooms: { ...doc.rooms, killed: [] }, current: { ...doc.current, killedSpawns: [] } };
+}
+
+/**
+ * Move rescued ground items into `HeroDoc.recovered` (a stale or shifted RunDoc, SPEC §8.2, §8.5): Rare+ first, up to
+ * RECOVERED_MAX in all; the rest are reported lost. A uid the hero already holds, or a repeated one, is skipped.
+ */
+export function rescueGround(hero: Readonly<HeroDoc>, ground: readonly GroundSnapshot[]): { hero: HeroDoc; rescued: number; lost: number } {
+  const held = new Set<string>([...hero.recovered.map((i) => i.uid), ...hero.bag.flatMap((i) => (i ? [i.uid] : [])), ...Object.values(hero.equipped).flatMap((i) => (i ? [i.uid] : []))]);
+  const items: ItemInstance[] = [];
+  for (const g of ground) if (!held.has(g.item.uid)) { held.add(g.item.uid); items.push(g.item); }
+  const ordered = [...items.filter((i) => isRarePlus(i.rarity)), ...items.filter((i) => !isRarePlus(i.rarity))];
+  const room = Math.max(0, RECOVERED_MAX - hero.recovered.length);
+  const taken: ItemInstance[] = ordered.slice(0, room);
+  return { hero: { ...hero, recovered: [...hero.recovered, ...taken] }, rescued: taken.length, lost: ordered.length - taken.length };
+}
+
+function union(a: readonly number[], b: readonly number[]): number[] {
+  const out = [...a];
+  for (const x of b) if (!out.includes(x)) out.push(x);
+  return out;
+}
+
+/** Dense copy of a sparse visits array (absent = 0), so JSON never writes `null` holes. */
+function fill(v: readonly number[]): number[] {
+  return Array.from({ length: v.length }, (_, i) => v[i] ?? 0);
+}
+
+function cloneStats(s: Readonly<ExpeditionStats>): ExpeditionStats {
+  return { ...s, itemsByRarity: { ...s.itemsByRarity }, floorSec: [...s.floorSec] };
+}

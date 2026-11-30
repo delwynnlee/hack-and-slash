@@ -1,8 +1,10 @@
 # Hollow Covenant: Status
 
-**Updated:** 2026-11-29, M2 Increment 1 ("Courtyard Spoils") integrated, through two QA / critic fix rounds, verified
-by the lead and deployed (build 2066288). **First owner iPhone session logged** (PLAYTEST_LOG 2026-11-29): two UI bugs
-reported and fixed in the following build (results card spillover, worn items not tappable).
+**Updated:** 2026-11-30, M2 Increment 2 ("The Ossuary") **W0 delta** done by the lead (contracts, documented stubs,
+fixtures; no new gameplay reachable: `ossuary`, `forge`, `floorView` are `preview`), started early on the owner's request
+(docs/M2_INC2_HANDOFF.md). Before it: M2 Increment 1 ("Courtyard Spoils") integrated, through two QA / critic fix rounds,
+verified by the lead and deployed (build 2066288). **First owner iPhone session logged** (PLAYTEST_LOG 2026-11-29): two UI
+bugs reported and fixed in the following build (results card spillover, worn items not tappable).
 **Milestone:** M1 Combat Laboratory, **In progress**. Its code is complete. Device and human
 evidence has started: four short Hollow sessions on the owner's iPhone (PLAYTEST_LOG.md). The M1 closure tasks ride
 along with every M2 owner playtest (docs/M2_PLAN.md §1.6).
@@ -16,12 +18,26 @@ Each line below says how it was checked. Nothing is marked done unless it was ch
 | Label | Meaning |
 |---|---|
 | **Implemented** | The code exists and runs. |
-| **Auto-tested** | Covered by Vitest unit or integration tests (143 files, 1 781 tests after the M2 Inc 1 fix pass; 138 / 1 753 after the integration; 91 / 1 038 after W0; M1 ended at 76 files, 960 tests). |
+| **Auto-tested** | Covered by Vitest unit or integration tests (156 files, 1 933 tests after the M2 Inc 2 W0 delta and its review fixes; 150 / 1 847 at Inc 1's end; 143 / 1 781 after the M2 Inc 1 fix pass; 138 / 1 753 after the integration; 91 / 1 038 after W0; M1 ended at 76 files, 960 tests). |
 | **Simulated** | Measured by the headless balance harness (`npm run sim`: 64 seeds × 3 tiers × 3 bots). |
 | **Headless browser** | Exercised by `npm run smoke` (Playwright, headless Chromium, software WebGL) or by an automated critic. This is not a frame-rate or feel measurement. |
 | **Manually tested** | A person played it: the owner, 4 Hollow sessions of 50–95 s each, waves 1–5. No feel scores yet. |
 | **iPhone** | On the owner's physical iPhone (402×874 pt screen, DPR 3; model and iOS not stated), Home Screen app, build c5c35d2. The 0.1.0-m1.3 fixes have **not** been re-checked there yet. |
 | **Planned** | Not built. |
+
+## Pipeline (M2 Inc 2 W0 delta, lead, 2026-11-30)
+
+- `npx tsc --noEmit`: clean.
+- `CI=true npx vitest run` ×3 (after the review fixes, hand-off §7): 156 files, 1 933 tests passed, 2 skipped, 4 todo, on
+  each run (6 new `*-inc2-w0-stubs` files; 3 Inc 1 tests changed for the pool flip, 4 for the new contracts, and for the
+  review fixes 9 new tests plus 3 corrected pins — `enterRoom`'s kills, `roomProgress`'s echo, the bag preselection's
+  fixture case —, all listed in docs/M2_INC2_HANDOFF.md §3 / §7 and the CHANGELOG). Before the review fixes: 1 924.
+- `npm run build` and `npm run build:single` (1 571.4 kB): pass.
+- `npm run sim` (before the review fixes, which touch no sim or balance code): lab tables identical to
+  `docs/SIM_REPORT.md` apart from the date, wall time and per-step cost; TTK 54/54. The loot harness skeleton (pool
+  `inc4`, unaffected by the flip) reproduces the Inc 1 numbers. `docs/SIM_REPORT.md` was not rewritten.
+- `npm run smoke`: **not run** for the W0 delta (not required); stream F re-runs it on day 2 (the spoils pass now rolls
+  from the Inc 2 pool).
 
 ## Pipeline (M2 Inc 1 fix round 2, lead verification, 2026-11-29)
 
@@ -168,6 +184,21 @@ and logs them in PLAYTEST_LOG.md.
 
 ## M2 progress
 
+### Increment 2 "The Ossuary" — W0 delta (2026-11-30, lead; docs/M2_INC2_HANDOFF.md)
+
+| Area | Status |
+|---|---|
+| Loot pool `ACTIVE_POOL 'inc2'`: all 46 bases and the affix families 4–9, 21, 45, 59, 64 drop (66 stays unreachable) | Implemented · auto-tested (`loot-inc2-w0-stubs`, `item-affix-eligibility`; the urn ▲ guarantee re-checked by `loot-urn-upgrade`, 900 rolls). **Courtyard drops now include stats with no consumer yet** (added damage, damage vs elites, thorns, cost reduction, bleed / poison / guard-pierce / knockback implicits, per-weapon feel): stream A adds them in Inc 2; the W0 tag is not deployed |
+| Flags: `ossuary`, `forge`, `floorView` → `preview` (Device tests opt-in only; nothing new on the title even then) | Implemented · auto-tested (`w0-contracts`) |
+| Dungeon contracts (B): final `RoomStart`, `RoomProgress`, `RoomArrival`, `PresentationMode`, `DungeonVersions`, floor frame and id conventions, `InteractableView` additions, drop keys, `chamberSeed` / `exitTarget`, area table, `ENCOUNTER_VERSION`, `invalidateRoutes` | Implemented (types and final helpers) · auto-tested (`dungeon-inc2-w0-stubs`) |
+| `generateFloor`, `roomMap` / `floorMap`, the Ossuary branch of the room director | **W0 stubs** (the authored floors; a rectangle stamp; HUD state and interactable views only, no spawns, seals or exits) · auto-tested. The real generator, templates and director are stream B's Inc 2 work |
+| Three authored 5 × 4 floors (12–13 rooms, 5–6 encounters, 1 secret behind its trapdoor, floor 3 ending at the sealed Vigil gate) in src (`content/dungeons/ossuary/fallback.ts`) and as `tests/fixtures/layouts/floor<N>.json`, plus the 20-entry loot-ci layout set | Implemented as **fixtures** (placeholder template ids, rectangle interiors) · quotas and JSON drift auto-tested · not playable |
+| RunDoc v1 and ExpeditionStats final shapes; `meta/expedition.ts` ops; `meta/forge.ts` costs; the `hc.run.<id>` key | Types final · ops implemented as simple W0 bodies (stream C refines them) · auto-tested (`meta-inc2-w0-stubs`) · **no run store, resume or Forge op yet** (C) |
+| Loot helpers: `LootInit.groundCap`, `refillPotions`, the floor ground merge, `enhancePreview`, `ENHANCE_COSTS`; `settleLoot` | Helpers implemented · auto-tested · `settleLoot` is a **W0 stub** (no-op) |
+| Render, UI, shell contracts: `staticSolid`, `BakeStats` additions, `BakeProbeResult.floorGate`, `ScreenId 'stairs'`, new UiCallbacks, `UiManager.showChapel` / `showStairsSummary`, `Settings.lastDescent`, optional SessionHost members, the `ExpeditionSession` skeleton, 2 stub SFX ids | `staticSolid` final; the rest **W0 stubs or skeletons** (documented defaults) · auto-tested (`render-` / `ui-` / `app-inc2-w0-stubs`, `audio-w0-stubs`) · the skeleton is not reachable from the title |
+| W0 review fixes (9 confirmed findings, hand-off §7): interactables named by `(kind, id, roomId)` (both sides of a door in the floor view) with an optional `roomId` on the `interact` FX; kills of a room left uncleared kept; floor-view checkpoints replace the ground and follow the hero (`RoomProgress.arrival` / `fromDoor` / `presentation`); shields under the two-hander no longer show ▲ or take the bag preselection; fallback floor 2's elite room at its §6.7 budget; SPEC §8.2 / §2.1 and hand-off ownership text | Implemented · auto-tested (each code fix by a test that fails without it: `dungeon-` / `meta-inc2-w0-stubs`, `meta-view`, `ui-inventory-layout`) · the bag-compare fix is visible in the courtyard (headless only; smoke not run) |
+| Floor-view go/no-go (PLAN §3.6) | **Pending device data.** The owner's Inc 1 iPhone playtest (chamber bake probe) is 2026-12-02; no report yet, so the "> 2× over the gate" early cut cannot be applied. `floorView` stays `preview`; the Inc 2 sparse-floor probe (D) and a preview session decide (SPEC §6.1). Chamber presentation is the default and the fallback |
+
 ### Increment 1 "Courtyard Spoils" — streams A–F integrated (2026-11-28)
 
 | Area | Status |
@@ -263,10 +294,13 @@ and logs them in PLAYTEST_LOG.md.
 
 ## Next objective
 
-M2 Increment 1 "Courtyard Spoils" (docs/M2_PLAN.md §2) is merged to `main`. Next: confirm the Pages build, then the
+M2 Increment 2 "The Ossuary": the W0 delta is done (docs/M2_INC2_HANDOFF.md); streams A–F start from the
+`m2-inc2-contracts` tag (PLAN §3.6 order: B's generator and director on the critical path, then F's transitions and resume,
+then smoke). Floor-view go/no-go: pending the owner's Inc 1 report (12-02) and the Inc 2 sparse-floor probe. Increment 1
+"Courtyard Spoils" (docs/M2_PLAN.md §2) is merged to `main`; still to do: confirm the Pages build, then the
 owner's Inc 1 playtest (M2_PLAN §2.9; steps sent with the merge). Open decisions put to the owner: the Grave Ash rate
 (SPEC §4.12 note) and the courtyard breath (SPEC §6.11 r2.3/r2.4). Lead: the manual tooltip checklist (TEST_PLAN
-§3.4). Then Increment 2 (the Ossuary) per M2_PLAN. Inputs needed from the owner:
+§3.4), and the `lastExpedition` persistence ruling (hand-off §6). Inputs needed from the owner:
 - Q2 (played-time Legendary anchor), Q4 (testers' phones), Q5 (testers, dates, a 6.1" iPhone) — being asked by the lead;
   Q1 = yes (generated icons) and Q3 (named items on tier-I bases) keep their answers / defaults;
 - iPhone playtest feedback on M1: feel scores, and a re-test of the 0.1.0-m1.4 build.

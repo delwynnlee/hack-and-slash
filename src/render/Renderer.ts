@@ -33,7 +33,8 @@ import { Application, Container, Texture } from 'pixi.js';
 import type { BakeProbeResult, CameraView, FxConsumer, ItemIconProvider, ScreenPoint, Settings } from '../app/contracts';
 import type { Vec2 } from '../core/math';
 import { dungeonHud, interactables } from '../sim/dungeon/director';
-import type { InteractableView } from '../sim/dungeon/types';
+import { mapDungeonInfo } from '../sim/dungeon/layout';
+import type { InteractableView, PresentationMode } from '../sim/dungeon/types';
 import { lootView } from '../sim/loot/runtime';
 import type { LootView } from '../sim/loot/types';
 import type { FxEvent } from '../sim/types';
@@ -124,6 +125,21 @@ export interface BakeStats {
   lruDrops: number;
   /** Draw calls of the latest rendered frame (null when the GL context could not be instrumented). */
   drawCalls: number | null;
+  // ── Inc 2 W0 delta (D fills them as the LRU and the floor view land; the W0 value is given on each) ──
+  /** `floorBakeKey` of the bake on screen ('' before the first bake): smoke checks it is unchanged across a sealed-room context loss. */
+  key: string;
+  /** What the baked map is: 'chamber' / 'floor' (an Ossuary map, `mapDungeonInfo`), else null (lab, courtyard, nothing baked). */
+  presentation: PresentationMode | null;
+  /** The latest setWorld reused an LRU bake (0 ms). W0: false (no LRU yet). */
+  lastCached: boolean;
+  /** Baked floors kept resident (chamber LRU 2 → 1 above 48 MB, SPEC §6.10). W0: 1 once a floor is baked, else 0. */
+  residentFloors: number;
+  /** Floor view: chunks streamed after the entry bake and their timings (gate: ≤ 4 ms each). W0: zeros. */
+  stream: { chunks: number; lastMs: number; maxMs: number };
+  /** Floor view: the entry bake (entry room + neighbours; gate ≤ 250 ms). W0: 0. */
+  entryBakeMs: number;
+  /** Live floor chunks (floor view ≤ 16, SPEC §6.10). W0: the bake's chunk count (full + far). */
+  liveChunks: number;
 }
 
 export class Renderer implements CameraView, FxConsumer {
@@ -163,6 +179,8 @@ export class Renderer implements CameraView, FxConsumer {
   private controlLayout: ControlLayout | null = null;
   /** M2 W0 (SPEC §2.4, §7.3): the bag control is on screen (see setBagShown). */
   private bagShown = false;
+  /** Inc 2 W0: the next frame follows a chamber swap (markTransitionFrame); D's governFrame consumes it. */
+  private transitionFramePending = false;
   /** M2: the injected icon provider (gather flights show the item's icon). */
   private itemIcons: ItemIconProvider | null = null;
   /** M2 read-only sim accessors (injectable for previews and tests; default: the sim's own). */
@@ -507,6 +525,7 @@ export class Renderer implements CameraView, FxConsumer {
   bakeStats(): BakeStats {
     const s = this.sys;
     const mv = s?.mapView;
+    const key = mv ? mv.bakedKey : '';
     return {
       bakes: mv ? mv.floorBakes : 0,
       lastMs: mv ? mv.bakeTiming.lastMs : 0,
@@ -516,8 +535,38 @@ export class Renderer implements CameraView, FxConsumer {
       chunks: mv ? { ...mv.chunkStats } : { full: 0, far: 0 },
       lruDrops: 0,
       drawCalls: this.drawCalls.lastFrame,
+      // Inc 2 W0 values (D replaces them with the LRU / floor-view numbers).
+      key,
+      presentation: this.bakedMap ? mapDungeonInfo(this.bakedMap)?.presentation ?? null : null,
+      lastCached: false,
+      residentFloors: key ? 1 : 0,
+      stream: { chunks: 0, lastMs: 0, maxMs: 0 },
+      entryBakeMs: 0,
+      liveChunks: mv ? mv.chunkStats.full + mv.chunkStats.far : 0,
     };
   }
+
+  /**
+   * Inc 2 W0 STUB (D; F calls it from Game.ts once per rendered frame with the frame's shell CPU ms): floor view only —
+   * bake at most one queued neighbour chunk when `frameWorkMs` < FLOOR_STREAM_WORK_CAP_MS (SPEC §6.10). Returns the
+   * chunks baked. W0: 0 (no floor view yet).
+   */
+  streamChunks(frameWorkMs: number): number {
+    void frameWorkMs;
+    return 0;
+  }
+
+  /**
+   * Inc 2 W0 STUB (D; F calls it after a `launchWorld(…, { clock: 'transition' })`): the next rendered frame follows a
+   * chamber swap and must stay out of the resolution governor's window (SPEC §2.5). W0: the flag is stored only; D skips
+   * one governor sample on it.
+   */
+  markTransitionFrame(): void {
+    this.transitionFramePending = true;
+  }
+
+  /** Inc 2 W0: a transition frame is pending for the governor (see markTransitionFrame). */
+  get transitionFrameMarked(): boolean { return this.transitionFramePending; }
 
   /**
    * M2 Device tests → "Dungeon bake probe" (SPEC §9 Inc 1 chamber probe; F wires `UiCallbacks.onBakeProbe` to it,

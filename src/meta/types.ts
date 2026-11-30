@@ -17,8 +17,11 @@ import type {
 } from '../sim/items/types';
 import type { GroundSnapshot, LootLedger } from '../sim/loot/types';
 import type { HeroCarry } from '../sim/hero/types';
+import type { DungeonVersions, PresentationMode, RoomArrival } from '../sim/dungeon/types';
 
 export type { AreaId, ClassId, CurrencyId, EquipSlot, GlyphId, HeroCarry, ItemInstance, LootLedger, Rarity, VerseId };
+/** Inc 2 W0: re-exported for persist and ui, which may import only this file of meta (SPEC §2.1). */
+export type { DungeonVersions, GroundSnapshot, PresentationMode, RoomArrival };
 
 /** Bag size (SPEC §7.4: 8 × 5 at a 44 pt pitch). */
 export const BAG_SIZE = 40;
@@ -40,6 +43,15 @@ export const ACCOUNT_DOC_VERSION = 1;
  */
 export const HERO_DOC_MAX_CHARS = 60_000;
 export const ACCOUNT_DOC_MAX_CHARS = 20_000;
+/** Inc 2 W0: SaveStore version of `hc.run.<heroId>` (SPEC §8.1); a schema change bumps it with a migration. */
+export const RUN_DOC_VERSION = 1;
+/** Inc 2 W0: worst-case characters of one `hc.run` slot (SPEC §8.1: 30 K with 40 ground items). */
+export const RUN_DOC_MAX_CHARS = 30_000;
+/**
+ * Inc 2 W0: RunDoc.ground cap (SPEC §4.8, §8.1): ≤ 40 per floor (≤ 16 per room, Rare+ first). Mirrors content/loot/
+ * rules.ts GROUND_SAVED_PER_FLOOR for persist, which may not import content (tests/w0-contracts.test.ts pins them equal).
+ */
+export const RUN_GROUND_MAX = 40;
 
 /** Health of the profile's last writes (SPEC §7.13). 'readOnly' = a newer build owns the slots. */
 export type SaveHealth = 'ok' | 'failing' | 'readOnly';
@@ -102,23 +114,84 @@ export interface AccountDoc {
   banked: Record<string, number>;
 }
 
-/** Per-expedition statistics (results, stairs summary, report v3). */
+/**
+ * Per-expedition statistics (results, stairs summary, report v3). FINAL at the Inc 2 W0 delta (it is persisted inside
+ * RunDoc v1 twice: `stats` for the expedition, `floorStats` for the current floor). Add a field only with a RunDoc
+ * migration.
+ */
 export interface ExpeditionStats {
-  kills: number; elites: number; roomsCleared: number; deaths: number; damageDealt: number; damageTaken: number;
-  itemsByRarity: Record<Rarity, number>; ash: number; embers: number; xp: number; levels: number; bestFindUid: string | null;
+  kills: number; elites: number;
+  /** Regular rooms cleared (the HUD's semantics: a room without an encounter counts on its first visit). */
+  roomsCleared: number;
+  /** Sealed encounters cleared (combat + elite rooms and guarded treasure; the results row, SPEC §7.11). */
+  encountersCleared: number;
+  floorsCleared: number;
+  secretsFound: number; chestsOpened: number;
+  deaths: number; damageDealt: number; damageTaken: number;
+  itemsByRarity: Record<Rarity, number>;
+  ash: number; embers: number;
+  /** Martyr's Tears (the Vigil's first-kill reward, Inc 3); 0 in Inc 2. */
+  tears: number;
+  xp: number; levels: number;
+  bestFindUid: string | null;
+  /** playSec spent on each floor (index = floor − 1): report v3 floor times, the stairs summary. */
+  floorSec: number[];
 }
 
-/** The expedition checkpoint (`hc.run.<heroId>`, Inc 2, 30 K with 40 ground items). */
+/**
+ * The expedition checkpoint (`hc.run.<heroId>`, Inc 2, ≤ RUN_DOC_MAX_CHARS with RUN_GROUND_MAX ground items). FINAL v1
+ * shape at the Inc 2 W0 delta (SPEC §8.2 + the W0 additions marked below; C's persist/run.ts, meta/expedition.ts).
+ * Positions in `ground` are FLOOR-frame (sim/dungeon/types.ts header). Room, chest and spawn ids follow the dungeon
+ * conventions (chest ids unique per floor; fonts by room id; spawns = plan spawn indices).
+ */
 export interface RunDoc {
   dungeonId: 'ossuary'; genVersion: number; contentHash: string; encounterVersion: number;
-  presentation: 'chamber' | 'floor';
+  /** A view choice, not a version: a 'floor' doc resumes as chambers when `floorView` is off on this device. */
+  presentation: PresentationMode;
   runSeed: number;
-  /** Foreign key only: must equal HeroDoc.ledger.run, else the RunDoc is stale and discarded (SPEC §8.2). */
+  /**
+   * Foreign key only: must equal HeroDoc.ledger.run, else the RunDoc is stale — discarded (its ground rescued) when an
+   * expedition is resumed or started, never at load (SPEC §8.2 r2.6, §2.6 kill switch).
+   */
   run: number;
-  descent: number; floor: number; areaLevels: number[];
-  rooms: { cleared: number[]; visited: number[]; chestsOpened: number[]; fontsUsed: number[]; secretRevealed: boolean };
-  current: { roomId: number; fromDoor: number | null; killedSpawns: number[]; bossPhase?: 1 | 2; phaseCarry?: HeroCarry };
-  ground: GroundSnapshot[]; carry: HeroCarry; stats: ExpeditionStats; playSec: number; startedAt: number;
+  descent: number; floor: number;
+  /** Area level of floors 1..3 of this Descent (index = floor − 1; content/dungeons/ossuary/descents.ts ossuaryArea). */
+  areaLevels: number[];
+  rooms: {
+    cleared: number[]; visited: number[]; chestsOpened: number[]; fontsUsed: number[]; secretRevealed: boolean;
+    /**
+     * Inc 2 W0: plan spawn indices killed in UNCLEARED rooms other than `current` (the room of a death keeps its kills
+     * after the rise at the entry, SPEC §5.6; a transit left with living stragglers). Cleared rooms are not listed.
+     * meta/expedition.ts moves the room being left here (`enterRoom`; a floor world's `recordRoom` as the hero walks on)
+     * and back into `current.killedSpawns` when the hero returns.
+     */
+    killed: { roomId: number; spawns: number[] }[];
+    /** Inc 2 W0: worlds started per room on this floor (index = room id; absent = 0), the `visit` of SPEC §2.7. */
+    visits: number[];
+  };
+  current: {
+    /** The checkpoint's room (floor presentation: the room the hero was in, RoomProgress.roomId). */
+    roomId: number;
+    /** Edge id of the door the hero came through (arrival 'door'), else null. */
+    fromDoor: number | null;
+    /** Inc 2 W0: how the hero entered `roomId` (a resume places the hero the same way). */
+    arrival: RoomArrival;
+    /**
+     * Inc 2 W0: RoomStart.visit of the current world (its world.rng seed part, SPEC §2.7). Floor presentation: the floor
+     * world's, kept as the hero walks into other rooms (so it may differ from `rooms.visits[roomId]`).
+     */
+    visit: number;
+    /** Plan spawn indices killed in the current room. */
+    killedSpawns: number[];
+    bossPhase?: 1 | 2;
+    phaseCarry?: HeroCarry;
+  };
+  ground: GroundSnapshot[]; carry: HeroCarry;
+  /** The whole expedition so far. */
+  stats: ExpeditionStats;
+  /** Inc 2 W0: the current floor only (stairs summary: items by rarity, XP, best find; reset on each new floor). */
+  floorStats: ExpeditionStats;
+  playSec: number; startedAt: number;
 }
 
 /** The shared stash (`hc.stash`, Inc 4): tabs × 48 cells. */
@@ -164,6 +237,63 @@ export interface CellMarkers {
 /** Journal summary (Inc 4; null before). Denominator 136 in M2 (SPEC §7.10). */
 export interface JournalSummary { found: number; total: number }
 
+// ── Inc 2 W0 delta: Chapel, Descent picker, Continue and Forge views (SPEC §1.1, §5.5, §7.2, §7.9). The ProfileView
+// members using them are OPTIONAL (C's buildProfileView fills them in Inc 2); an absent member means the default
+// documented on it, so ui/previewData.ts, InventoryScreen and the fixtures compile unchanged. ──
+
+/** HeroDoc.progress for the Descent picker and the Chapel (SPEC §5.5: until the Vigil ships, clearing floor 3 unlocks the next Descent). */
+export interface HeroProgressView { descentsUnlocked: number; floorsCleared: number; runs: number; deaths: number }
+
+/** The saved expedition behind the title / Chapel "Continue · Descent I · Floor 2 · Chamber 6" (SPEC §1.1, §7.2). */
+export interface ExpeditionResumeView {
+  descent: number; floor: number; floors: number;
+  /** "Chamber 6" (W0 ruling): rooms visited on this floor, the current one included (RunDoc.rooms.visited.length). */
+  chamber: number;
+  roomsCleared: number;
+  /** The floor's regular rooms R (12–13). */
+  roomsTotal: number;
+  areaLevel: number;
+  /** Rested at the stairs: Continue starts at this floor's entry (nothing on it visited beyond the entry). */
+  atFloorEntry: boolean;
+  /** genVersion / contentHash differ from this build: Continue regenerates the floor at its entry with SHIFTED_NOTICE. */
+  shifted: boolean;
+  presentation: PresentationMode;
+}
+
+/** The Chapel footer's last expedition (SPEC §7.2). Its persisted home is open (docs/M2_INC2_HANDOFF.md, C decides). */
+export interface LastExpeditionView {
+  descent: number; floorReached: number; roomsCleared: number; timeSec: number; deaths: number;
+  itemsByRarity: Partial<Record<Rarity, number>>;
+  bestFind: { name: string; rarity: Rarity } | null;
+  end: 'gate' | 'victory' | 'abandoned' | 'rest';
+  endedAt: number;
+}
+
+/** The Forge Enhance tab's quote for one item (SPEC §7.9: exact before / after, cost and wallet). */
+export interface EnhanceQuote {
+  uid: string;
+  /** Current level and the target (from + 1, ≤ ENHANCE_MAX). */
+  from: number; to: number;
+  cost: { ash: number; embers: number };
+  affordable: boolean;
+  /** 'Already +10', 'Need 250 Grave Ash', 'Saving is failing …', else null. */
+  blocked: string | null;
+  /** The item at `to` (for itemStatLines before / after; sim/items/stats.ts enhancePreview); null when blocked at +10. */
+  after: ItemInstance | null;
+}
+
+/** The Forge Salvage tab's exact preview ("Salvage 7 → +31 Ash · +1 Ember", SPEC §7.9; the account Forge stream is peeked, never advanced). */
+export interface SalvageQuote {
+  /** Accepted uids (favourites, equipped and unknown uids excluded). */
+  uids: readonly string[];
+  refused: readonly { uid: string; reason: string }[];
+  gain: Readonly<Partial<Record<CurrencyId, number>>>;
+  /** Socketed glyphs returned (Inc 4). */
+  glyphs: Readonly<Partial<Record<GlyphId, number>>>;
+  /** 'Nothing to salvage', 'Saving is failing — salvage is disabled …', else null. */
+  blocked: string | null;
+}
+
 /**
  * Immutable snapshot of the profile for the UI (SPEC §2.4). The UI re-reads it after every InventoryActions call.
  * `compare` / `markers` are cached by (loadoutVersion, uid); ≤ 0.1 ms per item.
@@ -190,4 +320,18 @@ export interface ProfileView {
   compare(uid: string, slot?: EquipSlot): CompareModel | null;
   /** Markers of one item; null for an unknown uid. */
   markers(uid: string): CellMarkers | null;
+
+  // ── Inc 2 W0 (optional; C fills them; the default when absent is given on each) ──
+  /** Descent picker / Chapel. Absent = { descentsUnlocked: 1, floorsCleared: 0, runs: 0, deaths: 0 }. */
+  readonly progress?: HeroProgressView;
+  /** The validated saved expedition (Continue), null = none. Absent = null. */
+  readonly expedition?: ExpeditionResumeView | null;
+  /** The Chapel footer. Absent = null (hidden). */
+  readonly lastExpedition?: LastExpeditionView | null;
+  /** A Forge action is available (Rest lands on the Chapel with the Forge highlighted, SPEC §7.2). Absent = false. */
+  readonly forgeAvailable?: boolean;
+  /** Enhance +1 quote for a bag / equipped item; null for an unknown or recovered uid. Absent = Enhance not available. */
+  enhanceQuote?(uid: string): EnhanceQuote | null;
+  /** Exact salvage preview of a selection. Absent = Salvage preview not available (the tab shows the action only). */
+  salvageQuote?(uids: readonly string[]): SalvageQuote;
 }

@@ -22,7 +22,7 @@ function storageWith(slots: Record<string, string>): MemoryStorage {
   return mem;
 }
 
-const M2_KEYS = ['lootLabels', 'lootGather', 'autoPickup', 'lootHideCommonBelow', 'lootHideMagicBelow', 'lastMode'] as const;
+const M2_KEYS = ['lootLabels', 'lootGather', 'autoPickup', 'lootHideCommonBelow', 'lootHideMagicBelow', 'lastMode', 'lastDescent'] as const;
 
 /** sanitizeSettings of the M1 build, from the frozen M1 rules (what a rolled-back / cached M1 build does). */
 function m1Sanitize(raw: Record<string, unknown>): Record<string, unknown> {

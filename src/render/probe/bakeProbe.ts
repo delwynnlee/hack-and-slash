@@ -17,6 +17,7 @@
 import type { Renderer as PixiRenderer } from 'pixi.js';
 import { Container } from 'pixi.js';
 import type { BakeProbeResult } from '../../app/contracts';
+import type { DungeonLayout } from '../../sim/dungeon/types';
 import { chunkBytes, MapView } from '../map/MapView';
 import type { TextureBank } from '../paint/bank';
 import { CHAMBER_SIZE, median, probeChamberMap, sparseFloorChunks } from './chamber';
@@ -26,6 +27,12 @@ export interface ProbeOptions {
   chunks?: number;
   resolutions?: readonly number[];
   capMB?: number;
+  /**
+   * Inc 2 W0 delta: the floor to probe with the real sparse bake (SPEC §9 Inc 2 sparse-floor probe; F passes
+   * `generateFloor(…)` from Game.ts, since render may not import tests). W0: ignored — the Inc 1 chamber probe keeps its
+   * synthetic layout; D's sparse probe uses it and reports `BakeProbeResult.floorGate`.
+   */
+  layout?: DungeonLayout;
   /** Wait between steps (default: one animation frame). */
   yieldFrame?: () => Promise<void>;
   now?: () => number;

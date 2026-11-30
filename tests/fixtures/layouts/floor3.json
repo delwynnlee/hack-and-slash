@@ -1,0 +1,1215 @@
+{
+  "dungeonId": "ossuary",
+  "runSeed": 0,
+  "descent": 1,
+  "floor": 3,
+  "areaLevel": 4,
+  "genVersion": 1,
+  "contentHash": "w0",
+  "hash": "fallback-f3",
+  "cellsW": 5,
+  "cellsH": 4,
+  "rooms": [
+    {
+      "id": 0,
+      "templateId": "oss.fixture.entry",
+      "role": "entry",
+      "cell": {
+        "cx": 0,
+        "cy": 0
+      },
+      "cells": {
+        "w": 1,
+        "h": 1
+      },
+      "rot": 0,
+      "mirror": false,
+      "depth": 0,
+      "critical": true,
+      "tags": [],
+      "doors": [
+        {
+          "id": 0,
+          "edge": "e",
+          "tiles": [
+            {
+              "x": 15,
+              "y": 8
+            },
+            {
+              "x": 15,
+              "y": 9
+            }
+          ],
+          "to": 1,
+          "sealable": false
+        }
+      ],
+      "spawns": [],
+      "chests": [],
+      "encounter": null,
+      "marker": "unknown"
+    },
+    {
+      "id": 1,
+      "templateId": "oss.fixture.combat",
+      "role": "combat",
+      "cell": {
+        "cx": 1,
+        "cy": 0
+      },
+      "cells": {
+        "w": 1,
+        "h": 1
+      },
+      "rot": 0,
+      "mirror": false,
+      "depth": 1,
+      "critical": true,
+      "tags": [],
+      "doors": [
+        {
+          "id": 0,
+          "edge": "w",
+          "tiles": [
+            {
+              "x": 18,
+              "y": 8
+            },
+            {
+              "x": 18,
+              "y": 9
+            }
+          ],
+          "to": 0,
+          "sealable": true
+        },
+        {
+          "id": 1,
+          "edge": "e",
+          "tiles": [
+            {
+              "x": 31,
+              "y": 8
+            },
+            {
+              "x": 31,
+              "y": 9
+            }
+          ],
+          "to": 2,
+          "sealable": true
+        },
+        {
+          "id": 8,
+          "edge": "s",
+          "tiles": [
+            {
+              "x": 24,
+              "y": 15
+            },
+            {
+              "x": 25,
+              "y": 15
+            }
+          ],
+          "to": 9,
+          "sealable": true
+        }
+      ],
+      "spawns": [
+        {
+          "id": 0,
+          "pos": {
+            "x": 20.5,
+            "y": 4.5
+          },
+          "group": "a"
+        },
+        {
+          "id": 1,
+          "pos": {
+            "x": 29.5,
+            "y": 4.5
+          },
+          "group": "b"
+        },
+        {
+          "id": 2,
+          "pos": {
+            "x": 20.5,
+            "y": 13.5
+          },
+          "group": "c"
+        },
+        {
+          "id": 3,
+          "pos": {
+            "x": 29.5,
+            "y": 13.5
+          },
+          "group": "d"
+        },
+        {
+          "id": 4,
+          "pos": {
+            "x": 25,
+            "y": 9
+          },
+          "group": "elite"
+        }
+      ],
+      "chests": [],
+      "encounter": {
+        "budget": 5,
+        "motif": "husk_choir",
+        "packs": [
+          {
+            "defs": [
+              {
+                "defId": "husk",
+                "socket": 0
+              },
+              {
+                "defId": "husk",
+                "socket": 1
+              },
+              {
+                "defId": "husk",
+                "socket": 2
+              },
+              {
+                "defId": "husk",
+                "socket": 3
+              },
+              {
+                "defId": "husk",
+                "socket": 1
+              }
+            ],
+            "trigger": "enter"
+          }
+        ]
+      },
+      "marker": "unknown"
+    },
+    {
+      "id": 2,
+      "templateId": "oss.fixture.transit",
+      "role": "transit",
+      "cell": {
+        "cx": 2,
+        "cy": 0
+      },
+      "cells": {
+        "w": 1,
+        "h": 1
+      },
+      "rot": 0,
+      "mirror": false,
+      "depth": 2,
+      "critical": true,
+      "tags": [],
+      "doors": [
+        {
+          "id": 1,
+          "edge": "w",
+          "tiles": [
+            {
+              "x": 34,
+              "y": 8
+            },
+            {
+              "x": 34,
+              "y": 9
+            }
+          ],
+          "to": 1,
+          "sealable": false
+        },
+        {
+          "id": 2,
+          "edge": "e",
+          "tiles": [
+            {
+              "x": 47,
+              "y": 8
+            },
+            {
+              "x": 47,
+              "y": 9
+            }
+          ],
+          "to": 3,
+          "sealable": false
+        }
+      ],
+      "spawns": [],
+      "chests": [],
+      "encounter": null,
+      "marker": "unknown"
+    },
+    {
+      "id": 3,
+      "templateId": "oss.fixture.combat",
+      "role": "combat",
+      "cell": {
+        "cx": 3,
+        "cy": 0
+      },
+      "cells": {
+        "w": 1,
+        "h": 1
+      },
+      "rot": 0,
+      "mirror": false,
+      "depth": 3,
+      "critical": true,
+      "tags": [],
+      "doors": [
+        {
+          "id": 2,
+          "edge": "w",
+          "tiles": [
+            {
+              "x": 50,
+              "y": 8
+            },
+            {
+              "x": 50,
+              "y": 9
+            }
+          ],
+          "to": 2,
+          "sealable": true
+        },
+        {
+          "id": 3,
+          "edge": "s",
+          "tiles": [
+            {
+              "x": 56,
+              "y": 15
+            },
+            {
+              "x": 57,
+              "y": 15
+            }
+          ],
+          "to": 4,
+          "sealable": true
+        }
+      ],
+      "spawns": [
+        {
+          "id": 0,
+          "pos": {
+            "x": 52.5,
+            "y": 4.5
+          },
+          "group": "a"
+        },
+        {
+          "id": 1,
+          "pos": {
+            "x": 61.5,
+            "y": 4.5
+          },
+          "group": "b"
+        },
+        {
+          "id": 2,
+          "pos": {
+            "x": 52.5,
+            "y": 13.5
+          },
+          "group": "c"
+        },
+        {
+          "id": 3,
+          "pos": {
+            "x": 61.5,
+            "y": 13.5
+          },
+          "group": "d"
+        },
+        {
+          "id": 4,
+          "pos": {
+            "x": 57,
+            "y": 9
+          },
+          "group": "elite"
+        }
+      ],
+      "chests": [],
+      "encounter": {
+        "budget": 5,
+        "motif": "hound_run",
+        "packs": [
+          {
+            "defs": [
+              {
+                "defId": "husk",
+                "socket": 2
+              },
+              {
+                "defId": "gorehound",
+                "socket": 0
+              },
+              {
+                "defId": "gorehound",
+                "socket": 1
+              }
+            ],
+            "trigger": "enter"
+          }
+        ]
+      },
+      "marker": "unknown"
+    },
+    {
+      "id": 4,
+      "templateId": "oss.fixture.font",
+      "role": "font",
+      "cell": {
+        "cx": 3,
+        "cy": 1
+      },
+      "cells": {
+        "w": 1,
+        "h": 1
+      },
+      "rot": 0,
+      "mirror": false,
+      "depth": 4,
+      "critical": true,
+      "tags": [],
+      "doors": [
+        {
+          "id": 3,
+          "edge": "n",
+          "tiles": [
+            {
+              "x": 56,
+              "y": 18
+            },
+            {
+              "x": 57,
+              "y": 18
+            }
+          ],
+          "to": 3,
+          "sealable": false
+        },
+        {
+          "id": 4,
+          "edge": "w",
+          "tiles": [
+            {
+              "x": 50,
+              "y": 24
+            },
+            {
+              "x": 50,
+              "y": 25
+            }
+          ],
+          "to": 5,
+          "sealable": false
+        },
+        {
+          "id": 10,
+          "edge": "e",
+          "tiles": [
+            {
+              "x": 63,
+              "y": 24
+            },
+            {
+              "x": 63,
+              "y": 25
+            }
+          ],
+          "to": 10,
+          "sealable": false
+        }
+      ],
+      "spawns": [],
+      "chests": [],
+      "encounter": null,
+      "marker": "font",
+      "font": {
+        "x": 57,
+        "y": 25
+      }
+    },
+    {
+      "id": 5,
+      "templateId": "oss.fixture.combat",
+      "role": "combat",
+      "cell": {
+        "cx": 2,
+        "cy": 1
+      },
+      "cells": {
+        "w": 1,
+        "h": 1
+      },
+      "rot": 0,
+      "mirror": false,
+      "depth": 5,
+      "critical": true,
+      "tags": [
+        "unlit"
+      ],
+      "doors": [
+        {
+          "id": 4,
+          "edge": "e",
+          "tiles": [
+            {
+              "x": 47,
+              "y": 24
+            },
+            {
+              "x": 47,
+              "y": 25
+            }
+          ],
+          "to": 4,
+          "sealable": true
+        },
+        {
+          "id": 5,
+          "edge": "s",
+          "tiles": [
+            {
+              "x": 40,
+              "y": 31
+            },
+            {
+              "x": 41,
+              "y": 31
+            }
+          ],
+          "to": 6,
+          "sealable": true
+        }
+      ],
+      "spawns": [
+        {
+          "id": 0,
+          "pos": {
+            "x": 36.5,
+            "y": 20.5
+          },
+          "group": "a"
+        },
+        {
+          "id": 1,
+          "pos": {
+            "x": 45.5,
+            "y": 20.5
+          },
+          "group": "b"
+        },
+        {
+          "id": 2,
+          "pos": {
+            "x": 36.5,
+            "y": 29.5
+          },
+          "group": "c"
+        },
+        {
+          "id": 3,
+          "pos": {
+            "x": 45.5,
+            "y": 29.5
+          },
+          "group": "d"
+        },
+        {
+          "id": 4,
+          "pos": {
+            "x": 41,
+            "y": 25
+          },
+          "group": "elite"
+        }
+      ],
+      "chests": [],
+      "encounter": {
+        "budget": 7,
+        "motif": "knights_watch",
+        "packs": [
+          {
+            "defs": [
+              {
+                "defId": "husk",
+                "socket": 0
+              },
+              {
+                "defId": "husk",
+                "socket": 1
+              },
+              {
+                "defId": "ash_cultist",
+                "socket": 2
+              },
+              {
+                "defId": "grave_knight",
+                "socket": 4
+              }
+            ],
+            "trigger": "enter"
+          }
+        ]
+      },
+      "marker": "unknown"
+    },
+    {
+      "id": 6,
+      "templateId": "oss.fixture.elite",
+      "role": "elite",
+      "cell": {
+        "cx": 2,
+        "cy": 2
+      },
+      "cells": {
+        "w": 1,
+        "h": 1
+      },
+      "rot": 0,
+      "mirror": false,
+      "depth": 6,
+      "critical": true,
+      "tags": [],
+      "doors": [
+        {
+          "id": 5,
+          "edge": "n",
+          "tiles": [
+            {
+              "x": 40,
+              "y": 34
+            },
+            {
+              "x": 41,
+              "y": 34
+            }
+          ],
+          "to": 5,
+          "sealable": true
+        },
+        {
+          "id": 6,
+          "edge": "s",
+          "tiles": [
+            {
+              "x": 40,
+              "y": 47
+            },
+            {
+              "x": 41,
+              "y": 47
+            }
+          ],
+          "to": 7,
+          "sealable": true
+        }
+      ],
+      "spawns": [
+        {
+          "id": 0,
+          "pos": {
+            "x": 36.5,
+            "y": 36.5
+          },
+          "group": "a"
+        },
+        {
+          "id": 1,
+          "pos": {
+            "x": 45.5,
+            "y": 36.5
+          },
+          "group": "b"
+        },
+        {
+          "id": 2,
+          "pos": {
+            "x": 36.5,
+            "y": 45.5
+          },
+          "group": "c"
+        },
+        {
+          "id": 3,
+          "pos": {
+            "x": 45.5,
+            "y": 45.5
+          },
+          "group": "d"
+        },
+        {
+          "id": 4,
+          "pos": {
+            "x": 41,
+            "y": 41
+          },
+          "group": "elite"
+        }
+      ],
+      "chests": [],
+      "encounter": {
+        "budget": 16,
+        "motif": "bone_rite",
+        "packs": [
+          {
+            "defs": [
+              {
+                "defId": "husk",
+                "socket": 0
+              },
+              {
+                "defId": "bone_caller",
+                "socket": 1
+              },
+              {
+                "defId": "grave_knight",
+                "socket": 4,
+                "elite": "frenzied"
+              }
+            ],
+            "trigger": "enter"
+          },
+          {
+            "defs": [
+              {
+                "defId": "ash_cultist",
+                "socket": 2
+              },
+              {
+                "defId": "husk",
+                "socket": 3
+              }
+            ],
+            "trigger": {
+              "remainingAtMost": 2,
+              "orAfterSec": 12
+            }
+          }
+        ]
+      },
+      "marker": "elite",
+      "elite": {
+        "x": 41,
+        "y": 41
+      }
+    },
+    {
+      "id": 7,
+      "templateId": "oss.fixture.transit",
+      "role": "transit",
+      "cell": {
+        "cx": 2,
+        "cy": 3
+      },
+      "cells": {
+        "w": 1,
+        "h": 1
+      },
+      "rot": 0,
+      "mirror": false,
+      "depth": 7,
+      "critical": true,
+      "tags": [],
+      "doors": [
+        {
+          "id": 6,
+          "edge": "n",
+          "tiles": [
+            {
+              "x": 40,
+              "y": 50
+            },
+            {
+              "x": 41,
+              "y": 50
+            }
+          ],
+          "to": 6,
+          "sealable": false
+        },
+        {
+          "id": 7,
+          "edge": "e",
+          "tiles": [
+            {
+              "x": 47,
+              "y": 56
+            },
+            {
+              "x": 47,
+              "y": 57
+            }
+          ],
+          "to": 8,
+          "sealable": false
+        }
+      ],
+      "spawns": [
+        {
+          "id": 0,
+          "pos": {
+            "x": 36.5,
+            "y": 52.5
+          },
+          "group": "a"
+        },
+        {
+          "id": 1,
+          "pos": {
+            "x": 45.5,
+            "y": 52.5
+          },
+          "group": "b"
+        },
+        {
+          "id": 2,
+          "pos": {
+            "x": 36.5,
+            "y": 61.5
+          },
+          "group": "c"
+        },
+        {
+          "id": 3,
+          "pos": {
+            "x": 45.5,
+            "y": 61.5
+          },
+          "group": "d"
+        },
+        {
+          "id": 4,
+          "pos": {
+            "x": 41,
+            "y": 57
+          },
+          "group": "elite"
+        }
+      ],
+      "chests": [],
+      "encounter": {
+        "budget": 1,
+        "motif": "stragglers",
+        "packs": [
+          {
+            "defs": [
+              {
+                "defId": "husk",
+                "socket": 3
+              }
+            ],
+            "trigger": "enter"
+          }
+        ]
+      },
+      "marker": "unknown"
+    },
+    {
+      "id": 8,
+      "templateId": "oss.fixture.gate",
+      "role": "exit",
+      "cell": {
+        "cx": 3,
+        "cy": 3
+      },
+      "cells": {
+        "w": 1,
+        "h": 1
+      },
+      "rot": 0,
+      "mirror": false,
+      "depth": 8,
+      "critical": true,
+      "tags": [],
+      "doors": [
+        {
+          "id": 7,
+          "edge": "w",
+          "tiles": [
+            {
+              "x": 50,
+              "y": 56
+            },
+            {
+              "x": 50,
+              "y": 57
+            }
+          ],
+          "to": 7,
+          "sealable": false
+        }
+      ],
+      "spawns": [],
+      "chests": [],
+      "encounter": null,
+      "marker": "gate",
+      "gate": {
+        "x": 57,
+        "y": 57
+      }
+    },
+    {
+      "id": 9,
+      "templateId": "oss.fixture.combat",
+      "role": "combat",
+      "cell": {
+        "cx": 1,
+        "cy": 1
+      },
+      "cells": {
+        "w": 1,
+        "h": 1
+      },
+      "rot": 0,
+      "mirror": false,
+      "depth": 2,
+      "critical": false,
+      "tags": [],
+      "doors": [
+        {
+          "id": 8,
+          "edge": "n",
+          "tiles": [
+            {
+              "x": 24,
+              "y": 18
+            },
+            {
+              "x": 25,
+              "y": 18
+            }
+          ],
+          "to": 1,
+          "sealable": true
+        },
+        {
+          "id": 9,
+          "edge": "w",
+          "tiles": [
+            {
+              "x": 18,
+              "y": 24
+            },
+            {
+              "x": 18,
+              "y": 25
+            }
+          ],
+          "to": 11,
+          "sealable": true
+        }
+      ],
+      "spawns": [
+        {
+          "id": 0,
+          "pos": {
+            "x": 20.5,
+            "y": 20.5
+          },
+          "group": "a"
+        },
+        {
+          "id": 1,
+          "pos": {
+            "x": 29.5,
+            "y": 20.5
+          },
+          "group": "b"
+        },
+        {
+          "id": 2,
+          "pos": {
+            "x": 20.5,
+            "y": 29.5
+          },
+          "group": "c"
+        },
+        {
+          "id": 3,
+          "pos": {
+            "x": 29.5,
+            "y": 29.5
+          },
+          "group": "d"
+        },
+        {
+          "id": 4,
+          "pos": {
+            "x": 25,
+            "y": 25
+          },
+          "group": "elite"
+        }
+      ],
+      "chests": [],
+      "encounter": {
+        "budget": 5,
+        "motif": "bone_rite",
+        "packs": [
+          {
+            "defs": [
+              {
+                "defId": "husk",
+                "socket": 0
+              },
+              {
+                "defId": "husk",
+                "socket": 3
+              },
+              {
+                "defId": "bone_caller",
+                "socket": 4
+              }
+            ],
+            "trigger": "enter"
+          }
+        ]
+      },
+      "marker": "unknown"
+    },
+    {
+      "id": 10,
+      "templateId": "oss.fixture.transit",
+      "role": "transit",
+      "cell": {
+        "cx": 4,
+        "cy": 1
+      },
+      "cells": {
+        "w": 1,
+        "h": 1
+      },
+      "rot": 0,
+      "mirror": false,
+      "depth": 5,
+      "critical": false,
+      "tags": [],
+      "doors": [
+        {
+          "id": 10,
+          "edge": "w",
+          "tiles": [
+            {
+              "x": 66,
+              "y": 24
+            },
+            {
+              "x": 66,
+              "y": 25
+            }
+          ],
+          "to": 4,
+          "sealable": false
+        }
+      ],
+      "spawns": [],
+      "chests": [],
+      "encounter": null,
+      "marker": "unknown"
+    },
+    {
+      "id": 11,
+      "templateId": "oss.fixture.treasure",
+      "role": "treasure",
+      "cell": {
+        "cx": 0,
+        "cy": 1
+      },
+      "cells": {
+        "w": 1,
+        "h": 1
+      },
+      "rot": 0,
+      "mirror": false,
+      "depth": 3,
+      "critical": false,
+      "tags": [],
+      "doors": [
+        {
+          "id": 9,
+          "edge": "e",
+          "tiles": [
+            {
+              "x": 15,
+              "y": 24
+            },
+            {
+              "x": 15,
+              "y": 25
+            }
+          ],
+          "to": 9,
+          "sealable": false
+        }
+      ],
+      "spawns": [],
+      "chests": [
+        {
+          "id": 0,
+          "pos": {
+            "x": 9,
+            "y": 27.5
+          }
+        }
+      ],
+      "encounter": null,
+      "marker": "treasure"
+    },
+    {
+      "id": 12,
+      "templateId": "oss.fixture.secret",
+      "role": "secret",
+      "cell": {
+        "cx": 0,
+        "cy": 3
+      },
+      "cells": {
+        "w": 1,
+        "h": 1
+      },
+      "rot": 0,
+      "mirror": false,
+      "depth": 6,
+      "critical": false,
+      "tags": [],
+      "doors": [],
+      "spawns": [],
+      "chests": [
+        {
+          "id": 1,
+          "pos": {
+            "x": 9,
+            "y": 59.5
+          }
+        }
+      ],
+      "encounter": null,
+      "marker": "unknown",
+      "tablet": {
+        "x": 12.5,
+        "y": 56.5
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": 0,
+      "a": 0,
+      "b": 1,
+      "kind": "door"
+    },
+    {
+      "id": 1,
+      "a": 1,
+      "b": 2,
+      "kind": "door"
+    },
+    {
+      "id": 2,
+      "a": 2,
+      "b": 3,
+      "kind": "door"
+    },
+    {
+      "id": 3,
+      "a": 3,
+      "b": 4,
+      "kind": "door"
+    },
+    {
+      "id": 4,
+      "a": 4,
+      "b": 5,
+      "kind": "door"
+    },
+    {
+      "id": 5,
+      "a": 5,
+      "b": 6,
+      "kind": "door"
+    },
+    {
+      "id": 6,
+      "a": 6,
+      "b": 7,
+      "kind": "door"
+    },
+    {
+      "id": 7,
+      "a": 7,
+      "b": 8,
+      "kind": "door"
+    },
+    {
+      "id": 8,
+      "a": 1,
+      "b": 9,
+      "kind": "door"
+    },
+    {
+      "id": 9,
+      "a": 9,
+      "b": 11,
+      "kind": "door"
+    },
+    {
+      "id": 10,
+      "a": 4,
+      "b": 10,
+      "kind": "door"
+    },
+    {
+      "id": 11,
+      "a": 10,
+      "b": 12,
+      "kind": "secretLink"
+    }
+  ],
+  "entry": 0,
+  "exit": 8,
+  "antechamber": null,
+  "boss": null,
+  "mainPath": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "secret": {
+    "roomId": 12,
+    "hostId": 10,
+    "trapdoor": {
+      "x": 70.5,
+      "y": 26.5
+    },
+    "arrival": {
+      "x": 9,
+      "y": 55.5
+    },
+    "ladder": {
+      "x": 9,
+      "y": 52.5
+    }
+  }
+}

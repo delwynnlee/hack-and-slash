@@ -4,6 +4,78 @@ All notable changes to Hollow Covenant. Dates are build dates; "headless" means 
 Chromium with software WebGL, not on an iPhone. Nothing listed here has been tested on a physical
 iPhone yet unless it says so.
 
+## [m2-inc2 contract step W0] — 2026-11-30 — M2 Increment 2 "The Ossuary", W0 delta
+
+Contracts, documented stubs and fixtures for Increment 2 (docs/M2_PLAN.md §3.4; hand-off docs/M2_INC2_HANDOFF.md). No
+new mode is reachable: `ossuary`, `forge` and `floorView` are `preview` and the title shows nothing new even when opted
+in. The lab is unchanged (lab golden hashes, `npm run sim` lab tables). Not on the phone.
+
+### Changed (visible in the courtyard)
+- **Loot pool `ACTIVE_POOL 'inc2'`** (SPEC §14 constant bump): Courtyard Spoils can now drop the remaining 21 base families
+  (one-handers, bows, staves, wands, scepters, shields, foci, the shroud and the sabatons) and affix families 4–9, 21, 45,
+  59 and 64. Several of their stats have no effect until stream A's Inc 2 work (added damage, damage vs elites, thorns,
+  cost reduction, bleed / poison / guard-pierce / knockback implicits, per-weapon feel); this build is not deployed.
+
+### Added
+- Dungeon contracts (SPEC §6): the floor tile frame and id conventions, final `RoomStart`, `RoomProgress`, `RoomArrival`,
+  `PresentationMode`, `DungeonVersions`, `InteractableView` door edge / neighbour / trapdoor tell, the sealed-gate marker;
+  Ossuary drop keys, `chamberSeed`, `exitTarget`, the Descent area table, floor names, `ENCOUNTER_VERSION`, `GEN_VERSION`;
+  `roomMap` / `floorMap` (a W0 rectangle stamp) with `dungeonLayout` / `mapDungeonInfo` / `roomIdAt` side tables;
+  `generateFloor` (W0: the three authored floors); director stubs (HUD state and interactable views for Ossuary rooms,
+  `roomProgress`, `cancelExit`, `takeInWorldExit`); `invalidateRoutes`.
+- Three authored 5 × 4 Ossuary floors (`content/dungeons/ossuary/fallback.ts`, copied to `tests/fixtures/layouts/`) and the
+  20-entry loot-ci layout set.
+- Expedition checkpoint: final RunDoc v1 and ExpeditionStats shapes, `meta/expedition.ts` (new doc, checks, room start,
+  checkpoint, death, next floor, shift, replan, rescue), `meta/forge.ts` (Enhance costs; Enhance itself still refuses),
+  the `hc.run.<id>` key; optional ProfileService and ProfileView members for expeditions, the Chapel and the Forge.
+- Loot and items: `LootInit.groundCap`, `settleLoot` (stub), the floor ground merge (`sim/loot/snapshots.ts`),
+  `refillPotions`, `enhancePreview`, `ENHANCE_COSTS`; `heroEquipmentVisuals` (stub).
+- Render / UI / shell: `staticSolid`, `BakeStats` fields, `BakeProbeResult.floorGate`, `streamChunks` and
+  `markTransitionFrame` (stubs); `ScreenId 'stairs'`, `onStairsDescend` / `onLeaveIt` / `getFloorMap` callbacks (stubs),
+  `UiManager.showChapel` / `showStairsSummary` (stubs), `Settings.lastDescent` (hidden, additive; settings stay version 1);
+  optional SessionHost fade / suspend / Chapel members; the `ExpeditionSession` skeleton; two stub SFX (`trapdoor_hollow`,
+  `room_bell`).
+- Fixtures and helpers: 11 Inc 2 sample items, sample RunDocs, Chapel / recovered profile views, expedition UI inputs,
+  Ossuary HUD states, `makeChamberWorld`. One `*-inc2-w0-stubs` test per stream pins every documented default.
+- Architecture rule: `src/meta` may import the pure `sim/loot/snapshots.ts` (purity checked like `ledger.ts`).
+- Frozen ids (additions only): storage key `hc.run.<id>`, settings key `lastDescent`.
+
+### Fixed (W0 review, before the tag)
+- **Bag compare (visible in the courtyard):** shields and other off-hands, which now drop, showed a green ▲ although Equip
+  refuses them under the two-hander every hero wears, and a newer one took the bag preselection from the urn's ▲. An
+  off-hand refused under a two-hander now compares as "same" (no marker; deltas and the refusal still shown), and the
+  bag control preselects an item Equip accepts before any it refuses (also a newer level-unmet ▲).
+- Expedition checkpoint bodies (`meta/expedition.ts`, no behaviour reachable yet): leaving a room uncleared keeps its
+  kills (they were lost, so dead stragglers came back); a floor-view checkpoint replaces the saved ground with the floor
+  world's (it listed every other room's items twice) and moves the checkpoint to the room the hero is in, with that
+  room's kills. `RoomProgress` gains `arrival` / `fromDoor` / `presentation` and its `rooms` lists every room a floor
+  world entered.
+- Interactable identity is `(kind, id, roomId)`: a floor world lists both sides of a door under one edge id. The
+  'interact' FxEvent and the `interacted` event gain an optional `roomId` (additive).
+- The authored floor 2's elite room had 7 escort threat (SPEC §6.7: 6) and cost 15 for a budget of 14: one husk removed
+  (`fallback.ts`, `tests/fixtures/layouts/floor2.json`).
+- Docs: SPEC §8.2 no longer says a stale RunDoc is checked "on every load" (the kill switch), §2.1 lists
+  `sim/loot/snapshots.ts`; the hand-off no longer tells stream A to edit E's `ui-tooltip` test.
+
+### Tests changed
+- Pool contents, not behaviour: `item-affix-eligibility` "the active pool" now pins Inc 2's contents; the 40 fixed items
+  of `item-describe` and `ui-tooltip` roll with `pool: 'inc1'`, so their snapshots are unchanged.
+- New contracts: `w0-contracts` (flag values), `audio-synth` and `audio-w0-stubs` (two SFX ids), `reconcile` (the final
+  RunDoc literal), `m1-save-fixtures` (`lastDescent` among the M2 settings keys).
+- W0 review fixes: `meta-view` (an off-hand under the starter two-hander), `ui-inventory-layout` (the preselection's fixture
+  case now expects the older ▲ chest Equip accepts — the fixture's newest ▲ helm requires Lv 9 — plus two new cases);
+  `tests/fixtures/profileView.ts` (the shield row follows the rule); the `*-inc2-w0-stubs` files of B and C (identity,
+  budgets, kill folding, floor-view checkpoints).
+
+### Constants (SPEC §14)
+- `ACTIVE_POOL` 'inc1' → 'inc2'; `GEN_VERSION` 1 and `ENCOUNTER_VERSION` 1 introduced; `FEATURES.ossuary`, `forge`,
+  `floorView` 'off' → 'preview'.
+
+### Verification
+- `tsc` clean; Vitest 156 files, 1 933 tests (2 skipped, 4 todo) on 3 consecutive runs after the review fixes (1 924
+  before them); both builds pass (single file 1 571.4 kB); `npm run sim` (before the review fixes, which touch no sim code)
+  reproduces the lab tables of docs/SIM_REPORT.md, TTK 54/54. Smoke not run (not required at W0).
+
 ## [Unreleased — owner report 1] — 2026-11-29 — fixes from the first M2 iPhone session
 
 The owner played build 2066288 on the iPhone and reported two bugs; both are fixed and checked headless at the

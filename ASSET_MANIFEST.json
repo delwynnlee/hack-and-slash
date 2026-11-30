@@ -1183,7 +1183,7 @@
       "id": "audio.sfx.m2",
       "family": "audio",
       "status": "procedural-placeholder",
-      "description": "Milestone 2 Inc 1 procedural WebAudio SFX (stream F): loot drops by rarity, pickup, gather cascade, reveal, currency, bag full, equip, level up, urn break, chest open, Forge salvage; baked after every M1 sound. The ten Inc 2-4 ids stay ~10 ms stub ticks (src/audio/synth/recipes/m2stubs.ts M2_STUB_IDS) until their recipes land.",
+      "description": "Milestone 2 Inc 1 procedural WebAudio SFX (stream F): loot drops by rarity, pickup, gather cascade, reveal, currency, bag full, equip, level up, urn break, chest open, Forge salvage; baked after every M1 sound. The ten Inc 2-4 ids stay ~10 ms stub ticks (src/audio/synth/recipes/m2stubs.ts M2_STUB_IDS) until their recipes land; the Inc 2 W0 delta added two more stub ids (trapdoor_hollow, room_bell).",
       "source": [
         "src/audio/synth/recipes/loot.ts",
         "src/audio/synth/recipes/dungeon.ts",
@@ -1217,7 +1217,9 @@
         "boss_phase",
         "forge_enhance",
         "forge_socket",
-        "forge_seal"
+        "forge_seal",
+        "trapdoor_hollow",
+        "room_bell"
       ],
       "license": "original procedural code, project-owned",
       "targetSpec": "docs/M2_SPEC.md §11.3"

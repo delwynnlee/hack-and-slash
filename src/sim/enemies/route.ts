@@ -5,8 +5,12 @@
  * When a wall tile blocks the straight line to a goal, moveToward steers toward a waypoint instead:
  * the farthest tile, along the shortest tile path to the goal, that is still in straight line of
  * sight. Paths come from a BFS distance field over the map's walkable tiles, one per goal tile,
- * cached per map (walls never change; a small LRU bounds memory). Solid props are not part of the
- * field: steering's feelers still slide around pillars. Deterministic; never touches world.rng.
+ * cached per map (a small LRU bounds memory). Solid props are not part of the field: steering's
+ * feelers still slide around pillars. Deterministic; never touches world.rng.
+ *
+ * M2 (SPEC §6.10; Inc 2 W0): Ossuary doors toggle `map.solid` on their tiles when they seal / open, so the
+ * fields of that map go stale: the room director calls `invalidateRoutes(map)` after every door change.
+ * Maps whose walls never change (the lab, the courtyard) never call it.
  */
 import type { Vec2 } from '../../core/math';
 import { hasLineOfSight } from '../physics';
@@ -57,6 +61,14 @@ function buildField(map: MapData, goal: number): Int16Array {
     }
   }
   return field;
+}
+
+/**
+ * Drop every cached distance field of `map` (Inc 2 W0; final behaviour): the next route query rebuilds from the live
+ * `map.solid`. Call it after a door seals or opens (SPEC §6.10, §6.8). A no-op for a map with no cache.
+ */
+export function invalidateRoutes(map: MapData): void {
+  caches.delete(map);
 }
 
 function fieldFor(map: MapData, goal: number): Int16Array {

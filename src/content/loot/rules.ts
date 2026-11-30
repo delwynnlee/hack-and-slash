@@ -132,6 +132,13 @@ export const USEFUL_FAMILIES: readonly string[] = [
 export const GROUND_CAP = 24;
 export const GROUND_CAP_FLOOR = 64;
 export const GROUND_CONVERT_ASH = 2;
+/**
+ * Unpicked items kept for the floor in RunDoc.ground (SPEC §4.8, §8.1): ≤ 16 per room, ≤ 40 per floor, Rare+ first
+ * (sim/loot/ground.ts `snapshotGround`, sim/loot/snapshots.ts `mergeFloorGround`; meta/types.ts RUN_GROUND_MAX = 40
+ * mirrors the floor cap for persist, which may not import content — a test pins the two equal).
+ */
+export const GROUND_SAVED_PER_ROOM = 16;
+export const GROUND_SAVED_PER_FLOOR = 40;
 /** Scatter: 12 deterministic ring offsets between 0.6 and 1.4 u, snapped to walkable tiles. */
 export const SCATTER_SLOTS = 12;
 export const SCATTER_MIN = 0.6;

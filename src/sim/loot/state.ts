@@ -41,6 +41,8 @@ export interface LootState {
   filter: LootFilterRule;
   gather: boolean;
   autoPickup: boolean;
+  /** Live ground items before the cap converts the oldest Common (LootInit.groundCap, default GROUND_CAP). */
+  groundCap: number;
   /** ?forceDrop rarity for the next rolled source, then cleared. */
   debugForce: Rarity | undefined;
   /** Registered, not yet rolled sources of this world. */

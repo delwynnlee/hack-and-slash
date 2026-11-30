@@ -255,7 +255,11 @@ export type SfxId =
   | 'loot_drop_common' | 'loot_drop_magic' | 'loot_drop_rare' | 'loot_drop_legendary' | 'loot_drop_mythic'
   | 'loot_pickup' | 'loot_gather' | 'loot_reveal' | 'currency_pickup' | 'ui_bag_full' | 'ui_equip'
   | 'chest_open' | 'urn_break' | 'door_seal' | 'door_open' | 'trapdoor_reveal' | 'stairs_descend' | 'font_drink'
-  | 'level_up' | 'boss_bell' | 'boss_phase' | 'forge_salvage' | 'forge_enhance' | 'forge_socket' | 'forge_seal';
+  | 'level_up' | 'boss_bell' | 'boss_phase' | 'forge_salvage' | 'forge_enhance' | 'forge_socket' | 'forge_seal'
+  // ── Inc 2 W0 delta (SPEC §6.9 trapdoor tell, §6.2 unlit rooms): B's director emits them (`trapdoor_hollow` for the
+  // hero's step within 1.2 u of a hidden trapdoor, ≤ once per 1.2 s; `room_bell` on entering an unlit room); F's
+  // ≈ 10 ms stub recipes until the real ones (audio/synth/recipes/m2stubs.ts), baked after every M1 sound.
+  | 'trapdoor_hollow' | 'room_bell';
 
 export type FxEvent =
   | { type: 'hit'; pos: Vec2; targetId: EntityId; sourceId: EntityId | null; amount: number; damageType: DamageType; crit: boolean; blocked: boolean; killed: boolean; heavy: boolean; dir: Vec2 }
@@ -296,8 +300,13 @@ export type FxEvent =
    * 'convert': the ground cap turned the oldest Common (`gid` = that GroundItem) into `amount` Grave Ash (toast).
    */
   | { type: 'currency'; phase: 'drop' | 'pickup' | 'convert'; gid: number; id: CurrencyId; amount: number; pos: Vec2 }
-  /** An interactable changed (SPEC §6.8): doors 'seal' / 'open', a chest or urn 'open', a trapdoor 'reveal', a font/stairs/ladder 'use'. */
-  | { type: 'interact'; kind: InteractKind; phase: 'seal' | 'open' | 'reveal' | 'use'; id: number; pos: Vec2 }
+  /**
+   * An interactable changed (SPEC §6.8): doors 'seal' / 'open', a chest or urn 'open', a trapdoor 'reveal', a font/stairs/ladder 'use'.
+   * Inc 2 W0: `roomId` = the interactable's room (InteractableView.roomId). B's Ossuary director always sets it, because
+   * `(kind, id, roomId)` names one interactable (sim/dungeon/types.ts): a floor world lists a door once per side, both
+   * sides under the same edge id. Absent on the courtyard's Inc 1 events (one room, where `(kind, id)` is unique).
+   */
+  | { type: 'interact'; kind: InteractKind; phase: 'seal' | 'open' | 'reveal' | 'use'; id: number; pos: Vec2; roomId?: number }
   /** The hero reached `level` (SPEC §5.3): banner, sound, FX. */
   | { type: 'level'; entityId: EntityId; level: number };
 
@@ -318,9 +327,17 @@ export interface GameEvents {
   dodged: { entity: Entity };
   healed: { target: Entity; amount: number; overheal: number };
   // ── M2 (SPEC §2.3). Participants for procs are in procs.ts PARTICIPANT. ──
-  /** Once per swing / strike resolution, even with 0 hits (Legendary powers key on it, SPEC §3.8). */
+  /**
+   * Once per strike resolution, even with 0 hits (Legendary powers key on it, SPEC §3.8; B's trapdoor reveal reads it,
+   * SPEC §6.9). Inc 2 W0 ruling on what it carries (A emits it from abilities/**, from Inc 2): one emit per resolution
+   * step — Grave Cleave steps 1–2 once per swing, `pos` = the caster (the cone's apex); Sundering Slam (step 3) once,
+   * `pos` = the circle centre (1.2 × reach / 2.3 ahead); Ruinous Leap once at the landing point; Earthsplitter once PER
+   * FISSURE SEGMENT as it resolves, `pos` = that segment's centre; Reaping Gale once per damage tick at the caster.
+   * `tags` are the strike's own tags (Sundering Slam, Ruinous Leap and Earthsplitter carry 'slam'); `hits` = targets
+   * damaged by that step. Emitting with no listener changes nothing (the lab stays bit-identical).
+   */
   strikeResolved: { source: Entity; abilityId: string; tags: Tag[]; pos: Vec2; hits: number };
-  /** A flask was drunk (`healed` = life restored). */
+  /** A flask was drunk (`healed` = life restored). Emitted by A's `drinkPotion` from Inc 2. */
   potionDrunk: { entity: Entity; healed: number };
   /** XP granted to the hero (after area / level-gap scaling, SPEC §5.2). */
   xpGained: { entity: Entity; amount: number };
@@ -334,8 +351,8 @@ export interface GameEvents {
   roomEntered: { entity: Entity; roomId: number };
   /** A room's encounter was cleared (participant: none). */
   roomCleared: { roomId: number };
-  /** The hero used an interactable. */
-  interacted: { entity: Entity; kind: InteractKind; id: number };
+  /** The hero used an interactable. Inc 2 W0: `roomId` as on the 'interact' FxEvent (set by B's Ossuary director; absent in the courtyard). */
+  interacted: { entity: Entity; kind: InteractKind; id: number; roomId?: number };
 }
 
 // ───────────────────────────── Entity ─────────────────────────────
@@ -592,7 +609,11 @@ export interface DungeonHudState {
   floors: number;
   roomId: number;
   roomRole: RoomRole;
-  /** Courtyard: encounters cleared / 6 ("Ashen Courtyard · 3/6"). */
+  /**
+   * Courtyard: encounters cleared / 6 ("Ashen Courtyard · 3/6"). Ossuary (Inc 2 W0 ruling): regular rooms cleared on this
+   * floor / the floor's regular rooms R (12–13; the secret and the Vigil chamber are not counted); a room without an
+   * encounter counts as cleared on its first visit ("Ossuary · II · Floor 2 · 7/13").
+   */
   roomsCleared: number;
   roomsTotal: number;
   /** An encounter is active and its doors are sealed. */

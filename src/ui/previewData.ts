@@ -96,7 +96,9 @@ export function previewProfile(o: PreviewProfileOptions): PreviewProfile {
     const up = Math.max(d.strike, d.toughness) >= 0.03, down = Math.min(d.strike, d.toughness) <= -0.03;
     return {
       uid, slot: target, replaces: displacedBy(equipped, item, target), strikeDelta: d.strike, toughnessDelta: d.toughness,
-      verdict: up && !down ? 'upgrade' : up && down ? 'mixed' : down ? 'downgrade' : 'same',
+      // As meta/view.ts compareItem: an off-hand refused under the two-hander is never ▲ / ▲▼.
+      verdict: !plan.ok && plan.reason === 'twoHanded' ? 'same'
+        : up && !down ? 'upgrade' : up && down ? 'mixed' : down ? 'downgrade' : 'same',
       unequips: target === 'weapon' && isTwoHandedItem(item) && equipped.offhand ? equipped.offhand : null,
       blocked: plan.ok ? null : refusalText(plan),
     };

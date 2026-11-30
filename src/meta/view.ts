@@ -10,7 +10,9 @@
  *    the weaker ring); `replaces` = what leaves the doll (a two-hander: weapon + off-hand); deltas from
  *    `compareDeltas` (an empty slot against its starter baseline); verdict 'upgrade' = one axis ≥ +3 % and
  *    neither ≤ −3 %, 'mixed' = one ≥ +3 % and one ≤ −3 %, 'downgrade' = one ≤ −3 % and none ≥ +3 %, else 'same';
- *    `blocked` = A's planEquip refusal text ("Requires Lv 6", "Bag full", …) or null.
+ *    an off-hand refused under the worn two-hander is always 'same' (Inc 2 W0 review fix: off-hands drop from the
+ *    inc2 pool and every Inc 1 weapon is two-handed); `blocked` = A's planEquip refusal text ("Requires Lv 6", "Bag
+ *    full", "A two-handed weapon is equipped", …) or null.
  *  - Markers: compare ▲ / ▲▼ (bag and recovered only), unseen = !flags.seen, levelUnmet = requiredLevel > level,
  *    junk, favourite.
  */
@@ -83,11 +85,15 @@ export function compareItem(hero: Readonly<HeroDoc>, uid: string, slot: EquipSlo
   if (!before) { before = compareBefore(target, ctx); cache?.before.set(target, before); }
   const d = compareDeltas(item, target, ctx, before);
   const unequips = target === 'weapon' && isTwoHandedItem(item) && hero.equipped.offhand ? hero.equipped.offhand : null;
+  // An off-hand under the worn two-hander cannot be equipped ('twoHanded'): it is no upgrade, so never ▲ / ▲▼ (no grid
+  // marker, no bag preselection) — the rule of isInterestingRare and urnUpgradeScore. Its deltas stay for the compare
+  // block (what it would add beside a one-hander), with the refusal as `blocked`.
+  const handsRefused = !plan.ok && plan.reason === 'twoHanded';
   return {
     uid, slot: target,
     replaces: displacedBy(hero.equipped, item, target),
     strikeDelta: d.strike, toughnessDelta: d.toughness,
-    verdict: verdictOf(d.strike, d.toughness),
+    verdict: handsRefused ? 'same' : verdictOf(d.strike, d.toughness),
     unequips,
     blocked: plan.ok ? null : refusalText(plan),
   };

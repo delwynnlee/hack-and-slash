@@ -100,17 +100,23 @@ describe('2 000 rolls per category × rarity × item level 1–19 (pool inc2: ev
 
 function hashCat(c: string): number { let h = 7; for (const ch of c) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; }
 
-describe('the active pool (inc1)', () => {
-  it('drops roll only inc1 bases and inc1 families; shields cannot drop yet', () => {
+// Inc 2 W0 (lead, M2_PLAN §3.4 row 1): ACTIVE_POOL is 'inc2'. This block pinned the active pool's CONTENTS ('inc1'
+// only, no shields); it now pins the Inc 2 contents. The other cases in it do not depend on the active pool.
+describe('the active pool (inc2)', () => {
+  it('drops roll only bases and families of pool ≤ inc2; off-hands (shields, foci) can drop from Inc 2', () => {
     const rng = new Rng(99);
     const problems: string[] = [];
+    const bases = new Set<string>();
     for (let k = 0; k < 3000; k++) {
       const item = rollItem(rng, { uid: 'pool0000000000', rarity: k % 2 ? 'magic' : 'rare', itemLevel: 1 + (k % 19), source: 'kill', areaId: 'courtyard', areaLevel: 4, heroLevel: 5, playSec: 0 });
-      if (baseDef(item.baseId)!.pool !== 'inc1') problems.push(`${item.baseId} not inc1`);
-      problems.push(...itemProblems(item, 'inc1'));
+      if (!inPool(baseDef(item.baseId)!.pool, 'inc2')) problems.push(`${item.baseId} beyond inc2`);
+      problems.push(...itemProblems(item, 'inc2'));
+      bases.add(baseDef(item.baseId)!.pool);
     }
     expect(problems.slice(0, 10)).toEqual([]);
+    expect([...bases].sort()).toEqual(['inc1', 'inc2']);
     expect(droppableBases('inc1', ['offhand'])).toEqual([]);
+    expect(droppableBases('inc2', ['offhand']).map((b) => b.doc)).toEqual([19, 20, 21, 22, 23, 24]);
   });
 
   it('Magic tier bias: at ilvl ≥ 12 T4 is drawn about twice as often as T5', () => {

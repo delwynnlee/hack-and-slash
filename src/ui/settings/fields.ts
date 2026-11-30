@@ -167,9 +167,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
 
 /**
  * Persisted keys that no Settings tab shows: the title remembers the last mode (like lastTier, but with no
- * picker of its own).
+ * picker of its own); Inc 2 W0: the Chapel remembers the last Descent chosen (its picker's default).
  */
-export const HIDDEN_SETTINGS_KEYS: readonly SettingsKey[] = ['lastMode'];
+export const HIDDEN_SETTINGS_KEYS: readonly SettingsKey[] = ['lastMode', 'lastDescent'];
 
 /** Index of the option to highlight for `value` (exact match, else nearest number). */
 export function choiceIndex(field: ChoiceField, value: unknown): number {

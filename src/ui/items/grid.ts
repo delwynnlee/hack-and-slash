@@ -195,23 +195,27 @@ function newer(a: ItemInstance, b: ItemInstance): number {
 }
 
 const COMPARE_RANK = { upgrade: 2, mixed: 1 } as const;
-const compareRank = (view: ProfileView, it: ItemInstance): number => {
+/** ▲ 2, ▲▼ 1, else 0; plus 3 when Equip would accept the item (`compare(uid).blocked` null). */
+const preselectRank = (view: ProfileView, it: ItemInstance): number => {
   const c = view.markers(it.uid)?.compare;
-  return c ? COMPARE_RANK[c] : 0;
+  const accepted = !view.compare(it.uid)?.blocked;
+  return (c ? COMPARE_RANK[c] : 0) + (accepted ? 3 : 0);
 };
 
 /**
- * The bag control's preselection (bag + Equip = 2 taps): among unseen Magic-or-better bag items, a clear upgrade
- * (▲) first, then a mixed one (▲▼), then any; within a class the newest, then the opening urn's item (two items
- * taken in the same step tie on time). Null when there is none. (Inc 1 fixer, critic: a same-step kill drop that
- * happened to sort first by uid could take the preselection from the urn's ▲.)
+ * The bag control's preselection (bag + Equip = 2 taps): among unseen Magic-or-better bag items, one Equip would
+ * accept first (Inc 2 W0 review fix: an item Equip refuses — "Requires Lv N", a shield under the two-hander — never
+ * takes the preselection from one it accepts), then a clear upgrade (▲), then a mixed one (▲▼), then any; within a
+ * class the newest, then the opening urn's item (two items taken in the same step tie on time). Null when there is
+ * none. (Inc 1 fixer, critic: a same-step kill drop that happened to sort first by uid could take the preselection
+ * from the urn's ▲.)
  */
 export function preselectUid(view: ProfileView): string | null {
   let best: ItemInstance | null = null;
   let bestRank = -1;
   for (const it of view.bag) {
     if (!it || it.flags.seen || RANK[it.rarity] < RANK.magic) continue;
-    const r = compareRank(view, it);
+    const r = preselectRank(view, it);
     if (best && r < bestRank) continue;
     if (!best || r > bestRank) { best = it; bestRank = r; continue; }
     const n = (it.acquired.at - best.acquired.at) || (it.acquired.playSec - best.acquired.playSec);

@@ -29,6 +29,15 @@
  *   ui.setSaveHealth(h)               "Not saved" seals (HUD, inventory) and disabled irreversible actions (§7.13)
  *   ui.setPlaySecSource(fn)           playSec stamped on C7 decision metrics
  *   ui.setRunKind('courtyard')        only if the shell starts a courtyard run itself (the title / Again set it)
+ * Inc 2 W0 delta (STUBS E replaces; F codes against them):
+ *   ui.setRunKind('expedition')       the running mode is an expedition (the pause menu's dungeon mode; E adds Floor map)
+ *   ui.showChapel(opts)               open the Chapel (Rest, a failed Continue, the expedition's end). W0: the title
+ *   ui.showStairsSummary(summary)     the stairs: "Leave it?" first when Rare+ is left, then Descend / Rest. W0: no-op
+ * Selector contract (fixed at W0 for F's smoke "ossuary" pass; docs/M2_INC2_HANDOFF.md): .hc-title__descend,
+ * .hc-title__continue, .hc-screen--chapel, .hc-chapel__descend, .hc-chapel__continue, .hc-descent[data-descent="1..5"],
+ * .hc-chapel__forge, .hc-screen--forge, .hc-forge__tab[data-tab="salvage|enhance"], .hc-screen--stairs,
+ * .hc-leaveit__leave, .hc-leaveit__back, .hc-stairs__descend, .hc-stairs__rest, .hc-pause__map, .hc-screen--floorMap.
+ * The title's Descend card exists only while `ossuary` is enabled (FeatureView), as the courtyard card follows `courtyard`.
  * Title → Courtyard Spoils and results → Again call onEnterCourtyard (menus already hidden); results → Rest and
  * Title call onQuit; pause → Abandon (armed) calls onAbandonExpedition (the shell ends the run like onQuit); the
  * results prompt calls onResultsPrompt once per results screen; inventory taps / decisions go to onUiMetric.
@@ -48,6 +57,7 @@ import { isStorageDurable } from '../persist/storage';
 import { saveSettings } from '../persist/settings';
 import { sanitizeSettings, settingsEqual } from '../persist/settingsSchema';
 import type { PowerTierId } from '../sim/types';
+import type { ChapelOpenOpts, StairsSummary } from './types';
 import { copyText, flashLabel } from './clipboard';
 import { h } from './dom';
 import { FirstGesture } from './gesture';
@@ -115,7 +125,7 @@ export class UiManager {
   readonly iconHub: IconHub;
   private readonly inventory: InventoryScreen;
   /** What the running (or last) run is: decides the pause menu's mode. */
-  private runKind: 'lab' | 'courtyard' = 'lab';
+  private runKind: 'lab' | 'courtyard' | 'expedition' = 'lab';
   /** Where the inventory returns to on close. */
   private inventoryFrom: 'pause' | 'game' | 'other' = 'game';
   private inventoryReturn: Screen | null = null;
@@ -257,11 +267,30 @@ export class UiManager {
   }
 
   /** M2: what the current run is (the title and Again set it; the shell only needs this for its own starts). */
-  setRunKind(kind: 'lab' | 'courtyard'): void {
+  setRunKind(kind: 'lab' | 'courtyard' | 'expedition'): void {
     this.runKind = kind;
   }
 
-  get currentRunKind(): 'lab' | 'courtyard' { return this.runKind; }
+  get currentRunKind(): 'lab' | 'courtyard' | 'expedition' { return this.runKind; }
+
+  /**
+   * Inc 2 (SPEC §7.2): open the Chapel — Descend / Continue with the Descent picker, Inventory, Forge — after a Rest,
+   * a failed Continue (`opts.notice`) or the expedition's end; `opts.highlightForge` when a Forge action is available.
+   * W0 STUB (E builds ChapelScreen): shows the title, so nothing half-built is reachable.
+   */
+  showChapel(opts: ChapelOpenOpts = {}): void {
+    void opts;
+    this.showTitle();
+  }
+
+  /**
+   * Inc 2 (SPEC §1.4, §7.2): the hero reached the stairs (the shell has suspended the sim). E's 'stairs' screen shows
+   * "Leave it?" first when `s.leftBehind` is non-empty, then the floor summary with Descend (→ onStairsDescend) and
+   * Rest at the Chapel (→ onRest). W0 STUB: does nothing (F's tests drive onStairsDescend / onRest directly).
+   */
+  showStairsSummary(s: StairsSummary): void {
+    void s;
+  }
 
   /** M2 (SPEC §7.13): the profile's save health ("Not saved" seals; irreversible actions disabled while failing). */
   setSaveHealth(h: SaveHealth): void {

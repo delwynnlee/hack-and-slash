@@ -13,7 +13,7 @@
  */
 import { hashString } from '../../core/rng';
 import {
-  GROUND_CAP, GROUND_CONVERT_ASH, LAND_SEC, SCATTER_MAX, SCATTER_MIN, SCATTER_SLOTS,
+  GROUND_CONVERT_ASH, GROUND_SAVED_PER_FLOOR, GROUND_SAVED_PER_ROOM, LAND_SEC, SCATTER_MAX, SCATTER_MIN, SCATTER_SLOTS,
 } from '../../content/loot/rules';
 import { baseDef } from '../items/catalog';
 import type { ItemInstance } from '../items/types';
@@ -49,12 +49,12 @@ export function scatterPoint(w: WorldLike, origin: Vec2, key: string, k: number)
 
 const live = (g: GroundItem): boolean => g.state !== 'taken';
 
-/** Enforce the ground cap: convert the oldest Commons (state 'ground') while above it. */
+/** Enforce the ground cap (`st.groundCap`: GROUND_CAP, or GROUND_CAP_FLOOR in a floor world): convert the oldest Commons (state 'ground') while above it. */
 function enforceCap(st: LootState): void {
   const w = st.w;
   let count = 0;
   for (const g of st.view.ground) if (live(g)) count++;
-  while (count > GROUND_CAP) {
+  while (count > st.groundCap) {
     // Never a Common queued for gather-on-clear (a held fresh drop is still 'ground'): it would reach the bag as well.
     const i = st.view.ground.findIndex((g) => g.state === 'ground' && g.item.rarity === 'common' && !st.gatherQueue.includes(g));
     if (i < 0) return;
@@ -137,7 +137,7 @@ export function refilter(st: LootState): void {
 const RARITY_RANK: Record<string, number> = { mythic: 5, legendary: 4, set: 3, rare: 2, magic: 1, common: 0 };
 
 /** Live ground items as RunDoc snapshots: Rare+ first, ≤ perRoom per room, ≤ total overall (SPEC §4.8). */
-export function snapshotGround(st: LootState, perRoom = 16, total = 40): GroundSnapshot[] {
+export function snapshotGround(st: LootState, perRoom = GROUND_SAVED_PER_ROOM, total = GROUND_SAVED_PER_FLOOR): GroundSnapshot[] {
   const items = st.view.ground.filter((g) => g.state === 'ground')
     .sort((a, b) => (RARITY_RANK[b.item.rarity] - RARITY_RANK[a.item.rarity]) || (a.gid - b.gid));
   const perRoomCount = new Map<number, number>();

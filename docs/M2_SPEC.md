@@ -162,7 +162,8 @@ Rules:
   (`lootView(w)`, `interactables(w)`, `dungeonHud(w)` = `w.director.dungeon`).
 - **`src/meta` is a new pure layer.** It may import `src/core`, `src/sim/items/**`, `src/sim/loot/types.ts`,
   `src/sim/loot/ledger.ts` (`createLedger` for a new HeroDoc; ledger.ts imports only core, content and sim `types.ts`
-  files) [W0 fix], `src/sim/hero/types.ts`, `src/sim/dungeon/types.ts` and `src/content/**`. It never imports `sim/world`,
+  files) [W0 fix], `src/sim/loot/snapshots.ts` (the floor ground merge of `RunDoc.ground`; the same purity rule as
+  ledger.ts) [r2.6, Inc 2 W0], `src/sim/hero/types.ts`, `src/sim/dungeon/types.ts` and `src/content/**`. It never imports `sim/world`,
   render, ui, input, audio, app or persist. The hero sheet in `ProfileView` (life, armour, Strike, Toughness) comes
   from `heroSheet(level, equipped)` in `src/sim/items/estimate.ts` (pure; it may use `sim/hero/derive` and
   `sim/stats` internally, a sim → sim import), so meta never imports `sim/hero/derive` or `sim/player` itself.
@@ -263,6 +264,8 @@ interface InputIntent { /* … */ pickupId: number | null; pickupNearest: boolea
 | { type: 'currency'; phase: 'drop' | 'pickup' | 'convert'; gid: number; id: CurrencyId; amount: number; pos: Vec2 }
     // piles (LootView.currency), magnet pickups ("+12 Grave Ash"), the ground-cap conversion (§4.8) [W0 fix]
 | { type: 'interact'; kind: InteractKind; phase: 'seal' | 'open' | 'reveal' | 'use'; id: number; pos: Vec2 }
+    // [r2.6, Inc 2 W0] + roomId?: number — (kind, id, roomId) names one interactable (a floor world lists each door per
+    // side under its edge id); the Ossuary director always sets it, the courtyard (one room) leaves it out
 | { type: 'level'; entityId: EntityId; level: number }
 | { type: 'boss'; event: 'enter' | 'phase' | 'defeated'; phase: number; entityId: EntityId }   // Inc 3
 // 'announce'.style += 'room' | 'floor' | 'level' | 'loot' | 'boss' | 'secret'   (+ HOLD_SEC entries, §2.4)
@@ -278,6 +281,8 @@ interface InputIntent { /* … */ pickupId: number | null; pickupNearest: boolea
 
 // GameEvents += (procs.ts PARTICIPANT entries in the same W0 change)
 strikeResolved: { source: Entity; abilityId: string; tags: Tag[]; pos: Vec2; hits: number }  // once per swing, even 0 hits
+  // [r2.6, Inc 2 W0] one emit per strike resolution: cleave steps 1–2 at the caster, Sundering Slam at its circle centre,
+  // Leap at the landing point, Earthsplitter per fissure segment centre, Gale per tick; 'slam' tags reveal trapdoors (§6.9)
 potionDrunk:    { entity: Entity; healed: number }
 xpGained:       { entity: Entity; amount: number }
 levelUp:        { entity: Entity; level: number }
@@ -285,7 +290,7 @@ itemDropped:    { gid: number; uid: string; rarity: Rarity; pos: Vec2 }         
 itemPickedUp:   { entity: Entity; uid: string; rarity: Rarity; method: 'walk' | 'gather' | 'tap' }
 roomEntered:    { entity: Entity; roomId: number }
 roomCleared:    { roomId: number }                                                // participant: null
-interacted:     { entity: Entity; kind: InteractKind; id: number }
+interacted:     { entity: Entity; kind: InteractKind; id: number }                // [r2.6] + roomId?: number, as 'interact'
 bossPhase:      { boss: Entity; phase: number }                                    // Inc 3
 
 // Inc 3 delta
@@ -551,6 +556,8 @@ export type SavePointReason = 'roomClear' | 'transition' | 'stairs' | 'bossPhase
 export interface RoomStart { layout: DungeonLayout | null; room: RoomInstance; fromDoor: number | null;
   areaLevel: number; cleared: boolean; killedSpawns: readonly number[]; chestsOpened: readonly number[];
   fontsUsed: readonly number[]; secretRevealed: boolean; bossPhase?: 1 | 2; visit: number }
+  // [r2.6, Inc 2 W0] FINAL in sim/dungeon/types.ts: + run, arrival (RoomArrival), presentation?, clearedRooms,
+  // urnPending, roomKills?; killedSpawns hold PLAN SPAWN INDICES (the drop key's s<n>), not socket ids
 export interface CourtyardStart { runSeed: number; run: number; heroLevel: number; areaLevel: number }
 export function startCourtyard(w: WorldLike, s: CourtyardStart): void;      // F's CourtyardSession calls it
 export function startDungeonRoom(w: WorldLike, s: RoomStart): void;         // F's ExpeditionSession calls it
@@ -559,6 +566,7 @@ export interface SpawnSocket { id: number; pos: Vec2; group: 'a' | 'b' | 'c' | '
 export interface EncounterPlan { budget: number; motif: string; packs: { defs: { defId: string; socket: number;
   elite?: EliteModifierId }[]; trigger: 'enter' | { remainingAtMost: number; orAfterSec: number } }[] }
 export interface InteractableView { id: number; kind: InteractKind; pos: Vec2; state: 'idle' | 'locked' | 'open' | 'used' | 'hidden'; roomId: number }
+  // [r2.6, Inc 2 W0] + edge?, to?, tell?; (kind, id, roomId) names one view (a floor world lists each door per side)
 export function interactables(w: WorldLike): readonly InteractableView[];  // D's InteractableLayer reads it
 
 // src/sim/items/{stats,estimate,interesting}.ts (stats: A; estimate, interesting: C)
@@ -808,7 +816,7 @@ greatsword, which contradicts its feel text. W0 writes "half-angle" into the ITE
 | `damageVsElites` | `damage.ts` attacker pools | Pool, applies when `target.rank` is elite or boss |
 | `bleedChance`, `poisonChance` (implicits #2, #8, #13), `burnChance` (Kindre, Inc 4) | `combat.dealDamage` after a landed attack hit | Draws `world.rng` only if chance > 0. Default magnitudes [M2 decision, *ITEM_DESIGN: "default status magnitude of the skill", which Grave Cleave lacks*]: Bleed 3 s at 20 %/s of the hit (Gale's), Burn 3 s at 15 %/s, Poison 3 s at 10 %/s per stack |
 | `thorns` (family 45) | `combat.dealDamage` defender side | Physical, unscaled, `proc` tag, depth 1; only against melee hits that dealt damage |
-| `resourceCostReduction` (59) | `player/slots.ts canAfford/payCost` | Cost × (1 − r), r ≤ 0.8 |
+| `resourceCostReduction` (59) | `player/slots.ts canAfford/payCost` | Cost × (1 − r), r ≤ 0.8. [r2.6: activation costs only in Inc 2; Reaping Gale's per-second drain is not a cost] |
 | `potionCharges` (64) | `refreshDerived` | `potionMax = 3 + n` |
 | `guardPierce` (#10) | `damage.ts` guard step | Guard reduction × (1 − guardPierce) |
 | `knockbackTaken` (#37) | `combat.dealDamage` knockback | Impulse × knockbackTaken |
@@ -1568,6 +1576,12 @@ export function roomMap(layout: DungeonLayout, roomId: number): MapData;   // ch
 export function floorMap(layout: DungeonLayout): MapData;                  // floor presentation
 export function dungeonLayout(map: MapData): DungeonLayout | undefined;    // WeakMap, like arenaLayout
 ```
+[r2.6, Inc 2 W0] Positions in a layout are FLOOR tile coordinates (`floorMap` frame: 16 · cellsW + 2 tiles, a 1-tile
+border; cell (cx, cy) starts at 1 + 16 · cx); a chamber map is the footprint + 1 tile, its origin in
+`mapDungeonInfo(map)`; `PlacedDoor.id` = `Edge.id`; chest ids unique per floor; an interactable is named by (kind, id,
+roomId), since a floor world lists each door once per side under its edge id; `RoomInstance.gate` and marker `'gate'`
+for floor 3's sealed gate. `roomMap` / `floorMap` live in `sim/dungeon/stamp.ts`, the side tables in `sim/dungeon/layout.ts`
+(docs/M2_INC2_HANDOFF.md R1–R4).
 
 ### 6.6 Guarantees and reproducibility (C1)
 
@@ -1589,7 +1603,8 @@ export function dungeonLayout(map: MapData): DungeonLayout | undefined;    // We
   differs takes the fallback in §8.5. **Encounter tables, budgets, motif weights and tuning constants are versioned
   separately** (`ENCOUNTER_VERSION`, content/dungeons/ossuary/encounters.ts): a checkpoint with another
   `ENCOUNTER_VERSION` keeps its layout, cleared rooms, killed spawns and ground items, and re-plans only the packs
-  of uncleared rooms, with no notice. So Inc 5 tuning commits never send the owner's saved floor to "The Ossuary
+  of uncleared rooms, with no notice [r2.6: the killed-spawn indices of uncleared rooms are dropped on that re-plan —
+  re-planned packs renumber their spawns; spawns whose keys already rolled drop nothing]. So Inc 5 tuning commits never send the owner's saved floor to "The Ossuary
   shifted". `tests/dungeon-resume.test.ts` covers both cases.
 
 ### 6.7 Encounters (`content/dungeons/ossuary/encounters.ts`)
@@ -1867,7 +1882,8 @@ far side, read-only (x 62–424)                         | thumb column (x 432�
   all (n)** salvages every junk-marked item (armed two-press; disabled at n = 0).
 - **Two taps:** tap a bag cell → selected, tooltip and compare shown on the far side (tap 1) → **Equip** (tap 2); the
   replaced item takes the vacated cell. Bag control → inventory opens with the newest unseen Magic+ preselected, so a
-  fresh upgrade is also bag + Equip.
+  fresh upgrade is also bag + Equip [r2.6: an item Equip would accept ranks before any it refuses ("Requires Lv N", a
+  shield under a two-hander), then ▲, then ▲▼, then the newest].
 - **Worn** (chip) swaps the grid's contents to the 10 worn items (and, when `HeroDoc.recovered` is non-empty, the
   recovered items in the rows below); selecting a worn item filters nothing and offers Unequip; selecting a bag item
   highlights its slot on the doll strip.
@@ -1876,7 +1892,9 @@ far side, read-only (x 62–424)                         | thumb column (x 432�
   Unequip; the weapon's Unequip is disabled with the neutral note "The weapon slot is never empty"); the chip stays.
   An empty square switches the filter to Weapons, Armour or Jewels, highlights the slot and shows "<Slot> slot is
   empty · n bag items fit it"; a selected bag item that fits stays selected.
-- Two-handers compare against weapon + off-hand together and show "Unequips: <off-hand>".
+- Two-handers compare against weapon + off-hand together and show "Unequips: <off-hand>". [r2.6] An off-hand under a
+  worn two-hander is refused ("A two-handed weapon is equipped") and is never ▲ / ▲▼ (verdict 'same'; its deltas still
+  show), the rule the opening urn and the interesting-Rare check already follow (off-hands drop from Inc 2's pool).
 - Items above the hero's level: red bar, Equip disabled with "Requires Lv N".
 - **Grid markers:** ▲ green = clear upgrade (Strike or Toughness ≥ +3 % and neither below −3 %); ▲▼ amber = mixed
   (a decision); ember dot = unseen; red bar = level unmet; skull = junk; ★ = favourite.
@@ -2116,11 +2134,19 @@ interface RunDoc { dungeonId: 'ossuary'; genVersion: number; contentHash: string
   ground: GroundSnapshot[]; carry: HeroCarry; stats: ExpeditionStats; playSec: number; startedAt: number }
 interface StashDoc { tabs: (ItemInstance | null)[][] }
 ```
+[r2.6, Inc 2 W0] RunDoc v1 is final in `src/meta/types.ts` with these additions: `rooms.killed` (kills of uncleared rooms
+other than the current one — the room of a death keeps them, §5.6), `rooms.visits` (per-room visit counts, the world.rng
+`visit`), `current.arrival` (entry / door / trapdoor / ladder / respawn), `current.visit`, `floorStats` (the current floor's
+ExpeditionStats, for the stairs summary); `ExpeditionStats` gains `encountersCleared`, `floorsCleared`, `secretsFound`,
+`chestsOpened`, `tears`, `floorSec`. `ground` positions are floor-frame. `load()` never discards a RunDoc; staleness is
+judged on resume / start (kill switch, §2.6).
 - **One source of truth for run and attempt:** `HeroDoc.ledger.run` / `.attempt` (§4.2). `RunDoc` has no `attempt`;
-  its `run` is a foreign key checked on every load: a RunDoc whose `run` ≠ `ledger.run` belongs to a finished or
-  abandoned run and is discarded (its ground items move to `recovered`, its other state is dropped, logged in the
-  report). Starting an expedition advances `ledger.run` (and clears `rolledKeys`) in the hero write that precedes the
-  first RunDoc write.
+  its `run` is a foreign key checked when an expedition is resumed or started [r2.6: never at load — `load()` never
+  discards a RunDoc, so a hidden `ossuary` keeps the checkpoint untouched (§2.6); a courtyard start while `ossuary` is
+  enabled first abandons the saved expedition (docs/M2_INC2_HANDOFF.md R18)]: a RunDoc whose `run` ≠ `ledger.run`
+  belongs to a finished or abandoned run and is discarded then (its ground items move to `recovered`, its other state
+  is dropped, logged in the report). Starting an expedition advances `ledger.run` (and clears `rolledKeys`) in the hero
+  write that precedes the first RunDoc write.
 
 ### 8.3 Migrations and compatibility
 
@@ -2163,7 +2189,8 @@ interface StashDoc { tabs: (ItemInstance | null)[][] }
 - **Reports** are written only from the results screen, the pause menu, `hidden`/`pagehide` and Copy, never during
   play or in the run-end banner frame (a 60 K report encode + write can exceed a frame).
 - **Destination before source:** pickup → hero, then run · salvage → account (wallet + `removedUids`), then hero ·
-  stash move → stash, then hero · version-mismatch rescue → hero (`recovered`), then run. If the destination write
+  stash move → stash, then hero · version-mismatch rescue → hero (`recovered`), then run · [r2.6] Enhance → hero (the
+  enhanced item), then account (the wallet debit; only the banked wallet is spent). If the destination write
   fails, nothing is written and the in-memory change is rolled back (§7.13).
 - **Exactly-once currency** (Inc 1, C; `meta/wallet.ts`): currency and glyphs picked up in a world go into the hero's
   open `CurrencyBatch` (`HeroDoc.unbanked`), written with the ledger whose `rolledKeys` produced them; a successful hero
@@ -2389,6 +2416,8 @@ Courtyard Spoils must not stall). Report v3 logs both (§9).
   hash and `world.rng.state` (hero without status-chance stats).
 - `tests/arch-boundaries.test.ts` (§2.1, with the frozen allowlist), `tests/content-ids.test.ts`,
   `tests/content-names.test.ts` (W0).
+- [r2.6, Inc 2 W0 scope] Inc 2 checks ITEM_DESIGN §3–§5 and the §6 Enhance costs, GAME_BALANCE §7 and §8.1–§8.3; the §6
+  socket-removal and Seal costs and §7 (glyphs, Verses) stay `it.todo` until Inc 4, when their data and ops exist.
 - `tests/content-docparity.test.ts` (**A, from Inc 2**; W0 only reserves the file): parses ITEM_DESIGN §3/§4 (bases,
   affixes), **§5 (currencies and salvage yields), §6 (Forge costs: Enhance, socket removal, Seal) and §7 (glyph
   bonuses, Verse requirements)**, GAME_BALANCE §7 (XP) and **§8.1–8.3 (sources, cascade bases and multipliers, TF
@@ -2497,3 +2526,4 @@ numeric ones against code.
 | r2.3 | 2026-11-29 | Inc 1 fix pass (QA + critic): item uid salted with the ledger seed (§2.7, §3.x step 11); gather hold 1 s for fresh drops, filter-hidden items leave the gather queue, bag-full refusals counted once per item (§4.10); the courtyard breath (+1 flask, +25 % life per clear) with 24-seed bot rates, "Open the reliquary" sub line (§6.11); tooltip order, potency note, no reach in Inc 1, grey small deltas, "vs starter gear" (§7.5); `item.preserved` for newer-build values, unknown-base weapon = no weapon, two-instance write refusal (§8.3); taps bag→equip include the bag press (§9) |
 | r2.4 | 2026-11-29 | Inc 1 fix round 2 (second adversarial QA, 10 confirmed minor findings): a held fresh drop stays `ground` (labelled, tappable) through `GATHER_HOLD_SEC`, filter-hidden items leave the gather queue, the ground cap skips queued Commons, run-end currency piles emit pickup FX (§4.8, §4.10); the breath heal goes through `heal()` (§6.11); dungeon target frame reserve and room label spacing (§7.3); affixes right after the rarity line, one-row compare line (§7.5); label fade uses the control's touch hit radius (§7.6); encounters cleared on death between encounters (§7.11); the missing-hero-doc two-instance case (§8.3); malformed debug escapes (§8.7) |
 | r2.5 | 2026-11-29 | Owner iPhone report 1 (build 2066288): results card fit rules, labels one line, best find up to two lines (§7.11); doll squares are buttons that select worn items, empty squares filter to their chip (§7.1, §7.4); doll taps in the metrics (§9) |
+| r2.6 | 2026-11-30 | Inc 2 W0 delta rulings (docs/M2_INC2_HANDOFF.md R1–R23): layout positions are floor-frame, door id = edge id, interactables keyed by (kind, id, roomId) — a floor world lists each door once per side, and the `interact` FX / `interacted` event gain an optional `roomId` —, spawns are plan spawn indices (§6.5, §2.9); `RoomStart` final (+ run, arrival, presentation, clearedRooms, urnPending, roomKills) and RunDoc v1 final (+ rooms.killed, rooms.visits, current.arrival / visit, floorStats; ExpeditionStats + encountersCleared, floorsCleared, secretsFound, chestsOpened, tears, floorSec) (§2.9, §8.2); `ENCOUNTER_VERSION` single source in content (§14); a re-plan drops the kills of uncleared rooms (§6.6); `strikeResolved` per resolution step, Earthsplitter per segment (§2.3, §6.9); `resourceCostReduction` on activation costs only in Inc 2 (§3.6); Enhance writes hero then account from the banked wallet (§8.4); docparity's Inc 2 scope (§12.2); SFX `trapdoor_hollow` and `room_bell`; unlit dimming by the renderer from the room tag (§6.10); courtyard start abandons a saved expedition (§8.2); the kill switch never discards a RunDoc at load (§2.6). W0 review fixes: an off-hand under a worn two-hander is never ▲ and the bag preselection puts items Equip accepts first (§7.4); a room left uncleared keeps its kills, a floor-view checkpoint replaces the ground and follows the hero (`RoomProgress.arrival` / `fromDoor` / `presentation`), and the stale-RunDoc bullet no longer says "checked on every load" (§8.2); `src/sim/loot/snapshots.ts` joins meta's allowed imports (§2.1); the authored fallback floors meet the §6.7 budgets and escorts (§6.5 step 10) |

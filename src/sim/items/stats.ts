@@ -17,7 +17,7 @@
  * item whose base is unknown (a newer build's content) yields the empty model and no modifiers.
  */
 import {
-  ARMOUR_LEVEL_STEP, BASE_TIER_BANDS, ENHANCE_STEP, INERT_FOR_REVENANT, LOCAL_PRECISION, WEAPON_BASE_DAMAGE,
+  ARMOUR_LEVEL_STEP, BASE_TIER_BANDS, ENHANCE_MAX, ENHANCE_STEP, INERT_FOR_REVENANT, LOCAL_PRECISION, WEAPON_BASE_DAMAGE,
   WEAPON_LEVEL_EXP, WEAPON_LEVEL_STEP,
 } from '../../content/items/rules';
 import type { StatId, StatModifier } from '../types';
@@ -127,6 +127,17 @@ function pushLine(l: ItemStatLine, source: string, out: StatModifier[]): void {
 }
 
 /** Append `item`'s modifiers for `slot` to `out` with source `eq:<slot>` (see module doc). */
+/**
+ * Forge Enhance preview (SPEC §7.9 "exact before / after values"; Inc 2 W0, final): the stat lines of `item` now and at
+ * enhance level `to` (default the next level), from the one stat source (`itemStatLines` on a clone). Null when `to`
+ * is not above the current level, is beyond ENHANCE_MAX, or the base is unknown to this build. Pure.
+ */
+export function enhancePreview(item: ItemInstance, to: number = (item.enhance ?? 0) + 1): { before: ItemStatLines; after: ItemStatLines } | null {
+  const now = item.enhance ?? 0;
+  if (!baseDef(item.baseId) || !Number.isInteger(to) || to <= now || to > ENHANCE_MAX) return null;
+  return { before: itemStatLines(item), after: itemStatLines({ ...item, enhance: to }) };
+}
+
 export function itemModifiers(item: ItemInstance, slot: EquipSlot, out: StatModifier[]): void {
   const s = itemStatLines(item);
   const source = equipSource(slot);

@@ -14,7 +14,7 @@
 import type { LootPoolId } from '../../sim/items/types';
 
 /** The pool of the current build's drops. */
-export const ACTIVE_POOL: LootPoolId = 'inc1';
+export const ACTIVE_POOL: LootPoolId = 'inc2';
 
 /** Order of the pools (inc1 < inc2 < inc3 < inc4). */
 export const POOL_ORDER: readonly LootPoolId[] = ['inc1', 'inc2', 'inc3', 'inc4'];

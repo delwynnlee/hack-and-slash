@@ -65,6 +65,23 @@ describe('ProfileView', () => {
     expect(v.markers('nope')).toBeNull();
   });
 
+  it('an off-hand under the worn two-hander: refused, never ▲ (verdict same, no marker), deltas kept; beside a one-hander it compares normally (Inc 2 W0 review fix)', () => {
+    const heater = make('heater', 'heater', 'magic', 5, ['hale', 'iron_bound'], false);
+    const h = hero([heater]);
+    expect(h.equipped.weapon?.baseId).toBe('greatsword');       // the starter kit: a two-hander, the off-hand empty
+    const v = view(h);
+    const c = v.compare('heater')!;
+    expect(c).toMatchObject({ slot: 'offhand', replaces: [], verdict: 'same', blocked: 'A two-handed weapon is equipped' });
+    const d = compareDeltas(heater, 'offhand', { level: 6, equipped: h.equipped, areaLevel: 3 });
+    expect([c.strikeDelta, c.toughnessDelta]).toEqual([d.strike, d.toughness]);
+    expect(verdictOf(c.strikeDelta, c.toughnessDelta)).toBe('upgrade');   // what the old rule showed: ▲ on a refused item
+    expect(v.markers('heater')).toEqual({ compare: null, unseen: true, levelUnmet: false, junk: false, favourite: false });
+    const oneHand = view({ ...h, equipped: { ...h.equipped, weapon: make('arming', 'arming_sword', 'common', 1) } });
+    const oc = oneHand.compare('heater')!;
+    expect(oc.blocked).toBeNull();
+    expect(oc.verdict).toBe(verdictOf(oc.strikeDelta, oc.toughnessDelta));
+  });
+
   it('rings: the slot asked for, else the weaker ring', () => {
     const worn = make('worn', 'band', 'rare', 6, ['hale', 'of_cinderward']);
     const cand = make('cand', 'band', 'magic', 6, ['hale']);

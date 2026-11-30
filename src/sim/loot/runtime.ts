@@ -17,6 +17,7 @@
  * The runtime owns a COPY of the ledger it was given; the shell saves `lootLedger(w)` at safe points.
  * Loot never draws `world.rng`, so combat is identical with and without the runtime (loot-combat-isolation).
  */
+import { GROUND_CAP } from '../../content/loot/rules';
 import { grantXp } from '../hero/xp';
 import type { Entity, InputIntent, WorldLike } from '../types';
 import { emptyRollReport, rollDrops } from './drops';
@@ -38,7 +39,7 @@ export function installLoot(w: WorldLike, init: LootInit): void {
   const st: LootState = {
     w, ledger: cloneLedger(init.ledger), ctx: { ...init.ctx }, sink: init.sink,
     filter: { commonBelow: init.filter.commonBelow, magicBelow: init.filter.magicBelow },
-    gather: init.gather, autoPickup: init.autoPickup, debugForce: init.ctx.debugForce,
+    gather: init.gather, autoPickup: init.autoPickup, groundCap: init.groundCap ?? GROUND_CAP, debugForce: init.ctx.debugForce,
     sources: new Set(), rolled: new WeakSet(),
     view: { ground: [], currency: [], version: 0 },
     nextGid: 1, landed: new WeakSet(), droppedAt: new Map(),
@@ -158,6 +159,18 @@ export function setLootOptions(w: WorldLike, o: { gather?: boolean; autoPickup?:
 export function collectGround(w: WorldLike): { taken: number; lost: number; currency: number } {
   const st = WORLDS.get(w);
   return st ? collectAll(st) : { taken: 0, lost: 0, currency: 0 };
+}
+
+/**
+ * Inc 2 W0 STUB (A): settle a world's loot before the session leaves it (a chamber / floor swap, SPEC §4.8, §4.10,
+ * §6.8 exits). Final behaviour (A): every item still 'gathering' goes to the sink (back to 'ground' when the bag is
+ * full, so `groundSnapshots` keeps it) and every currency pile of a cleared room is banked (FX `currency` 'pickup');
+ * draws no RNG. F's ExpeditionSession calls it right before `groundSnapshots(w)` and `launchWorld`. W0 default: a
+ * no-op returning zeros (items mid-gather and unbanked piles are still lost at a swap until A lands it).
+ */
+export function settleLoot(w: WorldLike): { taken: number; returned: number; currency: number } {
+  void w;
+  return { taken: 0, returned: 0, currency: 0 };
 }
 
 /** Unpicked items as RunDoc snapshots (Inc 2 resume): Rare+ first, ≤ 16 per room, ≤ 40 in all. */

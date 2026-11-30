@@ -6,6 +6,7 @@
  * Defaults: navigation callbacks do nothing; every inventory action returns `{ ok: false, reason: STUB_REASON }`;
  * `getProfileView` → null (no hero); `getPreviewFeatures` → []; `onBakeProbe` → an empty, uncapped result;
  * `getStorageUsage` → no keys and no estimate; `deleteOldReports` → 0; metrics and prompt answers are dropped.
+ * Inc 2 W0 delta: `onStairsDescend` and `onLeaveIt` do nothing; `getFloorMap` → null (no expedition).
  */
 import type { InventoryActions, OpResult, UiCallbacks } from './types';
 
@@ -13,7 +14,9 @@ import type { InventoryActions, OpResult, UiCallbacks } from './types';
 export type M2CallbackKeys =
   | 'onEnterCourtyard' | 'onEnterChapel' | 'onDescend' | 'onContinueExpedition' | 'onRest' | 'onOpenInventory'
   | 'onCloseInventory' | 'onAbandonExpedition' | 'inventory' | 'getProfileView' | 'onResultsPrompt'
-  | 'setPreviewFeature' | 'getPreviewFeatures' | 'onBakeProbe' | 'getStorageUsage' | 'deleteOldReports' | 'onUiMetric';
+  | 'setPreviewFeature' | 'getPreviewFeatures' | 'onBakeProbe' | 'getStorageUsage' | 'deleteOldReports' | 'onUiMetric'
+  // Inc 2 W0 delta
+  | 'onStairsDescend' | 'onLeaveIt' | 'getFloorMap';
 
 /** Reason returned by every stubbed inventory action. */
 export const STUB_REASON = 'Not available in this build';
@@ -44,5 +47,8 @@ export function m2CallbackStubs(): Pick<UiCallbacks, M2CallbackKeys> {
     getStorageUsage: () => ({ keys: [], totalChars: 0, estimateBytes: null, quotaBytes: null }),
     deleteOldReports: () => 0,
     onUiMetric: noop,
+    onStairsDescend: noop,
+    onLeaveIt: noop,
+    getFloorMap: () => null,
   };
 }

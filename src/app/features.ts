@@ -17,6 +17,13 @@
  *    rarity frames are CSS). Never enabled in the single-file build (`__SINGLE_FILE__`, `SIDE_FILE_FEATURES`):
  *    dist-single does contain public/, but the shared single HTML must not depend on side files (SPEC §11.1).
  *  - everything else 'off' until its increment.
+ *
+ * Inc 2 W0 delta (lead, M2_PLAN §3.4 row 2): `ossuary`, `forge` and `floorView` are 'preview' (opt-in devices and the
+ * smoke "ossuary" pass only; nothing new is reachable from the title otherwise). `ossuary` goes 'on' at the Inc 2
+ * integration if green; `forge` with it; `floorView` stays 'preview' until its device gate passes (SPEC §6.1: no Inc 1
+ * device chamber-probe data exists before the owner's 2026-12-02 playtest, so the Inc 2 sparse-floor probe and a
+ * preview session decide). None of them loads side files, so the single-file build follows the same values (only
+ * `SIDE_FILE_FEATURES` are forced off there).
  */
 import { defaultStorage, safeGet, safeSet, type KeyValueStorage } from '../persist/storage';
 import type { FeatureId, FeatureState, FeatureView, PreviewFeatureRow } from './contracts';
@@ -29,11 +36,11 @@ export const FEATURE_IDS: readonly FeatureId[] = ['courtyard', 'ossuary', 'floor
 /** Lead-owned values (one line per feature; a bad increment is hidden by editing one line). */
 export const FEATURES: Readonly<Record<FeatureId, FeatureState>> = {
   courtyard: 'on', // Inc 1: Courtyard Spoils (title card .hc-title__spoils); 'on' since the Inc 1 integration
-  ossuary: 'off', // Inc 2: Descend into the Ossuary + Chapel
-  floorView: 'off', // Inc 2 preview: floor presentation, behind the device gate (SPEC §6.1)
+  ossuary: 'preview', // Inc 2: Descend into the Ossuary + Chapel ('preview' from the Inc 2 W0 delta; 'on' at integration if green)
+  floorView: 'preview', // Inc 2 preview: floor presentation, behind the device gate (SPEC §6.1; go/no-go pending device data)
   vigil: 'off', // Inc 3: The Ashen Vigil
   named: 'off', // Inc 3: Legendaries and the Mythic
-  forge: 'off', // Inc 2: Forge Salvage + Enhance (Socket + Seal in Inc 4)
+  forge: 'preview', // Inc 2: Forge Salvage + Enhance (Socket + Seal in Inc 4); 'preview' from the Inc 2 W0 delta
   stash: 'off', // Inc 4
   glyphs: 'off', // Inc 4
   journal: 'off', // Inc 4

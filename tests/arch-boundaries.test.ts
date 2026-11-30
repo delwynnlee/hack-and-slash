@@ -6,8 +6,9 @@
  *  - sim → content (data); sim NEVER imports render / input / audio / ui / app / meta / persist; no Math.random in sim;
  *  - content → sim TYPES only (a `types.ts` file, or a type-only import);
  *  - meta → sim/items/**, sim/loot/types.ts, sim/loot/ledger.ts (createLedger for a new HeroDoc; pure: it imports
- *    only core, content and sim types files), sim/hero/types.ts, sim/dungeon/types.ts, content/** (never sim/world,
- *    render, ui, input, audio, app or persist);
+ *    only core, content and sim types files), sim/loot/snapshots.ts (Inc 2 W0: the floor ground merge of RunDoc.ground,
+ *    the same purity rule), sim/hero/types.ts, sim/dungeon/types.ts, content/** (never sim/world, render, ui, input,
+ *    audio, app or persist);
  *  - persist → app/contracts.ts (the Settings contract), meta/types.ts (its types and its constants BAG_SIZE /
  *    RECOVERED_MAX; the file holds nothing else and imports only types); sim/items/types.ts, sim/types.ts as types only;
  *  - render → sim/** (read-only accessors), content/** (pure data: the icon manifest, painter parameters),
@@ -34,7 +35,9 @@ const unresolved: UnresolvedImport[] = [];
 const edges = importGraph(ROOT, unresolved);
 
 /** sim files meta may import besides src/sim/items/** (SPEC §2.1; ledger.ts: ARCHITECTURE.md "M2 import rules"). */
-const META_SIM = new Set(['src/sim/loot/types.ts', 'src/sim/loot/ledger.ts', 'src/sim/hero/types.ts', 'src/sim/dungeon/types.ts']);
+const META_SIM = new Set(['src/sim/loot/types.ts', 'src/sim/loot/ledger.ts', 'src/sim/loot/snapshots.ts', 'src/sim/hero/types.ts', 'src/sim/dungeon/types.ts']);
+/** sim files meta may import that hold code: they must stay pure (core, content and sim types files only). */
+const META_PURE_SIM = ['src/sim/loot/ledger.ts', 'src/sim/loot/snapshots.ts'];
 const META_TYPES = 'src/meta/types.ts';
 const M1_CROSS = new Set([
   'src/render/camera.ts>src/input/math/layout.ts',
@@ -115,9 +118,13 @@ describe('architecture boundaries', () => {
     expect(edges.filter((e) => e.from === META_TYPES && !e.typeOnly).map(key), 'meta/types.ts imports types only').toEqual([]);
     expect(/\b(function|class|enum)\b/.test(metaTypes), 'meta/types.ts declares no code').toBe(false);
     expect(metaTypes.match(/\bexport\s+const\s+\w+\s*=\s*[^;]+;/g)?.filter((d) => !/=\s*-?[\d_.]+\s*;$/.test(d)) ?? [], 'meta/types.ts constants are numbers').toEqual([]);
-    // sim/loot/ledger.ts (meta's createLedger): core, content and sim types files only.
-    const ledger = edges.filter((e) => e.from === 'src/sim/loot/ledger.ts');
-    expect(ledger.filter((e) => !(layerOf(e.to) === 'core' || layerOf(e.to) === 'content' || e.to.endsWith('/types.ts'))).map(key)).toEqual([]);
+    // sim/loot/ledger.ts (meta's createLedger) and sim/loot/snapshots.ts (Inc 2 W0: RunDoc.ground merge): core, content
+    // and sim types files only.
+    for (const file of META_PURE_SIM) {
+      const out = edges.filter((e) => e.from === file);
+      expect(out.length, `${file} exists and imports something`).toBeGreaterThan(0);
+      expect(out.filter((e) => !(layerOf(e.to) === 'core' || layerOf(e.to) === 'content' || e.to.endsWith('/types.ts'))).map(key)).toEqual([]);
+    }
   });
 
   it('no Math.random in src/sim (use world.rng or a keyed Rng): every sim file, every spelling', () => {

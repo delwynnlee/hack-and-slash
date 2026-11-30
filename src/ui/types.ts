@@ -6,13 +6,14 @@
  * Game.ts and ui/preview.ts spread `m2CallbackStubs()` (ui/callbackStubs.ts), whose documented defaults do
  * nothing. Type-only imports of src/meta/types.ts and src/sim/items/types.ts are allowed in ui (SPEC §2.1).
  */
-import type { BakeProbeResult, FeatureId, PreviewFeatureRow, Settings } from '../app/contracts';
-import type { ProfileView } from '../meta/types';
+import type { BakeProbeResult, FeatureId, FloorGateResult, PreviewFeatureRow, Settings } from '../app/contracts';
+import type { ExpeditionStats, ProfileView } from '../meta/types';
+import type { DungeonLayout } from '../sim/dungeon/types';
 import type { CurrencyId, EquipSlot, GlyphId, VerseId } from '../sim/items/types';
 import type { PowerTierId, Rarity } from '../sim/types';
 import type { ScreenId } from './screens/Screen';
 
-export type { FeatureId, PreviewFeatureRow, ProfileView, ScreenId };
+export type { FeatureId, FloorGateResult, PreviewFeatureRow, ProfileView, ScreenId };
 
 /**
  * Callbacks from the menus to the game shell. The UiManager already switches its own screens before
@@ -83,6 +84,25 @@ export interface UiCallbacks {
   onUiMetric(ev: UiMetric): void;
   /** Inc 4 tester profiles only: the verbatim free-text answer (≤ 500 chars, SPEC §9). */
   onTesterFreeText?(text: string): void;
+
+  // ───────── Inc 2 W0 delta (SPEC §1.4, §7.2). Required; stubbed by m2CallbackStubs() until F wires them. ─────────
+  /**
+   * Stairs summary → Descend: the NEXT floor of the current expedition (the UiManager has hidden the menus; the shell
+   * fades and launches floor + 1's entry chamber). Not `onDescend` (a new expedition from the Chapel) and not
+   * `onContinueExpedition` (resume a saved RunDoc). Stub: no-op.
+   */
+  onStairsDescend(): void;
+  /**
+   * "Leave it?" answered (Rare+ ground loot left on the floor, SPEC §1.4, §4.8). 'leave': E shows the stairs summary
+   * itself (the shell does nothing); 'goBack': E hides the menus and the shell resumes play after clearing the stairs
+   * exit (B's `cancelExit`, so it does not re-trigger at once). E logs the NavigationLog 'leaveIt' / 'goBack' through
+   * onUiMetric itself. Stub: no-op.
+   */
+  onLeaveIt(choice: 'leave' | 'goBack'): void;
+  /** Pause → Floor map (read-only, expeditions only): the inputs of E's floor-map model; null outside an expedition. Stub: null. */
+  getFloorMap(): FloorMapInput | null;
+  /** Optional: Chapel → back to the title (the shell may flush a 'chapel' safe point). */
+  onLeaveChapel?(): void;
 }
 
 /** Result of every InventoryActions call. `reason` is shown to the player ("Bag full", "Requires Lv 6", "Could not save …"). */
@@ -167,6 +187,68 @@ export interface SpoilsSummary {
   xp: number; levelsGained: number; bestFindUid: string | null;
 }
 
+/**
+ * Inc 2 W0 delta: what the pause menu's Floor map draws from (SPEC §7.2), built by F's ExpeditionSession from its
+ * layout, the RunDoc and the live world. E's pure floor-map model (ui/floormap, tested by `ui-floormap`) owns the
+ * visibility rule: a room is drawn when visited or SEEN — a door-edge neighbour of a visited room (derived, not saved;
+ * the secret only once revealed, then through its 'secretLink' edge); markers from `layout.rooms[].marker`; the
+ * stairs once seen; the sealed Vigil gate on floor 3 (marker 'gate').
+ */
+export interface FloorMapInput {
+  layout: DungeonLayout;
+  /** OSSUARY_FLOORS[floor − 1].name (content/dungeons/ossuary/descents.ts). */
+  floorName: string;
+  currentRoomId: number;
+  /** RunDoc.rooms.visited plus the current room. */
+  visited: readonly number[];
+  /** RunDoc.rooms.cleared (plus the current room once cleared). */
+  cleared: readonly number[];
+  secretRevealed: boolean;
+  /** Rare+ ground items left per room (RunDoc.ground + the live world's, veiled ones as their rarity): the rarity dots. */
+  groundRare: readonly { roomId: number; rarity: Rarity }[];
+}
+
+/**
+ * Inc 2 W0 delta: the stairs summary (SPEC §1.4, §7.2), built by F when the director sets exit `{ kind: 'stairs' }`;
+ * E's 'stairs' screen shows "Leave it?" first when `leftBehind` is non-empty, then the summary with Descend /
+ * Rest at the Chapel (thumb column, bottom). Floors 1–2 only (floor 3 ends at the sealed gate → expedition results).
+ */
+export interface StairsSummary {
+  descent: number; floor: number; floors: number;
+  /** 'The Charnel Stair'. */
+  floorName: string;
+  /** playSec spent on this floor. */
+  timeSec: number;
+  /** This floor only (RunDoc.floorStats): kills, elites, rooms, items by rarity, Ash, Embers, XP, levels, best find. */
+  stats: ExpeditionStats;
+  /** This floor's items (names, ▲ marks) for the best find and the rarity row. */
+  spoils: SpoilsSummary;
+  /** Rare+ items still on the ground anywhere on the floor; non-empty → "Leave it?" first. */
+  leftBehind: readonly { uid: string; rarity: Rarity; name: string; roomId: number }[];
+}
+
+/** Inc 2 W0 delta: expedition rows of the results screen (SPEC §7.11, §6.1), in `RunSummary.expedition`. */
+export interface ExpeditionResultView {
+  descent: number; floorReached: number; floors: number;
+  roomsCleared: number; encountersCleared: number; deaths: number;
+  /** 'gate' = floor 3 cleared at the sealed Vigil gate (Inc 2); 'victory' = the Vigil (Inc 3); 'abandoned' = pause → Abandon. */
+  end: 'gate' | 'victory' | 'abandoned';
+  /** The Descent this expedition unlocked ("Descent II unlocked"), else null. */
+  unlockedDescent: number | null;
+  /** SEALED_GATE_TEXT for 'gate' (content/dungeons/ossuary/descents.ts), else null. */
+  gateText: string | null;
+  /** playSec per floor (report v3 floor times; ExpeditionStats.floorSec). */
+  floorSec: readonly number[];
+}
+
+/** Inc 2 W0 delta: how the shell opens the Chapel (UiManager.showChapel). */
+export interface ChapelOpenOpts {
+  /** Rest at the stairs / results Rest: highlight Forge when ProfileView.forgeAvailable (SPEC §1.2, §7.2). */
+  highlightForge?: boolean;
+  /** One line shown on arrival ("Your last expedition could not be resumed."), or null. */
+  notice?: string | null;
+}
+
 /** The optional 3-tap prompt (SPEC §7.11); null = skipped. Stored in report v3 as is. */
 export interface PromptAnswer { runId: string; again: boolean | null; bestFindUid: string | null; excitement: 1 | 2 | 3 | 4 | 5 | null }
 
@@ -198,4 +280,6 @@ export interface RunSummary {
    * the reliquary, where `wave - 1` is one short). Absent: the results screen uses `wave - 1`. Fix 2, QA LIFE-1.
    */
   encountersCleared?: number;
+  /** Inc 2 W0 delta: an expedition's own rows (kind 'expedition'). */
+  expedition?: ExpeditionResultView;
 }

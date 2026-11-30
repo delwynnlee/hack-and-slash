@@ -45,7 +45,8 @@ Allowed cross-layer imports of pure (DOM-free) modules:
 - `src/content` imports sim **types** only (a `types.ts` file or a type-only import).
 - `src/meta` is pure: it may import `src/core`, `src/sim/items/**`, `src/sim/loot/types.ts`, `src/sim/loot/ledger.ts`
   (`createLedger` for a new HeroDoc; the test keeps ledger.ts to core, content and sim `types.ts` imports, so it never
-  pulls in a World), `src/sim/hero/types.ts`, `src/sim/dungeon/types.ts` and `src/content/**`; never `sim/world`, render,
+  pulls in a World), `src/sim/loot/snapshots.ts` (Inc 2 W0, lead: the floor ground merge of RunDoc.ground — same purity
+  rule, checked by the test), `src/sim/hero/types.ts`, `src/sim/dungeon/types.ts` and `src/content/**`; never `sim/world`, render,
   ui, input, audio, app or persist. So C's pure `meta/profile` creates HeroDocs itself. The hero sheet in `ProfileView`
   comes from `heroSheet(level, equipped, areaLevel)` in `src/sim/items/estimate.ts` (pure, a sim → sim import), so meta
   never imports `sim/hero/derive` or `sim/player`.
@@ -317,14 +318,17 @@ document would be orphaned). Both `hc.account` and the `hc.hero.` prefix are fro
   M2 target for reports (SPEC §8.4; streams C and F, Inc 1): written only from the results screen, the pause menu,
   hidden / pagehide and Copy, never during play. Today (M1 shell, unchanged by W0) a lab run's report is stored on the
   first frame after the run ends, before the results screen opens.
-- `HeroDoc.ledger` is the only source of `run` / `attempt`; a RunDoc whose `run` differs is stale. `reconcileProfile` runs on
+- `HeroDoc.ledger` is the only source of `run` / `attempt`; a RunDoc whose `run` differs is stale (Inc 2: discarded, its
+  ground rescued, only when an expedition is resumed or started — never at load, SPEC §8.2 r2.6). `reconcileProfile` runs on
   every load. Content ids are frozen by `tests/fixtures/content-ids.json` (additions only).
 
-### Doors and walls (SPEC §6.10; lands in Inc 2, streams B and D — only the `MapData.wallMask` field exists at W0)
+### Doors and walls (SPEC §6.10; lands in Inc 2, streams B and D)
 `MapData.wallMask` is the static wall layout (door tiles are floor); doors toggle `map.solid` only (physics, LOS and
 projectiles read it live). Every render read of walls goes through `staticSolid(map) = map.wallMask ?? map.solid`
 (`render/map/staticSolid.ts`), so a context-loss rebake during a sealed fight bakes the same floor; `invalidateRoutes(map)`
-clears the BFS cache on door changes.
+clears the BFS cache on door changes. Inc 2 W0 status: `staticSolid` and `invalidateRoutes` exist in their final form;
+the W0 rectangle stamp fills `wallMask`; D migrates the render reads (MapView, `floorBakeKey`, decals, buildWalls,
+`outerPlan.ts`, `Renderer.mapBounds`) and B calls `invalidateRoutes` from the director (Inc 2, streams D and B).
 
 
 ## Milestone 2 Increment 1 integration (2026-11-28)
@@ -397,3 +401,80 @@ Additive only; no lead-owned contract file changed except the optional `RunSumma
   item-circle offering use `max(r, hit)`; camera framing still uses `r` only.
 - **HUD / tooltip:** dungeon-mode target frame reserves 106 pt either side of centre; affixes follow the rarity line;
   one-row compare line with ellipsis; `Hud.updateEdgeArrows` clears its rarity map only when non-empty.
+
+## Milestone 2 Increment 2 — W0 delta (2026-11-30; docs/M2_INC2_HANDOFF.md)
+
+Contracts for "The Ossuary", additive only. Behaviour marked **planned** lands during Inc 2 with the stream named; the rest
+exists at the `m2-inc2-contracts` tag. The rulings R1–R23 of the hand-off are summarised here.
+
+### Dungeon frames, ids and side tables (B; SPEC §6.1, §6.5, §6.10)
+- **Floor frame:** every position in a `DungeonLayout` is a FLOOR tile coordinate (`floorMap` frame: `16 · cellsW + 2`
+  tiles, a 1-tile rock border; cell (cx, cy) starts at `1 + 16 · cx`; `content/dungeons/ossuary/recipe.ts OSSUARY_GRID`).
+  A chamber map is the room's footprint plus one tile per side; `mapDungeonInfo(map).origin` is the floor tile of its (0, 0).
+  World positions are in the world's map frame; `RunDoc.ground` is floor-frame (the session converts).
+- **Side tables** (`sim/dungeon/layout.ts`, like `arenaLayout`): `roomMap` / `floorMap` (`sim/dungeon/stamp.ts`) register a
+  `MapDungeonInfo` { layout, presentation, roomId, origin, room rects } per MapData; `dungeonLayout(map)`,
+  `mapDungeonInfo(map)`, `roomIdAt(map, x, y)` read it; unregistered maps (lab, courtyard, probe) answer `undefined` / −1,
+  so every reader keeps its M1 behaviour there. W0: the stamp is a deterministic rectangle stamp (12 × 12 interiors, 2-wide
+  door lanes, theme 'ossuary', wallMask); **planned (B):** the template stamp with the same frames and tables.
+- **Ids:** door id = Edge id (both sides); chest ids unique per floor; fonts, stairs, gate, trapdoor, ladder by room id;
+  interactables are identified by (kind, id, roomId): a floor world lists each door once per side under the same edge id,
+  and the 'interact' FxEvent / `interacted` event carry an optional `roomId` that the Ossuary director always sets.
+  **Spawns** = plan spawn indices (the `s<n>` of the drop key), never socket ids.
+- **Drop keys** (`sim/dungeon/keys.ts`): `'o:<run>:d<d>:f<f>:r<room>:s<n>'`, `…:r<room>:chest<id>`, `'o:<run>:d<d>:f1:urn'`,
+  `…:f<f>:secret`, `…:f3:vigil`. **Seeds** (`sim/dungeon/flow.ts chamberSeed`): `hash32(runSeed, descent, floor, roomId,
+  visit, attempt)`; `exitTarget(exit)` maps a director exit to the next world (shared by F's session and B's dungeon.sim).
+- **Versions:** `GEN_VERSION` and `dungeonVersions()` in `sim/dungeon/generate.ts`; `ENCOUNTER_VERSION` in
+  `content/dungeons/ossuary/encounters.ts` (single source, SPEC §14). `generateFloor` is the W0 stub returning the authored
+  floors (`content/dungeons/ossuary/fallback.ts` = `tests/fixtures/layouts/floor<N>.json`); **planned (B):** the generator.
+- **Director (planned, B):** `startDungeonRoom` places the hero the session created, from `RoomStart.arrival`; deaths are
+  phase 'defeat' with no exit (the session rises the hero); floor view: doors never set an exit; the director emits the
+  dungeon sounds beside its 'interact' FX. W0 stubs: HUD state and interactable views only; `roomProgress` echoes the
+  RoomStart (its arrival and door; a floor world adds `presentation` and the rooms it entered); `cancelExit` clears the
+  exit; `takeInWorldExit` returns false.
+
+### Expedition checkpoint (C; SPEC §8.2, §8.5)
+- `RunDoc` v1 is final (`meta/types.ts`): the SPEC §8.2 fields plus `rooms.killed` (kills of uncleared rooms other than
+  the current one), `rooms.visits`, `current.arrival`, `current.visit`, `floorStats`. `ExpeditionStats` is final. Store
+  `hc.run.<heroId>` (`persist/run.ts runKey`, version 1; the store itself is **planned, C**), written hero → run → account.
+- Pure ops in `meta/expedition.ts` (W0 bodies, C refines): `newRunDoc`, `checkRunDoc` (none / stale / shifted / replan /
+  exact), `roomStartOf`, `enterRoom` (the room left keeps its kills in `rooms.killed` while uncleared), `recordRoom` (a
+  floor world — `RoomProgress.presentation 'floor'`, never `RunDoc.presentation` — replaces `ground` with its whole floor
+  and moves `current` to the hero's room, entered as `RoomProgress.arrival` / `fromDoor`), `recordDeath`, `nextFloor`,
+  `shiftRunDoc`, `replanRunDoc` (drops the kills of uncleared rooms), `rescueGround` (Rare+ first into `recovered`).
+  Versions enter meta as a `DungeonVersions` parameter (meta may not import generate.ts). Kill switch: `load()` never
+  discards a RunDoc; staleness is judged on resume / start only.
+- `ProfileService` gains OPTIONAL expedition members (`beginExpedition`, `resumeExpedition`, `checkpoint`, `runInfo`,
+  `noteDeath`, `enterFloor`, `completeFloor`, `endExpedition`, …; **planned, C**); `ProfileView` gains OPTIONAL `progress`,
+  `expedition`, `lastExpedition`, `forgeAvailable`, `enhanceQuote`, `salvageQuote` (ui reaches the Forge maths only
+  through them and `content/items/rules.ts ENHANCE_COSTS`).
+- Forge (`meta/forge.ts`): `enhanceCost` / `canEnhance` final; Enhance writes hero first, account second, spends only the
+  banked wallet (**planned, C**: `enhanceItem`).
+
+### Loot, items and hero (A, C; SPEC §3.6, §4.8)
+- `ACTIVE_POOL = 'inc2'` (SPEC §14 bump): off-hands drop while every Inc 1 weapon is two-handed, so `meta/view.ts
+  compareItem` gives an off-hand refused under the two-hander verdict 'same' (never ▲, like `isInterestingRare` and the
+  urn) and `ui/items/grid.ts preselectUid` ranks items Equip accepts first (W0 review fix). `LootInit.groundCap` (24 per
+  chamber, 64 per floor world); `settleLoot(w)` before a swap (**planned, A**); `sim/loot/snapshots.ts` merges a room's
+  ground into the floor's (≤ 16 per room, ≤ 40, Rare+ first; a floor world's checkpoint replaces it instead).
+  `refillPotions` (the Ichor Font), `enhancePreview`, `ENHANCE_COSTS`.
+- `strikeResolved` (A emits it in Inc 2, **planned**): one emit per strike resolution with the strike's centre and tags
+  (Earthsplitter per fissure segment); B's trapdoor reveal reads 'slam' strikes within 1.6 u.
+- `heroEquipmentVisuals` (C, W0 stub = the Hollow look; **planned, C:** `applyLoadout` writes `e.vis.equipment` for D's rig
+  parts; `vis` is outside the lab hash).
+
+### Presentation and shell (D, E, F)
+- Render (D): `staticSolid`; `BakeStats` gains `key`, `presentation`, `lastCached`, `residentFloors`, `stream`, `entryBakeMs`,
+  `liveChunks`; `Renderer.streamChunks(frameWorkMs)` and `markTransitionFrame()` are W0 stubs (**planned, D:** the chamber
+  bake LRU 2 → 1 within 48 MB, the sparse floor bake, the rock plan `OUTER_ZONE_VERSION 4`). `BakeProbeResult.floorGate`
+  (`app/contracts.ts`) carries the SPEC §6.1 gate numbers of the sparse-floor probe.
+- UI (E): `ScreenId 'stairs'`; `UiCallbacks.onStairsDescend`, `onLeaveIt`, `getFloorMap` (+ `FloorMapInput`, `StairsSummary`,
+  `ExpeditionResultView`, `ChapelOpenOpts`); `UiManager.showChapel` / `showStairsSummary` W0 stubs and `setRunKind('expedition')`;
+  `Settings.lastDescent` (hidden, additive, version 1). The floor map's "seen" rule lives in E's model. **Planned (E):**
+  Chapel, Forge, stairs, floor map, expedition results.
+- Shell (F): `ExpeditionSession` skeleton (`app/session/ExpeditionSession.ts`, not constructed yet); OPTIONAL
+  `SessionHost.fade`, `suspend`, `unsuspend`, `enterChapel`. **Planned (F):** transitions (fade 160 / 220 ms around
+  `launchWorld(…, { clock: 'transition' })`, saves hero → run → account in the frames after the swap), stairs, trapdoor,
+  death rise, Rest / Continue, the floor-view variant, report v3 room logs, the smoke "ossuary" pass.
+- Flags: `ossuary`, `forge`, `floorView` are `'preview'` (Device tests opt-in only); the single-file build forces off only
+  side-file features. Audio: two more stub SFX ids (`trapdoor_hollow`, `room_bell`).

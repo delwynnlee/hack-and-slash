@@ -1,0 +1,77 @@
+/**
+ * Inc 2 W0 delta, stream D (M2_PLAN §3.4; SPEC §2.9 W0 stub rules, §6.10; Inc 1 precedent 4a34088 — D had no W0 stub
+ * file in Inc 1). Seeded by the lead; OWNER: stream D. Pins the documented defaults D replaces in Inc 2 — when you
+ * replace one, edit only this file:
+ *  - `staticSolid(map)` FINAL: `map.wallMask ?? map.solid`, the array itself (no copy). D migrates every render wall read
+ *    to it (MapView walls / chunk bounds / floor Rng seed, floorBakeKey, decal seeds, buildWalls, outerPlan.ts,
+ *    Renderer.mapBounds) and then adds the `render-mapkey` guard against `.solid[` reads elsewhere in src/render;
+ *  - `Renderer.bakeStats()` Inc 2 fields at their W0 values; `streamChunks` STUB (0); `markTransitionFrame` STUB (flag
+ *    stored, the governor does not consume it yet);
+ *  - the W0 rectangle stamp's maps carry what the rock plan and walls branch on (theme 'ossuary', a wallMask, the room
+ *    rects in `mapDungeonInfo`), on the authored fixture floors.
+ */
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_SETTINGS } from '../src/app/contracts';
+import { OSSUARY_THEME } from '../src/content/dungeons/ossuary/theme';
+import { FLOOR_STREAM_WORK_CAP_MS } from '../src/render/constants';
+import { staticSolid } from '../src/render/map/staticSolid';
+import { Renderer } from '../src/render/Renderer';
+import { createArenaMap } from '../src/sim/arena';
+import { mapDungeonInfo } from '../src/sim/dungeon/layout';
+import { floorMap, roomMap } from '../src/sim/dungeon/stamp';
+import { fixtureLayout } from './fixtures/layouts';
+
+describe('staticSolid (D; final)', () => {
+  it('returns the static wall layout: wallMask when present, else solid — the same array, never a copy', () => {
+    const arena = createArenaMap();
+    expect(staticSolid(arena)).toBe(arena.solid);
+    const m = roomMap(fixtureLayout(1), 2);
+    expect(staticSolid(m)).toBe(m.wallMask);
+    // A sealed door changes `solid` only: the render view of the walls is unchanged.
+    const door = fixtureLayout(1).rooms[2].doors[0];
+    const o = mapDungeonInfo(m)!.origin;
+    const before = [...staticSolid(m)];
+    for (const t of door.tiles) m.solid[(t.y - o.y) * m.width + (t.x - o.x)] = 1;
+    expect([...staticSolid(m)]).toEqual(before);
+    expect([...m.solid]).not.toEqual(before);
+  });
+});
+
+describe('Renderer Inc 2 W0 additions (D)', () => {
+  it('bakeStats: the Inc 2 fields at their W0 values before any bake', () => {
+    const r = new Renderer({} as HTMLElement, DEFAULT_SETTINGS);
+    expect(r.bakeStats()).toMatchObject({
+      key: '', presentation: null, lastCached: false, residentFloors: 0, stream: { chunks: 0, lastMs: 0, maxMs: 0 },
+      entryBakeMs: 0, liveChunks: 0, lruDrops: 0,
+    });
+  });
+
+  it('streamChunks is a W0 STUB (0 chunks at any frame cost); markTransitionFrame stores a flag', () => {
+    const r = new Renderer({} as HTMLElement, DEFAULT_SETTINGS);
+    expect(FLOOR_STREAM_WORK_CAP_MS).toBe(6);
+    expect([r.streamChunks(0), r.streamChunks(5.9), r.streamChunks(20)]).toEqual([0, 0, 0]);
+    expect(r.transitionFrameMarked).toBe(false);
+    r.markTransitionFrame();
+    expect(r.transitionFrameMarked).toBe(true);
+  });
+});
+
+describe('what D bakes from in Inc 2 (the W0 stamp on the fixture floors)', () => {
+  it('chamber and floor maps: theme ossuary, the Ossuary ambient, a wallMask, room rects and presentation in mapDungeonInfo', () => {
+    for (const n of [1, 2, 3] as const) {
+      const l = fixtureLayout(n);
+      const f = floorMap(l);
+      expect(f.theme).toBe('ossuary');
+      expect(f.ambientColor).toBe(OSSUARY_THEME.ambient);
+      expect(f.wallMask).toBeInstanceOf(Uint8Array);
+      expect(mapDungeonInfo(f)?.presentation).toBe('floor');
+      expect(mapDungeonInfo(f)?.rooms).toHaveLength(l.rooms.length);
+      for (const r of l.rooms) {
+        const m = roomMap(l, r.id);
+        expect(m.width).toBe(16 * r.cells.w + 2);
+        expect(m.height).toBe(16 * r.cells.h + 2);
+        expect(mapDungeonInfo(m)).toMatchObject({ presentation: 'chamber', roomId: r.id });
+      }
+    }
+  });
+});

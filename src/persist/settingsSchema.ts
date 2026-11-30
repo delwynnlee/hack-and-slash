@@ -52,6 +52,8 @@ export const SETTINGS_RULES: SettingsRules = {
   lootHideCommonBelow: { kind: 'number', min: 0, max: LOOT_FILTER_MAX, step: 1 },
   lootHideMagicBelow: { kind: 'number', min: 0, max: LOOT_FILTER_MAX, step: 1 },
   lastMode: { kind: 'enum', values: MODE_IDS },
+  // M2 Inc 2 (W0 delta): the Chapel's Descent picker default (SPEC §7.2); additive, version stays 1.
+  lastDescent: { kind: 'number', min: 1, max: 5, step: 1 },
 };
 
 export const SETTINGS_KEYS = Object.keys(SETTINGS_RULES) as SettingsKey[];

@@ -20,6 +20,8 @@ const ALL_SFX: Record<SfxId, true> = {
   loot_pickup: true, loot_gather: true, loot_reveal: true, currency_pickup: true, ui_bag_full: true, ui_equip: true,
   chest_open: true, urn_break: true, door_seal: true, door_open: true, trapdoor_reveal: true, stairs_descend: true, font_drink: true,
   level_up: true, boss_bell: true, boss_phase: true, forge_salvage: true, forge_enhance: true, forge_socket: true, forge_seal: true,
+  // M2 Inc 2 W0 delta (stub recipes): the trapdoor tell's hollow footstep and the unlit room's bell (SPEC §6.9, §6.2)
+  trapdoor_hollow: true, room_bell: true,
 };
 const SFX_IDS = Object.keys(ALL_SFX) as SfxId[];
 

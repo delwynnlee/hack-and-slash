@@ -7,8 +7,12 @@
  * two-tap path (cell → Equip) from the bag control.
  */
 import { describe, expect, it } from 'vitest';
+import { Rng } from '../src/core/rng';
+import { newAccountDoc, newHeroDoc } from '../src/meta/profile';
+import { buildProfileView } from '../src/meta/view';
+import { rollItem } from '../src/sim/items/roll';
 import type { ItemInstance } from '../src/sim/items/types';
-import { BAG_SIZE } from '../src/meta/types';
+import { BAG_SIZE, type CompareModel } from '../src/meta/types';
 import { primaryAction } from '../src/ui/items/compare';
 import {
   dollSquares, gridCells, groupOf, junkUids, preselectUid, RECOVERED_FIRST_CELL, targetSlot, unseenSummary, WORN_ORDER,
@@ -165,14 +169,16 @@ describe('inventory grid model (fixture profile)', () => {
     expect(rc[RECOVERED_FIRST_CELL].source).toBe('recovered');
   });
 
-  it('the bag control preselects the best unseen Magic+ item (▲ first, then the newest); the badge counts unseen Magic+', () => {
+  it('the bag control preselects the best unseen Magic+ item (Equip-able first, then ▲, then the newest); the badge counts unseen Magic+', () => {
     const uid = preselectUid(view);
     expect(uid).not.toBeNull();
     const it = view.bag.find((c) => c?.uid === uid)!;
     expect(it.flags.seen).toBe(false);
     expect(['magic', 'rare', 'legendary', 'mythic']).toContain(it.rarity);
+    // The fixture's newest unseen ▲ (the Rare helm) requires Lv 9: the older ▲ chest Equip accepts wins (review fix).
+    expect(view.compare(uid!)?.blocked).toBeNull();
     const unseen = view.bag.filter((c) => c && !c.flags.seen && c.rarity !== 'common');
-    const cls = (u: string): number => ({ upgrade: 2, mixed: 1 } as Record<string, number>)[view.markers(u)?.compare ?? ''] ?? 0;
+    const cls = (u: string): number => (view.compare(u)?.blocked ? 0 : 3) + (({ upgrade: 2, mixed: 1 } as Record<string, number>)[view.markers(u)?.compare ?? ''] ?? 0);
     for (const o of unseen) expect(cls(o!.uid)).toBeLessThanOrEqual(cls(it.uid));
     for (const o of unseen.filter((x) => cls(x!.uid) === cls(it.uid))) expect(o!.acquired.at * 1e6 + o!.acquired.playSec).toBeLessThanOrEqual(it.acquired.at * 1e6 + it.acquired.playSec);
     expect(unseenSummary(view).count).toBe(unseen.length);
@@ -197,6 +203,35 @@ describe('inventory grid model (fixture profile)', () => {
     expect(preselectUid(mk({ [urn.uid]: 'upgrade' }, [newerKill, urn]))).toBe(urn.uid);
     // both ▲: the newest
     expect(preselectUid(mk({ [urn.uid]: 'upgrade', [kill.uid]: 'upgrade' }, [newerKill, urn]))).toBe(newerKill.uid);
+    // both ▲ but Equip refuses the newer one (Requires Lv N / a shield under the two-hander): the one Equip accepts.
+    const refusing = (blockedUid: string, marks: Record<string, 'upgrade' | 'mixed' | null>, items: ItemInstance[]) => ({
+      ...mk(marks, items),
+      compare: (u: string): CompareModel => ({
+        uid: u, slot: 'offhand', replaces: [], strikeDelta: 0, toughnessDelta: 0.1, verdict: 'same', unequips: null,
+        blocked: u === blockedUid ? 'A two-handed weapon is equipped' : null,
+      }),
+    }) as typeof view;
+    expect(preselectUid(refusing(newerKill.uid, { [urn.uid]: 'upgrade', [kill.uid]: 'upgrade' }, [newerKill, urn]))).toBe(urn.uid);
+    // a refused item is still preselected when it is the only unseen Magic+ (the newest unseen item is shown)
+    expect(preselectUid(refusing(newerKill.uid, {}, [newerKill]))).toBe(newerKill.uid);
+  });
+
+  it('a Magic shield found after the urn\'s ▲ under the starter two-hander: no ▲, and the urn item keeps the preselection (Inc 2 W0 review fix)', () => {
+    const rolled = (uid: string, baseId: string, families: string[], source: 'urn' | 'kill', playSec: number): ItemInstance => {
+      const it = rollItem(new Rng(4), { uid, rarity: 'magic', itemLevel: 5, source, areaId: 'courtyard', areaLevel: 4, heroLevel: 5, playSec, baseId, affixFamilies: families, pool: 'inc2' });
+      return { ...it, flags: { ...it.flags, seen: false }, acquired: { ...it.acquired, at: 1_700_000_000_000 + playSec * 1000, playSec } };
+    };
+    const helm = rolled('urnhelm0000001', 'greathelm', ['hale', 'iron_bound'], 'urn', 30);
+    const heater = rolled('heater00000001', 'heater', ['hale', 'iron_bound'], 'kill', 95);
+    const h = newHeroDoc('ps', 5, 0);
+    const bag = h.bag.slice();
+    bag[0] = helm; bag[1] = heater;
+    const v = buildProfileView({ hero: { ...h, level: 5, bag }, account: newAccountDoc(), saveHealth: 'ok', isDebug: false, loadoutVersion: 1, areaLevel: 4 });
+    expect(v.markers(helm.uid)?.compare).toBe('upgrade');
+    expect(v.markers(heater.uid)?.compare).toBeNull();
+    expect(v.compare(heater.uid)?.blocked).toBe('A two-handed weapon is equipped');
+    expect(preselectUid(v)).toBe(helm.uid);
+    expect(primaryAction(v, preselectUid(v))).toMatchObject({ kind: 'equip', reason: null });
   });
 
   it('a bag item highlights its target slot on the doll strip', () => {

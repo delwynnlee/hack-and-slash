@@ -16,7 +16,7 @@
  * `saveStats` (report v3 Saves section), `storageUsage` (Device tests → Storage), `syncLedger`; `firsts`
  * (integration: the lifetime C2 firsts for report v3).
  */
-import type { HeroDoc, ProfileView, SaveHealth } from '../../meta/types';
+import type { DungeonVersions, ExpeditionStats, HeroDoc, PresentationMode, ProfileView, RunDoc, SaveHealth } from '../../meta/types';
 import type { StorageKeyUsage } from '../../persist/quota';
 import type { HeroCarry, HeroSpec } from '../../sim/hero/types';
 import type { LootLedger, LootSink } from '../../sim/loot/types';
@@ -35,8 +35,19 @@ export interface ProfileLoadReport {
   /** reconcileProfile results (SPEC §8.4). */
   reconciled: { removed: number; deduplicated: number; groundDropped: number };
   saveHealth: SaveHealth;
-  /** Human-readable notes ("hc.hero.<id>: slot b (fallback)", "RunDoc stale: discarded"). */
+  /**
+   * Human-readable notes ("hc.hero.<id>: slot b (fallback)", "hc.run.<id>: stale, kept until a resume or start"). Inc 2 W0
+   * review fix: the Inc 1 example "RunDoc stale: discarded" contradicted the kill-switch rule below.
+   */
   notes: string[];
+  /**
+   * Inc 2 W0 (optional; C): what the stored `hc.run.<heroId>` was found to be at its last check (report v3 Saves).
+   * Kill-switch rule (SPEC §2.6, §8.2 r2.6): `load()` itself never discards or rescues a RunDoc — a stale one is discarded
+   * (its ground rescued to `recovered`) only when an expedition is resumed or started (C's `resumeExpedition` /
+   * `beginExpedition`); a courtyard start while `ossuary` is enabled first abandons the saved expedition (R18) and, while
+   * it is hidden, only makes the RunDoc stale. So a hidden `ossuary` flag keeps the checkpoint untouched.
+   */
+  run?: 'none' | RunResumeKind | 'stale';
 }
 
 /**
@@ -66,6 +77,35 @@ export interface ProfileWorldSource {
   hero(): { level: number; xp: number } | null;
   /** Live playSec (`info.playSec + w.time`, as LootRollCtx): the C2 firsts use it at pickup. */
   playSec?(): number;
+  /**
+   * Inc 2 W0 (optional; F supplies it in an expedition): the checkpoint of the live world, pulled at EVERY run write,
+   * `flushNow` included (a pagehide mid-encounter saves the live killed spawns and ground), or null outside one.
+   */
+  runDoc?(): RunDoc | null;
+  /** Inc 2 W0 (optional): kills per enemy defId in this world (journal bestiary recording, SPEC §7.10). */
+  kills?(): Readonly<Record<string, number>>;
+}
+
+/** Inc 2 W0: how a stored expedition resumes (SPEC §8.5): as saved, with re-planned packs, or regenerated at the floor entry. */
+export type RunResumeKind = 'exact' | 'replan' | 'shifted';
+
+/** Inc 2 W0: a new expedition (C's `beginExpedition`): the run start plus its seed, Descent and first RunDoc. */
+export interface ExpeditionStartInfo extends RunStartInfo {
+  /** `expeditionSeed(ledger.seed, run)` (meta/expedition.ts) unless a debug seed was given. */
+  runSeed: number;
+  descent: number;
+  floor: number;
+  areaLevel: number;
+  /** The first checkpoint (at the floor entry), already queued for the hero → run write order. */
+  doc: RunDoc;
+}
+
+/** Inc 2 W0: Continue (C's `resumeExpedition`): the doc to resume (after a replan or shift) and how it was found. */
+export interface ExpeditionResumeInfo extends RunStartInfo {
+  doc: RunDoc;
+  kind: RunResumeKind;
+  /** SHIFTED_NOTICE for 'shifted' (content/dungeons/ossuary/descents.ts), else null. */
+  notice: string | null;
 }
 
 /** Report v3 "Saves" numbers (SPEC §9: autosaves · max write · doc sizes · failures). */
@@ -86,6 +126,8 @@ export interface ProfileSaveStats {
   /** Writes whose slot record exceeded its SPEC §8.1 worst case (persist/quota.ts; written anyway, expected 0). */
   overBudget: number;
   saveHealth: SaveHealth;
+  /** Inc 2 W0 (optional; C): characters of the last written `hc.run` slot record (report v3 "run 3.1 K"). */
+  runChars?: number;
 }
 
 export interface ProfileService {
@@ -138,4 +180,37 @@ export interface ProfileService {
   storageUsage?(): { keys: StorageKeyUsage[]; totalChars: number };
   /** The hero's lifetime C2 firsts (`HeroDoc.firsts`: playSec and mode), for the report v3 Loot line (integration, Inc 1). */
   firsts?(): Readonly<HeroDoc['firsts']>;
+
+  // ── Inc 2 W0 delta (C implements; OPTIONAL so older fakes compile; F's ExpeditionSession calls them) ──
+  /**
+   * Start an expedition into Descent `descent` (SPEC §8.2): advances `ledger.run` (clears rolledKeys, counts the run)
+   * in the hero write that precedes the first RunDoc write, builds that RunDoc at the floor's entry (`newRunDoc`) and
+   * replaces any stored one (a stale one is rescued first). `o.floor` / `o.runSeed`: debug starts (?floor, ?dungeonSeed).
+   */
+  beginExpedition?(descent: number, v: DungeonVersions, o?: { presentation?: PresentationMode; runSeed?: number; floor?: number }): ExpeditionStartInfo;
+  /**
+   * Continue (SPEC §8.5): the stored RunDoc checked against the ledger and `v` (`checkRunDoc`): null when there is none
+   * or it was stale (its ground rescued to `recovered`); 'shifted' regenerates at the floor entry (ground rescued,
+   * `notice` set); 'replan' drops the killed spawns of uncleared rooms; 'exact' as saved. Does not advance `ledger.run`.
+   */
+  resumeExpedition?(v: DungeonVersions): ExpeditionResumeInfo | null;
+  /** The stored checkpoint as loaded (unvalidated; null = none). The title / Chapel read ProfileView.expedition instead. */
+  expedition?(): Readonly<RunDoc> | null;
+  /** Set (or with null clear) the run checkpoint and queue its write as a safe point (write order hero → run → account). */
+  checkpoint?(doc: RunDoc | null, reason: SavePointReason): boolean;
+  /** The CURRENT run's start info (ledger snapshot, run, level, firstRuns, playSec) WITHOUT advancing: the next world's installLoot. */
+  runInfo?(): RunStartInfo;
+  /** The hero died (SPEC §5.6): `ledger.attempt + 1` (seeds world.rng only), `progress.deaths + 1`; returns the new ledger. */
+  noteDeath?(): LootLedger;
+  /** The hero is on (descent, floor): the compare / estimate area of ProfileView follows the floor (C: replaces the beginRun area). */
+  enterFloor?(descent: number, floor: number, areaLevel: number): void;
+  /** Floor `floor` of `descent` cleared: `progress.floorsCleared + 1`; floor 3 unlocks Descent + 1 (≤ 5) until the Vigil ships. */
+  completeFloor?(descent: number, floor: number): { descentsUnlocked: number };
+  /**
+   * The expedition ended ('gate' = floor 3's sealed Vigil gate, 'victory' = the Vigil from Inc 3, 'abandoned' = pause →
+   * Abandon or the courtyard ruling): records into AccountDoc.records, drops the RunDoc (its ground is lost, as items
+   * left behind are). Courtyard ruling (W0): starting Courtyard Spoils while an expedition is saved first asks to
+   * abandon it (E: an armed confirm on the card; F: endExpedition('abandoned') then beginRun('courtyard')).
+   */
+  endExpedition?(result: 'gate' | 'victory' | 'abandoned', stats: ExpeditionStats): void;
 }

@@ -131,4 +131,9 @@ export interface LootInit {
   gather: boolean; autoPickup: boolean;
   /** Restored ground items (resume, re-entry of a cleared room). */
   ground?: readonly GroundSnapshot[];
+  /**
+   * Inc 2 W0: live ground items before the oldest Common converts to Grave Ash (SPEC §4.8). Default GROUND_CAP (24, a
+   * chamber world); F's floor-view session passes GROUND_CAP_FLOOR (64). content/loot/rules.ts.
+   */
+  groundCap?: number;
 }

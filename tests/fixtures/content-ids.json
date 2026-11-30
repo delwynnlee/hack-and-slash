@@ -115,7 +115,8 @@
         "autoPickup",
         "lootHideCommonBelow",
         "lootHideMagicBelow",
-        "lastMode"
+        "lastMode",
+        "lastDescent"
       ]
     },
     "storageKeys": {
@@ -126,7 +127,8 @@
         "hc.reports",
         "hc.preview",
         "hc.account",
-        "hc.hero.<id>"
+        "hc.hero.<id>",
+        "hc.run.<id>"
       ]
     },
     "featureIds": {

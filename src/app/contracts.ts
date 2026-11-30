@@ -100,6 +100,11 @@ export interface Settings {
   lootHideMagicBelow: number;
   /** Last mode entered from the title (title highlight only; a mode without a card highlights nothing). */
   lastMode: 'lab' | 'courtyard' | 'ossuary';
+  /**
+   * Inc 2 W0 delta (additive; version stays 1, SPEC §8.3): the Descent last chosen in the Chapel's picker (1..5, the
+   * picker's default, SPEC §7.2). No Settings field (hidden key, like lastMode); E writes it on Descend.
+   */
+  lastDescent: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -128,6 +133,8 @@ export const DEFAULT_SETTINGS: Settings = {
   lootHideCommonBelow: 0,
   lootHideMagicBelow: 0,
   lastMode: 'ossuary',
+  // M2 Inc 2 (W0 delta)
+  lastDescent: 1,
 };
 
 // ───────────────────────────── M2: item icons (SPEC §2.4, §11.1) ─────────────────────────────
@@ -171,7 +178,30 @@ export interface ItemIconProvider {
  * Declared here (not in ui/types.ts, which re-exports it) because D's `render/probe/bakeProbe.ts` produces it
  * and render may import app/contracts.ts but never ui ("F wires, D measures", SPEC §2.4).
  */
-export interface BakeProbeResult { rows: { label: string; res: number; medianMs: number; maxMs: number }[]; peakRtMB: number; capped: boolean }
+export interface BakeProbeResult {
+  rows: { label: string; res: number; medianMs: number; maxMs: number }[]; peakRtMB: number; capped: boolean;
+  /**
+   * Inc 2 W0 delta (optional): the floor-view device gate numbers (SPEC §6.1) of the sparse-floor probe (D, Inc 2), so F's
+   * report v3 and E's Device tests read them without parsing row labels. Absent / null = the chamber probe only.
+   */
+  floorGate?: FloorGateResult | null;
+}
+
+/**
+ * The SPEC §6.1 floor-view gate as one probe measures it (Inc 2 W0 delta). `source` 'extrapolated' = the Inc 1 chamber
+ * probe's estimate (synthetic layout × per-chunk ms); 'sparse' = D's real sparse bake of a fixture 13-room floor.
+ * Thresholds: entry bake (entry room + neighbours) ≤ 250 ms, any streamed chunk ≤ 4 ms, resident RT ≤ 32 MB. Frame p95,
+ * draw calls and door frames come from a preview session's report v3, not from the probe.
+ */
+export interface FloorGateResult {
+  source: 'extrapolated' | 'sparse';
+  entryMs: number; entryChunks: number;
+  chunkMedianMs: number; chunkMaxMs: number;
+  peakRtMB: number; liveChunksMax: number;
+  capped: boolean;
+  /** Every probe threshold met. */
+  pass: boolean;
+}
 
 // ───────────────────────────── M2: feature flags (SPEC §2.6; values in src/app/features.ts) ─────────────────────────────
 

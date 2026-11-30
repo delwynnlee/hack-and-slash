@@ -9,10 +9,11 @@ import '../styles/menus.css';
 
 /**
  * Menu screens. M2 (SPEC §2.4): 'chapel' (Inc 2), 'inventory' (Inc 1), 'forge' (Inc 2), 'stash' (Inc 4),
- * 'journal' (Inc 4), 'floorMap' (Inc 2); stream E builds each as a Screen subclass.
+ * 'journal' (Inc 4), 'floorMap' (Inc 2); stream E builds each as a Screen subclass. Inc 2 W0 delta: 'stairs' (the
+ * stairs summary, whose first step is "Leave it?" when Rare+ loot is left, SPEC §1.4, §7.2).
  */
 export type ScreenId = 'title' | 'pause' | 'settings' | 'results' | 'howto' | 'report'
-  | 'chapel' | 'inventory' | 'forge' | 'stash' | 'journal' | 'floorMap';
+  | 'chapel' | 'inventory' | 'forge' | 'stash' | 'journal' | 'floorMap' | 'stairs';
 
 export abstract class Screen {
   readonly el: HTMLElement;

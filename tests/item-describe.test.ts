@@ -32,6 +32,8 @@ function fixedItems(): ItemInstance[] {
     out.push(rollItem(new Rng(hash32(SEED, k)), {
       uid: hashString64(`describe:${k}`), rarity: RARITIES[k % 3], itemLevel: LEVELS[k % LEVELS.length], source: 'kill',
       areaId: 'courtyard', areaLevel: 2, heroLevel: 3, playSec: 60 * k, baseId: b.id,
+      // Inc 2 W0: pinned to the Inc 1 pool, so these 40 fixed items (and the snapshot) do not move with ACTIVE_POOL.
+      pool: 'inc1',
     }));
   }
   return out;

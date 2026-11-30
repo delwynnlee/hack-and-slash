@@ -98,3 +98,22 @@ export function addPotionFill(st: PlayerState, amount: number): void {
   }
   if (st.potionCharges >= st.potionMax) st.potionFill = 0;
 }
+
+/**
+ * Refill Ichor Flask charges (Inc 2 W0; owner A, SPEC §6.8 "the font refills flasks once within 1.0 u", §3.6
+ * potionCharges → potionMax). `charges` = 'full' (default: up to `potionMax`, the deep-flask stat included) or a whole
+ * number of charges, capped at `potionMax`; a refill that fills the flask drops its progress (`potionFill = 0`, as the
+ * courtyard breath does). Returns the charges added. Draws no RNG, emits nothing (B's director emits the font's
+ * 'interact' FX and `font_drink`). B's Ichor Font calls it instead of writing PlayerState flask fields itself.
+ * W0: final behaviour (A may extend it, e.g. a power that triggers on a refill; `w` is reserved for that).
+ */
+export function refillPotions(w: WorldLike, e: Entity, charges: number | 'full' = 'full'): number {
+  void w;
+  const st = e.player;
+  if (!st) return 0;
+  const before = st.potionCharges;
+  const add = charges === 'full' ? st.potionMax : Math.max(0, Math.floor(charges));
+  st.potionCharges = Math.min(st.potionMax, st.potionCharges + add);
+  if (st.potionCharges >= st.potionMax) st.potionFill = 0;
+  return st.potionCharges - before;
+}

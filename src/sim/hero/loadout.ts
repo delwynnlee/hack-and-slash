@@ -20,7 +20,8 @@ import { EQUIP_SLOTS } from '../items/equip';
 import { equipSource, itemModifiers } from '../items/stats';
 import type { EquipSlot, ItemInstance } from '../items/types';
 import { HERO_EQUIPPED_KEY, heroEquipped } from '../loot/hero';
-import type { Entity, StatModifier } from '../types';
+import { tierEquipment } from '../player/tiers';
+import type { EquipmentVisuals, Entity, StatModifier } from '../types';
 import { refreshDerived } from './derive';
 import { applyGrowth, clampHeroLevel } from './growth';
 import { applyHeroBase, hasUsableWeapon } from './sheet';
@@ -59,4 +60,16 @@ export function applyLoadout(e: Entity, equipped: HeroSpec['equipped'], level: n
   for (const slot of EQUIP_SLOTS) { const it = equipped[slot]; if (it) published[slot] = it; }
   e.data[HERO_EQUIPPED_KEY] = Object.freeze(published);
   refreshDerived(e);
+}
+
+/**
+ * Inc 2 W0 STUB (owner C; consumed by D's 6 Revenant rig parts, SPEC §11.2): the rig equipment keys of a loadout —
+ * `weapon` / `offhand` / `helm` / `chest` from each equipped item's base (`BaseDef.visual.equip`, e.g. 'grave_maul',
+ * 'scrap_plate'), the Hollow look for a missing or unknown-base weapon and chest. C makes it real and calls it from
+ * `applyLoadout` (writing `e.vis.equipment`; `vis` is outside the lab golden hash) in Inc 2. W0 default: the Hollow
+ * look (`tierEquipment('hollow')`) for every loadout, and `applyLoadout` does not call it yet (no visible change).
+ */
+export function heroEquipmentVisuals(equipped: HeroSpec['equipped']): EquipmentVisuals {
+  void equipped;
+  return tierEquipment('hollow');
 }

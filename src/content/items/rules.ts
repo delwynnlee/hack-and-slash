@@ -27,6 +27,14 @@ export const ARMOUR_LEVEL_STEP = 0.12;
 /** Enhance multiplies base damage, armour and implicits by 1 + ENHANCE_STEP × enhance (0..10). */
 export const ENHANCE_STEP = 0.03;
 export const ENHANCE_MAX = 10;
+/**
+ * Forge Enhance cost to REACH +n, at index n − 1 (ITEM_DESIGN §6, SPEC §7.9; Inc 2 W0, the single numeric source for
+ * C's meta/forge.ts `enhanceCost`, E's Enhance tab and A's content-docparity): 10 × n² Grave Ash, plus n − 5 Oath
+ * Embers from +6. +1: 10 Ash · +5: 250 · +10: 1 000 Ash + 5 Embers; +0 → +10 in total 3 850 Ash + 15 Embers.
+ */
+export const ENHANCE_COSTS: readonly Readonly<{ ash: number; embers: number }>[] = Object.freeze(
+  Array.from({ length: ENHANCE_MAX }, (_, k) => Object.freeze({ ash: 10 * (k + 1) ** 2, embers: Math.max(0, k + 1 - 5) })),
+);
 /** Displayed (and applied) precision of local weapon damage and armour: one decimal. */
 export const LOCAL_PRECISION = 0.1;
 
