@@ -213,6 +213,8 @@ export class M2Telemetry {
   private fightAt = -1;
   private enteredAt = 0;
   private floorNow = 0;
+  /** The world of the open expedition row (its hero counters close the row, also after a swap). */
+  private roomWorld: M2World | null = null;
   private hudCleared = 0;
   private hudTotal = 0;
 
@@ -282,7 +284,8 @@ export class M2Telemetry {
    */
   enterRoom(w: M2World, info: RoomVisitInfo): void {
     const stats = w.player()?.player?.stats;
-    if (this.room) this.closeVisit(stats, this.room.clearSec !== null ? 'cleared' : 'left');
+    if (this.room) this.closeVisit((this.roomWorld ?? w).player()?.player?.stats, this.room.clearSec !== null ? 'cleared' : 'left');
+    this.roomWorld = w;
     this.time = w.time;
     this.floorNow = info.floor;
     const hud = w.director.dungeon;
