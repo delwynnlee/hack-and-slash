@@ -7,7 +7,7 @@
  *   → poise / stagger (× source staggerPower, halved when guarded/blocked, ignored by superArmor)
  *   → light flinch → knockback (halved when blocked, × the target's knockbackTaken) → statuses (the spec's, then
  *     the attacker's item status chances on an attack hit) → hit-flash → run statistics
- *   → fx (hit, text, sfx, hit-stop, shake, haptics) → events → sustain → thorns (defender side) → death.
+ *   → fx (hit, text, sfx, hit-stop, shake, haptics) → events → sustain (non-proc hits) → thorns (defender side) → death.
  *
  * M2 hit stats (SPEC §3.6, stream A Inc 2). Each is inert without its stat, so the lab stays bit-identical:
  *  - knockbackTaken (Iron Sabatons #37): the impulse × the target's knockbackTaken (default 1: × 1 is exact).
@@ -16,7 +16,8 @@
  *    its default magnitude: Bleed 3 s at 20 %/s of the hit, Burn 3 s at 15 %/s, Poison 3 s at 10 %/s per stack.
  *  - thorns (family 45): a 'melee' hit that dealt damage to a surviving target with thorns > 0 deals that much
  *    physical damage back to a living attacker: unscaled, no crit, tags ['proc'], procDepth 1 (never melee, so
- *    thorns never answers thorns).
+ *    thorns never answers thorns). Attacker sustain (lifeOnHit, lifeSteal) skips proc hits (procDepth > 0), the
+ *    M1 on-hit Rage rule, so the reflection never heals the thorned defender; thorns is the only proc hit in Inc 2.
  *
  * DoT ticks (tag 'dot') skip everything that belongs to a "hit": crit, poise, flinch, knockback,
  * flash, hit fx/sfx, hit-stop, hitLanded. They still emit a dim 'status' damage number and
@@ -310,8 +311,8 @@ export function dealDamage(w: WorldLike, source: Entity | null, target: Entity, 
   w.events.emit('damageTaken', { target, source, spec, result });
   if (result.blocked) w.events.emit('damageBlocked', { target, source, amountBlocked: round1(blockedAmount) });
 
-  // ── attacker sustain ──
-  if (!isDot && source && source !== target && source.alive && source.stats && source.health) {
+  // ── attacker sustain (on-hit: never from a proc hit, as on-hit Rage, player/rage.ts) ──
+  if (!isDot && (spec.procDepth ?? 0) === 0 && source && source !== target && source.alive && source.stats && source.health) {
     const amount = source.stats.get('lifeOnHit') + source.stats.get('lifeSteal') * total;
     if (amount > 0) heal(w, source, amount);
   }

@@ -66,6 +66,25 @@ describe('thorns (SPEC §3.6)', () => {
     expect(k.foe.health!.hp).toBe(200);
   });
 
+  it('the reflection is a proc: it never heals the thorned defender through lifeOnHit or lifeSteal', () => {
+    // Review fix: the reflection's source is the defender, and attacker sustain used to run on it (90 HP below, not 85).
+    const hp = (thorns: number): { hero: number; foe: number } => {
+      const w = makeWorld(16, 16, 3);
+      const hero = spawnPlayer(w, { pos: { x: 6, y: 8 }, life: 100, stats: { thorns, lifeOnHit: 5, lifeSteal: 0.5 } });
+      const foe = spawnFighter(w, { pos: { x: 7, y: 8 }, life: 200 });
+      dealDamage(w, foe, hero, blow(['attack', 'melee'], 15));
+      return { hero: hero.health!.hp, foe: foe.health!.hp };
+    };
+    expect(hp(10)).toEqual({ hero: 85, foe: 190 });
+    expect(hp(0)).toEqual({ hero: 85, foe: 200 });
+    // The hero's own (non-proc) hits still sustain: + 5 + 0.5 × 15.
+    const w = makeWorld(16, 16, 3);
+    const hero = spawnPlayer(w, { pos: { x: 6, y: 8 }, life: 100, stats: { lifeOnHit: 5, lifeSteal: 0.5 } });
+    hero.health!.hp = 50;
+    dealDamage(w, hero, spawnFighter(w, { pos: { x: 7, y: 8 }, life: 200 }), blow(['attack', 'melee'], 15));
+    expect(hero.health!.hp).toBeCloseTo(62.5, 6);
+  });
+
   it('a thorned item gives the hero thorns that hit back in a dungeon world', () => {
     const chest = sampleInc2Item('thornedChest'); // Thorned T5 × 1.3 (Magic): 5
     expect(itemModifierList(chest, 'chest').filter((m) => m.stat === 'thorns').map((m) => m.value)).toEqual([5]);
