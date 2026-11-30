@@ -611,8 +611,11 @@
 .has-ossuary .hc-title__modes > .hc-btn { flex: 1 1 0; min-width: 0; min-height: 46px; padding: 4px 6px; font-size: 13px; letter-spacing: 0.05em; white-space: normal; }
 .has-ossuary .hc-title__spoils { gap: 1px; }
 .has-ossuary .hc-title__spoils-name { font-size: 13px; letter-spacing: 0.05em; }
-.has-ossuary .hc-title__spoils-sub,
-.has-ossuary .hc-title__spoils .hc-herochip { display: none; }
+.has-ossuary .hc-title__spoils-sub { display: none; }
+/* The hero chip (SPEC §7.2) moves onto the Descend card (TitleScreen heroChipHome), in place of its sub-line. */
+.hc-title__descend .hc-herochip { margin-top: 1px; }
+.hc-title__descend .hc-herochip.is-new { display: none; }
+.hc-title__descend.has-hero .hc-title__descend-sub { display: none; }
 .has-ossuary .hc-title__spoils.hc-btn--armed .hc-title__spoils-sub { display: block; font-size: 11px; }
 .has-ossuary .hc-title__spoils.is-last { box-shadow: none; }
 .has-ossuary .hc-title__enter.hc-btn--primary { min-height: 46px; font-size: 13px; }

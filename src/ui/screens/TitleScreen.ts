@@ -11,8 +11,10 @@
  * Inc 2 (SPEC §1.1, §7.2; flag `ossuary`): the **Descend into the Ossuary** card (`.hc-title__descend`, opens the Chapel)
  * becomes the primary and, with a saved expedition, a one-tap **Continue** line under it (`.hc-title__continue`,
  * "Continue · Descent I · Floor 2 · Chamber 6"). Courtyard Spoils and the laboratory then share one row as secondary
- * cards (same selectors, same actions). R18: while an expedition is saved, the courtyard card's first press arms it
- * ("Abandon expedition?"); the second press within 3 s starts the courtyard (the shell abandons the expedition first).
+ * cards (same selectors, same actions). The hero chip (SPEC §7.2: Lv, XP bar, bag n/40 once a hero exists) then moves
+ * onto the Descend card in place of its sub-line (`heroChipHome`). R18: while an expedition is saved, the courtyard
+ * card's first press arms it ("Abandon expedition?"); the second press within 3 s starts the courtyard (the shell
+ * abandons the expedition first; the rule is `expedition/flows.ts courtyardNeedsConfirm`, tested in ui-flows).
  * Without `ossuary` nothing of this exists in the DOM flow (the buttons are `hidden`).
  */
 import type { LabRecords } from '../../persist/records';
@@ -62,6 +64,15 @@ export interface OssuaryCardState {
 
 /** R18: the courtyard card's first press while an expedition is saved arms it (a second press abandons it). */
 export const COURTYARD_ARMED = { label: 'Abandon expedition?', sub: 'Tap again: your saved expedition ends' } as const;
+
+/**
+ * Where the title's hero chip sits (SPEC §7.2): on the primary card — the Descend card while `ossuary` is enabled
+ * (the courtyard card is then a compact secondary), else the Courtyard Spoils card. With no hero yet the Descend card
+ * keeps its sub-line instead of a chip.
+ */
+export function heroChipHome(ossuaryEnabled: boolean): 'descend' | 'spoils' {
+  return ossuaryEnabled ? 'descend' : 'spoils';
+}
 
 export class TitleScreen extends Screen {
   readonly footer: HTMLElement;
@@ -203,6 +214,7 @@ export class TitleScreen extends Screen {
     this.el.classList.toggle('has-spoils', state.enabled);
     this.spoilsBtn.classList.toggle('is-last', state.enabled && state.highlight);
     const hero = state.hero;
+    this.placeChip();
     if (!hero) {
       this.chipLv.textContent = 'A hero rises on your first run';
       this.chipBag.textContent = '';
@@ -231,7 +243,18 @@ export class TitleScreen extends Screen {
     this.el.classList.toggle('has-continue', state.enabled && state.cont !== null);
     this.descendBtn.classList.toggle('is-last', state.enabled && state.highlight);
     this.spoilsPress.disarm();
+    this.placeChip();
   }
+
+  /** The hero chip's card (see `heroChipHome`); the Descend card shows it in place of its sub-line once a hero exists. */
+  private placeChip(): void {
+    const home = heroChipHome(this.ossuary.enabled) === 'descend' ? this.descendBtn : this.spoilsBtn;
+    if (this.chip.parentElement !== home) home.appendChild(this.chip);
+    this.descendBtn.classList.toggle('has-hero', this.ossuary.enabled && this.courtyard.hero !== null);
+  }
+
+  /** The card that carries the hero chip now (tests, preview checks). */
+  get heroChipCard(): 'descend' | 'spoils' { return this.chip.parentElement === this.descendBtn ? 'descend' : 'spoils'; }
 
   get ossuaryShown(): boolean { return this.ossuary.enabled; }
 
@@ -241,7 +264,8 @@ export class TitleScreen extends Screen {
   private renderSpoilsArmed(on: boolean): void {
     this.spoilsName.textContent = on ? COURTYARD_ARMED.label : 'Courtyard Spoils';
     this.spoilsSub.textContent = on ? COURTYARD_ARMED.sub : 'A short loot run in the courtyard';
-    this.chip.hidden = on;
+    // The armed courtyard card hides its own chip only (with `ossuary` on the chip is on the Descend card).
+    this.chip.hidden = on && this.chip.parentElement === this.spoilsBtn;
   }
 
   /** Focus the selected tier card (after "Change tier" on the results screen). */

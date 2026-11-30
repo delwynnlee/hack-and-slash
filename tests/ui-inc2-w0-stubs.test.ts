@@ -8,8 +8,10 @@
  *    cannot load it; ui-preview.html and smoke exercise the screens). REPLACED by stream E (Inc 2): `showChapel` opens
  *    the ChapelScreen while `ossuary` is enabled (the title otherwise) and `showStairsSummary` opens the stairs screen
  *    ("Leave it?" first when Rare+ is left); their pure models and layouts are tested in ui-chapel, ui-forge, ui-stairs,
- *    ui-floormap and ui-results-expedition, the DOM in ui-preview.html (screen=chapel | forge | stairs | floormap |
- *    xresults) and the smoke "ossuary" pass (F). The callback stubs below stay F's defaults until F wires them;
+ *    ui-floormap and ui-results-expedition, the routing between them and the shell callbacks (call order, results Again /
+ *    Rest, Abandon, the stairs, R18) in ui-flows (`ui/expedition/flows.ts` MenuFlows, which the UiManager delegates to),
+ *    the DOM in ui-preview.html (screen=chapel | forge | stairs | floormap | xresults; `__hcUi.chapelCheck()`) and the
+ *    smoke "ossuary" pass (F). The callback stubs below stay F's defaults until F wires them;
  *  - Settings.lastDescent: a hidden key (1..5, default 1; version stays 1);
  *  - the shared fixture tests/fixtures/expeditionUi.ts (stairs summary, floor map inputs, expedition results).
  */

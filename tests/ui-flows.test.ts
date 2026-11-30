@@ -11,13 +11,14 @@
  *    onLeaveIt('goBack') / onStairsDescend; Rest opens the Chapel AFTER onRest;
  *  - title → Descend into the Ossuary: onEnterChapel before the Chapel reads the view;
  *  - Settings.lastDescent is written on Descend only (the ChapelHost has no per-pick write);
- *  - R18: the title's courtyard card needs a second press only while `ossuary` is on and an expedition is saved.
+ *  - R18: the title's courtyard card needs a second press only while `ossuary` is on and an expedition is saved; the
+ *    hero chip (SPEC §7.2) sits on the Descend card while `ossuary` is on.
  */
 import { describe, expect, it } from 'vitest';
 import type { Settings } from '../src/app/contracts';
 import { againDescent, clampDescent, courtyardNeedsConfirm, MenuFlows, restTarget, type FlowCallbacks, type FlowUi } from '../src/ui/expedition/flows';
 import type { ChapelHost } from '../src/ui/screens/ChapelScreen';
-import { COURTYARD_ARMED } from '../src/ui/screens/TitleScreen';
+import { COURTYARD_ARMED, heroChipHome } from '../src/ui/screens/TitleScreen';
 import type { RunSummary, UiMetric } from '../src/ui/types';
 import { expeditionRunSummary, sampleStairsSummary } from './fixtures/expeditionUi';
 
@@ -199,6 +200,11 @@ describe('R18: the title\'s courtyard card while an expedition is saved', () => 
     expect(courtyardNeedsConfirm(false, true)).toBe(false);
     expect(courtyardNeedsConfirm(false, false)).toBe(false);
     expect(COURTYARD_ARMED).toEqual({ label: 'Abandon expedition?', sub: 'Tap again: your saved expedition ends' });
+  });
+
+  it('SPEC §7.2: the hero chip sits on the primary card (the Descend card while `ossuary` is on, else the courtyard card)', () => {
+    expect(heroChipHome(true)).toBe('descend');
+    expect(heroChipHome(false)).toBe('spoils');
   });
 
   it('the confirm starts the courtyard through onEnterCourtyard (the shell abandons the expedition first, R18)', () => {
