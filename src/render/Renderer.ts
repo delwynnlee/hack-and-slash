@@ -140,6 +140,12 @@ export interface BakeStats {
   residentFloors: number;
   /** Floor view: chunks streamed after the entry bake and their timings (gate: ≤ 4 ms each); zeros outside it. */
   stream: { chunks: number; lastMs: number; maxMs: number };
+  /**
+   * Floor view: frames on which chunks were rendered at once (MapView.focusSparse: a door crossing or a jump that outran
+   * the stream renders the on-screen chunks of the room the hero stands in), the chunks in all, the most on one frame
+   * and the worst frame's ms (SPEC §6.1 gate: chunk work on any frame ≤ 4 ms, no frame > 50 ms at doors); zeros outside.
+   */
+  burst: { frames: number; chunks: number; maxChunks: number; maxMs: number };
   /** Floor view: the latest entry bake (the room, what the camera shows, its neighbours; gate ≤ 250 ms); 0 outside it. */
   entryBakeMs: number;
   /** Live floor chunks: floor view the sparse chunks (≤ 16, SPEC §6.10); else the chamber bake's chunk count (full + far). */
@@ -423,6 +429,7 @@ export class Renderer implements CameraView, FxConsumer {
       const hero = world.player()?.pos ?? world.map.playerSpawn;
       s.mapView.bakeSparse(world.map, s.app.renderer, this.floorResolution(), this.floorRoom, hero, this.viewRect);
       this.streamStats.chunks = 0; this.streamStats.lastMs = 0; this.streamStats.maxMs = 0;
+      s.mapView.resetBurst();
     } else s.mapView.bake(world.map, s.app.renderer, this.floorResolution());
     this.bakedMap = world.map;
     this.bakedPresentation = mapDungeonInfo(world.map)?.presentation ?? null;
@@ -623,6 +630,9 @@ export class Renderer implements CameraView, FxConsumer {
       lastCached: mv ? mv.lastCached : false,
       residentFloors: mv ? mv.residentFloors : 0,
       stream: this.bakedPresentation === 'floor' ? { ...this.streamStats } : { chunks: 0, lastMs: 0, maxMs: 0 },
+      burst: this.bakedPresentation === 'floor' && mv
+        ? { frames: mv.burstTiming.frames, chunks: mv.burstTiming.chunks, maxChunks: mv.burstTiming.maxChunks, maxMs: mv.burstTiming.maxMs }
+        : { frames: 0, chunks: 0, maxChunks: 0, maxMs: 0 },
       entryBakeMs: this.bakedPresentation === 'floor' && mv ? mv.sparseTiming.entryMs : 0,
       liveChunks: mv ? (this.bakedPresentation === 'floor' ? mv.liveSparseChunks : mv.chunkStats.full + mv.chunkStats.far) : 0,
     };
@@ -659,8 +669,10 @@ export class Renderer implements CameraView, FxConsumer {
   /**
    * M2 Device tests → "Dungeon bake probe" (SPEC §9 Inc 1 chamber probe; F wires `UiCallbacks.onBakeProbe` to it,
    * E shows the result). Menu only, never during play. Bakes a synthetic 28 × 28 chamber at floor res 1.5 / 1.25
-   * / 1.0 (3 times each), 16 single-chunk renders per res, one cold world swap, and an extrapolated sparse-floor
-   * entry bake; probe RenderTextures stay under a hard 32 MB cap (the probe stops early and reports `capped`).
+   * / 1.0 (3 times each), 16 single-chunk renders per res, one cold world swap, and the Inc 2 sparse-floor probe (a
+   * real floor through the floor view's baker: entry bake, a door tour with its streamed chunks and door-crossing
+   * bursts, filling `floorGate`); probe RenderTextures stay under a hard 32 MB cap (the probe stops early and reports
+   * `capped`).
    * The game's own baked floor is left untouched.
    */
   async runBakeProbe(opts: ProbeOptions = {}): Promise<BakeProbeResult> {

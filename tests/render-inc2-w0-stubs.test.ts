@@ -43,7 +43,7 @@ describe('Renderer Inc 2 W0 additions (D)', () => {
     const r = new Renderer({} as HTMLElement, DEFAULT_SETTINGS);
     expect(r.bakeStats()).toMatchObject({
       key: '', presentation: null, lastCached: false, residentFloors: 0, stream: { chunks: 0, lastMs: 0, maxMs: 0 },
-      entryBakeMs: 0, liveChunks: 0, lruDrops: 0,
+      burst: { frames: 0, chunks: 0, maxChunks: 0, maxMs: 0 }, entryBakeMs: 0, liveChunks: 0, lruDrops: 0,
     });
   });
 

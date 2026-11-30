@@ -29,7 +29,9 @@ import { BakeLru } from './bakeLru';
 import { chamberChunkPlan, CHUNK, chunkBytes, floorIsoBounds } from './chunks';
 import { planOuterZone, type OuterPlan } from './outerPlan';
 import { buildOuterZone } from './outerZone';
-import { type IsoRect, roomsAround, SparseResidency, sparsePlan, SPARSE_RES, type SparsePlan, wantedChunks } from './sparsePlan';
+import {
+  boxMeets, type IsoRect, needsActivation, PROP_BOX, SparseResidency, sparsePlan, SPARSE_RES, type SparsePlan, WALL_BOX, wantedChunks,
+} from './sparsePlan';
 
 /**
  * A pillar / statue fades (to 0.35) while the Revenant stands behind it within this many iso points
@@ -53,7 +55,7 @@ interface Chunk { sprite: Sprite; rt: RenderTexture; x0: number; y0: number }
 interface Baked { key: string; bytes: number; root: Container; chunks: Chunk[]; ritualCenters: { x: number; y: number; r: number }[]; chunkStats: { full: number; far: number }; capped: boolean }
 interface Wall { sprite: Sprite; ix: number; iy: number; depth: number; full: boolean; alpha: number; roomId: number }
 interface Flame { sprite: Sprite; base: number; phase: number }
-interface Prop { def: PropDef; sprite: Sprite | null; ix: number; iy: number; flames: Flame[]; glow: Sprite | null; phase: number; emberT: number; roomId: number }
+interface Prop { def: PropDef; sprite: Sprite | null; ix: number; iy: number; flames: Flame[]; glow: Sprite | null; phase: number; emberT: number; roomId: number; active: boolean }
 
 /**
  * The floor view's sparse floor (SPEC §6.10): the whole floor's composition is built once (CPU-side sprites, bucketed per
@@ -74,10 +76,18 @@ interface SparseFloor {
   wanted: string[];
   /** Hero point of the latest `wanted` ranking (re-ranked after ≥ RERANK_U of movement or a room change). */
   rankedAt: { x: number; y: number } | null;
+  /** Camera view of the latest ranking (re-ranked once the view moved ≥ RERANK_VIEW_PT: the camera glides on alone). */
+  rankedView: IsoRect | null;
 }
 
 /** Floor view: the wanted chunks are re-ranked once the hero moved this far (u) since the last ranking. */
 const RERANK_U = 0.75;
+/**
+ * Floor view: … or once the camera's view moved this far (points, summed over its edges) since the last ranking. The
+ * camera keeps gliding after the hero stops (new door-lane bounds, the follow spring), so a ranking made from the hero
+ * alone could miss a chunk the glide brings on screen.
+ */
+export const RERANK_VIEW_PT = 24;
 interface MapLight { def: LightDef; ix: number; iy: number; phase: number }
 
 export interface ViewRect { x0: number; y0: number; x1: number; y1: number }
@@ -134,12 +144,28 @@ export class MapView {
 
   // ── floor view (sparse floor) ──
   private sparse: SparseFloor | null = null;
-  /** Rooms whose wall / prop buckets are in the sorted layer (floor view: the current room and its door neighbours). */
-  private activeRooms: Set<number> | null = null;
+  /** The level on screen is a floor-view level: walls and props enter the sorted layer by view (activateView). */
+  private floorLevel = false;
+  /** Floor view: the view rect the sorted layer was activated for (null: not yet; sparsePlan.needsActivation). */
+  private floorAct: IsoRect | null = null;
+  /** Floor view: sorted-layer activations so far (diagnostics; the hysteresis keeps it far below the frame count). */
+  activations = 0;
   /** Walls in the sorted layer (all of them outside the floor view). */
   private activeWalls: Wall[] = [];
   /** Floor view: the entry bake (ms) and the chunks streamed since (SPEC §6.1 gate: ≤ 250 ms, ≤ 4 ms each). */
   readonly sparseTiming = { entryMs: 0, entryChunks: 0, streamed: 0, lastMs: 0, maxMs: 0, liveMax: 0 };
+  /**
+   * Floor view: chunks `focusSparse` rendered at once (a door crossing or a jump that outran the streaming): frames with
+   * such a burst, chunks in all, the most in one frame and the worst frame's total ms (SPEC §6.1 gate: "any streamed chunk
+   * ≤ 4 ms on the frame it bakes", "no frame > 50 ms at doors"; BakeStats.burst).
+   */
+  readonly burstTiming = { frames: 0, chunks: 0, lastChunks: 0, lastMs: 0, maxChunks: 0, maxMs: 0 };
+
+  /** Zero `burstTiming` (the Renderer does it on every floor-view entry bake, with its stream stats). */
+  resetBurst(): void {
+    const b = this.burstTiming;
+    b.frames = 0; b.chunks = 0; b.lastChunks = 0; b.lastMs = 0; b.maxChunks = 0; b.maxMs = 0;
+  }
 
   constructor(private readonly bank: TextureBank, private readonly sorted: Container, private readonly emissive: Container) {}
 
@@ -151,8 +177,11 @@ export class MapView {
   /** Floor view: the sparse floor's chunk keys resident now (tests, probe). */
   get sparseKeys(): readonly string[] { return this.sparse ? this.sparse.residency.keys : []; }
 
-  /** Floor view: wall blocks in the sorted layer now (SPEC §6.10: the current room and its neighbours, ≤ 300). */
+  /** Floor view: wall blocks in the sorted layer now (SPEC §6.10 ≤ 300: those the camera view meets, sparsePlan.ts). */
   get activeWallCount(): number { return this.activeWalls.length; }
+
+  /** Props in the sorted layer now (floor view: those the camera view meets; else every prop). */
+  get activePropCount(): number { let n = 0; for (const p of this.props) if (p.active) n++; return n; }
 
   /** Resident floor RenderTexture memory in bytes (every LRU bake: device pixels × 4 B per chunk). */
   residentBytes(): number { return this.lru.bytes + (this.sparse ? this.sparse.chunks.size * chunkBytes(this.sparse.res) : 0); }
@@ -196,6 +225,7 @@ export class MapView {
       return;
     }
     this.destroySparse();
+    this.floorLevel = false;
     const contentKey = floorBakeKey(map, 0);
     if (!this.outerPlan || this.outerKey !== contentKey) { this.outerPlan = planOuterZone(map); this.outerKey = contentKey; }
     const hit = this.live && this.live.key === key ? this.live : this.lru.get(key);
@@ -463,7 +493,8 @@ export class MapView {
       s.zIndex = x + y + 1;
       const w: Wall = { sprite: s, ix, iy, depth: x + y + 1, full, alpha: 1, roomId: wt.roomId };
       this.walls.push(w);
-      if (!this.activeRooms || this.activeRooms.has(wt.roomId)) { this.sorted.addChild(s); this.activeWalls.push(w); }
+      // Floor view: the block waits for activateView (only what the camera meets enters the sorted layer).
+      if (!this.floorLevel) { this.sorted.addChild(s); this.activeWalls.push(w); }
     }
   }
 
@@ -483,8 +514,8 @@ export class MapView {
       s.scale.set(mirror ? -1 : 1, 1);
       s.zIndex = def.pos.x + def.pos.y + (def.kind === 'sarcophagus' ? 0.3 : 0);
       const roomId = roomIdAt(m, Math.floor(def.pos.x), Math.floor(def.pos.y));
-      if (!this.activeRooms || this.activeRooms.has(roomId)) this.sorted.addChild(s);
-      const prop: Prop = { def, sprite: s, ix, iy, flames: [], glow: null, phase: (def.id * 2.39) % 6.28, emberT: 0, roomId };
+      if (!this.floorLevel) this.sorted.addChild(s);
+      const prop: Prop = { def, sprite: s, ix, iy, flames: [], glow: null, phase: (def.id * 2.39) % 6.28, emberT: 0, roomId, active: !this.floorLevel };
       const anchors = def.kind === 'brazier' ? [BRAZIER_FLAME, BRAZIER_FLAME, BRAZIER_FLAME] : def.kind === 'candles' ? CANDLE_FLAMES[def.variant % 2] : [];
       anchors.forEach((a, i) => {
         const f = new Sprite(flameTex[i % 2]);
@@ -536,11 +567,12 @@ export class MapView {
   update(dt: number, time: number, view: ViewRect, player: { x: number; y: number } | null, lights: LightBuffer, emit: Emitters | null): void {
     if (this.live) for (const c of this.live.chunks) c.sprite.visible = c.x0 < view.x1 && c.x0 + CHUNK > view.x0 && c.y0 < view.y1 && c.y0 + CHUNK > view.y0;
     if (this.sparse) for (const c of this.sparse.chunks.values()) c.sprite.visible = c.x0 < view.x1 && c.x0 + CHUNK > view.x0 && c.y0 < view.y1 && c.y0 + CHUNK > view.y0;
+    if (this.floorLevel && needsActivation(this.floorAct, view)) this.activateView(view);
     const pix = player ? (player.x - player.y) * ISO_X : 0, piy = player ? (player.x + player.y) * ISO_Y : 0;
     const pd = player ? player.x + player.y : -Infinity;
     const k = Math.min(1, dt * 9);
     for (const w of this.activeWalls) {
-      const vis = w.ix + 34 > view.x0 && w.ix - 34 < view.x1 && w.iy + 20 > view.y0 && w.iy - 20 - WALL_FULL * 32 < view.y1;
+      const vis = boxMeets(w.ix, w.iy, WALL_BOX, view);
       w.sprite.visible = vis;
       if (!vis) continue;
       let target = 1;
@@ -553,7 +585,7 @@ export class MapView {
       w.sprite.alpha = w.alpha;
     }
     for (const p of this.props) {
-      const vis = (!this.activeRooms || this.activeRooms.has(p.roomId)) && p.ix + 60 > view.x0 && p.ix - 60 < view.x1 && p.iy + 30 > view.y0 && p.iy - 120 < view.y1;
+      const vis = p.active && boxMeets(p.ix, p.iy, PROP_BOX, view);
       if (p.sprite) p.sprite.visible = vis;
       if (p.def.kind === 'banner' && p.sprite) p.sprite.skew.x = Math.sin(time * 0.9 + p.phase) * 0.035;
       if (p.def.kind === 'pillar' || p.def.kind === 'statue') {
@@ -606,6 +638,7 @@ export class MapView {
 
   /** Walls, props and lights (rebuilt on every bake; cheap). */
   private clearLevel(): void {
+    this.floorAct = null;
     for (const w of this.walls) w.sprite.destroy();
     for (const p of this.props) { p.sprite?.destroy(); for (const f of p.flames) f.sprite.destroy(); p.glow?.destroy(); }
     this.walls = [];
@@ -624,6 +657,7 @@ export class MapView {
     this.clearLevel();
     this.clearFloor();
     this.destroySparse();
+    this.floorLevel = false;
   }
 
   // ───────────────────────── floor view (sparse floor, SPEC §6.10) ─────────────────────────
@@ -663,18 +697,20 @@ export class MapView {
       }
       const root = new Container();
       this.floor.addChild(root);
-      sf = { key, map, plan, fr, buckets, res: r, residency: new SparseResidency(), chunks: new Map(), root, roomId: roomId, wanted: [], rankedAt: null };
+      sf = { key, map, plan, fr, buckets, res: r, residency: new SparseResidency(), chunks: new Map(), root, roomId: roomId, wanted: [], rankedAt: null, rankedView: null };
       this.sparse = sf;
     }
     sf.key = key;
-    this.setActiveRooms(new Set(roomsAround(sf.plan, roomId)));
+    this.floorLevel = true;
     sf.roomId = roomId;
     sf.wanted = wantedChunks(sf.plan, roomId, hero, view);
     sf.rankedAt = hero ? { x: hero.x, y: hero.y } : null;
+    sf.rankedView = view ? { ...view } : null;
     sf.residency.touch(sf.wanted);
     let n = 0;
     for (let st = sf.residency.step(sf.wanted); st; st = sf.residency.step(sf.wanted)) { this.bakeSparseChunk(sf, renderer, st.bake, st.evict); n++; }
     this.buildLevel(map, this.outerPlan as OuterPlan);
+    if (view) this.activateView(view);
     const ms = this.now() - t0;
     this.lastCached = false;
     this.floorBakes++;
@@ -687,30 +723,44 @@ export class MapView {
   }
 
   /**
-   * Floor view, every frame: the hero is in `roomId` at `hero`, the camera shows `view`. Moves the wall / prop buckets of
-   * the current room and its door neighbours into the sorted layer when the room changes, and re-ranks the wanted
-   * chunks. Any chunk of the current room itself that is not resident (a jump past the streaming: the trapdoor, a
-   * respawn) is rendered at once unless `immediate` is false (the probe times each chunk through `streamSparse`); the
-   * rest stream through `streamSparse`. Returns the chunks rendered now.
+   * Floor view, every frame: the hero is in `roomId` at `hero`, the camera shows `view`. Re-ranks the wanted chunks
+   * after a room change, RERANK_U of hero movement or RERANK_VIEW_PT of camera travel (the sorted layer follows the view
+   * in `update`). On a re-rank, every chunk of the current room that the camera shows and that is not resident (a door
+   * crossing that outran the streaming, the trapdoor jump inside its fade) is rendered at once unless `immediate` is
+   * false; the room's other chunks and the rest stream through `streamSparse`. These bursts are timed per frame in
+   * `burstTiming` (BakeStats.burst). Returns the chunks rendered now.
    */
   focusSparse(renderer: Renderer, roomId: number, hero: { x: number; y: number } | null, view: IsoRect | null, immediate = true): number {
     const sf = this.sparse;
     if (!sf) return 0;
     const moved = !hero || !sf.rankedAt || Math.abs(hero.x - sf.rankedAt.x) + Math.abs(hero.y - sf.rankedAt.y) >= RERANK_U;
-    if (roomId !== sf.roomId) {
-      sf.roomId = roomId;
-      this.setActiveRooms(new Set(roomsAround(sf.plan, roomId)));
-    } else if (!moved) return 0;
+    const rv = sf.rankedView;
+    const panned = view !== null && (!rv || Math.abs(view.x0 - rv.x0) + Math.abs(view.y0 - rv.y0) + Math.abs(view.x1 - rv.x1) + Math.abs(view.y1 - rv.y1) >= RERANK_VIEW_PT);
+    if (roomId !== sf.roomId) sf.roomId = roomId;
+    else if (!moved && !panned) return 0;
     sf.wanted = wantedChunks(sf.plan, roomId, hero, view);
     sf.rankedAt = hero ? { x: hero.x, y: hero.y } : null;
+    sf.rankedView = view ? { ...view } : null;
     sf.residency.touch(sf.wanted);
+    if (!immediate) return 0;
     let n = 0;
-    if (immediate) for (const k of sf.plan.byRoom.get(roomId) ?? []) {
+    const t0 = this.now();
+    for (const k of sf.plan.byRoom.get(roomId) ?? []) {
       if (sf.chunks.has(k)) continue;
+      // Only what the camera shows now is urgent; the room's other chunks stream (≤ 1 per frame).
+      const c = sf.plan.chunks.get(k);
+      if (view && c && (c.x0 >= view.x1 || c.x0 + CHUNK <= view.x0 || c.y0 >= view.y1 || c.y0 + CHUNK <= view.y0)) continue;
       const st = sf.residency.step([k, ...sf.wanted]);
       if (!st) break;
       this.bakeSparseChunk(sf, renderer, st.bake, st.evict);
       n++;
+    }
+    if (n > 0) {
+      const ms = this.now() - t0;
+      const b = this.burstTiming;
+      b.frames++; b.chunks += n; b.lastChunks = n; b.lastMs = ms;
+      b.maxChunks = Math.max(b.maxChunks, n); b.maxMs = Math.max(b.maxMs, ms);
+      this.sparseTiming.liveMax = Math.max(this.sparseTiming.liveMax, sf.chunks.size);
     }
     return n;
   }
@@ -759,19 +809,25 @@ export class MapView {
     sf.residency.add(key);
   }
 
-  /** Floor view: the wall and prop buckets of `rooms` go into the sorted layer, every other bucket leaves it. */
-  private setActiveRooms(rooms: Set<number>): void {
-    this.activeRooms = rooms;
+  /**
+   * Floor view: the wall blocks and props whose sprite box meets `view` (the camera view with its margin) go into the
+   * sorted layer, every other one leaves it (sparsePlan.ts "sorted-layer activation"). `update` calls it again once the
+   * view drifted ACTIVE_SLACK points out of the rect it was activated for.
+   */
+  private activateView(view: IsoRect): void {
+    this.floorAct = { x0: view.x0, y0: view.y0, x1: view.x1, y1: view.y1 };
+    this.activations++;
     this.activeWalls = [];
     for (const w of this.walls) {
-      const on = rooms.has(w.roomId);
+      const on = boxMeets(w.ix, w.iy, WALL_BOX, view);
       if (on) this.activeWalls.push(w);
       if (on && w.sprite.parent !== this.sorted) this.sorted.addChild(w.sprite);
       else if (!on && w.sprite.parent === this.sorted) this.sorted.removeChild(w.sprite);
     }
     for (const p of this.props) {
+      const on = boxMeets(p.ix, p.iy, PROP_BOX, view);
+      p.active = on;
       if (!p.sprite) continue;
-      const on = rooms.has(p.roomId);
       if (on && p.sprite.parent !== this.sorted) this.sorted.addChild(p.sprite);
       else if (!on && p.sprite.parent === this.sorted) this.sorted.removeChild(p.sprite);
     }
@@ -785,7 +841,6 @@ export class MapView {
 
   private destroySparse(): void {
     const sf = this.sparse;
-    this.activeRooms = null;
     if (!sf) return;
     this.sparse = null;
     this.dropSparseChunks(sf);

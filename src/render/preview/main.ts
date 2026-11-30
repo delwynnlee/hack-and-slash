@@ -81,7 +81,7 @@ async function main(): Promise<void> {
   const floorInfo = (): string => {
     const b = renderer.bakeStats();
     if (b.presentation !== 'floor') return '';
-    return `\nfloor view · entry ${b.entryBakeMs.toFixed(1)} ms · live ${b.liveChunks} chunks · ${b.residentRtMB.toFixed(1)} MB · streamed ${b.stream.chunks} (max ${b.stream.maxMs.toFixed(1)} ms)`;
+    return `\nfloor view · entry ${b.entryBakeMs.toFixed(1)} ms · live ${b.liveChunks} chunks · ${b.residentRtMB.toFixed(1)} MB · streamed ${b.stream.chunks} (max ${b.stream.maxMs.toFixed(1)} ms) · bursts ${b.burst.frames} (worst ${b.burst.maxChunks} chunks, ${b.burst.maxMs.toFixed(1)} ms)`;
   };
 
   const api = {

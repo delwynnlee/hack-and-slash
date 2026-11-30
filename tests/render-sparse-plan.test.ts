@@ -2,11 +2,16 @@
  * Floor-view sparse chunk plan (SPEC §6.10 "Floor view render"; M2_PLAN §3.8 `render-sparse-plan`). Owner: stream D.
  *
  * The floor of a floor-view world is never baked whole: only the 512-point chunks touching a room rect dilated by 2
- * tiles exist, at res 1.25; at most SPARSE_LRU = 16 are live. For 50 seeds × 3 floors (`generateFloor`), every room:
+ * tiles exist, at res 1.25; at most SPARSE_LRU = 16 are live. For 50 seeds × 3 floors (`generateFloor`; on a branch
+ * where `generateFloor` is still the W0 stub that is only the 3 authored layouts with the seed swapped in, and the
+ * sweep becomes the real check once B's generator merges — it was run against inc2-B-fix 12d5f94), every room:
  *  - its own chunks fit the LRU with room to spare (≤ 11), so the camera never frames an evicted chunk of the room;
  *  - a walk through every room in door order, the hero at the room centre and at each door gap, keeps ≤ 16 chunks
  *    live, and once streaming settles every sparse chunk the phone viewport shows around the hero is resident;
  *  - every walkable tile of the floor lies in a sparse chunk (nothing walkable is left unbaked).
+ * Wall budget: the depth-sorted layer holds the wall blocks the camera view meets (MapView.activateView, sparsePlan
+ * "sorted-layer activation"), ≤ 300 at every room centre, door gap and interior spot on the phone and on a 4:3 tablet.
+ * The first cut (current room + its door neighbours) reached 344 on generated floors (review D-fix 1).
  * Camera bounds: the current room ⊕ 1.5 u; in a door lane the union with the room across it.
  */
 import { Container, type Renderer as PixiRenderer } from 'pixi.js';
@@ -21,7 +26,8 @@ import { ISO_X, ISO_Y } from '../src/render/constants';
 import { roomCameraBounds, ROOM_CAMERA_PAD } from '../src/render/map/bounds';
 import { CHUNK, chunkBytes } from '../src/render/map/chunks';
 import {
-  type IsoRect, laneNeighbour, rectChunks, roomsAround, SPARSE_DILATE, SPARSE_LRU, SPARSE_RES, SparseResidency, sparsePlan, wantedChunks,
+  boxMeets, type IsoRect, laneNeighbour, PROP_BOX, rectChunks, SPARSE_DILATE, SPARSE_LRU, SPARSE_RES, SparseResidency, sparsePlan,
+  WALL_BOX, wallAnchor, wantedChunks,
 } from '../src/render/map/sparsePlan';
 import { staticSolid } from '../src/render/map/staticSolid';
 import { planWalls } from '../src/render/map/walls';
@@ -33,11 +39,14 @@ import type { MapData } from '../src/sim/types';
 /** The phone viewport in iso points at the default zoom (852 × 393 pt at zoom ≈ 0.83), the feet at 0.47 of the height. */
 const VIEW = { w: 852 / 0.83, h: 393 / 0.83, anchorY: 0.47, margin: 90 };
 
-function viewRect(hero: { x: number; y: number }): IsoRect {
+/** A 4:3 tablet: fitZoom keeps 16 tiles across (1024 pt), so the view is taller (768 pt). */
+const TABLET = { w: 1024, h: 768, anchorY: 0.47, margin: 90 };
+
+function viewRect(hero: { x: number; y: number }, v: { w: number; h: number; anchorY: number; margin: number } = VIEW): IsoRect {
   const ix = (hero.x - hero.y) * ISO_X, iy = (hero.x + hero.y) * ISO_Y;
   return {
-    x0: ix - VIEW.w / 2 - VIEW.margin, x1: ix + VIEW.w / 2 + VIEW.margin,
-    y0: iy - VIEW.h * VIEW.anchorY - VIEW.margin, y1: iy + VIEW.h * (1 - VIEW.anchorY) + VIEW.margin,
+    x0: ix - v.w / 2 - v.margin, x1: ix + v.w / 2 + v.margin,
+    y0: iy - v.h * v.anchorY - v.margin, y1: iy + v.h * (1 - v.anchorY) + v.margin,
   };
 }
 
@@ -143,21 +152,36 @@ describe('sparse chunk plan', () => {
   });
 });
 
-describe('floor-view wall buckets', () => {
-  it('every room: the wall blocks of the room and its door neighbours (what the sorted layer holds) stay ≤ 300', () => {
-    let max = 0;
-    for (const { map } of floors.filter((_, i) => i % 5 === 0 || i < 3)) {
+describe('floor-view sorted layer (walls by view, SPEC §6.10 ≤ 300)', () => {
+  it('every room centre, door gap and interior spot: the wall blocks the view meets stay ≤ 300 (phone, 4:3 tablet)', () => {
+    let maxPhone = 0, maxTablet = 0, maxPhoneAll = 0, spots = 0;
+    for (const { map } of floors) {
       const info = mapDungeonInfo(map)!;
-      const plan = sparsePlan(info);
-      const walls = planWalls(map);
+      const walls = planWalls(map).map((w) => wallAnchor(w.x, w.y));
+      const props = map.props.filter((p) => p.kind !== 'bones').map((p) => ({ ix: (p.pos.x - p.pos.y) * ISO_X, iy: (p.pos.x + p.pos.y) * ISO_Y }));
       for (const r of info.rooms) {
-        const set = new Set(roomsAround(plan, r.roomId));
-        max = Math.max(max, walls.filter((w) => set.has(w.roomId)).length);
+        const room = info.layout.rooms.find((q) => q.id === r.roomId)!;
+        const here = [{ x: r.x + r.w / 2, y: r.y + r.h / 2 }, ...room.doors.map((d) => ({
+          x: (d.tiles[0].x + d.tiles[1].x) / 2 + 0.5 - info.origin.x, y: (d.tiles[0].y + d.tiles[1].y) / 2 + 0.5 - info.origin.y,
+        }))];
+        for (let a = 0; a < 4; a++) here.push({ x: r.x + 2 + (r.w - 4) * ((a * 0.37) % 1), y: r.y + 2 + (r.h - 4) * ((a * 0.61) % 1) });
+        for (const h of here) {
+          const phone = viewRect(h), tablet = viewRect(h, TABLET);
+          const nPhone = walls.filter((w) => boxMeets(w.ix, w.iy, WALL_BOX, phone)).length;
+          maxPhone = Math.max(maxPhone, nPhone);
+          maxPhoneAll = Math.max(maxPhoneAll, nPhone + props.filter((p) => boxMeets(p.ix, p.iy, PROP_BOX, phone)).length);
+          maxTablet = Math.max(maxTablet, walls.filter((w) => boxMeets(w.ix, w.iy, WALL_BOX, tablet)).length);
+          spots++;
+        }
       }
     }
-    expect(max).toBeLessThanOrEqual(300);
-    expect(max).toBeGreaterThan(50);
-  });
+    expect(maxPhone).toBeLessThanOrEqual(300);
+    expect(maxTablet).toBeLessThanOrEqual(300);
+    // Walls and props together on the phone (the sorted layer's static sprites).
+    expect(maxPhoneAll).toBeLessThanOrEqual(300);
+    expect(maxPhone).toBeGreaterThan(50);
+    expect(spots).toBeGreaterThan(150 * 12 * 6);
+  }, 30_000);
 });
 
 describe('floor-view camera bounds', () => {

@@ -7,7 +7,8 @@
  */
 import type { MapDungeonInfo } from '../../sim/dungeon/layout';
 import { CHUNK, isoRectHitsWorldRect } from './chunks';
-import { ISO_X, ISO_Y } from '../constants';
+import { ISO_X, ISO_Y, ISO_Z } from '../constants';
+import { WALL_FULL } from '../art/walls';
 
 /** Floor-view bake resolution (SPEC §6.10). */
 export const SPARSE_RES = 1.25;
@@ -195,3 +196,38 @@ export function laneNeighbour(
 
 /** Door-lane reach (u) for the floor view's union camera bounds (the 2-wide lane plus the hero's approach). */
 export const LANE_REACH = 3;
+
+// ───────────────────────── sorted-layer activation (floor view) ─────────────────────────
+/**
+ * The floor view puts in the depth-sorted layer only the wall blocks and props whose sprite box meets the camera's view
+ * (SPEC §6.10 "≤ 300 sprites"). The Inc 2 first cut activated the current room and its door neighbours instead; on
+ * generated floors that reached 344 walls (above the budget) while the rooms the corners of the screen show — whose
+ * floor chunks `wantedChunks` does bake — had no walls at all (review D-fix 1, 2). The view rule is bounded by the
+ * screen's area, whatever the rooms around: ≤ 209 walls on the phone and ≤ 282 on a 4:3 tablet over B's generator
+ * (render-sparse-plan).
+ *
+ * Hysteresis: the layer is re-activated for the view `act` (the camera view with its 90-point margin, MapView.update's
+ * rect) and kept until the view, shrunk by ACTIVE_SLACK, leaves `act`, so every block the camera can show is in the
+ * layer and the layer changes only every ≈ 1.4 u of camera travel, not every frame.
+ */
+/** A wall block's sprite box around its anchor (iso points): MapView culls and activates with the same box. */
+export const WALL_BOX = { half: 34, up: 20 + WALL_FULL * ISO_Z, down: 20 } as const;
+/** A prop sprite's box around its feet (iso points). */
+export const PROP_BOX = { half: 60, up: 120, down: 30 } as const;
+/** Points the view may travel inside the activation rect before the sorted layer is re-activated. */
+export const ACTIVE_SLACK = 45;
+
+/** A sprite box (anchor `ix`, `iy`) meets the iso rect `r`. */
+export function boxMeets(ix: number, iy: number, box: { half: number; up: number; down: number }, r: IsoRect): boolean {
+  return ix + box.half > r.x0 && ix - box.half < r.x1 && iy + box.down > r.y0 && iy - box.up < r.y1;
+}
+
+/** The sorted layer activated for `act` no longer covers `view` with ACTIVE_SLACK to spare (or was never activated). */
+export function needsActivation(act: IsoRect | null, view: IsoRect, slack = ACTIVE_SLACK): boolean {
+  return !act || view.x0 + slack < act.x0 || view.x1 - slack > act.x1 || view.y0 + slack < act.y0 || view.y1 - slack > act.y1;
+}
+
+/** Iso anchor of a wall block on tile (x, y) (MapView.buildWalls). */
+export function wallAnchor(x: number, y: number): { ix: number; iy: number } {
+  return { ix: (x - y) * ISO_X, iy: (x + y + 1) * ISO_Y };
+}

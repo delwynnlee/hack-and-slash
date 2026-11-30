@@ -9,9 +9,13 @@
  *  3. one cold world swap (a fresh bake while the previous probe bake is torn down);
  *  4. Inc 2 sparse-floor probe (replaces the Inc 1 extrapolation): a real 13-room floor (`opts.layout`, else the authored
  *     fallback floor 1) through the floor view's own baker at res 1.25: the entry bake (MapView.bakeSparse: the entry
- *     room and its door neighbours) behind no fade, then a walk through every room in door order streaming one chunk
- *     at a time (MapView.streamSparse), each timed; live chunks never exceed 16. Its numbers fill
- *     `BakeProbeResult.floorGate` (SPEC §6.1: entry ≤ 250 ms, streamed chunk ≤ 4 ms, RT ≤ 32 MB).
+ *     room, what the phone view shows and the door neighbours) behind no fade, then a tour through every room over its
+ *     real doors (sparseProbe.probeTour, a sample every 0.5 u in the phone view) as the game drives it: each sample
+ *     re-ranks and renders at once the on-screen chunks of the room the hero stands in that are not resident yet
+ *     (MapView.focusSparse, the door-crossing burst: all its chunks on one frame, timed together), then streams up to
+ *     6 chunks, one per frame (MapView.streamSparse), each timed; live chunks never exceed 16. Its numbers fill
+ *     `BakeProbeResult.floorGate` (SPEC §6.1: entry ≤ 250 ms; chunk work on any one frame — a streamed chunk or a
+ *     burst — ≤ 4 ms; RT ≤ 32 MB).
  * Every bake runs under a hard 32 MB RenderTexture cap: a bake that would exceed it stops creating chunks and the
  * result says `capped` (its row label says so too); the sparse walk stops at the cap. It never bakes a whole floor's
  * bounding rect. Each timing includes gl.finish() so GPU work counts. One frame is yielded between steps so the menu
@@ -28,7 +32,7 @@ import { chunkBytes, MapView } from '../map/MapView';
 import { SPARSE_LRU, SPARSE_RES } from '../map/sparsePlan';
 import type { TextureBank } from '../paint/bank';
 import { CHAMBER_SIZE, median, probeChamberMap } from './chamber';
-import { floorGateOf, probeWalk } from './sparseProbe';
+import { floorGateOf, probeTour, TOUR_STREAM_PER_STEP, tourView } from './sparseProbe';
 
 export interface ProbeOptions {
   runs?: number;
@@ -40,6 +44,12 @@ export interface ProbeOptions {
    * authored fallback floor 1 (13 rooms, content/dungeons/ossuary/fallback.ts — the same data as the test fixtures).
    */
   layout?: DungeonLayout;
+  /**
+   * Chunks the sparse-floor tour streams between two samples (default TOUR_STREAM_PER_STEP, one per frame at the hero's
+   * run speed). 0 models a starved stream (every frame ≥ 6 ms, a fight): each door crossing then renders its on-screen
+   * chunks at once, the worst burst (tests/render-floorview-node.test.ts).
+   */
+  streamPerStep?: number;
   /** Wait between steps (default: one animation frame). */
   yieldFrame?: () => Promise<void>;
   now?: () => number;
@@ -137,7 +147,9 @@ export async function runChamberProbe(renderer: PixiRenderer, bank: TextureBank,
       rows.push({ label: 'world swap (teardown + cold bake)', res, medianMs: ms, maxMs: ms });
     }
     // 4. Sparse floor (floor view, Inc 2): the real sparse baker on a real floor.
-    floorGate = await sparseFloorProbe(renderer, bank, opts.layout ?? fallbackLayout(0, 1, 1), capBytes, wait, now, finish, sorted, emissive, rows);
+    floorGate = await sparseFloorProbe(
+      renderer, bank, opts.layout ?? fallbackLayout(0, 1, 1), capBytes, wait, now, finish, sorted, emissive, rows, opts.streamPerStep ?? TOUR_STREAM_PER_STEP,
+    );
     if (floorGate.capped) capped = true;
     peak = Math.max(peak, floorGate.peakRtMB * MB);
   } finally {
@@ -148,37 +160,53 @@ export async function runChamberProbe(renderer: PixiRenderer, bank: TextureBank,
 }
 
 /**
- * The Inc 2 sparse-floor probe (SPEC §9): entry bake of `layout`'s floor map at res 1.25, then a walk through every room
- * in door order streaming one timed chunk per step (a frame is yielded between rooms). Stops creating chunks at the cap.
- * Adds its rows and returns the floor gate numbers.
+ * The Inc 2 sparse-floor probe (SPEC §9): entry bake of `layout`'s floor map at res 1.25, then the door tour (probeTour):
+ * per sample the door-crossing burst (focusSparse, immediate) and ≤ `streamPerStep` streamed chunks, each frame's
+ * chunk work timed with gl.finish (a frame is yielded at every room change). Stops creating chunks at the cap. Adds its
+ * rows and returns the floor gate numbers; `chunkMaxMs` is the worst chunk work of one frame (a streamed chunk or a
+ * burst).
  */
 async function sparseFloorProbe(
   renderer: PixiRenderer, bank: TextureBank, layout: DungeonLayout, capBytes: number, wait: () => Promise<void>, now: () => number,
-  finish: () => void, sorted: Container, emissive: Container, rows: BakeProbeResult['rows'],
+  finish: () => void, sorted: Container, emissive: Container, rows: BakeProbeResult['rows'], streamPerStep: number,
 ): Promise<FloorGateResult> {
   await wait();
   const map = floorMap(layout);
   const info = mapDungeonInfo(map);
-  const walk = info ? probeWalk(info) : [];
+  const tour = info ? probeTour(info) : [];
+  const rooms = new Set(tour.map((s) => s.roomId)).size;
   const mv = new MapView(bank, sorted, emissive);
   mv.now = now;
   const per = chunkBytes(SPARSE_RES);
   let capped = false, peak = 0, liveMax = 0;
   const chunkMs: number[] = [];
+  const burstMs: number[] = [];
+  let burstMaxChunks = 0, crossings = 0;
   try {
-    const first = walk[0];
+    const first = tour[0];
     const t0 = now();
-    mv.bakeSparse(map, renderer, SPARSE_RES, first ? first.roomId : -1, first ? first.hero : null, null);
+    mv.bakeSparse(map, renderer, SPARSE_RES, first ? first.roomId : -1, first ? first.hero : null, first ? tourView(first.hero) : null);
     finish();
     const entryMs = now() - t0;
     const entryChunks = mv.liveSparseChunks;
     peak = mv.residentBytes();
     liveMax = entryChunks;
-    rows.push({ label: `sparse floor entry bake (${walk.length} rooms, ${entryChunks} chunks, ${fmt((entryChunks * per) / MB)} MB)`, res: SPARSE_RES, medianMs: entryMs, maxMs: entryMs });
-    for (const step of walk.slice(1)) {
-      await wait();
-      mv.focusSparse(renderer, step.roomId, step.hero, null, false);
-      for (;;) {
+    rows.push({ label: `sparse floor entry bake (${rooms} rooms, ${entryChunks} chunks, ${fmt((entryChunks * per) / MB)} MB)`, res: SPARSE_RES, medianMs: entryMs, maxMs: entryMs });
+    // A burst fills at most up to SPARSE_LRU live chunks (then it evicts): stop before one could pass the cap.
+    const burstFits = (): boolean => mv.residentBytes() + Math.max(0, SPARSE_LRU - mv.liveSparseChunks) * per <= capBytes;
+    for (const step of tour.slice(1)) {
+      if (step.crossing) { crossings++; await wait(); }
+      if (!burstFits()) { capped = true; break; }
+      const tb = now();
+      const n = mv.focusSparse(renderer, step.roomId, step.hero, tourView(step.hero), true);
+      if (n > 0) {
+        finish();
+        burstMs.push(now() - tb);
+        burstMaxChunks = Math.max(burstMaxChunks, n);
+        peak = Math.max(peak, mv.residentBytes());
+        liveMax = Math.max(liveMax, mv.liveSparseChunks);
+      }
+      for (let k = 0; k < streamPerStep; k++) {
         // A step evicts once SPARSE_LRU chunks are live; below that it adds one: stop before that would pass the cap.
         if (mv.liveSparseChunks < SPARSE_LRU && mv.residentBytes() + per > capBytes) { capped = true; break; }
         const ts = now();
@@ -192,9 +220,11 @@ async function sparseFloorProbe(
       if (capped) break;
     }
     const med = median(chunkMs), max = chunkMs.length ? Math.max(...chunkMs) : 0;
-    rows.push({ label: `sparse floor streamed chunk x${chunkMs.length} (walk of ${walk.length} rooms, ${liveMax} live max)`, res: SPARSE_RES, medianMs: med, maxMs: max });
+    const bMax = burstMs.length ? Math.max(...burstMs) : 0;
+    rows.push({ label: `sparse floor streamed chunk x${chunkMs.length} (tour of ${rooms} rooms, ${crossings} door crossings, ${liveMax} live max)`, res: SPARSE_RES, medianMs: med, maxMs: max });
+    rows.push({ label: `sparse floor door burst x${burstMs.length} frames (chunks rendered at once, worst ${burstMaxChunks} on one frame)`, res: SPARSE_RES, medianMs: median(burstMs), maxMs: bMax });
     return floorGateOf({
-      entryMs, entryChunks, chunkMedianMs: med, chunkMaxMs: max, peakRtMB: Math.round((peak / MB) * 10) / 10, liveChunksMax: liveMax, capped,
+      entryMs, entryChunks, chunkMedianMs: med, chunkMaxMs: Math.max(max, bMax), peakRtMB: Math.round((peak / MB) * 10) / 10, liveChunksMax: liveMax, capped,
     });
   } finally {
     mv.clear();
