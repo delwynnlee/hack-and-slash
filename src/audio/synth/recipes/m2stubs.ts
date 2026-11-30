@@ -14,13 +14,11 @@ import { PRIORITY, RATE_LO, sound, type Recipe, type SoundDef } from '../types';
 
 /**
  * The M2 sound ids that still use a stub recipe (Inc 1: the 15 loot / urn / chest / equip / level / salvage ids
- * have real recipes in recipes/{loot,dungeon,forge}.ts; these 12 arrive with Inc 2–4 — the Inc 2 W0 delta added
- * 'trapdoor_hollow' and 'room_bell').
+ * have real recipes in recipes/{loot,dungeon,forge}.ts; Inc 2 (F): the doors, trapdoor, hollow step, stairs, font,
+ * room bell and Enhance in recipes/{dungeon,forge}.ts; these 4 arrive with Inc 3–4).
  */
 export const M2_STUB_IDS = [
-  'door_seal', 'door_open', 'trapdoor_reveal', 'stairs_descend', 'font_drink',
-  'boss_bell', 'boss_phase', 'forge_enhance', 'forge_socket', 'forge_seal',
-  'trapdoor_hollow', 'room_bell',
+  'boss_bell', 'boss_phase', 'forge_socket', 'forge_seal',
 ] as const satisfies readonly SfxId[];
 
 /** Every M2 sound id (Inc 1 W0's 25 + the Inc 2 W0 delta's 2, SPEC §2.3), stubbed or real: all are baked after every M1 sound. */
