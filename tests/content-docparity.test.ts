@@ -34,6 +34,10 @@ import {
   MYTHIC_MIN_AREA, RARE_MIN_AREA, SET_ENABLED, TF_K, URN_MAGIC_RUNS, VIGIL_BONUS_FLOOR, VIGIL_BONUS_FLOOR_D1, VIGIL_FIRST_KILL_TEARS,
 } from '../src/content/loot/rules';
 import { SOURCES } from '../src/content/loot/sources';
+import { ossuaryVigilKey } from '../src/sim/dungeon/keys';
+import { rollDrops } from '../src/sim/loot/drops';
+import { createLedger } from '../src/sim/loot/ledger';
+import type { Drop, LootRollCtx } from '../src/sim/loot/types';
 import { SALVAGE } from '../src/meta/inventory';
 import { courtyardArea } from '../src/sim/dungeon/courtyard';
 import { AREA_TUNING, ELITE_XP_MULT } from '../src/sim/enemies/elites';
@@ -249,6 +253,12 @@ function signedNumbers(text: string): number[] {
  * M2 overrides of the design docs, each with the section it overrides and the M2 value the code carries (SPEC §12.2:
  * "each M2 override is listed explicitly with its doc section").
  */
+/** A Vigil roll context (Descent d's Vigil area, SPEC §5.5) for the Tears check. */
+const VIGIL_CTX = (descent: number): LootRollCtx => ({
+  areaId: 'ossuary', areaLevel: 4 + 3 * descent, descent, floor: 3, classId: 'revenant', playSecAtWorldStart: 0, knownVerses: [], firstRuns: false,
+  playSec: 3600, heroLevel: 10, tf: 0, loadout: { weaponHands: 2, offhand: null, slotsEmpty: [], slotsCommon: [] },
+});
+
 const M2_OVERRIDES = {
   secretReliquary: { doc: 'GAME_BALANCE §8.1 (secret chest: 3 rolls, floor Rare)', m2: { fixed: 2, floor: 'magic' } },
   bossMult: { doc: 'GAME_BALANCE §8.2 Boss × 1 / 8 / 16 / 12 / 20', m2: { magic: 1, rare: 2.5, legendary: 8, mythic: 10, legendaryDescent1: 3 } },
@@ -328,7 +338,17 @@ describe('ITEM_DESIGN §5 currencies ↔ salvage yields (meta/inventory.ts SALVA
     expect(Number(/Legendary\/Set \((\d+)\)/.exec(src)![1])).toBe(SALVAGE.legendary.tears);
     expect(Number(/Mythic \((\d+)\)/.exec(src)![1])).toBe(SALVAGE.mythic.tears);
     expect(Number(/first kill (\d+)/.exec(src)![1])).toBe(VIGIL_FIRST_KILL_TEARS);
-    expect(M2_OVERRIDES.tears.m2).toContain('first Vigil kill only');
+    // The M2 override (M2_OVERRIDES.tears) as the code rolls it: Tears are no row of the Vigil's currency, only the
+    // hero's FIRST Vigil kill (of any Descent) adds them; a later Descent's first kill and a repeat kill add none.
+    expect(SOURCES.boss.currency.some((c) => (c.id as string) === 'tears')).toBe(false);
+    const ledger = createLedger(5);
+    const tearsOf = (run: number, descent: number): number => {
+      const out: Drop[] = [];
+      rollDrops({ kind: 'boss', key: ossuaryVigilKey(run, descent), pos: { x: 0, y: 0 }, roomId: 0, descent }, VIGIL_CTX(descent), ledger, out);
+      return out.reduce((a, d) => a + (d.kind === 'currency' && d.id === 'tears' ? d.amount : 0), 0);
+    };
+    expect([tearsOf(1, 1), tearsOf(2, 2), tearsOf(3, 1), tearsOf(4, 3)]).toEqual([VIGIL_FIRST_KILL_TEARS, 0, 0, 0]);
+    expect(ledger.vigilFirstKills).toEqual([1, 2, 3]);
   });
 });
 
@@ -511,7 +531,7 @@ describe('GAME_BALANCE §8.2 cascade ↔ content/loot/rules.ts', () => {
     expect(Number(/× ([\d.]+) if not yet found/.exec(casc)![1])).toBe(DISCOVERY_WEIGHT);
   });
 
-  it('the per-item probability table at area 40 follows from the bases and multipliers (± 0.01 pp of the printed values)', () => {
+  it('the per-item probability table at area 40 follows from the bases and multipliers (within each printed cell\'s precision)', () => {
     const per = tableRows(section(BAL, '**Resulting per-item probabilities**', '**M2 gates**'));
     const cascade = (m: { magic: number; rare: number; legendary: number; set: number; mythic: number }, bossFloor: boolean): number[] => {
       let rest = 1;
@@ -538,7 +558,8 @@ describe('GAME_BALANCE §8.2 cascade ↔ content/loot/rules.ts', () => {
         if (row[h] === '—') return;
         const printed = signedNumbers(row[h])[0];
         const digits = (row[h].split('.')[1] ?? '').replace(/\D/g, '').length;
-        expect(Math.abs(got[i] - printed), `${row.Source} ${h}`).toBeLessThanOrEqual(0.5 * 10 ** -digits + 0.06);
+        // Half a unit of the last printed digit (54.7 → ± 0.05 pp, 0.045 → ± 0.0005 pp); 1e-9 absorbs float error only.
+        expect(Math.abs(got[i] - printed), `${row.Source} ${h}: code ${got[i]} vs printed ${row[h]}`).toBeLessThanOrEqual(0.5 * 10 ** -digits + 1e-9);
       });
     }
   });

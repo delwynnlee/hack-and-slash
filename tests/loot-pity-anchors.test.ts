@@ -103,21 +103,21 @@ describe('first-Legendary anchor (playedTime mode)', () => {
     const l = createLedger(11);
     l.legendaryAnchorAtSec = 1000;
     const before: Drop[] = [];
-    rollDrops(ref('elite'), ctx({ playSec: 999 }), l, before, { pool: 'inc3' });
+    rollDrops(ref('elite'), ctx({ playSec: 999 }), l, before, { pool: 'inc3', anchors: true });
     expect(items(before).some((i) => i.rarity === 'legendary')).toBe(false);
     const kill: Drop[] = [];
-    rollDrops(ref('kill'), ctx({ playSec: 2000, debugForce: undefined }), l, kill, { pool: 'inc3' });
+    rollDrops(ref('kill'), ctx({ playSec: 2000, debugForce: undefined }), l, kill, { pool: 'inc3', anchors: true });
     expect(items(kill).some((i) => i.rarity === 'legendary')).toBe(false);
     const report = emptyRollReport();
     const at: Drop[] = [];
-    rollDrops(ref('chest'), ctx({ playSec: 1001, areaLevel: 2 }), l, at, { pool: 'inc3', report });
+    rollDrops(ref('chest'), ctx({ playSec: 1001, areaLevel: 2 }), l, at, { pool: 'inc3', report, anchors: true });
     const first = items(at)[0];
     expect(first.rarity).toBe('legendary');
     expect(['penitents_coil', 'gravewalkers_treads']).toContain(first.namedId);
     expect(report.anchorLegendary).toBe(1);
     expect(l.anchorFired.legendary).toBe(true);
     const later: Drop[] = [];
-    for (let k = 0; k < 50; k++) rollDrops(ref('elite'), ctx({ playSec: 2000, areaLevel: 2 }), l, later, { pool: 'inc3' });
+    for (let k = 0; k < 50; k++) rollDrops(ref('elite'), ctx({ playSec: 2000, areaLevel: 2 }), l, later, { pool: 'inc3', anchors: true });
     expect(report.anchorLegendary).toBe(1);
   });
 
@@ -164,10 +164,10 @@ describe('first-interesting-Rare anchor', () => {
     l.rareAnchorAtSec = 500; l.legendaryAnchorAtSec = 1e9;
     const report = emptyRollReport();
     const f1: Drop[] = [];
-    rollDrops(ref('elite'), ctx({ floor: 1, playSec: 900, areaLevel: 2 }), l, f1, { report });
+    rollDrops(ref('elite'), ctx({ floor: 1, playSec: 900, areaLevel: 2 }), l, f1, { report, anchors: true });
     expect(report.anchorRare).toBe(0);
     const out: Drop[] = [];
-    rollDrops(ref('chest'), ctx({ floor: 2, playSec: 900, areaLevel: 3 }), l, out, { report });
+    rollDrops(ref('chest'), ctx({ floor: 2, playSec: 900, areaLevel: 3 }), l, out, { report, anchors: true });
     const it0 = items(out)[0];
     expect(it0.rarity).toBe('rare');
     expect(it0.affixes.filter((a) => USEFUL_FAMILIES.includes(a.family)).length).toBeGreaterThanOrEqual(2);
@@ -180,7 +180,7 @@ describe('first-interesting-Rare anchor', () => {
     const passed = isInterestingRare(it0, { level: c2.heroLevel, equipped: c2.equipped ?? {}, areaLevel: c2.areaLevel });
     expect(report.anchorFallbacks).toBe(passed ? 0 : 1);
     const more: Drop[] = [];
-    for (let k = 0; k < 20; k++) rollDrops(ref('elite'), ctx({ floor: 3, playSec: 2000, areaLevel: 3 }), l, more, { report });
+    for (let k = 0; k < 20; k++) rollDrops(ref('elite'), ctx({ floor: 3, playSec: 2000, areaLevel: 3 }), l, more, { report, anchors: true });
     expect(report.anchorRare).toBe(1);
   });
 
@@ -189,10 +189,10 @@ describe('first-interesting-Rare anchor', () => {
     l.rareAnchorAtSec = 0; l.legendaryAnchorAtSec = 1e9;
     l.anchors.interestingRare = true;
     const report = emptyRollReport();
-    rollDrops(ref('elite'), ctx({ floor: 2, playSec: 900, areaLevel: 3 }), l, [], { report });
+    rollDrops(ref('elite'), ctx({ floor: 2, playSec: 900, areaLevel: 3 }), l, [], { report, anchors: true });
     const l2 = createLedger(23);
     l2.rareAnchorAtSec = 0; l2.legendaryAnchorAtSec = 1e9;
-    rollDrops(ref('elite', { key: 'cy:1:p4:e1' }), ctx({ areaId: 'courtyard', descent: 0, floor: 1, playSec: 900, areaLevel: 2 }), l2, [], { report });
+    rollDrops(ref('elite', { key: 'cy:1:p4:e1' }), ctx({ areaId: 'courtyard', descent: 0, floor: 1, playSec: 900, areaLevel: 2 }), l2, [], { report, anchors: true });
     expect(report.anchorRare).toBe(0);
   });
 });

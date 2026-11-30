@@ -7,7 +7,8 @@
  *  2. Item count from the source row (stream hash32(seed, run, hashString(key), COUNT_STREAM)); the Vigil adds
  *     its first-kill-per-Descent bonus roll; a debug-forced source rolls at least one item.
  *  3. Per item (rollIndex 0, 1 …; stream hash32(seed, run, hashString(key), rollIndex)): debugForce (first item
- *     only), then the Legendary anchor, the Rare anchor and the hard pity, else the cascade (with the pity ramp);
+ *     only), then the Legendary anchor and the Rare anchor (only while anchors are on: `opts.anchors`, else
+ *     `ANCHORS_LIVE`, false in Inc 2), then the hard pity, else the cascade (with the pity ramp);
  *     then the source floor (secret / Vigil: Magic; opening urn: Magic for the hero's first 5 runs, for a slot
  *     that is empty or holds a Common, rebuilt on keyed streams until it compares as ▲ — `buildUrnItem`; the
  *     Vigil bonus: Magic- / Rare-or-better); then `rollItem`.
@@ -21,7 +22,7 @@ import { Rng, hash32, hashString, hashString64 } from '../../core/rng';
 import { ACTIVE_POOL } from '../../content/items/pools';
 import { ITEM_LEVEL_CAP } from '../../content/items/rules';
 import {
-  DISCOVERY_WEIGHT, EQUIP_SLOTS_OF, ROLLED_KEYS_MAX, URN_BUILD_SALT, URN_UPGRADE_ATTEMPTS, URN_UPGRADE_GAIN,
+  ANCHORS_LIVE, DISCOVERY_WEIGHT, EQUIP_SLOTS_OF, ROLLED_KEYS_MAX, URN_BUILD_SALT, URN_UPGRADE_ATTEMPTS, URN_UPGRADE_GAIN,
   URN_UPGRADE_MAX_LOSS, USEFUL_FAMILIES, VIGIL_BONUS_FLOOR, VIGIL_BONUS_FLOOR_D1, VIGIL_FIRST_KILL_TEARS,
 } from '../../content/loot/rules';
 import { familyWeight } from '../items/affixes';
@@ -60,8 +61,9 @@ export interface RollDropsOpts extends CascadeOpts {
   report?: RollReport;
   /**
    * false = the played-time anchors never fire (the first-Legendary and the interesting-Rare anchor); pity, floors and the
-   * first-runs urn are untouched. Default true (the game). The Inc 2 harness v1 measures the natural rates with anchors
-   * off (M2_PLAN §3.3: anchors go live with Inc 3); the ledger's `anchorFired` flags stay false.
+   * first-runs urn are untouched; the ledger's `anchorFired` flags stay false. true = they fire when due. Omitted = the
+   * game's setting, `ANCHORS_LIVE` (content/loot/rules.ts): false in Inc 2 (M2_PLAN §0: anchors go live with Inc 3), so
+   * the runtime, which never passes it, rolls with the anchors off. The harness passes it explicitly (its sensitivity run).
    */
   anchors?: boolean;
 }
@@ -175,7 +177,7 @@ export function rollDrops(ref: DropRef, ctx: LootRollCtx, ledger: LootLedger, ou
   if (debug && count === 0) count = 1;
   const ilvl = Math.min(ITEM_LEVEL_CAP, Math.max(1, ctx.areaLevel + src.ilvlBonus));
   const report = opts.report;
-  const anchors = opts.anchors !== false;
+  const anchors = opts.anchors ?? ANCHORS_LIVE;
 
   for (let i = 0; i < count; i++) {
     const rng = new Rng(hash32(ledger.seed, ledger.run, keyHash, i));

@@ -1,18 +1,30 @@
 /**
  * The loot harness v1 (SPEC §4.13; tests/balance/lootHarness.ts) stays runnable and deterministic in `npm test`: short
- * players per profile, same seed → same result, the game's own rollDrops path on real layouts (keys, rosters, chests, the
- * urn, the secret), the C7 proxy and session bookkeeping, the calibration seam (lootPace.ts) and the summary maths. The
- * numbers themselves come from `npm run sim` (loot.sim.ts → docs/LOOT_REPORT.md) and the loot-ci guard.
+ * players per profile, same seed → same result, the game's own rollDrops path on generator layouts (keys, rosters,
+ * chests, the urn, the secret; `generateFloor` is the W0 stub — the three authored floors — until B's generator lands,
+ * and no assertion here depends on which), the C7 proxy and session bookkeeping, the calibration seam (lootPace.ts) and
+ * the summary maths. The numbers themselves come from `npm run sim` (loot.sim.ts → docs/LOOT_REPORT.md) and loot-ci.
  */
 import { describe, expect, it } from 'vitest';
 import { fallbackLayout } from '../src/content/dungeons/ossuary/fallback';
 import { Rng } from '../src/core/rng';
-import { fixedLayouts, generatorLayouts, percentile, renderReport, simulatePlayer, summarize, tfOf, walkOrder } from './balance/lootHarness';
-import { FALLBACK_ROLE_SEC, adaptRoleSeconds, floorSec, ossuaryArea, roleSeconds, vigilArea } from './balance/lootPace';
+import {
+  fixedLayouts, generatorLayouts, itemRollsPerFloor, modelReading, parityDescent, percentile, provisionalTags, renderReport, simulatePlayer,
+  summarize, tfOf, walkOrder,
+} from './balance/lootHarness';
+import type { LayoutSource } from './balance/lootHarness';
+import type { DungeonLayout } from '../src/sim/dungeon/types';
+import {
+  DUNGEON_PACE_EXPORT, FALLBACK_PACE, MEAN_COMBAT_BUDGET, combatSec, floorSec, generatorCombatBudget, ossuaryArea,
+  resolvePace, roleSeconds, specCombatSec, vigilArea,
+} from './balance/lootPace';
 import { sampleItem } from './fixtures/items/sample';
 
+/** Enemies of every sealed encounter of a layout (the kills of a full clear). */
+const rosterSize = (l: DungeonLayout): number => l.rooms.reduce((a, room) => a + (room.encounter?.packs.reduce((n, p) => n + p.defs.length, 0) ?? 0), 0);
+
 describe('loot harness v1', () => {
-  it('is deterministic per seed and rolls through the real ledger (courtyard first, then real Ossuary floors)', () => {
+  it('is deterministic per seed and rolls through the real ledger (courtyard first, then generator Ossuary floors)', () => {
     const a = simulatePlayer(4, { hours: 0.5, profile: 'courtyardFirst', pool: 'inc1' });
     const b = simulatePlayer(4, { hours: 0.5, profile: 'courtyardFirst', pool: 'inc1' });
     expect(JSON.stringify(a)).toBe(JSON.stringify(b));
@@ -24,16 +36,16 @@ describe('loot harness v1', () => {
     expect(a.currency.ash).toBeGreaterThan(0);
   });
 
-  it('an Ossuary expedition walks every regular room of the real layouts: kills, elites, chests, the urn once, 3 floors', () => {
-    // Record the layouts the harness actually walks (the real generator since stream B landed), so the kill count is
-    // checked against the rosters of those floors rather than the W0 authored floors.
-    const used: import('../src/sim/dungeon/types').DungeonLayout[] = [];
-    const spy: import('./balance/lootHarness').LayoutSource = (s, d, f) => { const l = generatorLayouts(s, d, f); used.push(l); return l; };
-    const r = simulatePlayer(7, { hours: 0.3, profile: 'ossuary', layouts: spy });
+  it('an Ossuary expedition walks every regular room of the layouts it is given: kills, elites, chests, the urn once, 3 floors', () => {
+    // The expected rosters come from the SAME layouts the player walked (recorded from the default generator source),
+    // so the test holds for the W0 stub's authored floors and for B's real generator alike.
+    const walked: DungeonLayout[] = [];
+    const layouts: LayoutSource = (seed, d, f) => { const l = generatorLayouts(seed, d, f); walked.push(l); return l; };
+    const r = simulatePlayer(7, { hours: 0.3, profile: 'ossuary', layouts });
     expect(r.expeditions).toBeGreaterThanOrEqual(1);
     expect(r.floors.slice(0, 3).map((f) => [f.descent, f.floor])).toEqual([[1, 1], [1, 2], [1, 3]]);
-    const kills = used.slice(0, 3).map((l) => l.rooms.reduce((a, room) => a + (room.encounter?.packs.reduce((s, p) => s + p.defs.length, 0) ?? 0), 0));
-    expect(r.floors.slice(0, 3).map((f) => f.kills)).toEqual(kills);
+    expect(walked.slice(0, 3).map((l) => l.floor)).toEqual([1, 2, 3]);
+    expect(r.floors.slice(0, 3).map((f) => f.kills)).toEqual(walked.slice(0, 3).map(rosterSize));
     expect(r.floors[0].elites).toBeGreaterThanOrEqual(1);
     expect(r.floors[0].chests).toBeGreaterThanOrEqual(1);
     expect(r.rollsBySource.urn).toBe(r.expeditions); // one opening urn per expedition
@@ -42,7 +54,13 @@ describe('loot harness v1', () => {
     // Inc 2: no Vigil; completing floor 3 unlocks the next Descent.
     expect(r.rollsBySource.boss ?? 0).toBe(0);
     if (r.expeditions > 1) expect(r.floors[3].descent).toBe(2);
-    expect(r.report.anchorRare + r.report.anchorLegendary).toBe(0); // anchors off by default
+    expect(r.report.anchorRare + r.report.anchorLegendary).toBe(0); // anchors off by default (ANCHORS_LIVE)
+  });
+
+  it('a fixed layout list (the authored floors) is walked roster for roster', () => {
+    const authored = [1, 2, 3].map((f) => fallbackLayout(0, 1, f));
+    const r = simulatePlayer(7, { hours: 0.3, profile: 'ossuary', layouts: fixedLayouts(authored) });
+    expect(r.floors.slice(0, 3).map((f) => f.kills)).toEqual(authored.map(rosterSize));
   });
 
   it('different seeds differ; the C7 proxy and the session guarantees are computed', () => {
@@ -63,6 +81,46 @@ describe('loot harness v1', () => {
     expect(text).toContain('C7 decision candidate');
   });
 
+  it('verdicts are tagged provisional on the W0 stub floors or the fallback pace (never presented as final evidence)', () => {
+    expect(provisionalTags('w0', false)).toEqual(['stub floors', 'fallback pace']);
+    expect(provisionalTags('a1b2c3', true)).toEqual([]);
+    const s = summarize([1, 2].map((k) => simulatePlayer(k, { hours: 0.5, profile: 'ossuary', c7: false })), { hours: 0.5, profile: 'ossuary' });
+    const tagged = renderReport([s], { date: 'd', wallSec: 0, paceSource: 'p', layoutSource: 'l', provisional: provisionalTags('w0', false) });
+    const verdicts = tagged.split('\n').filter((l) => l.startsWith('- '));
+    expect(verdicts.length).toBeGreaterThanOrEqual(8);
+    for (const l of verdicts) expect(l.startsWith('- [stub floors, fallback pace] ')).toBe(true);
+    expect(tagged).toContain('**PROVISIONAL:**');
+    const final = renderReport([s], { date: 'd', wallSec: 0, paceSource: 'p', layoutSource: 'l', provisional: [] });
+    expect(final).not.toContain('PROVISIONAL');
+    expect(final.split('\n').filter((l) => l.startsWith('- [')).length).toBe(0);
+  });
+
+  it('sensitivities: the Descent held at hero-level parity, and a bag that offers above-level items again on level-up', () => {
+    // parity: floor-3 elite / chest items (area + 1) must be equippable (required = ilvl − 3).
+    expect(parityDescent({ unlocked: 5, level: 1 })).toBe(1);
+    expect(parityDescent({ unlocked: 5, level: 5 })).toBe(2); // area(2, 3) = 7 → required 5
+    expect(parityDescent({ unlocked: 1, level: 20 })).toBe(1); // never past the unlocked Descent
+    expect(parityDescent({ unlocked: 5, level: 14 })).toBe(5);
+    const base = simulatePlayer(11, { hours: 1, profile: 'ossuary' });
+    const par = simulatePlayer(11, { hours: 1, profile: 'ossuary', descentPolicy: 'parity' });
+    expect(par.floors.map((f) => f.descent).every((d, i) => d <= Math.max(1, base.floors[i]?.descent ?? 5))).toBe(true);
+    expect(par.aboveLevel / par.items).toBeLessThan(base.aboveLevel / base.items);
+    const bag = simulatePlayer(11, { hours: 1, profile: 'ossuary', bag: true });
+    expect(bag.bagKept).toBeGreaterThan(0);
+    expect(bag.bagOffered).toBeGreaterThan(0);
+    expect(bag.bagOffered).toBeLessThanOrEqual(bag.bagKept);
+    expect(base.bagKept + base.bagOffered).toBe(0); // the default model discards them
+    const s = summarize([bag], { hours: 1, profile: 'ossuary', bag: true });
+    expect([s.bag, s.descentPolicy]).toEqual([true, 'highest']);
+    expect(s.descent30).not.toBeNull();
+    // The generated reading names the best variant and says whether 80 % is reached.
+    const g = summarize([base], { hours: 1, profile: 'ossuary' });
+    const text = modelReading(g, [s]);
+    expect(text).toMatch(/^Reading \(generated\): /);
+    expect(text).toContain(Math.max(g.floorC7, s.floorC7) >= 0.8 ? 'model artefact' : 'still below 80 %');
+    expect(itemRollsPerFloor(g)).toBeGreaterThan(1);
+  });
+
   it('the M2 end-state preview (pool inc4, anchors and the Vigil on) still runs', () => {
     const r = simulatePlayer(3, { hours: 1.5, profile: 'ossuary', pool: 'inc4', anchors: true, vigil: true });
     expect(r.rollsBySource.boss).toBeGreaterThan(0);
@@ -76,13 +134,46 @@ describe('loot harness v1', () => {
     expect(walkOrder(fallbackLayout(0, 1, 1))[0].role).toBe('entry');
   });
 
-  it('pace calibration seam: B\'s table shapes are accepted, the fallback is the SPEC constants', () => {
-    expect(adaptRoleSeconds({ combat: 30, elite: 50 })).toEqual({ combat: 30, elite: 50 });
-    expect(adaptRoleSeconds({ clearSec: { combat: { mean: 28 }, transit: { p50: 9 } } })).toEqual({ combat: 28, transit: 9 });
-    expect(adaptRoleSeconds({ elite: 50 })).toBeNull();
-    expect(adaptRoleSeconds(42)).toBeNull();
-    expect(FALLBACK_ROLE_SEC.combat).toBeCloseTo(6 + 3.5 * 6.5, 10);
+  it('pace calibration seam: only B\'s DUNGEON_PACE export is read (bot seconds × humanPace); anything else throws', () => {
+    // The shape of B's generated tests/balance/dungeonPace.ts (`DungeonPace`; values illustrative).
+    const role = (firstSec: number) => ({ firstSec, firstP90: firstSec * 1.3, revisitSec: 2, n: 100 });
+    const table = {
+      bot: 'reactive', seeds: 64, humanPace: 1.3, floors: 128, botFloorSecP50: 121.5, botFloorSecP90: 143.2,
+      roles: { entry: role(1.3), combat: role(11.8), elite: role(18.2), treasure: role(6.2), transit: role(4.4), font: role(1.9), exit: role(1.4), secret: role(1.7) },
+    };
+    expect(DUNGEON_PACE_EXPORT).toBe('DUNGEON_PACE');
+    const ref = () => 5.75;
+    const cal = resolvePace({ './dungeonPace.ts': { DUNGEON_PACE: table } }, ref);
+    expect(cal.measured).toBe(true);
+    expect(cal.sec.combat).toBeCloseTo(11.8 * 1.3, 10);
+    expect(cal.sec.elite).toBeCloseTo(18.2 * 1.3, 10);
+    expect(cal.sec.boss).toBeUndefined();
+    expect(cal.combatRefBudget).toBe(5.75); // the generator sample's mean when B reports none
+    expect(cal.source).toContain('calibrated');
+    expect(resolvePace({ './dungeonPace.ts': { DUNGEON_PACE: { ...table, meanCombatBudget: 6.1 } } }, ref).combatRefBudget).toBe(6.1);
+    // No file: the SPEC constants. A file without a fitting DUNGEON_PACE fails loudly (never a silent fallback).
+    expect(resolvePace({})).toBe(FALLBACK_PACE);
+    expect(FALLBACK_PACE.sec.combat).toBeCloseTo(6 + 3.5 * 6.5, 10);
+    expect(FALLBACK_PACE.combatRefBudget).toBe(MEAN_COMBAT_BUDGET);
+    expect(() => resolvePace({ './dungeonPace.ts': { DUNGEON_ROOM_SECONDS: table } }, ref)).toThrow(/exports no DUNGEON_PACE/);
+    expect(() => resolvePace({ './dungeonPace.ts': { DUNGEON_PACE: { combat: 30, elite: 50 } } }, ref)).toThrow(/humanPace/);
+    expect(() => resolvePace({ './dungeonPace.ts': { DUNGEON_PACE: { humanPace: 1.3, roles: { elite: role(18) } } } }, ref)).toThrow(/roles.combat/);
+    expect(() => resolvePace({ './dungeonPace.ts': { DUNGEON_PACE: { ...table, roles: { ...table.roles, combat: { firstSec: -1 } } } } }, ref)).toThrow(/firstSec/);
+    expect(() => resolvePace({ './dungeonPace.ts': { DUNGEON_PACE: { ...table, meanCombatBudget: 0 } } }, ref)).toThrow(/meanCombatBudget/);
     expect(roleSeconds().sec.combat).toBeGreaterThan(0);
+  });
+
+  it('a calibrated combat time is rescaled against the budget it was measured at, not the 6.5 [est]', () => {
+    const at = (budget: number, cal?: number, ref?: number): number => combatSec(new Rng(9), budget, 1, cal, ref);
+    // Measured 15.34 s at budget 5.75: a budget-5.75 room takes 15.34 s (× the same noise), a budget-8 room the formula's ratio more.
+    expect(at(5.75, 15.34, 5.75) / at(5.75)).toBeCloseTo(15.34 / specCombatSec(5.75), 10);
+    expect(at(8, 15.34, 5.75) / at(5.75, 15.34, 5.75)).toBeCloseTo(specCombatSec(8) / specCombatSec(5.75), 10);
+    // The SPEC fallback is the plain formula (its combat seconds are at the 6.5 reference).
+    expect(at(5, FALLBACK_PACE.sec.combat, FALLBACK_PACE.combatRefBudget)).toBeCloseTo(at(5), 10);
+    // The generator's mean combat budget (W0 stub: the authored floors) is a real budget, not the [est].
+    const g = generatorCombatBudget();
+    expect(g).toBeGreaterThanOrEqual(3);
+    expect(g).toBeLessThanOrEqual(12);
   });
 
   it('pace and area helpers (SPEC §5.5, §4.13)', () => {

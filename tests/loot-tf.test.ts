@@ -78,7 +78,7 @@ describe('TF touches nothing else (SPEC §4.4)', () => {
       const l = createLedger(31);
       l.legendaryAnchorAtSec = 100;
       const out: Drop[] = [];
-      rollDrops({ kind: 'elite', key: 'o:1:d1:f2:r3:s1', pos: { x: 0, y: 0 }, roomId: 3 }, ctx(tf, { playSec: 200, areaLevel: 3, descent: 1 }), l, out, { pool: 'inc3' });
+      rollDrops({ kind: 'elite', key: 'o:1:d1:f2:r3:s1', pos: { x: 0, y: 0 }, roomId: 3 }, ctx(tf, { playSec: 200, areaLevel: 3, descent: 1 }), l, out, { pool: 'inc3', anchors: true });
       const first = out[0];
       return first.kind === 'item' ? `${first.item.rarity}:${first.item.namedId}` : '';
     };

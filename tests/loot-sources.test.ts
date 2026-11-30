@@ -8,11 +8,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import { SOURCES } from '../src/content/loot/sources';
-import { RARE_MIN_AREA } from '../src/content/loot/rules';
+import { ANCHORS_LIVE, RARE_MIN_AREA } from '../src/content/loot/rules';
 import { ossuaryChestKey, ossuarySecretKey, ossuarySpawnKey, ossuaryUrnKey } from '../src/sim/dungeon/keys';
 import { emptyRollReport, rollDrops } from '../src/sim/loot/drops';
 import { createLedger } from '../src/sim/loot/ledger';
-import { dropFrom, groundSnapshots, installLoot, lootView, settleLoot, updateLoot } from '../src/sim/loot/runtime';
+import { dropFrom, groundSnapshots, installLoot, lootLedger, lootStats, lootView, settleLoot, updateLoot } from '../src/sim/loot/runtime';
 import type { Drop, DropRef, LootContext, LootRollCtx } from '../src/sim/loot/types';
 import type { DropSourceKind, Rarity } from '../src/sim/items/types';
 import type { Entity, FxEvent } from '../src/sim/types';
@@ -118,24 +118,46 @@ describe('Ossuary sources roll their rows (keys from sim/dungeon/keys.ts)', () =
   });
 });
 
-describe('rollDrops anchors switch (harness v1 "anchors off")', () => {
-  it('default: the interesting-Rare anchor fires on a floor-2 elite past its time; anchors: false never fires it', () => {
-    const run = (anchors: boolean | undefined) => {
-      const ledger = createLedger(77);
-      const report = emptyRollReport();
-      const out: Drop[] = [];
-      rollDrops({ kind: 'elite', key: ossuarySpawnKey(1, 1, 2, 5, 0), pos: { x: 0, y: 0 }, roomId: 5 },
-        ctx(3, { descent: 1, floor: 2, playSec: ledger.rareAnchorAtSec + 1 }), ledger, out, anchors === undefined ? { report } : { report, anchors });
-      return { report, ledger, out };
-    };
-    const on = run(undefined);
+describe('the anchors switch: OFF in the Inc 2 game (ANCHORS_LIVE; M2_PLAN §0 puts anchors in Inc 3)', () => {
+  const run = (anchors: boolean | undefined) => {
+    const ledger = createLedger(77);
+    const report = emptyRollReport();
+    const out: Drop[] = [];
+    rollDrops({ kind: 'elite', key: ossuarySpawnKey(1, 1, 2, 5, 0), pos: { x: 0, y: 0 }, roomId: 5 },
+      ctx(3, { descent: 1, floor: 2, playSec: ledger.rareAnchorAtSec + 1 }), ledger, out, anchors === undefined ? { report } : { report, anchors });
+    return { report, ledger, out };
+  };
+
+  it('ANCHORS_LIVE is false, and rollDrops without an `anchors` option follows it: no anchor Rare at area 3', () => {
+    expect(ANCHORS_LIVE).toBe(false);
+    const dflt = run(undefined);
+    expect(dflt.report.anchorRare).toBe(0);
+    expect(dflt.ledger.anchorFired.rare).toBe(false);
+    // Area 3 (Descent I floor 2): without the anchor no Rare can drop at all (the RARE_MIN_AREA gate).
+    expect(dflt.out.some((d) => d.kind === 'item' && d.item.rarity === 'rare')).toBe(false);
+    // The explicit false is the same roll.
+    expect(run(false).out).toEqual(dflt.out);
+  });
+
+  it('`anchors: true` (the harness sensitivity run, Inc 3) fires the interesting-Rare anchor on a floor-2 elite past its time', () => {
+    const on = run(true);
     expect(on.report.anchorRare).toBe(1);
     expect(on.ledger.anchorFired.rare).toBe(true);
-    const off = run(false);
-    expect(off.report.anchorRare).toBe(0);
-    expect(off.ledger.anchorFired.rare).toBe(false);
-    // Area 3: without the anchor no Rare can drop at all (the gate).
-    expect(off.out.some((d) => d.kind === 'item' && d.item.rarity === 'rare')).toBe(false);
+    expect(on.out.some((d) => d.kind === 'item' && d.item.rarity === 'rare')).toBe(true);
+  });
+
+  it('the runtime (dropFrom in an Ossuary world past rareAnchorAtSec) drops no anchor Rare below the Rare gate', () => {
+    const { w } = makeDungeonWorld({ seed: 5 });
+    const ledger = createLedger(77);
+    const at3: LootContext = { ...OSS, areaLevel: 3, descent: 1, floor: 2, playSecAtWorldStart: ledger.rareAnchorAtSec + 5 };
+    installLoot(w, { ledger, ctx: at3, sink: new FakeLootSink(40), filter: { commonBelow: 0, magicBelow: 0 }, gather: false, autoPickup: false });
+    for (let r = 0; r < 6; r++) dropFrom(w, { kind: 'elite', key: ossuarySpawnKey(1, 1, 2, 5, r), pos: { x: 6, y: 6 }, roomId: 5 });
+    dropFrom(w, { kind: 'chest', key: ossuaryChestKey(1, 1, 2, 9, 1), pos: { x: 6, y: 6 }, roomId: 9 });
+    const stats = lootStats(w)!;
+    expect(stats.roll.rolls).toBeGreaterThan(0);
+    expect(stats.roll.anchorRare).toBe(0);
+    expect(lootLedger(w)!.anchorFired.rare).toBe(false);
+    expect(lootView(w)!.ground.some((g) => g.item.rarity === 'rare')).toBe(false);
   });
 });
 
