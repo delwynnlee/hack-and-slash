@@ -141,6 +141,8 @@ export class UiManager {
   private inventoryReturn: Screen | null = null;
   private features: FeatureView | null = null;
   private playSecSource: (() => number) | null = null;
+  /** The kind of the results on screen (Again / Rest route by it). */
+  private resultsKind: 'lab' | 'courtyard' | 'expedition' = 'lab';
 
   private readonly onPointerDown = (): void => {
     this.keyboardMode = false;
@@ -209,8 +211,8 @@ export class UiManager {
       },
       title: () => this.leaveRun(),
       copyReport: (btn) => this.copyReport(btn, 'results'),
-      again: () => this.enterCourtyard(),
-      rest: () => this.leaveRun(),
+      again: () => this.resultsAgain(),
+      rest: () => this.resultsRest(),
       prompt: (a) => this.callbacks.onResultsPrompt(a),
       resolveItem: (uid) => this.findItem(uid),
       leftHanded: () => this.value.leftHanded,
@@ -404,6 +406,7 @@ export class UiManager {
   }
 
   showResults(summary: RunSummary): void {
+    this.resultsKind = summary.kind ?? 'lab';
     this.hud.setVisible(false);
     this.results.show(summary, this.records);
     this.open(this.results);
@@ -721,6 +724,20 @@ export class UiManager {
   }
 
   get floorMapOpen(): boolean { return this.current === this.floorMap; }
+
+  /** Results → Again: a new courtyard run, or a new expedition into the same Descent (R21). */
+  private resultsAgain(): void {
+    if (this.resultsKind === 'expedition') this.descend(Math.max(1, Math.floor(this.value.lastDescent)));
+    else this.enterCourtyard();
+  }
+
+  /** Results → Rest: the title (courtyard), or the Chapel with the Forge highlighted (expedition, R21). */
+  private resultsRest(): void {
+    if (this.resultsKind !== 'expedition') { this.leaveRun(); return; }
+    this.callbacks.onQuit();
+    this.hud.reset();
+    this.showChapel({ highlightForge: true });
+  }
 
   /** Chapel → Title. */
   private leaveChapel(): void {

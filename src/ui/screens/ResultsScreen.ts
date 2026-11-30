@@ -8,6 +8,11 @@
  * far side, and in the thumb column the optional 3-tap prompt (best find · excitement 1–5 · Again / Rest, the real
  * navigation buttons; ui/results/prompt.ts) plus Copy playtest report. The lab results are unchanged.
  *
+ * Inc 2 expeditions (`kind === 'expedition'`, SPEC §7.11, R21) use the same card and prompt with their own rows
+ * (`expeditionRows`: time, depth, encounters, foes, damage, items by rarity, currency, best find, XP) and words
+ * (`expeditionText`: the sealed Vigil gate, the Descent unlocked, an abandoned expedition); Again = a new expedition into
+ * the same Descent, Rest = the Chapel (the UiManager routes both).
+ *
  * The courtyard card fits the iPhone safe area without scrolling (owner report after Inc 1: on a Dynamic Island phone,
  * 874 × 402 with 62 pt side and 21 pt bottom insets, the long best-find name squeezed the table's label column so four
  * labels wrapped and the last row ran under the card's bottom edge). Each row is its own flex line: the label never
@@ -96,6 +101,40 @@ export function courtyardRows(s: RunSummary): CourtyardRow[] {
   if (sp && sp.levelsGained > 0) xp.push({ text: `${plural(sp.levelsGained, 'level')} gained` });
   rows.push({ label: 'Experience', kind: 'list', parts: xp });
   return rows;
+}
+
+/**
+ * Inc 2: the expedition results rows (SPEC §7.11; 8 rows, one fewer than the courtyard's, so the card fits with the
+ * sealed gate's two-line text): time, chambers · encounters cleared, foes, damage dealt · taken, items, currency, best
+ * find, XP. The floor reached is in the heading / sub line.
+ */
+export function expeditionRows(s: RunSummary): CourtyardRow[] {
+  const x = s.expedition;
+  const rows = courtyardRows(s).filter((r) => r.label !== 'Encounters cleared' && r.label !== 'Damage dealt' && r.label !== 'Damage taken');
+  const cleared: CourtyardRow = {
+    label: 'Cleared', kind: 'list',
+    parts: [{ text: plural(x?.roomsCleared ?? 0, 'chamber') }, { text: plural(x?.encountersCleared ?? s.encountersCleared ?? 0, 'encounter') }],
+  };
+  const dmg: CourtyardRow = { label: 'Damage', kind: 'list', parts: [{ text: `${formatInt(s.damageDealt)} dealt` }, { text: `${formatInt(s.damageTaken)} taken` }] };
+  // Time, Foes slain, ... becomes Time, Cleared, Foes slain, Damage, ...
+  rows.splice(1, 0, cleared);
+  rows.splice(3, 0, dmg);
+  return rows;
+}
+
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
+
+/** Inc 2: the expedition results card's eyebrow, heading and sub line. */
+export function expeditionText(s: RunSummary): { eyebrow: string; heading: string; sub: string } {
+  const x = s.expedition;
+  const descent = x ? ROMAN[x.descent] ?? String(x.descent) : '';
+  const eyebrow = `${x ? `Descent ${descent}` : 'Ossuary'}${s.areaLevel ? ` · Area ${s.areaLevel}` : ''}`;
+  if (!x || x.end === 'abandoned') {
+    return { eyebrow, heading: 'Expedition abandoned', sub: `Floor ${x?.floorReached ?? s.wave} of ${x?.floors ?? s.totalWaves}. Everything you carried is kept; what lay on the ground is lost.` };
+  }
+  const unlocked = x.unlockedDescent ? ` Descent ${ROMAN[x.unlockedDescent] ?? x.unlockedDescent} unlocked.` : '';
+  if (x.end === 'victory') return { eyebrow, heading: 'The Vigil falls', sub: `${formatDuration(s.timeSec)} below.${unlocked}` };
+  return { eyebrow, heading: `Descent ${descent} complete`, sub: `${x.gateText ?? ''}${unlocked}`.trim() };
 }
 
 /** A row's DOM: <div class="hc-cy__row"><dt>label</dt><dd>parts</dd></div> (a <dl> row group; exported for tests). */
@@ -242,7 +281,7 @@ export class ResultsScreen extends Screen {
   }
 
   show(s: RunSummary, records: LabRecords | null): void {
-    this.courtyard = s.kind === 'courtyard';
+    this.courtyard = s.kind === 'courtyard' || s.kind === 'expedition';
     this.labEl.hidden = this.courtyard;
     this.cyEl.hidden = !this.courtyard;
     this.el.classList.toggle('is-courtyard', this.courtyard);
@@ -288,13 +327,22 @@ export class ResultsScreen extends Screen {
     this.el.classList.toggle('is-defeat', !victory);
     this.el.classList.toggle('is-lh', !!this.actions.leftHanded?.());
     const sp = s.spoils;
-    this.cyEyebrow.textContent = `Courtyard Spoils${s.areaLevel ? ` · Area ${s.areaLevel}` : ''}`;
-    this.cyHeading.textContent = victory ? 'The courtyard is quiet' : 'Fallen';
-    const { at } = courtyardEncounters(s);
-    this.cySub.textContent = victory
-      ? `${s.totalWaves} of ${s.totalWaves} encounters cleared in ${formatDuration(s.timeSec)}.`
-      : `The courtyard claims you in encounter ${at} of ${s.totalWaves}. Everything you picked up is kept.`;
-    this.cyList.replaceChildren(...courtyardRows(s).map(courtyardRowEl));
+    this.el.classList.toggle('is-expedition', s.kind === 'expedition');
+    if (s.kind === 'expedition') {
+      const t = expeditionText(s);
+      this.cyEyebrow.textContent = t.eyebrow;
+      this.cyHeading.textContent = t.heading;
+      this.cySub.textContent = t.sub;
+      this.cyList.replaceChildren(...expeditionRows(s).map(courtyardRowEl));
+    } else {
+      this.cyEyebrow.textContent = `Courtyard Spoils${s.areaLevel ? ` · Area ${s.areaLevel}` : ''}`;
+      this.cyHeading.textContent = victory ? 'The courtyard is quiet' : 'Fallen';
+      const { at } = courtyardEncounters(s);
+      this.cySub.textContent = victory
+        ? `${s.totalWaves} of ${s.totalWaves} encounters cleared in ${formatDuration(s.timeSec)}.`
+        : `The courtyard claims you in encounter ${at} of ${s.totalWaves}. Everything you picked up is kept.`;
+      this.cyList.replaceChildren(...courtyardRows(s).map(courtyardRowEl));
+    }
     this.cyList.scrollTop = 0;
 
     const choices = bestCandidates(sp);

@@ -31,6 +31,7 @@
  *            "Mauling Watch Halberd of the Breaker" (`ownerRunSpoils`)
  * Inc 2 (stream E; the `ossuary` and `forge` preview rows are opted in unless ossuary=0 / forge=0):
  *   screen   chapel (hl=1 Forge highlighted after a Rest; notice=… an arrival line)
+ *            xresults (end=gate|abandoned|victory; worst=1 the widest content)
  *            xpause (the expedition pause menu with Floor map) · floormap (floor=1|2|3, visited=0,1,8 …)
  *            stairs (lb=N Rare+ items left → "Leave it?" first; floor=2)
  *            forge (tab=enhance, view=worn, sel=K,K… cells to tap, junk=1 Select junk)
@@ -299,6 +300,20 @@ const ownerRun = (): RunSummary => ({
   kind: 'courtyard', spoils: ownerRunSpoils(), runId: 'run-owner-inc1', areaLevel: 2,
 });
 
+type XEnd = 'gate' | 'abandoned' | 'victory';
+/** Inc 2: an expedition's results (worst: the widest content, Descent IV, five-digit numbers). */
+const expeditionSummary = (end: XEnd, w: boolean): RunSummary => ({
+  outcome: end === 'abandoned' ? 'defeat' : 'victory', wave: end === 'abandoned' ? 2 : 3, totalWaves: 3, timeSec: w ? 3734 : 911.5,
+  kills: w ? 1204 : 92, damageDealt: w ? 148_215 : 11_800, damageTaken: w ? 23_870 : 1450, highestHit: 96, potionsUsed: 5, dodges: 31,
+  tier: 'hollow', newRecord: false, kind: 'expedition', runId: 'run-preview-x', areaLevel: w ? 15 : 4, encountersCleared: 16,
+  spoils: w ? worstSpoils() : profile.spoils(),
+  expedition: {
+    descent: w ? 4 : 1, floorReached: end === 'abandoned' ? 2 : 3, floors: 3, roomsCleared: 37, encountersCleared: 16, deaths: 2, end,
+    unlockedDescent: end === 'abandoned' ? null : w ? 5 : 2, gateText: end === 'gate' ? 'The Vigil sleeps. Its door opens in a later build.' : null,
+    floorSec: [281.5, 296, 334],
+  },
+});
+
 const hudState = (): DungeonHudState => {
   const sealed = q.get('sealed') !== '0';
   return {
@@ -323,6 +338,7 @@ switch (screen) {
   }
   case 'cytitle': ui.showTitle(); break;
   case 'chapel': ui.showChapel({ highlightForge: flag('hl'), notice: q.get('notice') }); break;
+  case 'xresults': ui.setRunKind('expedition'); ui.showResults(expeditionSummary((q.get('end') ?? 'gate') as XEnd, worst)); break;
   case 'xpause': ui.setRunKind('expedition'); ui.hideMenus(); ui.showPause(); break;
   case 'floormap': ui.setRunKind('expedition'); ui.hideMenus(); ui.showPause(); (document.querySelector('.hc-pause__map') as HTMLButtonElement | null)?.click(); break;
   case 'stairs': ui.setRunKind('expedition'); ui.showStairsSummary(previewStairs(profile.spoils(), num('floor', 1) === 2 ? 2 : 1, num('lb', 0))); break;
@@ -605,6 +621,9 @@ async function resultsCheck(): Promise<ResultsFitRow[]> {
     { name: 'courtyard defeat, worst, left-handed', lh: true, run: () => courtyardSummary('defeat', true) },
     { name: "courtyard defeat, owner's run", lh: false, run: ownerRun },
     { name: "courtyard defeat, owner's run, left-handed", lh: true, run: ownerRun },
+    { name: 'expedition gate, worst', lh: false, run: () => expeditionSummary('gate', true) },
+    { name: 'expedition abandoned, worst, left-handed', lh: true, run: () => expeditionSummary('abandoned', true) },
+    { name: 'expedition gate', lh: false, run: () => expeditionSummary('gate', false) },
     { name: 'lab victory, record, worst', lh: false, run: () => ({ ...summary('victory', true), newRecord: true }) },
     { name: 'lab defeat, worst', lh: false, run: () => summary('defeat', true) },
   ];

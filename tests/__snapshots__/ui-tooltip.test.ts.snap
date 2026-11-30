@@ -401,3 +401,118 @@ Leather Bracers  [COMMON plain]
   Sockets ○ (no glyphs found yet) · Enhance +0
   Found · Ashen Courtyard · kill · area 2 · Lv 3 · 39:00"
 `;
+
+exports[`tooltip: Inc 2 items (Ossuary finds, new stats, Enhance) > typeset text of the 11 Inc 2 items (snapshot) 1`] = `
+"Smouldering Arming Sword of the Flurry  [MAGIC notch]  (ranges include ×1.3)
+  Smouldering  T5  Adds 1.5–3 fire damage to attacks  [1–4]
+  of the Flurry  T5  +5% attack speed (this item)  [4–7%]
+  One-handed · Iron · Item level 5 · Requires Lv 2
+  Weapon damage 8.8–13.1 (avg 11) · 1.21 attacks/s
+  Implicit  +2% critical chance
+  Drawback  −10% stagger power
+  Sockets ○ (no glyphs found yet) · Marks 6/6 · Enhance +0
+  Found · Ossuary I, floor 2 · kill · area 3 · Lv 4 · 15:00
+
+Heater  [RARE double]
+  Thorned  T5  +4 thorns damage  [2–5]
+  Hale  T5  +12 maximum life  [8–17]
+  Steadfast  T5  +5% block reduction  [4–6%]
+  of the Bulwark  T5  +4% block chance  [3–4%]
+  Shield · Iron · Item level 6 · Requires Lv 3
+  Armour 12.8 · Block 20% · reduces 55%
+  Implicit  +10 poise
+  No sockets · Marks 3/3 · Enhance +0
+  Found · Ossuary I, floor 3 · chest · area 4 · Lv 5 · 20:00
+
+Hunting Bow  [COMMON plain]
+  Two-handed ranged · Ashwood · Item level 3 · Requires Lv 1
+  Weapon damage 8.8–16.4 (avg 12.6) · 1.10 attacks/s
+  Implicit  +15% projectile speed (no effect for the Revenant)
+  Sockets ○ ○ (no glyphs found yet) · Enhance +0
+  Found · Ossuary I, floor 1 · kill · area 2 · Lv 2 · 5:00
+
+Blazing Iron Scepter  [MAGIC notch]  (ranges include ×1.3)
+  Blazing  T5  +13% fire damage  [10–16%]
+  One-handed caster · Iron · Item level 4 · Requires Lv 1
+  Weapon damage 7.1–10.7 (avg 8.9) · 1.00 attacks/s
+  Implicit  +1 Rage per second
+  Implicit  +4% elemental penetration
+  Drawback  −4% cast speed (no effect for the Revenant)
+  No sockets · Marks 6/6 · Enhance +0
+  Found · Ossuary I, floor 2 · kill · area 3 · Lv 3 · 10:40
+
+Iron Band  [RARE double]
+  Smouldering  T5  Adds 1–2 fire damage to attacks  [1–3]
+  Whetted  T5  +8% physical damage  [6–10%]
+  of Austerity  T5  +3% Rage cost reduction  [2–3%]
+  of Cinderward  T5  +8% fire resistance  [6–10%]
+  Ring · Relic · Item level 8 · Requires Lv 5
+  Implicit  +6 maximum life
+  No sockets · Marks 3/3 · Enhance +0
+  Found · Ossuary II, floor 2 · elite · area 6 · Lv 6 · 31:40
+
+Thorned Scrap Plate of the Undying  [MAGIC notch]  (ranges include ×1.3)
+  Thorned  T5  +5 thorns damage  [3–7]
+  of the Undying  T5  +5% maximum life  [4–5%]
+  Chest · Iron · Item level 9 · Requires Lv 6
+  Armour 35.3
+  Implicit  +20 poise
+  Drawback  −4% movement speed
+  Sockets ○ (no glyphs found yet) · Marks 6/6 · Enhance +0
+  Found · Ossuary II, floor 3 · kill · area 7 · Lv 7 · 40:00
+
+Flask Bandolier of the Deep Flask  [MAGIC notch]  (ranges include ×1.3)
+  of the Deep Flask  T5  +1 flask charge  [1]
+  Belt · Hide · Item level 7 · Requires Lv 4
+  Armour 3.4
+  Implicit  +15% flask effect
+  No sockets · Marks 6/6 · Enhance +0
+  Found · Ossuary II, floor 1 · kill · area 5 · Lv 6 · 29:10
+
+Notched Great Axe  [RARE double]
+  Crownbreaker's  T4  +12% damage to elites and bosses  [10–14%]
+  Grave-forged  T5  +20% weapon damage (this item)  [15–25%]
+  of the Keen Eye  T5  +1.2% critical chance  [1–1.5%]
+  of Slaughter  T5  +0.07 critical multiplier  [0.05–0.08]
+  Two-handed · Iron · Item level 12 · Requires Lv 9  (level unmet)
+  Weapon damage 23.1–47.9 (avg 35.5) · 0.95 attacks/s
+  Implicit  +0.2 critical multiplier
+  Implicit  +10% chance to Bleed
+  Sockets ○ (no glyphs found yet) · Marks 3/3 · Enhance +0
+  Found · Ossuary III, floor 3 · secret · area 10 · Lv 10 · 1:00:00
+
+Crownbreaker's Bone Talisman of Austerity  [MAGIC notch]  (ranges include ×1.3)
+  Crownbreaker's  T5  +10% damage to elites and bosses  [8–12%]
+  of Austerity  T5  +4% Rage cost reduction  [3–4%]
+  Amulet · Relic · Item level 10 · Requires Lv 7
+  Implicit  +5% fire resistance
+  Implicit  +5% cold resistance
+  Implicit  +5% lightning resistance
+  No sockets · Marks 6/6 · Enhance +0
+  Found · Ossuary III, floor 1 · elite · area 8 · Lv 8 · 48:20
+
+Sawtoothed Rusted Greatsword  [MAGIC notch]  (ranges include ×1.3)
+  Sawtoothed  T5  Adds 3–5 weapon damage  [3–7]
+  Two-handed · Iron · Item level 6 · Requires Lv 3
+  Weapon damage 18.6–31.1 (avg 24.9) · 1.00 attacks/s
+  Implicit  +8.72% area of effect
+  Drawback  −5% stagger power
+  Sockets ○ ○ (no glyphs found yet) · Marks 6/6 · Enhance +3
+  Found · Ossuary I, floor 3 · kill · area 4 · Lv 5 · 25:00
+
+Studded Jack  [RARE double]
+  Iron-bound  T4  +40 armour (this item)  [24–60]
+  Hale  T4  +30 maximum life  [18–39]
+  of the Undying  T5  +4% maximum life  [3–4%]
+  of Cinderward  T4  +14% fire resistance  [11–16%]
+  Chest · Hide · Item level 15 · Requires Lv 12  (level unmet)
+  Armour 78.3
+  Implicit  +6.5% fire resistance
+  Implicit  +6.5% cold resistance
+  Implicit  +6.5% lightning resistance
+  Implicit  +6.5% void resistance
+  Implicit  +6.5% poison resistance
+  Drawback  −2% movement speed
+  No sockets · Marks 3/3 · Enhance +10
+  Found · Ossuary IV, floor 3 · chest · area 13 · Lv 13 · 2:00:00"
+`;

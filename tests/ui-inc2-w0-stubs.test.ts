@@ -3,9 +3,13 @@
  * OWNER: stream E. Pins the documented defaults E (and F, through them) work from — when you replace one, edit only
  * this file:
  *  - the new UiCallbacks stubs: `onStairsDescend` / `onLeaveIt` do nothing, `getFloorMap` → null (F wires them);
- *  - the UiManager W0 stubs F calls (`setRunKind('expedition')`, `showChapel(opts)` → the title, `showStairsSummary(s)` →
- *    nothing) and ScreenId 'stairs' — pinned at COMPILE time below (src/ui/UiManager.ts builds DOM at import, so the node
- *    suite cannot load it; ui-preview.html and smoke exercise the screens);
+ *  - the UiManager entry points F calls (`setRunKind('expedition')`, `showChapel(opts)`, `showStairsSummary(s)`) and
+ *    ScreenId 'stairs' — pinned at COMPILE time below (src/ui/UiManager.ts builds DOM at import, so the node suite
+ *    cannot load it; ui-preview.html and smoke exercise the screens). REPLACED by stream E (Inc 2): `showChapel` opens
+ *    the ChapelScreen while `ossuary` is enabled (the title otherwise) and `showStairsSummary` opens the stairs screen
+ *    ("Leave it?" first when Rare+ is left); their pure models and layouts are tested in ui-chapel, ui-forge, ui-stairs,
+ *    ui-floormap and ui-results-expedition, the DOM in ui-preview.html (screen=chapel | forge | stairs | floormap |
+ *    xresults) and the smoke "ossuary" pass (F). The callback stubs below stay F's defaults until F wires them;
  *  - Settings.lastDescent: a hidden key (1..5, default 1; version stays 1);
  *  - the shared fixture tests/fixtures/expeditionUi.ts (stairs summary, floor map inputs, expedition results).
  */

@@ -13,6 +13,7 @@ import { itemStatLines } from '../src/sim/items/stats';
 import type { ItemInstance, Rarity } from '../src/sim/items/types';
 import { POTENCY_TEXT, RARITY_SHAPE, tooltipModel, tooltipText, typeset } from '../src/ui/items/tooltip';
 import { sampleItem, sampleItems } from './fixtures/items/sample';
+import { sampleInc2Items } from './fixtures/items/sampleInc2';
 
 const SEED = 0x5ee7;
 const RARITIES: readonly Rarity[] = ['common', 'magic', 'rare'];
@@ -125,5 +126,40 @@ describe('tooltip: special cases', () => {
       expect(t).not.toContain('undefined');
       expect(t).not.toContain('NaN');
     }
+  });
+});
+
+// ───────────── Inc 2 (hand-off §2 E): the 11 Inc 2 sample items (tests/fixtures/items/sampleInc2.ts) ─────────────
+// One-hander + shield, haft weapons, added damage, thorns, deep flask, damage vs elites, cost reduction and Enhance
+// +3 / +10, all found in the Ossuary. Every line is checked against itemStatLines like the 40 above, and the text is
+// snapshotted. Re-take after A's Inc 2 tooltip lines land (`npx vitest run tests/ui-tooltip.test.ts -u`), reviewing that
+// only these items' new stat wording / the returning reach line moved.
+describe('tooltip: Inc 2 items (Ossuary finds, new stats, Enhance)', () => {
+  const INC2 = sampleInc2Items();
+
+  it.each(INC2.map((it) => [it.uid, it] as const))('%s: every line is a stat line, no undefined / NaN, Ossuary provenance', (_uid, item) => {
+    const s = itemStatLines(item);
+    const m = tooltipModel(item, 20);
+    expect(m.implicits.length).toBe(s.lines.filter((l) => l.kind === 'implicit').length);
+    expect(m.affixes.length).toBe(s.lines.filter((l) => l.kind === 'affix').length);
+    expect(m.drawbacks.length).toBe(s.lines.filter((l) => l.kind === 'drawback').length);
+    if (s.weapon) for (const part of [fmtNum(s.weapon.min), fmtNum(s.weapon.max)]) expect(m.base).toContain(part);
+    if (s.armour !== null) expect(m.base).toContain(`Armour ${fmtNum(s.armour)}`);
+    expect(m.footer).toContain(`Enhance +${item.enhance}`);
+    expect(m.found).toMatch(/^Found · Ossuary [IV]+, floor \d/);
+    const t = tooltipText(m);
+    expect(t).not.toContain('undefined');
+    expect(t).not.toContain('NaN');
+  });
+
+  it('Enhance raises the base line (+3 % per level): +3 vs the same item at +0', () => {
+    const e3 = INC2.find((i) => i.enhance === 3)!;
+    const s0 = itemStatLines({ ...e3, enhance: 0 }).weapon!, s3 = itemStatLines(e3).weapon!;
+    expect(s3.max).toBeGreaterThan(s0.max);
+    expect(tooltipModel(e3, 6).base).toContain(fmtNum(s3.max));
+  });
+
+  it('typeset text of the 11 Inc 2 items (snapshot)', () => {
+    expect(INC2.map((it) => tooltipText(tooltipModel(it, 8))).join('\n\n')).toMatchSnapshot();
   });
 });

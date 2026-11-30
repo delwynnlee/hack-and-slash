@@ -738,6 +738,18 @@
   width: clamp(150px, calc(50vw - 106px - var(--hc-edge-right) - var(--hud-clear-r)), 240px);
 }
 
+/* Inc 2: the Ossuary label ("OSSUARY · IV · FLOOR 2 · 13/13", ~205–213 pt at 13 px / 0.02em) reserves 124 pt and lets the
+   frame shrink to 140 pt when the bag is shown (tests/ui-hud-ossuary-label). Left-handed the frame keeps 240 pt. */
+.hc-hud.hc-hud--ossuary .hc-target {
+  width: clamp(140px, calc(50vw - 124px - var(--hc-edge-right) - var(--hud-clear-r)), 240px);
+}
+
+.hc-hud.hc-hud--ossuary .hc-room__label {
+  font: 600 13px/1.1 var(--hc-serif);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
 /* 3 pt XP bar under the vitals (profile heroes only; the lab has no XP). */
 .hc-vitals .hc-bar--xp {
   display: none;
