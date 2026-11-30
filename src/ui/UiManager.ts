@@ -71,6 +71,8 @@ import { SoakOverlay } from './overlays/SoakOverlay';
 import { HowToScreen } from './screens/HowToScreen';
 import { ChapelScreen } from './screens/ChapelScreen';
 import { ForgeScreen } from './screens/ForgeScreen';
+import { StairsScreen } from './screens/StairsScreen';
+import { navDetail } from './expedition/stairs';
 import { continueLine, savedExpedition } from './expedition/chapel';
 import { InventoryScreen, type InventoryVia } from './screens/InventoryScreen';
 import { PauseScreen } from './screens/PauseScreen';
@@ -129,6 +131,7 @@ export class UiManager {
   private readonly inventory: InventoryScreen;
   private readonly chapel: ChapelScreen;
   private readonly forge: ForgeScreen;
+  private readonly stairs: StairsScreen;
   /** What the running (or last) run is: decides the pause menu's mode. */
   private runKind: 'lab' | 'courtyard' | 'expedition' = 'lab';
   /** Where the inventory returns to on close. */
@@ -240,6 +243,14 @@ export class UiManager {
       metric: (ev) => this.callbacks.onUiMetric(ev),
       playSec: () => this.playSecSource?.() ?? -1,
     }, this.win);
+    this.stairs = new StairsScreen({
+      leftHanded: () => this.value.leftHanded,
+      goBack: (st) => this.stairsGoBack(st),
+      leaveIt: (st) => this.stairsLeaveIt(st),
+      descend: (st) => this.stairsDescend(st),
+      rest: (st) => this.stairsRest(st),
+      metric: (ev) => this.callbacks.onUiMetric(ev),
+    }, this.win);
     this.report = new ReportScreen({ back: () => this.reportBack() }, this.win);
     this.soak = new SoakOverlay({
       stop: () => this.callbacks.onStopSoak?.(),
@@ -247,7 +258,7 @@ export class UiManager {
     });
     this.screens = {
       title: this.title, pause: this.pause, settings: this.settingsScreen, howto: this.howTo, results: this.results, report: this.report,
-      inventory: this.inventory, chapel: this.chapel, forge: this.forge,
+      inventory: this.inventory, chapel: this.chapel, forge: this.forge, stairs: this.stairs,
     };
 
     this.installHint = new InstallHint(this.win);
@@ -256,7 +267,7 @@ export class UiManager {
 
     this.el = h('div', { class: 'hc-ui' }, [
       this.soak.el, this.title.el, this.pause.el, this.settingsScreen.el, this.howTo.el, this.results.el, this.report.el, this.inventory.el, this.chapel.el,
-      this.forge.el, this.rotate.el,
+      this.forge.el, this.stairs.el, this.rotate.el,
     ]);
     root.appendChild(this.el);
 
@@ -325,11 +336,17 @@ export class UiManager {
   /**
    * Inc 2 (SPEC §1.4, §7.2): the hero reached the stairs (the shell has suspended the sim). E's 'stairs' screen shows
    * "Leave it?" first when `s.leftBehind` is non-empty, then the floor summary with Descend (→ onStairsDescend) and
-   * Rest at the Chapel (→ onRest). W0 STUB: does nothing (F's tests drive onStairsDescend / onRest directly).
+   * Rest at the Chapel (→ onRest, then the Chapel with the Forge highlighted when a Forge action is available).
+   * "Leave it?" → Go back hides the menus and calls onLeaveIt('goBack'); Leave it calls onLeaveIt('leave') and shows
+   * the summary. Each choice is logged as a report v3 NavigationLog (never a C7 decision).
    */
   showStairsSummary(s: StairsSummary): void {
-    void s;
+    this.hud.setVisible(false);
+    this.stairs.show(s);
+    this.open(this.stairs);
   }
+
+  get stairsOpen(): boolean { return this.current === this.stairs; }
 
   /** M2 (SPEC §7.13): the profile's save health ("Not saved" seals; irreversible actions disabled while failing). */
   setSaveHealth(h: SaveHealth): void {
@@ -441,6 +458,7 @@ export class UiManager {
     this.inventory.destroy();
     this.chapel.destroy();
     this.forge.destroy();
+    this.stairs.destroy();
     if (this.notifyRaf) this.win.cancelAnimationFrame(this.notifyRaf);
     this.nav.destroy();
     this.gesture.dispose();
@@ -647,6 +665,34 @@ export class UiManager {
   }
 
   get forgeOpen(): boolean { return this.current === this.forge; }
+
+  private logNav(choice: 'stairsDescend' | 'stairsRest' | 'leaveIt' | 'goBack', s: StairsSummary): void {
+    this.callbacks.onUiMetric({ kind: 'navigation', choice: { at: this.playSecSource?.() ?? -1, choice, detail: navDetail(s) } });
+  }
+
+  private stairsGoBack(s: StairsSummary): void {
+    this.logNav('goBack', s);
+    this.hideMenus();
+    this.callbacks.onLeaveIt('goBack');
+  }
+
+  private stairsLeaveIt(s: StairsSummary): void {
+    this.logNav('leaveIt', s);
+    this.callbacks.onLeaveIt('leave');
+  }
+
+  private stairsDescend(s: StairsSummary): void {
+    this.logNav('stairsDescend', s);
+    this.hideMenus();
+    this.callbacks.onStairsDescend();
+  }
+
+  /** Rest: the shell checkpoints at the next floor's entry and leaves the world; the Chapel opens with Forge highlighted. */
+  private stairsRest(s: StairsSummary): void {
+    this.logNav('stairsRest', s);
+    this.callbacks.onRest();
+    this.showChapel({ highlightForge: true });
+  }
 
   /** Chapel → Title. */
   private leaveChapel(): void {

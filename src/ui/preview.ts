@@ -31,6 +31,7 @@
  *            "Mauling Watch Halberd of the Breaker" (`ownerRunSpoils`)
  * Inc 2 (stream E; the `ossuary` and `forge` preview rows are opted in unless ossuary=0 / forge=0):
  *   screen   chapel (hl=1 Forge highlighted after a Rest; notice=… an arrival line)
+ *            stairs (lb=N Rare+ items left → "Leave it?" first; floor=2)
  *            forge (tab=enhance, view=worn, sel=K,K… cells to tap, junk=1 Select junk)
  *   exp=none|entry|shifted  the saved expedition (default mid-floor);  descents=N unlocked (default 2);  last=0 no footer
  *   ash=N embers=N  the wallet (default 260 / 3)
@@ -55,7 +56,7 @@ import { ENEMIES } from '../content/enemies';
 import type { DirectorState, EnemyBehaviour, EnemyDef, Entity, FxEvent, PlayerState, Rarity, StatusInstance } from '../sim/types';
 import { UiManager, type RunSummary } from './UiManager';
 import { m2CallbackStubs } from './callbackStubs';
-import { ownerRunSpoils, previewProfile, PreviewIcons, worstSpoils } from './previewData';
+import { ownerRunSpoils, previewProfile, PreviewIcons, previewStairs, worstSpoils } from './previewData';
 import type { PreviewFeatureRow } from '../app/contracts';
 import type { DungeonHudState } from '../sim/types';
 import '../style.css';
@@ -227,6 +228,8 @@ const ui = new UiManager(document.getElementById('ui') as HTMLElement, document.
   onDescend: (d) => push('descend', d),
   onContinueExpedition: () => push('continue'),
   onRest: () => push('rest'),
+  onStairsDescend: () => push('stairsDescend'),
+  onLeaveIt: (c) => push('leaveIt', c),
   onLeaveChapel: () => push('leaveChapel'),
   onEnterCourtyard: () => push('enterCourtyard'),
   onOpenInventory: () => push('openInventory'),
@@ -317,6 +320,7 @@ switch (screen) {
   }
   case 'cytitle': ui.showTitle(); break;
   case 'chapel': ui.showChapel({ highlightForge: flag('hl'), notice: q.get('notice') }); break;
+  case 'stairs': ui.setRunKind('expedition'); ui.showStairsSummary(previewStairs(profile.spoils(), num('floor', 1) === 2 ? 2 : 1, num('lb', 0))); break;
   case 'forge': {
     ui.showChapel({});
     (document.querySelector('.hc-chapel__forge') as HTMLButtonElement | null)?.click();

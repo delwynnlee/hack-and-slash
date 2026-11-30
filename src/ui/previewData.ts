@@ -22,7 +22,8 @@ import { heroSheet } from '../sim/items/estimate';
 import { compareDeltas, compareSlot } from '../sim/items/interesting';
 import { droppableBases, rollItem, starterWeapon } from '../sim/items/roll';
 import type { EquipSlot, ItemInstance, Rarity } from '../sim/items/types';
-import type { InventoryActions, OpResult, SpoilsSummary } from './types';
+import type { InventoryActions, OpResult, SpoilsSummary, StairsSummary } from './types';
+import { OSSUARY_FLOORS } from '../content/dungeons/ossuary/descents';
 import { groupOf, rarityRank } from './items/grid';
 
 export interface PreviewProfileOptions {
@@ -359,4 +360,19 @@ export class PreviewIcons implements ItemIconProvider {
       img.src = `./${file}`;
     }
   }
+}
+
+/** Inc 2: a stairs summary for ui-preview (screen=stairs; `left` Rare+ items left on the floor → "Leave it?" first). */
+export function previewStairs(spoils: SpoilsSummary, floor: 1 | 2, left: number): StairsSummary {
+  const best = spoils.items[spoils.items.length - 1] ?? null;
+  return {
+    descent: 1, floor, floors: 3, floorName: OSSUARY_FLOORS[floor - 1].name, timeSec: 281.5,
+    stats: {
+      kills: 26, elites: 1, roomsCleared: 12, encountersCleared: 5, floorsCleared: 0, secretsFound: 1, chestsOpened: 2, deaths: 0,
+      damageDealt: 3100, damageTaken: 370, itemsByRarity: { common: 4, magic: 3, rare: 1, legendary: 0, set: 0, mythic: 0 },
+      ash: 42, embers: 1, tears: 0, xp: 570, levels: 1, bestFindUid: best?.uid ?? null, floorSec: [281.5],
+    },
+    spoils: { ...spoils, bestFindUid: best?.uid ?? null },
+    leftBehind: Array.from({ length: left }, (_, k) => ({ uid: `left-${k}`, rarity: k === 0 ? 'legendary' as const : 'rare' as const, name: k === 0 ? 'Veiled relic' : `Gravesteel Heater ${k}`, roomId: 3 + k })),
+  };
 }
