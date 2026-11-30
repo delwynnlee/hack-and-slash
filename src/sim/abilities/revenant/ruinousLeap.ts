@@ -15,7 +15,7 @@ import { gainResource, queryCircle } from '../../combat';
 import { advancePlannedMove, planMove } from '../../player/motion';
 import { nextSwingId } from '../../player/runtime';
 import type { AbilityContext, AbilityDef, ActionInstance, ActionSpec, Entity, Tag, WorldLike } from '../../types';
-import { areaScale, emitSfx, makeHitSpec, num, pct, strikeAll } from './shared';
+import { areaScale, emitSfx, emitStrikeResolved, makeHitSpec, num, pct, strikeAll } from './shared';
 import { ABILITY_IDS, RUINOUS_LEAP } from './tuning';
 
 const L = RUINOUS_LEAP;
@@ -78,6 +78,7 @@ function land(w: WorldLike, self: Entity, inst: ActionInstance): void {
   const targets = queryCircle(w, center, r, self.team);
   const landed = strikeAll(w, self, targets, spec, L.coefficient, nextSwingId(self), center, self.facing);
   if (landed > 0 && self.alive) gainResource(w, self, L.rageOnHit);
+  emitStrikeResolved(w, self, ABILITY_IDS.ruinousLeap, TAGS, center.x, center.y, landed);
 }
 
 function onMarker(w: WorldLike, self: Entity, id: string, inst: ActionInstance): void {

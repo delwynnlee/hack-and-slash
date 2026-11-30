@@ -5,6 +5,10 @@
  * Drinking at full life is refused so a charge is never wasted.
  *
  * Kills refill charges: husk 0.12, other enemies 0.25, elites 1.0 of a charge.
+ *
+ * M2 (stream A): `potionMax = 3 + potionCharges` is set by the hero's derive (C, SPEC §3.5); every drink emits
+ * 'potionDrunk' { entity, healed: the flask's whole heal } (Girdle of the Drowned Monarch, Inc 3); `refillPotions`
+ * is the Ichor Font's refill.
  */
 import { canStartAction, startAction } from '../actions';
 import { heal } from '../combat';
@@ -63,6 +67,8 @@ export function drinkPotion(w: WorldLike, e: Entity): PressOutcome {
   rt.hotPerTick = rest / POTION_HOT_TICKS;
   rt.hotTimer = POTION_HOT_SECONDS / POTION_HOT_TICKS;
   w.emitFx({ type: 'sfx', id: 'potion', pos: { x: e.pos.x, y: e.pos.y } });
+  // M2 (SPEC §2.3, §3.8 Girdle): `healed` = the flask's whole heal (instant + over time), not just the instant part.
+  w.events.emit('potionDrunk', { entity: e, healed: total });
   return 'done';
 }
 

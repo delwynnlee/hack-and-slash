@@ -16,9 +16,10 @@ import type { Vec2 } from '../../../core/math';
 import { startAction } from '../../actions';
 import { queryLine } from '../../combat';
 import { sweepTo } from '../../physics';
+import { effectiveCost } from '../cost';
 import { beginRageSwing, endRageSwing, nextSwingId } from '../../player/runtime';
 import type { AbilityContext, AbilityDef, ActionInstance, ActionSpec, DamageSpec, Entity, EntityId, Tag, WorldLike } from '../../types';
-import { areaScale, emitSfx, makeHitSpec, num, pct, strikeOne } from './shared';
+import { areaScale, emitSfx, emitStrikeResolved, makeHitSpec, num, pct, strikeOne } from './shared';
 import { ABILITY_IDS, EARTHSPLITTER } from './tuning';
 
 const E = EARTHSPLITTER;
@@ -99,7 +100,12 @@ function resolveSegment(w: WorldLike, e: Entity, f: Fissure, k: number): void {
     type: 'impact', pos: { x: segFrom.x, y: segFrom.y }, radius: f.halfWidth, style: 'fissure', dir: Math.atan2(f.dy, f.dx), length: f.segLen,
   });
   const targets = queryLine(w, segFrom, segDir, f.segLen, f.halfWidth, e.team);
-  if (targets.length === 0) return;
+  const cx = segFrom.x + f.dx * f.segLen * 0.5, cy = segFrom.y + f.dy * f.segLen * 0.5;
+  if (targets.length === 0) {
+    emitStrikeResolved(w, e, ABILITY_IDS.earthsplitter, TAGS, cx, cy, 0);
+    return;
+  }
+  let hits = 0;
   const prev = beginRageSwing(e, f.swing);
   try {
     for (const t of targets) {
@@ -113,11 +119,12 @@ function resolveSegment(w: WorldLike, e: Entity, f: Fissure, k: number): void {
       f.spec.hitstopMs = f.connected ? 0 : E.hitstopMs;
       f.spec.shake = f.connected ? 0 : E.shake;
       const r = strikeOne(w, e, t, f.spec, E.coefficient, side);
-      if (r && !r.evaded) f.connected = true;
+      if (r && !r.evaded) { f.connected = true; hits++; }
     }
   } finally {
     endRageSwing(e, prev);
   }
+  emitStrikeResolved(w, e, ABILITY_IDS.earthsplitter, TAGS, cx, cy, hits);
 }
 
 function stepFissure(w: WorldLike, e: Entity, f: Fissure): void {
@@ -173,7 +180,7 @@ function onMarker(w: WorldLike, self: Entity, id: string, inst: ActionInstance):
 function onEnd(_w: WorldLike, self: Entity, inst: ActionInstance, interrupted: boolean): void {
   if (!interrupted || inst.data.erupted === 1 || !self.alive) return;
   const r = self.resource;
-  if (r && r.kind === 'rage') r.current = Math.min(r.max, r.current + E.cost);
+  if (r && r.kind === 'rage') r.current = Math.min(r.max, r.current + effectiveCost(self, EARTHSPLITTER_DEF));
 }
 
 function activate(w: WorldLike, caster: Entity, ctx: AbilityContext): boolean {

@@ -4,11 +4,18 @@
  *
  * Every Revenant hit goes through `strikeOne`: the weapon is rolled per target on world.rng
  * (weaponMin..weaponMax) and multiplied by the skill coefficient, then dealt with dealDamage.
+ *
+ * M2 (SPEC §3.3, §3.6, stream A Inc 2):
+ *  - Added damage (families 4–9: addedFire, addedCold, addedLightning, addedVoid, addedPoison, addedBlood): on an
+ *    'attack' strike each type with v > 0 adds `lerp(v/2, v, t) × coefficient` of its type, where t is the weapon
+ *    roll's own fraction inside [weaponMin, weaponMax] (0.5 for a degenerate range) — no extra RNG draw. Without
+ *    the stats nothing is written into the spec (the lab is bit-identical).
+ *  - `emitStrikeResolved` (ruling R14): one 'strikeResolved' event per strike resolution, also with 0 hits.
  */
 import type { Vec2 } from '../../../core/math';
 import { dealDamage } from '../../combat';
 import { beginRageSwing, endRageSwing } from '../../player/runtime';
-import type { DamageResult, DamageSpec, Entity, FxEvent, StatusId, Tag, WorldLike } from '../../types';
+import type { DamageResult, DamageSpec, DamageType, Entity, FxEvent, StatId, StatusId, Tag, WorldLike } from '../../types';
 
 /** Called for every landed (not evaded) hit of a strike, e.g. to roll an on-hit status. */
 export type HitHook = (w: WorldLike, caster: Entity, target: Entity, result: DamageResult) => void;
@@ -69,8 +76,56 @@ export function strikeOne(
   w: WorldLike, caster: Entity, target: Entity, spec: DamageSpec, coefficient: number, dir: Vec2 | null,
 ): DamageResult | null {
   if (!hittable(caster, target)) return null;
-  spec.base.physical = rollWeapon(w, caster) * coefficient;
+  const roll = rollWeapon(w, caster);
+  spec.base.physical = roll * coefficient;
+  if (spec.tags.includes('attack')) applyAddedDamage(caster, spec, roll, coefficient);
   return dealDamage(w, caster, target, spec, dir);
+}
+
+/** Added-damage stats and the damage type each adds (SPEC §3.3 families 4–9). */
+export const ADDED_DAMAGE: readonly { stat: StatId; type: DamageType }[] = [
+  { stat: 'addedFire', type: 'fire' }, { stat: 'addedCold', type: 'cold' }, { stat: 'addedLightning', type: 'lightning' },
+  { stat: 'addedVoid', type: 'void' }, { stat: 'addedPoison', type: 'poison' }, { stat: 'addedBlood', type: 'blood' },
+];
+
+/** The fraction t of a weapon roll inside the caster's [weaponMin, weaponMax] (0.5 when the range is empty). */
+export function weaponRollFraction(e: Entity, roll: number): number {
+  const s = e.stats;
+  if (!s) return 0.5;
+  const lo = s.get('weaponMin');
+  const hi = Math.max(lo, s.get('weaponMax'));
+  if (!(hi - lo > 1e-9)) return 0.5;
+  const t = (roll - lo) / (hi - lo);
+  return t < 0 ? 0 : t > 1 ? 1 : t;
+}
+
+/**
+ * Write the caster's added damage of this strike into `spec.base` (see module doc): `lerp(v/2, v, t) × coefficient`
+ * per type with v > 0; a type set by an earlier target of the same reused spec is reset to 0. No RNG.
+ */
+export function applyAddedDamage(caster: Entity, spec: DamageSpec, roll: number, coefficient: number): void {
+  const s = caster.stats;
+  if (!s) return;
+  let t = -1;
+  for (let i = 0; i < ADDED_DAMAGE.length; i++) {
+    const a = ADDED_DAMAGE[i];
+    const v = s.get(a.stat);
+    if (v > 0) {
+      if (t < 0) t = weaponRollFraction(caster, roll);
+      spec.base[a.type] = (v / 2 + (v - v / 2) * t) * coefficient;
+    } else if (spec.base[a.type] !== undefined) {
+      spec.base[a.type] = 0;
+    }
+  }
+}
+
+/**
+ * One 'strikeResolved' event (ruling R14, SPEC §2.3): `pos` = where the strike resolved (the caster for sweeps and
+ * Gale ticks, the slam circle centre, the leap landing, a fissure segment's centre); `hits` = targets damaged.
+ * A listener-free world pays one map lookup (EventBus.emit returns at once), so the lab is unchanged.
+ */
+export function emitStrikeResolved(w: WorldLike, caster: Entity, abilityId: string, tags: Tag[], x: number, y: number, hits: number): void {
+  w.events.emit('strikeResolved', { source: caster, abilityId, tags, pos: { x, y }, hits });
 }
 
 const radial: Vec2 = { x: 0, y: 0 };

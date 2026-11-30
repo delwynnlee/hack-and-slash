@@ -23,7 +23,7 @@ import { advancePlannedMove, planMove } from '../../player/motion';
 import { applyRiposte, spendRiposte } from '../../player/riposte';
 import { nextSwingId } from '../../player/runtime';
 import type { AbilityContext, AbilityDef, ActionInstance, ActionSpec, DamageResult, Entity, Tag, WorldLike } from '../../types';
-import { SWEEP_RETURN, SWEEP_RISING, areaScale, emitSfx, emitSwing, makeHitSpec, num, pct, strikeAll } from './shared';
+import { SWEEP_RETURN, SWEEP_RISING, areaScale, emitSfx, emitStrikeResolved, emitSwing, makeHitSpec, num, pct, strikeAll } from './shared';
 import { ABILITY_IDS, GRAVE_CLEAVE } from './tuning';
 
 const C = GRAVE_CLEAVE;
@@ -119,6 +119,7 @@ function resolveHit(w: WorldLike, self: Entity, inst: ActionInstance): void {
     sweepKills = 0;
     landed = strikeAll(w, self, targets, spec, s.coefficient, inst.data.swing, center, facing, countKill);
     sweepKillStop(w, self);
+    emitStrikeResolved(w, self, ABILITY_IDS.graveCleave, spec.tags, center.x, center.y, landed);
   } else {
     const r = s.radius * areaScale(self);
     center.x = self.pos.x + Math.cos(facing) * s.offset;
@@ -127,6 +128,7 @@ function resolveHit(w: WorldLike, self: Entity, inst: ActionInstance): void {
     w.emitFx({ type: 'sfx', id: 'slam', pos: { x: center.x, y: center.y } });
     const targets = queryCircle(w, center, r, self.team);
     landed = strikeAll(w, self, targets, spec, s.coefficient, inst.data.swing, center, facing);
+    emitStrikeResolved(w, self, ABILITY_IDS.graveCleave, spec.tags, center.x, center.y, landed);
   }
   if (riposte && landed > 0) spendRiposte(w, self);
 }
