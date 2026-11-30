@@ -34,6 +34,7 @@ import { REQ_LEVEL_SLACK } from '../../src/content/items/rules';
 import { expeditionSeed } from '../../src/meta/expedition';
 import { createArenaMap } from '../../src/sim/arena';
 import { courtyardArea, courtyardChestKey, courtyardRoom, courtyardSpawnKey, courtyardUrnKey, planCourtyard } from '../../src/sim/dungeon/courtyard';
+import { sealsDoors } from '../../src/sim/dungeon/encounters';
 import { generateFloor } from '../../src/sim/dungeon/generate';
 import { ossuaryChestKey, ossuarySecretKey, ossuarySpawnKey, ossuaryUrnKey, ossuaryVigilKey } from '../../src/sim/dungeon/keys';
 import type { DungeonLayout, RoomInstance } from '../../src/sim/dungeon/types';
@@ -436,8 +437,9 @@ function ossuaryFloor(p: SimPlayer, layout: DungeonLayout, run: number, d: numbe
         res.kills++;
         if (elite) res.elites++;
       }
-      // The opening urn breaks on the expedition's first sealed-encounter clear (always on floor 1, SPEC §1.3, R13).
-      if (urn.pending && (r.role === 'combat' || r.role === 'elite')) {
+      // The opening urn breaks on the expedition's first sealed-encounter clear (always on floor 1, SPEC §1.3, R13): the
+      // director's and the session's rule (`sealsDoors`: combat, elite and guarded treasure; never a transit's stragglers).
+      if (urn.pending && sealsDoors(r.role, enc)) {
         urn.pending = false;
         roll(p, { kind: 'urn', key: ossuaryUrnKey(run, d), pos, roomId: r.id }, where);
       }

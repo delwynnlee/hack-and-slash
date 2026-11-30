@@ -59,8 +59,10 @@ import { GROUND_CAP_FLOOR } from '../../content/loot/rules';
 import { addStats, enterRoom, nextFloor, recordDeath, recordRoom, roomStartOf } from '../../meta/expedition';
 import type { ExpeditionStats, ProfileView, RunDoc } from '../../meta/types';
 import { cancelExit, dungeonHud, roomProgress, startDungeonRoom, takeInWorldExit } from '../../sim/dungeon/director';
+import { sealsDoors } from '../../sim/dungeon/encounters';
 import { chamberSeed, exitTarget, type ExitTarget } from '../../sim/dungeon/flow';
 import { dungeonVersions, generateFloor } from '../../sim/dungeon/generate';
+import { ossuaryUrnKey } from '../../sim/dungeon/keys';
 import { mapDungeonInfo } from '../../sim/dungeon/layout';
 import { floorMap, roomMap } from '../../sim/dungeon/stamp';
 import type { DungeonLayout, PresentationMode, RoomProgress } from '../../sim/dungeon/types';
@@ -597,6 +599,8 @@ export class ExpeditionSession implements GameSession {
   private buildWorld(doc: RunDoc, ledger: LootLedger, carry: HeroCarry | null): World {
     const layout = this.layoutValue;
     const start = roomStartOf(doc, layout, this.presentation);
+    // R13 belt and braces: a spent urn (its key already rolled, e.g. a crash before the clear's checkpoint) is not listed.
+    if (ledger.rolledKeys.includes(ossuaryUrnKey(doc.run, doc.descent))) start.urnPending = false;
     const map = this.presentation === 'floor' ? floorMap(layout) : roomMap(layout, start.room.id);
     const w = new World(map, chamberSeed(layout, start.room.id, start.visit, ledger.attempt));
     createHero(w, { x: map.playerSpawn.x, y: map.playerSpawn.y }, this.profile.heroSpec(carry));
@@ -898,7 +902,7 @@ export class ExpeditionSession implements GameSession {
 
   /**
    * Statistics since the last fold of `w` (hero counters, FX tallies, floor time) and against the committed doc: the
-   * room's first clear (an encounter room also counts an encounter), chests opened, the secret revealed.
+   * room's first clear (a sealed room also counts an encounter, R13), chests opened, the secret revealed.
    */
   private statsDelta(w: World, p: Readonly<RoomProgress> | null = roomProgress(w)): Partial<ExpeditionStats> {
     const st = w.player()?.player?.stats;
@@ -914,7 +918,9 @@ export class ExpeditionSession implements GameSession {
       damageDealt: Math.max(0, Math.round((st?.damageDealt ?? 0) - b.dealt)),
       damageTaken: Math.max(0, Math.round((st?.damageTaken ?? 0) - b.taken)),
       roomsCleared: newlyCleared ? 1 : 0,
-      encountersCleared: newlyCleared && room?.encounter ? 1 : 0,
+      // R13 / ExpeditionStats: SEALED encounters only — a transit's stragglers never seal, never hold the opening urn,
+      // and must not end `urnPending` (QA Q2).
+      encountersCleared: newlyCleared && room && sealsDoors(room.role, room.encounter) ? 1 : 0,
       chestsOpened: p ? p.chestsOpened.filter((id) => !doc.rooms.chestsOpened.includes(id)).length : 0,
       secretsFound: p?.secretRevealed && !doc.rooms.secretRevealed ? 1 : 0,
       elites: a.elites,

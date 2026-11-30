@@ -160,8 +160,9 @@ export interface RoomStart {
   clearedRooms: readonly number[];
   /**
    * Inc 2 W0: the expedition's opening urn has not broken yet (no sealed encounter cleared this expedition), so the
-   * next encounter clear in this world breaks it (SPEC §1.3; key `ossuaryUrnKey(run, descent)`). A resume after a crash
-   * may set it again after the urn rolled: the key is in `ledger.rolledKeys`, so it drops nothing twice.
+   * next encounter clear in this world breaks it (SPEC §1.3; key `ossuaryUrnKey(run, descent)`). F's session also
+   * clears it once the key is in the ledger's `rolledKeys`, so a resume after a crash does not list a spent urn; should
+   * it ever be set again after the urn rolled, the key still drops nothing twice.
    */
   urnPending: boolean;
   /** Inc 2 W0, floor view only: killed spawns of the OTHER uncleared rooms of the floor (RunDoc.rooms.killed). */
