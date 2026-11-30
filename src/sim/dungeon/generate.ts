@@ -18,8 +18,9 @@
  *  8. validation (`validateLayout`, SPEC §6.6, incl. a tile flood fill of `floorMap`); on failure the next attempt runs on
  *     `fork('retry:' + k)` (k = 1..20), then the authored fallback floor (content/dungeons/ossuary/fallback.ts).
  *
- * `hash` (the golden layout hash) covers the layout WITHOUT encounter plans (SPEC §6.6: encounter tables are versioned
- * apart), so an ENCOUNTER_VERSION bump never changes it. `contentHash` covers the generator inputs that change layouts
+ * `hash` (the golden layout hash) covers the layout WITHOUT encounter data — the plans and `PlacedDoor.sealable`, which
+ * follows them — (SPEC §6.6: encounter tables are versioned apart), so an ENCOUNTER_VERSION bump never changes it, nor
+ * the stamp seeded from it (floor variants, props). `contentHash` covers the generator inputs that change layouts
  * (templates, recipe, grid, GEN_VERSION), computed once, lazily.
  */
 import { Rng, hashString, hashString64 } from '../../core/rng';
@@ -459,9 +460,14 @@ function markerOf(role: RoomRole, floor: number): RoomInstance['marker'] {
   }
 }
 
-/** Golden layout hash (SPEC §6.6): the layout without encounter plans, `hash` and `contentHash`. */
+/**
+ * Golden layout hash (SPEC §6.6): the layout without encounter data — the plans AND `PlacedDoor.sealable`, which follows
+ * the plans (`sealsDoors(role, encounter)`: a guarded treasure room seals, an unguarded one does not) — and without
+ * `hash` / `contentHash`. The stamp seeds its floor variants and props from this hash, so an encounter-only tuning change
+ * (ENCOUNTER_VERSION) never changes a saved floor's hash or its look (review fix B-2).
+ */
 export function layoutHash(layout: DungeonLayout): string {
-  const rooms = layout.rooms.map((r) => ({ ...r, encounter: null }));
+  const rooms = layout.rooms.map((r) => ({ ...r, encounter: null, doors: r.doors.map(({ sealable: _encounterData, ...d }) => d) }));
   return hashString64(JSON.stringify({ ...layout, rooms, hash: '', contentHash: '' }));
 }
 
