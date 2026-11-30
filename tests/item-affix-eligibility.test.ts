@@ -176,3 +176,28 @@ describe('the validator itself catches illegal items', () => {
     expect(affixProblems(ring, 5, [{ family: 'dire', tier: 5, value: 5 }, { family: 'gilded', tier: 5, value: 5 }], { prefix: 1, suffix: 1 })).toEqual(['2 prefixes > 1']);
   });
 });
+
+// Inc 2 (M2_PLAN §3.7 C4 "all 46 families and 62 affix families roll"): coverage over the whole Inc 2 catalogue.
+describe('Inc 2 coverage: every base rolls, every reachable family rolls where it is eligible (and only there)', () => {
+  it('all 46 bases, Magic and Rare at item levels 1–19: the families seen per base = its eligible families; 61 of 62 in all', () => {
+    const rng = new Rng(0x4662);
+    const seenAll = new Set<string>();
+    const problems: string[] = [];
+    let k = 0;
+    for (const b of droppableBases('inc2')) {
+      const seen = new Set<string>();
+      for (let n = 0; n < 400; n++) {
+        const item = roll(rng, n % 2 ? 'magic' : 'rare', 1 + (n % 19), b.id, 'inc2', k++);
+        problems.push(...itemProblems(item, 'inc2'));
+        for (const a of item.affixes) seen.add(a.family);
+      }
+      const eligible = AFFIXES.filter((f) => f.slots.includes(b.slotCode) && (!f.classOnly || f.classOnly === 'revenant') && unlockedTiers(f, 19).length > 0).map((f) => f.id);
+      expect([...seen].sort(), b.id).toEqual([...eligible].sort());
+      for (const f of seen) seenAll.add(f);
+    }
+    expect(problems.slice(0, 10)).toEqual([]);
+    expect(droppableBases('inc2')).toHaveLength(46);
+    expect(seenAll.size).toBe(61);
+    expect(AFFIXES.map((f) => f.id).filter((id) => !seenAll.has(id))).toEqual(['of_the_second_step']);
+  });
+});

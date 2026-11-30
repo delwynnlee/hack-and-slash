@@ -58,6 +58,12 @@ export const emptyRollReport = (): RollReport => ({
 export interface RollDropsOpts extends CascadeOpts {
   /** Counters to add to (the runtime's per-world stats, the harness). */
   report?: RollReport;
+  /**
+   * false = the played-time anchors never fire (the first-Legendary and the interesting-Rare anchor); pity, floors and the
+   * first-runs urn are untouched. Default true (the game). The Inc 2 harness v1 measures the natural rates with anchors
+   * off (M2_PLAN §3.3: anchors go live with Inc 3); the ledger's `anchorFired` flags stay false.
+   */
+  anchors?: boolean;
 }
 
 /** Legendary pick: weight = source weight (Vigil: its boss weight) × 1.5 while not yet found (SPEC §4.3). */
@@ -169,6 +175,7 @@ export function rollDrops(ref: DropRef, ctx: LootRollCtx, ledger: LootLedger, ou
   if (debug && count === 0) count = 1;
   const ilvl = Math.min(ITEM_LEVEL_CAP, Math.max(1, ctx.areaLevel + src.ilvlBonus));
   const report = opts.report;
+  const anchors = opts.anchors !== false;
 
   for (let i = 0; i < count; i++) {
     const rng = new Rng(hash32(ledger.seed, ledger.run, keyHash, i));
@@ -192,10 +199,10 @@ export function rollDrops(ref: DropRef, ctx: LootRollCtx, ledger: LootLedger, ou
         if (!named) rarity = 'rare';
       }
       if (report) report.debugForced++;
-    } else if (legendaryAnchorDue(ref, ctx, ledger) && (named = pickAnchorLegendary(rng, ctx, pool))) {
+    } else if (anchors && legendaryAnchorDue(ref, ctx, ledger) && (named = pickAnchorLegendary(rng, ctx, pool))) {
       rarity = 'legendary';
       if (report) report.anchorLegendary++;
-    } else if (rareAnchorDue(ref, ctx, ledger)) {
+    } else if (anchors && rareAnchorDue(ref, ctx, ledger)) {
       forcedItem = buildAnchorRare(ref, ctx, ledger, i, req, pool);
       ledger.anchorFired.rare = true;
       rarity = 'rare';

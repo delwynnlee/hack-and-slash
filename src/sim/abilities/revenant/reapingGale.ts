@@ -19,7 +19,7 @@ import { queryCircle } from '../../combat';
 import { isAbilityHeld, nextSwingId } from '../../player/runtime';
 import { applyStatus } from '../../status';
 import type { AbilityDef, ActionInstance, ActionSpec, DamageResult, Entity, Tag, WorldLike } from '../../types';
-import { SWEEP_SPIN, areaScale, emitSfx, emitSwing, makeHitSpec, num, pct, strikeAll } from './shared';
+import { SWEEP_SPIN, areaScale, emitSfx, emitStrikeResolved, emitSwing, makeHitSpec, num, pct, strikeAll } from './shared';
 import { ABILITY_IDS, REAPING_GALE } from './tuning';
 
 const G = REAPING_GALE;
@@ -71,7 +71,9 @@ function spinHit(w: WorldLike, self: Entity, inst: ActionInstance, tap: boolean)
   if (tap || ticks % 2 === 1) emitSfx(w, self, 'spin', tap ? 1 : 0.8);
   inst.data.ticks = ticks + 1;
   const targets = queryCircle(w, center, r, self.team);
-  strikeAll(w, self, targets, spec, tap ? G.tapCoefficient : G.coefficient, inst.data.swing, center, self.facing, bleedHook);
+  const cx = center.x, cy = center.y;
+  const landed = strikeAll(w, self, targets, spec, tap ? G.tapCoefficient : G.coefficient, inst.data.swing, center, self.facing, bleedHook);
+  emitStrikeResolved(w, self, ABILITY_IDS.reapingGale, spec.tags, cx, cy, landed);
 }
 
 function flushDrain(w: WorldLike, self: Entity, inst: ActionInstance): void {

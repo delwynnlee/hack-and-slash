@@ -198,6 +198,47 @@ export function updatePickup(st: LootState, w: WorldLike, intent: InputIntent): 
   compact(st);
 }
 
+/**
+ * Settle a world's loot before the session leaves it (a chamber / floor swap, SPEC §4.8, §4.10, §6.8 exits; F calls it
+ * right before `groundSnapshots` and `launchWorld`). Draws no RNG.
+ *  - The gather in progress completes at once: every item queued by a room clear (state 'gathering', or still 'ground'
+ *    inside its 1 s hold) goes to the sink (FX 'gather' + 'pickup', method 'gather'); with the bag full it goes back
+ *    to state 'ground', so `groundSnapshots` keeps it for the RunDoc. A queued item the filter hid meanwhile is
+ *    never gathered (SPEC §4.11): it stays on the ground, hidden, and counts as returned.
+ *  - Every currency pile outside an active encounter is banked (FX 'currency' 'pickup', as the magnet; currency is not
+ *    part of a ground snapshot, so an unbanked pile would be lost at the swap). Piles of a sealed room that is still
+ *    being fought stay (a swap never happens there in the chamber presentation; a death rises in a new world).
+ * Returns the items taken, the items put back on the ground and the currency banked.
+ */
+export function settleAll(st: LootState): { taken: number; returned: number; currency: number } {
+  const w = st.w;
+  const hero = w.player();
+  let taken = 0, returned = 0, currency = 0;
+  while (st.gatherPending.length > 0) queueGather(st, st.gatherPending.shift() as number);
+  for (const g of st.gatherQueue) {
+    if (g.state === 'taken') continue;
+    if (!g.hidden && !g.item.veiled && hero && hero.alive && takeItem(st, hero, g, 'gather')) { taken++; continue; }
+    g.state = 'ground';
+    returned++;
+  }
+  st.gatherQueue.length = 0;
+  const fighting = encounterActive(w);
+  const room = currentRoom(w);
+  const list = st.view.currency;
+  let wi = 0;
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (fighting && c.roomId === room) { list[wi++] = c; continue; }
+    st.sink.addCurrency(c.id, c.amount);
+    w.emitFx({ type: 'currency', phase: 'pickup', gid: c.gid, id: c.id, amount: c.amount, pos: { x: c.pos.x, y: c.pos.y } });
+    currency += c.amount;
+  }
+  list.length = wi;
+  compact(st);
+  st.view.version++;
+  return { taken, returned, currency };
+}
+
 const RANK: Record<string, number> = { mythic: 5, legendary: 4, set: 3, rare: 2, magic: 1, common: 0 };
 
 /**

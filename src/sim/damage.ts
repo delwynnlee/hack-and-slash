@@ -6,10 +6,12 @@
  *  2. Attacker scaling per type (skipped when spec.unscaled or there is no attacker sheet):
  *       amount × (1 + Σ increased pools) × Π(1 + more of those pools) × enrage/weaken
  *     pools = damage + <type>Damage + meleeDamage (melee) + aoeDamage (aoe) + dotDamage (dot)
- *             + damageVsStaggered (target staggered) + Wrath (Rage users).
+ *             + damageVsStaggered (target staggered) + damageVsElites (target rank elite / boss, M2)
+ *             + Wrath (Rage users).
  *  3. Crit (never for 'dot'): chance = critChance + critBonus, multiplier = critMulti.
  *  4. Frontal guard (attacker inside guard.halfAngle of target facing; not ignoreGuard / dot), else
- *     a random block roll (blockChance / blockReduction).
+ *     a random block roll (blockChance / blockReduction). The attacker's guardPierce (M2, Chain Flail #10)
+ *     scales the guard's reduction by (1 − guardPierce), never the block roll.
  *  5. Armour (physical hits): A / (A + 10 × rawPhysical), capped 0.85, reduced by penPhysical.
  *     DoT ticks bypass armour (armour is hit-size dependent and would erase small ticks).
  *  6. Resistances: 1 − (min(res, 0.75) − pen), res ≥ −1; penElemental applies to fire/cold/lightning.
@@ -110,8 +112,15 @@ export function isGuarded(source: Entity | null, target: Entity, spec: DamageSpe
   return Math.abs(angleDiff(target.facing, a)) <= g.halfAngle;
 }
 
+/** True when `target` is an elite or a boss (`Entity.rank`, SPEC §5.5): the damageVsElites pool applies (SPEC §3.6). */
+export function isEliteRank(target: Entity): boolean {
+  return target.rank === 'elite' || target.rank === 'boss';
+}
+
 /** Sum of the attacker's increased pools and the product of their more multipliers for one type. */
-function attackerMultiplier(stats: StatSheet, type: DamageType, melee: boolean, aoe: boolean, dot: boolean, vsStaggered: boolean, wrath: number): number {
+function attackerMultiplier(
+  stats: StatSheet, type: DamageType, melee: boolean, aoe: boolean, dot: boolean, vsStaggered: boolean, vsElite: boolean, wrath: number,
+): number {
   const typeStat = TYPE_DAMAGE_STAT[type];
   let inc = stats.get('damage') + stats.get(typeStat) + wrath;
   let more = moreMultiplier(stats, 'damage') * moreMultiplier(stats, typeStat);
@@ -119,6 +128,9 @@ function attackerMultiplier(stats: StatSheet, type: DamageType, melee: boolean, 
   if (aoe) { inc += stats.get('aoeDamage'); more *= moreMultiplier(stats, 'aoeDamage'); }
   if (dot) { inc += stats.get('dotDamage'); more *= moreMultiplier(stats, 'dotDamage'); }
   if (vsStaggered) { inc += stats.get('damageVsStaggered'); more *= moreMultiplier(stats, 'damageVsStaggered'); }
+  // M2 (SPEC §3.6, family 21 Crownbreaker's): a pool against elites and bosses. Without the stat this adds 0 and
+  // multiplies by 1 (exact), so an M1 elite takes bit-identical damage (lab golden).
+  if (vsElite) { inc += stats.get('damageVsElites'); more *= moreMultiplier(stats, 'damageVsElites'); }
   return Math.max(0, 1 + inc) * Math.max(0, more);
 }
 
@@ -158,6 +170,7 @@ function computeHitImpl(
   // ── attacker scaling ──
   const melee = tags.includes('melee'), aoe = tags.includes('aoe');
   const vsStaggered = isStaggered(world, target);
+  const vsElite = isEliteRank(target);
   const wrath = atk && source ? wrathBonus(source) : 0;
   const dealt = !spec.unscaled && source ? damageDealtFactor(source) : 1;
   let pre = 0;
@@ -166,7 +179,7 @@ function computeHitImpl(
     const raw = spec.base[type];
     if (!(raw !== undefined && raw > 0)) { scaled[i] = 0; continue; }
     let amt = raw * dealt;
-    if (atk) amt *= attackerMultiplier(atk, type, melee, aoe, dot, vsStaggered, wrath);
+    if (atk) amt *= attackerMultiplier(atk, type, melee, aoe, dot, vsStaggered, vsElite, wrath);
     scaled[i] = amt;
     pre += amt;
   }
@@ -191,7 +204,10 @@ function computeHitImpl(
   if (pre > 0) {
     if (isGuarded(source, target, spec, dir)) {
       detail.guarded = true;
-      blockMult = 1 - Math.min(1, Math.max(0, target.guard!.reduction));
+      // M2 guardPierce (SPEC §3.6): the guard's reduction × (1 − guardPierce). 0 without the stat (exact: × 1).
+      const pierce = atk ? atk.get('guardPierce') : 0;
+      const reduction = Math.min(1, Math.max(0, target.guard!.reduction));
+      blockMult = 1 - (pierce > 0 ? reduction * (1 - Math.min(1, pierce)) : reduction);
     } else if (!dot && def && !preview) {
       const chance = def.get('blockChance');
       if (chance > 0 && world.rng.next() < chance) blockMult = 1 - def.get('blockReduction');

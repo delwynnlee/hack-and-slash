@@ -1,32 +1,46 @@
 /**
- * `npm run sim` — the criterion-2 loot harness (SPEC §4.13), Inc 1 SKELETON (see lootHarness.ts for what is real and
- * what is a stand-in until the Inc 2 generator). Runs the gating "ossuary" profile and the "courtyardFirst"
- * sensitivity profile and prints the report. Environment overrides:
- *   LOOT_PLAYERS=300   seeded players per profile (SPEC target 1 000 once the generator lands)
+ * `npm run sim` — the criterion-2 loot harness v1 (SPEC §4.13; M2_PLAN §3.3), writes docs/LOOT_REPORT.md. Runs the
+ * gating "ossuary" profile and the "courtyardFirst" sensitivity profile with the Inc 2 build's settings (pool inc2,
+ * anchors off, no Vigil) on generator floors (lootHarness.ts says what is real and what is a model). Environment:
+ *   LOOT_PLAYERS=1000  seeded players per profile (SPEC: 1 000)
  *   LOOT_HOURS=3       hours of played time per player
- *   LOOT_POOL=inc4     loot pool override ('inc1' = what Inc 1 can drop; default the M2 end state)
- *   LOOT_OUT=path.md   write the report (default "-" = do not write: the skeleton's numbers must not land in
- *                      docs/LOOT_REPORT.md before the Inc 2 generator replaces the stand-in floors)
+ *   LOOT_POOL=inc2     loot pool ('inc4' = the M2 end state, with LOOT_ANCHORS=1 LOOT_VIGIL=1 for a harness-v2 preview)
+ *   LOOT_ANCHORS=0     played-time anchors (Inc 3)
+ *   LOOT_VIGIL=0       model the Ashen Vigil after floor 3 (Inc 3)
+ *   LOOT_OUT=docs/LOOT_REPORT.md   the report ("-" = print only)
  */
 import { it } from 'vitest';
+import { GEN_VERSION, dungeonVersions } from '../../src/sim/dungeon/generate';
 import type { LootPoolId } from '../../src/sim/items/types';
 import { env, writeTextFile } from './env';
-import { renderReport, simulatePlayer, summarize } from './lootHarness';
+import { LAYOUT_CACHE_SEEDS, renderReport, simulatePlayer, summarize } from './lootHarness';
 import type { HarnessOpts, HarnessProfile } from './lootHarness';
+import { roleSeconds } from './lootPace';
 
-const players = Math.max(1, Number(env.LOOT_PLAYERS ?? 300) | 0);
+const players = Math.max(1, Number(env.LOOT_PLAYERS ?? 1000) | 0);
 const hours = Math.max(0.1, Number(env.LOOT_HOURS ?? 3));
-const pool = (env.LOOT_POOL ?? 'inc4') as LootPoolId;
-const out = env.LOOT_OUT ?? '-';
+const pool = (env.LOOT_POOL ?? 'inc2') as LootPoolId;
+const anchors = env.LOOT_ANCHORS === '1';
+const vigil = env.LOOT_VIGIL === '1';
+const out = env.LOOT_OUT ?? 'docs/LOOT_REPORT.md';
 
-it('loot harness (Inc 1 skeleton): ossuary and courtyard-first profiles', async () => {
+it('loot harness v1: ossuary and courtyard-first profiles on generator floors', async () => {
   const t0 = performance.now();
-  const summaries = (['ossuary', 'courtyardFirst'] as HarnessProfile[]).map((profile) => {
-    const opts: HarnessOpts = { hours, profile, pool };
+  // The gating profile and the courtyard-first sensitivity (SPEC §4.13), then the same Ossuary profile with the anchors
+  // flipped (sensitivity: the interesting-Rare anchor is live in rollDrops as written; M2_PLAN puts anchors in Inc 3).
+  const runs: { profile: HarnessProfile; anchors: boolean }[] = [
+    { profile: 'ossuary', anchors }, { profile: 'courtyardFirst', anchors }, { profile: 'ossuary', anchors: !anchors },
+  ];
+  const summaries = runs.map(({ profile, anchors: a }) => {
+    const opts: HarnessOpts = { hours, profile, pool, anchors: a, vigil };
     const results = Array.from({ length: players }, (_, k) => simulatePlayer(1 + k, opts));
     return summarize(results, opts);
   });
-  const report = renderReport(summaries, { date: new Date().toISOString().slice(0, 10), wallSec: (performance.now() - t0) / 1000 });
+  const v = dungeonVersions();
+  const report = renderReport(summaries, {
+    date: new Date().toISOString().slice(0, 10), wallSec: (performance.now() - t0) / 1000, paceSource: roleSeconds().source,
+    layoutSource: `generateFloor (GEN_VERSION ${GEN_VERSION}, contentHash '${v.contentHash}'${v.contentHash === 'w0' ? ' = the W0 stub: the three authored fallback floors' : ''}; ${LAYOUT_CACHE_SEEDS} cached run seeds × 3 floors × 5 Descents)`,
+  });
   console.log(report);
   if (out !== '-') console.log(`wrote ${await writeTextFile(out, report)}`);
 });

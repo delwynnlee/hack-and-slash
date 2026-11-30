@@ -53,6 +53,9 @@ export const STAT_LABELS: Readonly<Record<AffixTarget, string>> = {
   allEleRes: 'fire, cold and lightning resistance', deepFlask: 'flask charge',
 };
 
+/** Family 59's tooltip wording (ruling R15): "-4% Rage cost of abilities" (the activation cost only in Inc 2). */
+export const RAGE_COST_LABEL = 'Rage cost of abilities';
+
 /** Grey suffix of a line whose stat does nothing for the Revenant (SPEC §3.2). */
 export const INERT_NOTE = '(no effect for the Revenant)';
 /** Title of a veiled Legendary-class item (ground label and tooltip, SPEC §7.5–7.6). */

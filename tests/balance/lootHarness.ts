@@ -1,32 +1,44 @@
 /**
- * Criterion-2 loot harness, Inc 1 SKELETON (SPEC §4.13). Owner: stream A. Deterministic per seed.
+ * Criterion-2 loot harness v1 (SPEC §4.13; M2_PLAN §3.3 "harness v1": rates and rolls/h, the §1.2 session guarantees,
+ * the C7 proxy, anchors off). Owner: stream A. Deterministic per seed.
  *
- * What is real: every drop is the game's own `rollDrops` (cascade, gates, TF, pity, anchors, floors, keyed
- * streams) on the hero's real ledger (`createLedger`, `beginRun` per run); item pickup sets the same C2 flags as
- * the runtime (C's `isInterestingRare` at pickup, Legendary → firstLegendary); XP is `killXp` with C's
- * `xpToNext`, so area and hero level move together; a greedy equip policy uses A's equip rules (`planEquip`) and
- * C's `estimate` (Strike / Toughness); TF comes from the equipped items' stat lines. Courtyard Spoils runs use
- * stream B's real encounter plans (`planCourtyard`) and drop keys at their real area (clamp(level − 1, 2, 4)).
+ * What is real: every drop is the game's own `rollDrops` (cascade, gates, TF, floors, keyed streams, the first-runs urn)
+ * on the hero's real ledger (`createLedger`, `beginRun` per run); the drop keys are the game's (sim/dungeon/keys.ts);
+ * Ossuary floors are REAL LAYOUTS (`generateFloor`, a cache of 300 run seeds × 3 floors × 5 Descents built lazily once
+ * per process, or a fixed layout list for loot-ci) walked room by room with their real encounter rosters (kills and
+ * elites per plan spawn index), treasure chests, the opening urn (the expedition's first sealed-encounter clear) and the
+ * secret reliquary (found with p 0.6 on a first visit of a Descent's floor, 0.85 later [est]); pickup sets the same C2
+ * flags as the runtime (C's `isInterestingRare` at pickup); XP is `killXp` with C's curve; a greedy equip policy uses A's
+ * equip rules and C's `estimate`; TF comes from the equipped items' stat lines. Courtyard Spoils runs use stream B's
+ * encounter plans and drop keys at their real area.
  *
- * What is a STAND-IN until Inc 2: Ossuary floors are the SPEC §4.12 activity profile (room counts per floor,
- * `lootPace.ts FLOOR_PROFILE`) timed by the §4.13 pace model, not floors from the real generator (Inc 2 builds
- * the 300-seed layout cache and the `loot-ci` guard on committed layouts). The Vigil is modelled as in the M2
- * end state (Inc 3). Items above the hero's level are discarded (no bag model yet). C7 decision candidates,
- * Enhance affordability and the 15-minute session shares are TODO (they need the inventory model).
+ * What is a model: the clock (lootPace.ts — per-role seconds from dungeon.sim's measured table when it exists, else the
+ * SPEC §4.13 constants), the secret-find chances, deaths (5 % of floors × 1.5 time, nothing lost), items above the
+ * hero's level are discarded (no bag), and the C7 decision PROXY (below). Inc 2 build defaults: pool 'inc2' (no named
+ * item, so no Legendary), anchors OFF (they go live with Inc 3), no Vigil (floor 3 ends at the sealed gate and completing
+ * it unlocks the next Descent). `vigil: true` / `anchors: true` / pool 'inc4' preview the M2 end state (harness v2).
  *
- * The report is labelled accordingly; no number here gates C2 before the generator lands.
+ * C7 decision proxy (SPEC §4.13 / §9 definition, navigation never counts), per floor: (a) an equippable picked-up item
+ * whose compare against the equipped item has MIXED deltas (one axis ≥ +1 %, the other ≤ −1 %); or (b) two Magic+
+ * items for the same slot found on that floor that both beat the item equipped when the floor began (Strike + Toughness
+ * relative sum > 0); or (c) a Rare against an equipped Legendary or the reverse with mixed deltas (inside (a)).
  */
 import { Rng, hash32 } from '../../src/core/rng';
 import { ENEMIES } from '../../src/content/enemies';
-import { URN_MAGIC_RUNS } from '../../src/content/loot/rules';
+import { ENHANCE_COSTS } from '../../src/content/items/rules';
+import { LEGENDARY_MIN_AREA, LEGENDARY_MIN_PLAY_SEC, URN_MAGIC_RUNS } from '../../src/content/loot/rules';
+import { expeditionSeed } from '../../src/meta/expedition';
 import { createArenaMap } from '../../src/sim/arena';
 import { courtyardArea, courtyardChestKey, courtyardRoom, courtyardSpawnKey, courtyardUrnKey, planCourtyard } from '../../src/sim/dungeon/courtyard';
+import { generateFloor } from '../../src/sim/dungeon/generate';
+import { ossuaryChestKey, ossuarySecretKey, ossuarySpawnKey, ossuaryUrnKey, ossuaryVigilKey } from '../../src/sim/dungeon/keys';
+import type { DungeonLayout, RoomInstance } from '../../src/sim/dungeon/types';
 import { ELITE_XP_MULT } from '../../src/sim/enemies/elites';
 import { xpToNext } from '../../src/sim/hero/xp';
-import { applyEquip, equipSlotsFor, loadoutSummary, planEquip } from '../../src/sim/items/equip';
+import { applyEquip, equipSlotsFor, isTwoHandedItem, loadoutSummary, planEquip } from '../../src/sim/items/equip';
 import type { EquippedMap } from '../../src/sim/items/equip';
 import { estimate } from '../../src/sim/items/estimate';
-import { isInterestingRare } from '../../src/sim/items/interesting';
+import { compareBefore, compareDeltas, compareSlot, compareVerdict, isInterestingRare } from '../../src/sim/items/interesting';
 import { starterWeapon } from '../../src/sim/items/roll';
 import { itemStatLines } from '../../src/sim/items/stats';
 import type { DropSourceKind, EquipSlot, ItemInstance, LootPoolId, Rarity } from '../../src/sim/items/types';
@@ -35,54 +47,139 @@ import type { RollReport } from '../../src/sim/loot/drops';
 import { killXp } from '../../src/sim/loot/hero';
 import { beginRun, createLedger } from '../../src/sim/loot/ledger';
 import type { Drop, DropRef, LootLedger, LootRollCtx } from '../../src/sim/loot/types';
-import { FLOOR_PROFILE, PACE, combatSec, drawSkill, floorSec, fracCount, ossuaryArea, vigilArea, vigilSec } from './lootPace';
+import { FLOOR_PROFILE, PACE, combatSec, drawSkill, ossuaryArea, roleSeconds, vigilArea, vigilSec } from './lootPace';
+import type { RoleSeconds } from './lootPace';
 
 export type HarnessProfile = 'ossuary' | 'courtyardFirst';
+
+/** Where the harness gets a floor's layout. */
+export type LayoutSource = (runSeed: number, descent: number, floor: 1 | 2 | 3) => DungeonLayout;
 
 export interface HarnessOpts {
   hours: number;
   profile: HarnessProfile;
-  /** Default 'inc4' (the M2 end state: every named item); 'inc1' = what Inc 1 can drop. */
+  /** Default 'inc2' (what the Inc 2 build drops); 'inc4' = the M2 end state (every named item). */
   pool?: LootPoolId;
   /** courtyardFirst: seconds of Courtyard Spoils play before the Ossuary (default 600, SPEC §4.13). */
   courtyardSec?: number;
+  /** Played-time anchors (default false: Inc 2 ships without them; M2_PLAN §3.3 "anchors off"). */
+  anchors?: boolean;
+  /** Model the Ashen Vigil after floor 3 (default false: Inc 2 ends at the sealed gate). */
+  vigil?: boolean;
+  /** Layouts (default: the generator cache). loot-ci passes its 20 committed layouts. */
+  layouts?: LayoutSource;
+  /** Per-role seconds (default: dungeon.sim's calibration when present, else the SPEC constants). */
+  roleSec?: RoleSeconds;
+  /** Compute the C7 decision proxy (default true; loot-ci turns it off to stay inside its 10 s). */
+  c7?: boolean;
+}
+
+export interface FloorResult {
+  descent: number; floor: number; sec: number; elites: number; chests: number; secret: boolean; kills: number;
+  /** C7 proxy: (a) mixed-delta item, (b) competing upgrades for one slot. */
+  mixed: boolean; competing: boolean;
+}
+
+export interface SessionResult {
+  /** Played seconds of floors 1–2 of one expedition (the 15-minute session shape, SPEC §1.2). */
+  sec: number; elites: number; ash: number;
 }
 
 export interface PlayerResult {
   seed: number; skill: number; playSec: number;
+  firstDrop: number | null; firstUpgrade: number | null;
   firstRare: number | null; firstInterestingRare: number | null; firstLegendary: number | null; legendaries: number[];
   level: number; level10At: number | null; level20At: number | null;
-  floorSecs: number[]; courtyardRuns: number; expeditions: number;
+  floorSecs: number[]; floors: FloorResult[]; sessions: SessionResult[]; courtyardRuns: number; expeditions: number;
   rollsBySource: Record<string, number>; report: RollReport;
   currency: { ash: number; embers: number; tears: number };
+  /** Item rolls that were Legendary-eligible apart from the pool (Ossuary, area ≥ 4, playSec ≥ 20 min). */
+  legendaryEligibleRolls: number;
+  /** Items picked up, and those whose required level was above the hero's at pickup (discarded: no bag model). */
+  items: number; aboveLevel: number;
+  /** Rares picked up within the first 30 min of play, and those above the hero's level. */
+  rares30: number; rares30AboveLevel: number;
 }
 
 interface SimPlayer {
   seed: number; skill: number; rng: Rng; ledger: LootLedger; level: number; xp: number;
   equipped: Partial<Record<EquipSlot, ItemInstance>>; playSec: number; runs: number; unlocked: number;
-  visited: Set<string>; pool: LootPoolId; res: PlayerResult;
+  visited: Set<string>; pool: LootPoolId; anchors: boolean; c7: boolean; res: PlayerResult;
+  /** The current floor's C7 bookkeeping (null outside a floor). */
+  floor: { start: Partial<Record<EquipSlot, ItemInstance>>; mixed: boolean; competing: Map<EquipSlot, number> } | null;
 }
 
 const SOCKETS = courtyardRoom(createArenaMap()).spawns;
 
-/** Mean base XP mix of an Ossuary kill [est: the courtyard motif mix; Inc 2 reads the real rosters]. */
-const OSSUARY_MIX: readonly { defId: string; w: number }[] = [
-  { defId: 'husk', w: 0.45 }, { defId: 'ash_cultist', w: 0.2 }, { defId: 'gorehound', w: 0.15 }, { defId: 'bone_caller', w: 0.08 }, { defId: 'grave_knight', w: 0.12 },
-];
-const ELITE_MIX: readonly { defId: string; w: number }[] = [
-  { defId: 'grave_knight', w: 0.5 }, { defId: 'ash_cultist', w: 0.2 }, { defId: 'gorehound', w: 0.2 }, { defId: 'bone_caller', w: 0.1 },
-];
-
 const rel = (a: number, b: number): number => (b > 0 ? (a - b) / b : a > b ? 1 : 0);
+
+// ───────────────────────────── Layouts ─────────────────────────────
+
+/** SPEC §4.13: "a cache of 300 seeds × 3 floors × 5 Descents, built once per sim run". */
+export const LAYOUT_CACHE_SEEDS = 300;
+const layoutCache = new Map<string, DungeonLayout>();
+
+/** The default layout source: `generateFloor` over 300 cached run seeds (lazy; the real generator once B lands it). */
+export const generatorLayouts: LayoutSource = (runSeed, descent, floor) => {
+  const k = (runSeed >>> 0) % LAYOUT_CACHE_SEEDS;
+  const key = `${k}:${descent}:${floor}`;
+  let l = layoutCache.get(key);
+  if (!l) { l = generateFloor(1000 + k, descent, floor); layoutCache.set(key, l); }
+  return l;
+};
+
+/** A fixed list of layouts (loot-ci): a floor index picks among the layouts of that floor index by run seed. */
+export function fixedLayouts(list: readonly DungeonLayout[]): LayoutSource {
+  const byFloor = [1, 2, 3].map((f) => list.filter((l) => l.floor === f));
+  return (runSeed, _descent, floor) => {
+    const pool = byFloor[floor - 1].length > 0 ? byFloor[floor - 1] : list;
+    return pool[(runSeed >>> 0) % pool.length];
+  };
+}
+
+// ───────────────────────────── Player model ─────────────────────────────
+
+// Per-loadout caches: an equipped map is replaced (never mutated) on every equip, so its identity keys pure results.
+const tfCache = new WeakMap<object, number>();
+const summaryCache = new WeakMap<object, ReturnType<typeof loadoutSummary>>();
+const estCache = new WeakMap<object, Map<string, { strike: number; toughness: number }>>();
+const beforeCache = new WeakMap<object, Map<string, { strike: number; toughness: number }>>();
+
+function memo<T>(cache: WeakMap<object, Map<string, T>>, obj: object, key: string, f: () => T): T {
+  let m = cache.get(obj);
+  if (!m) { m = new Map(); cache.set(obj, m); }
+  let v = m.get(key);
+  if (v === undefined) { v = f(); m.set(key, v); }
+  return v;
+}
+
+/** `estimate` of a loadout (memoised per equipped map, level and area). */
+function est(level: number, equipped: EquippedMap, area: number): { strike: number; toughness: number } {
+  return memo(estCache, equipped, `${level}:${area}`, () => estimate(level, equipped, area));
+}
+
+/** `compareBefore` of a slot (memoised per equipped map, slot, level and area). */
+function before(slot: EquipSlot, hero: { level: number; equipped: EquippedMap; areaLevel: number }): { strike: number; toughness: number } {
+  return memo(beforeCache, hero.equipped, `${slot}:${hero.level}:${hero.areaLevel}`, () => compareBefore(slot, hero));
+}
 
 /** Treasure Find of a loadout (families 68 / 69), as a fraction. */
 export function tfOf(equipped: EquippedMap): number {
+  const c = tfCache.get(equipped);
+  if (c !== undefined) return c;
   let tf = 0;
   for (const it of Object.values(equipped)) {
     if (!it) continue;
     for (const l of itemStatLines(it).lines) if (l.target === 'treasureFind') tf += l.unit === 'pct' ? l.value / 100 : l.value;
   }
+  tfCache.set(equipped, tf);
   return tf;
+}
+
+function summaryOf(equipped: EquippedMap): ReturnType<typeof loadoutSummary> {
+  let s = summaryCache.get(equipped);
+  if (!s) { s = loadoutSummary(equipped); summaryCache.set(equipped, s); }
+  return s;
 }
 
 function addXp(p: SimPlayer, amount: number): void {
@@ -96,25 +193,58 @@ function addXp(p: SimPlayer, amount: number): void {
   }
 }
 
+/** Strike + Toughness relative gain of `next` over `cur`. */
+function gainOf(level: number, cur: EquippedMap, next: EquippedMap, area: number): number {
+  const b = est(level, cur, area);
+  const after = estimate(level, next, area);
+  return rel(after.strike, b.strike) + rel(after.toughness, b.toughness);
+}
+
 /** Greedy equip on Strike + Toughness (relative), A's equip rules; items above the hero's level are discarded. */
 function considerEquip(p: SimPlayer, item: ItemInstance, area: number): void {
   if (item.requiredLevel > p.level) return;
-  const before = estimate(p.level, p.equipped, area);
   let best: Partial<Record<EquipSlot, ItemInstance>> | null = null, bestScore = 0.002;
   for (const slot of equipSlotsFor(item)) {
     const plan = planEquip(p.equipped, item, { heroLevel: p.level, bagFree: 40, fromBag: true, slot });
     if (!plan.ok) continue;
     const next = applyEquip(p.equipped, plan);
-    const after = estimate(p.level, next, area);
-    const score = rel(after.strike, before.strike) + rel(after.toughness, before.toughness);
+    const score = gainOf(p.level, p.equipped, next, area);
     if (score > bestScore) { bestScore = score; best = next; }
   }
-  if (best) p.equipped = best;
+  if (best) {
+    p.equipped = best;
+    if (p.res.firstUpgrade === null) p.res.firstUpgrade = p.playSec;
+  }
+}
+
+/** The C7 proxy for one picked-up item on an Ossuary floor (see module doc). */
+function noteDecision(p: SimPlayer, item: ItemInstance, area: number): void {
+  const f = p.floor;
+  if (!f || !p.c7 || item.requiredLevel > p.level) return;
+  const hero = { level: p.level, equipped: p.equipped, areaLevel: area };
+  const slot = compareSlot(item, hero);
+  if (!slot) return;
+  if (slot === 'offhand' && p.equipped.weapon && isTwoHandedItem(p.equipped.weapon)) return;
+  if (!f.mixed) {
+    const d = compareDeltas(item, slot, hero, before(slot, hero));
+    if (compareVerdict(d.strike, d.toughness, 0.01) === 'mixed') f.mixed = true;
+  }
+  if (!f.competing.has(slot) || (f.competing.get(slot) ?? 0) < 2) {
+    if (item.rarity !== 'common') {
+      const start = { level: p.level, equipped: f.start, areaLevel: area };
+      const d0 = compareDeltas(item, slot, start, before(slot, start));
+      if (d0.strike + d0.toughness > 0) f.competing.set(slot, (f.competing.get(slot) ?? 0) + 1);
+    }
+  }
 }
 
 function pickUp(p: SimPlayer, item: ItemInstance, area: number): void {
   const it = item.veiled ? { ...item, veiled: false } : item;
   const L = p.ledger;
+  if (p.res.firstDrop === null) p.res.firstDrop = p.playSec;
+  p.res.items++;
+  if (it.requiredLevel > p.level) p.res.aboveLevel++;
+  if (it.rarity === 'rare' && p.playSec <= 1800) { p.res.rares30++; if (it.requiredLevel > p.level) p.res.rares30AboveLevel++; }
   if (it.rarity === 'rare') {
     if (p.res.firstRare === null) p.res.firstRare = p.playSec;
     if (!L.anchors.interestingRare && isInterestingRare(it, { level: p.level, equipped: p.equipped, areaLevel: area })) {
@@ -129,25 +259,32 @@ function pickUp(p: SimPlayer, item: ItemInstance, area: number): void {
     L.anchorFired.legendary = true;
   }
   if (it.namedId && !L.namedFound.includes(it.namedId)) L.namedFound.push(it.namedId);
+  noteDecision(p, it, area);
   considerEquip(p, it, area);
 }
 
-/** One source through the game's own rollDrops; everything is picked up (full-clear policy). */
-function roll(p: SimPlayer, ref: DropRef, where: { areaId: 'courtyard' | 'ossuary'; area: number; descent: number; floor: number; firstRuns: boolean }, baseXp = 0): void {
+interface Where { areaId: 'courtyard' | 'ossuary'; area: number; descent: number; floor: number; firstRuns: boolean }
+
+/** One source through the game's own rollDrops; everything is picked up (full-clear policy). Returns the Ash dropped. */
+function roll(p: SimPlayer, ref: DropRef, where: Where, baseXp = 0): number {
   const ctx: LootRollCtx = {
     areaId: where.areaId, areaLevel: where.area, descent: where.descent, floor: where.floor, classId: 'revenant',
     playSecAtWorldStart: p.playSec, knownVerses: [], firstRuns: where.firstRuns,
-    playSec: p.playSec, heroLevel: p.level, tf: tfOf(p.equipped), loadout: loadoutSummary(p.equipped), equipped: p.equipped,
+    playSec: p.playSec, heroLevel: p.level, tf: tfOf(p.equipped), loadout: summaryOf(p.equipped), equipped: p.equipped,
   };
   const out: Drop[] = [];
-  const before = p.res.report.rolls;
-  rollDrops(ref, ctx, p.ledger, out, { pool: p.pool, report: p.res.report });
-  p.res.rollsBySource[ref.kind] = (p.res.rollsBySource[ref.kind] ?? 0) + (p.res.report.rolls - before);
+  const rolls0 = p.res.report.rolls;
+  rollDrops(ref, ctx, p.ledger, out, { pool: p.pool, report: p.res.report, anchors: p.anchors });
+  const n = p.res.report.rolls - rolls0;
+  p.res.rollsBySource[ref.kind] = (p.res.rollsBySource[ref.kind] ?? 0) + n;
+  if (where.areaId === 'ossuary' && where.area >= LEGENDARY_MIN_AREA && p.playSec >= LEGENDARY_MIN_PLAY_SEC) p.res.legendaryEligibleRolls += n;
+  let ash = 0;
   for (const d of out) {
     if (d.kind === 'item') pickUp(p, d.item, where.area);
-    else if (d.kind === 'currency') p.res.currency[d.id] += d.amount;
+    else if (d.kind === 'currency') { p.res.currency[d.id] += d.amount; if (d.id === 'ash') ash += d.amount; }
   }
   if (baseXp > 0) addXp(p, killXp(baseXp, p.level, where.area));
+  return ash;
 }
 
 const pos = { x: 0, y: 0 };
@@ -156,7 +293,7 @@ function courtyardRun(p: SimPlayer): void {
   p.ledger = beginRun(p.ledger);
   const run = p.ledger.run;
   const area = courtyardArea(p.level);
-  const where = { areaId: 'courtyard' as const, area, descent: 0, floor: 1, firstRuns: p.runs < URN_MAGIC_RUNS };
+  const where: Where = { areaId: 'courtyard', area, descent: 0, floor: 1, firstRuns: p.runs < URN_MAGIC_RUNS };
   const plans = planCourtyard(hash32(p.seed, run), SOCKETS);
   p.playSec += PACE.courtyardIntroSec;
   plans.forEach((plan, i) => {
@@ -177,45 +314,129 @@ function courtyardRun(p: SimPlayer): void {
   p.res.courtyardRuns++;
 }
 
-const pickXp = (rng: Rng, mix: readonly { defId: string; w: number }[]): number => ENEMIES[rng.weighted(mix, (m) => m.w).defId]?.xp ?? 0;
+/** Regular rooms in the full-clear walk order: depth-first over door edges from the entry (the secret excluded). */
+export function walkOrder(layout: DungeonLayout): RoomInstance[] {
+  const byId = new Map(layout.rooms.map((r) => [r.id, r]));
+  const adj = new Map<number, number[]>();
+  for (const e of layout.edges) {
+    if (e.kind !== 'door') continue;
+    (adj.get(e.a) ?? adj.set(e.a, []).get(e.a)!).push(e.b);
+    (adj.get(e.b) ?? adj.set(e.b, []).get(e.b)!).push(e.a);
+  }
+  const main = new Set(layout.mainPath);
+  const out: RoomInstance[] = [];
+  const seen = new Set<number>();
+  const visit = (id: number): void => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    const r = byId.get(id);
+    if (!r || r.role === 'secret') return;
+    out.push(r);
+    // Branches first, the main path last (the exit is left for the end of a full clear).
+    const next = [...(adj.get(id) ?? [])].sort((a, b) => Number(main.has(a)) - Number(main.has(b)) || a - b);
+    for (const n of next) visit(n);
+  };
+  visit(layout.entry);
+  for (const r of layout.rooms) if (!seen.has(r.id) && r.role !== 'secret') { seen.add(r.id); out.push(r); }
+  return out;
+}
 
-function expedition(p: SimPlayer): void {
+/** Seconds of one room for skill s (per-role seconds; combat scaled by its budget, SPEC §4.13). */
+function roomSec(p: SimPlayer, r: RoomInstance, sec: RoleSeconds): number {
+  const enc = r.encounter;
+  const defs = enc ? enc.packs.reduce((a, k) => a + k.defs.length, 0) : 0;
+  switch (r.role) {
+    case 'combat': return combatSec(p.rng, enc?.budget ?? PACE.combatBudget, p.skill, sec.combat);
+    case 'elite': return (sec.elite ?? PACE.eliteSec) * p.skill;
+    case 'treasure': return (sec.treasure ?? PACE.treasureSec) + (enc ? PACE.treasureGuardSec * p.skill : 0);
+    case 'transit': return (sec.transit ?? PACE.transitSec) + PACE.transitStragglerSec * defs;
+    case 'entry': return sec.entry ?? PACE.entrySec;
+    case 'exit': return sec.exit ?? PACE.exitSec;
+    case 'font': return sec.font ?? PACE.fontSec;
+    case 'antechamber': return sec.antechamber ?? PACE.exitSec;
+    default: return sec[r.role] ?? PACE.transitSec;
+  }
+}
+
+/** One Ossuary floor of the expedition walked room by room; returns its result. */
+function ossuaryFloor(p: SimPlayer, layout: DungeonLayout, run: number, d: number, f: 1 | 2 | 3, firstRuns: boolean, urn: { pending: boolean }, sec: RoleSeconds): FloorResult {
+  const area = ossuaryArea(d, f);
+  const where: Where = { areaId: 'ossuary', area, descent: d, floor: f, firstRuns };
+  const t0 = p.playSec;
+  const vk = `${d}:${f}`;
+  const secretFound = p.rng.next() < (p.visited.has(vk) ? FLOOR_PROFILE.secretLater : FLOOR_PROFILE.secretFirst);
+  p.visited.add(vk);
+  p.floor = { start: { ...p.equipped }, mixed: false, competing: new Map() };
+  const res: FloorResult = { descent: d, floor: f, sec: 0, elites: 0, chests: 0, secret: secretFound, kills: 0, mixed: false, competing: false };
+  const rooms = walkOrder(layout);
+  const R = rooms.length;
+  const deg = new Map<number, number>();
+  for (const e of layout.edges) if (e.kind === 'door') { deg.set(e.a, (deg.get(e.a) ?? 0) + 1); deg.set(e.b, (deg.get(e.b) ?? 0) + 1); }
+  const leaves = rooms.filter((r) => r.id !== layout.entry && (deg.get(r.id) ?? 0) <= 1).length;
+  const branch = rooms.filter((r) => !r.critical).length;
+  const doorSec = ((R - 1) + (R - leaves)) * PACE.doorSec / Math.max(1, R);
+  const died = p.rng.next() < PACE.deathChance;
+  for (const r of rooms) {
+    p.playSec += doorSec + roomSec(p, r, sec) * (died ? PACE.deathMult : 1);
+    const enc = r.encounter;
+    if (enc) {
+      let s = 0;
+      for (const pack of enc.packs) for (const def of pack.defs) {
+        const elite = def.elite !== undefined;
+        const xp = (ENEMIES[def.defId]?.xp ?? 0) * (elite ? ELITE_XP_MULT : 1);
+        roll(p, { kind: elite ? 'elite' : 'kill', key: ossuarySpawnKey(run, d, f, r.id, s++), pos, roomId: r.id }, where, xp);
+        res.kills++;
+        if (elite) res.elites++;
+      }
+      // The opening urn breaks on the expedition's first sealed-encounter clear (always on floor 1, SPEC §1.3, R13).
+      if (urn.pending && (r.role === 'combat' || r.role === 'elite')) {
+        urn.pending = false;
+        roll(p, { kind: 'urn', key: ossuaryUrnKey(run, d), pos, roomId: r.id }, where);
+      }
+    }
+    if (r.role === 'treasure') {
+      for (const c of r.chests) { roll(p, { kind: 'chest', key: ossuaryChestKey(run, d, f, r.id, c.id), pos, roomId: r.id }, where); res.chests++; }
+    }
+    if (secretFound && r.id === layout.secret.hostId) {
+      p.playSec += PACE.secretDetourSec;
+      roll(p, { kind: 'secret', key: ossuarySecretKey(run, d, f), pos, roomId: layout.secret.roomId }, where);
+    }
+  }
+  p.playSec += branch * PACE.backtrackSec + PACE.floorSummarySec;
+  res.sec = p.playSec - t0;
+  res.mixed = p.floor.mixed;
+  res.competing = [...p.floor.competing.values()].some((n) => n >= 2);
+  p.floor = null;
+  if (area >= 16) p.ledger.mythicEligibleSec += res.sec;
+  return res;
+}
+
+function expedition(p: SimPlayer, layouts: LayoutSource, vigil: boolean, sec: RoleSeconds): void {
   p.ledger = beginRun(p.ledger);
   const run = p.ledger.run;
+  const runSeed = expeditionSeed(p.ledger.seed, run);
   const d = p.unlocked;
   const firstRuns = p.runs < URN_MAGIC_RUNS;
-  for (let f = 1; f <= 3; f++) {
-    const area = ossuaryArea(d, f);
-    const where = { areaId: 'ossuary' as const, area, descent: d, floor: f, firstRuns };
-    const vk = `${d}:${f}`;
-    const secret = p.rng.next() < (p.visited.has(vk) ? FLOOR_PROFILE.secretLater : FLOOR_PROFILE.secretFirst);
-    p.visited.add(vk);
-    const rooms = {
-      combat: fracCount(p.rng, FLOOR_PROFILE.combatRooms[0] + p.rng.next() * (FLOOR_PROFILE.combatRooms[1] - FLOOR_PROFILE.combatRooms[0])),
-      elites: fracCount(p.rng, FLOOR_PROFILE.elites[f - 1]), chests: fracCount(p.rng, FLOOR_PROFILE.chests), secret,
-    };
-    const t = floorSec(p.rng, p.skill, rooms);
-    p.res.floorSecs.push(t);
-    if (area >= 16) p.ledger.mythicEligibleSec += t;
-    // The floor's sources in play order, spread evenly over its time.
-    const src: { ref: DropRef; xp: number }[] = [];
-    const kills = p.rng.int(FLOOR_PROFILE.kills[0], FLOOR_PROFILE.kills[1]);
-    const pre = `o:${run}:d${d}:f${f}`;
-    for (let k = 0; k < kills; k++) src.push({ ref: { kind: 'kill', key: `${pre}:r${1 + (k % 5)}:s${k}`, pos, roomId: 1 + (k % 5) }, xp: pickXp(p.rng, OSSUARY_MIX) });
-    if (f === 1) src.splice(Math.min(src.length, 6), 0, { ref: { kind: 'urn', key: `${pre}:urn`, pos, roomId: 1 }, xp: 0 });
-    for (let k = 0; k < rooms.elites; k++) src.splice(Math.floor(src.length * (k + 1) / (rooms.elites + 1)), 0, { ref: { kind: 'elite', key: `${pre}:r${7 + k}:s0`, pos, roomId: 7 + k }, xp: pickXp(p.rng, ELITE_MIX) * ELITE_XP_MULT });
-    for (let k = 0; k < rooms.chests; k++) src.splice(Math.floor(src.length * (k + 1) / (rooms.chests + 1)), 0, { ref: { kind: 'chest', key: `${pre}:r${10 + k}:chest1`, pos, roomId: 10 + k }, xp: 0 });
-    if (secret) src.push({ ref: { kind: 'secret', key: `${pre}:secret`, pos, roomId: 12 }, xp: 0 });
-    const t0 = p.playSec;
-    src.forEach((s, k) => { p.playSec = t0 + (t * (k + 1)) / (src.length + 1); roll(p, s.ref, where, s.xp); });
-    p.playSec = t0 + t;
+  const urn = { pending: true };
+  const session: SessionResult = { sec: 0, elites: 0, ash: 0 };
+  for (const f of [1, 2, 3] as const) {
+    const ash0 = p.res.currency.ash;
+    const fr = ossuaryFloor(p, layouts(runSeed, d, f), run, d, f, firstRuns, urn, sec);
+    p.res.floors.push(fr);
+    p.res.floorSecs.push(fr.sec);
+    if (f <= 2) { session.sec += fr.sec; session.elites += fr.elites; session.ash += p.res.currency.ash - ash0; }
   }
-  // The Vigil (Inc 3 in the game; modelled here as the M2 end state).
-  const va = vigilArea(d);
-  p.playSec += vigilSec(p.rng, p.skill);
-  roll(p, { kind: 'boss', key: `o:${run}:d${d}:f3:vigil`, pos, roomId: 13, descent: d },
-    { areaId: 'ossuary', area: va, descent: d, floor: 3, firstRuns }, (ENEMIES.grave_knight?.xp ?? 10) * ELITE_XP_MULT * 2);
-  if (d < 5 && p.ledger.vigilFirstKills.includes(d)) p.unlocked = Math.max(p.unlocked, d + 1);
+  p.res.sessions.push(session);
+  if (vigil) {
+    const va = vigilArea(d);
+    p.playSec += vigilSec(p.rng, p.skill);
+    roll(p, { kind: 'boss', key: ossuaryVigilKey(run, d), pos, roomId: 13, descent: d },
+      { areaId: 'ossuary', area: va, descent: d, floor: 3, firstRuns }, (ENEMIES.grave_knight?.xp ?? 10) * ELITE_XP_MULT * 2);
+    if (d < 5 && p.ledger.vigilFirstKills.includes(d)) p.unlocked = Math.max(p.unlocked, d + 1);
+  } else if (d < 5) {
+    // Inc 2: completing floor 3 (the sealed Vigil gate) unlocks the next Descent until the Vigil ships (M2_PLAN §3.2).
+    p.unlocked = d + 1;
+  }
   p.runs++;
   p.res.expeditions++;
 }
@@ -226,17 +447,20 @@ export function simulatePlayer(seed: number, opts: HarnessOpts): PlayerResult {
   const skill = drawSkill(rng);
   const p: SimPlayer = {
     seed, skill, rng, ledger: createLedger(seed), level: 1, xp: 0, equipped: { weapon: starterWeapon(`starter${seed}`) },
-    playSec: 0, runs: 0, unlocked: 1, visited: new Set(), pool: opts.pool ?? 'inc4',
+    playSec: 0, runs: 0, unlocked: 1, visited: new Set(), pool: opts.pool ?? 'inc2', anchors: opts.anchors ?? false, c7: opts.c7 ?? true, floor: null,
     res: {
-      seed, skill, playSec: 0, firstRare: null, firstInterestingRare: null, firstLegendary: null, legendaries: [],
-      level: 1, level10At: null, level20At: null, floorSecs: [], courtyardRuns: 0, expeditions: 0,
-      rollsBySource: {}, report: emptyRollReport(), currency: { ash: 0, embers: 0, tears: 0 },
+      seed, skill, playSec: 0, firstDrop: null, firstUpgrade: null, firstRare: null, firstInterestingRare: null, firstLegendary: null,
+      legendaries: [], level: 1, level10At: null, level20At: null, floorSecs: [], floors: [], sessions: [], courtyardRuns: 0, expeditions: 0,
+      rollsBySource: {}, report: emptyRollReport(), currency: { ash: 0, embers: 0, tears: 0 }, legendaryEligibleRolls: 0,
+      items: 0, aboveLevel: 0, rares30: 0, rares30AboveLevel: 0,
     },
   };
+  const layouts = opts.layouts ?? generatorLayouts;
+  const sec = opts.roleSec ?? roleSeconds().sec;
   const end = opts.hours * 3600;
   const cyEnd = opts.profile === 'courtyardFirst' ? (opts.courtyardSec ?? 600) : 0;
   while (p.playSec < cyEnd) courtyardRun(p);
-  while (p.playSec < end) expedition(p);
+  while (p.playSec < end) expedition(p, layouts, opts.vigil ?? false, sec);
   p.res.playSec = p.playSec;
   p.res.level = p.level;
   return p.res;
@@ -252,14 +476,25 @@ export function percentile(values: readonly (number | null)[], q: number): numbe
   return Number.isFinite(x) ? x : null;
 }
 
+export type PctKey = 'floor' | 'firstDrop' | 'firstUpgrade' | 'firstRare' | 'firstInterestingRare' | 'firstLegendary' | 'laterLegendary' | 'level10' | 'level20';
+
 export interface HarnessSummary {
-  players: number; hours: number; profile: HarnessProfile; pool: LootPoolId;
-  pct: Record<'floor' | 'firstRare' | 'firstInterestingRare' | 'firstLegendary' | 'level10' | 'level20', [number | null, number | null, number | null]>;
+  players: number; hours: number; profile: HarnessProfile; pool: LootPoolId; anchors: boolean; vigil: boolean;
+  /** Minutes of play (floor: minutes per floor). */
+  pct: Record<PctKey, [number | null, number | null, number | null]>;
   pInterestingBy30: number;
-  rollsPerHour: Record<string, number>;
+  /** 2-minute guarantee: share of players with an item drop and an equipped upgrade within 120 s of play. */
+  pDropAndUpgradeBy2Min: number;
+  /** 5-minute floor: share of floors with ≥ 1 elite and ≥ 1 chest; C7 proxy shares. */
+  floorEliteAndChest: number; floorC7: number; floorMixed: number; floorCompeting: number; floors: number;
+  /** 15-minute session (floors 1–2 of an expedition): ≥ 2 elites; its Ash ≥ the Enhance +1 price; both; median minutes. */
+  session2Elites: number; sessionEnhance1: number; sessionBoth: number; sessionMin: number | null;
+  /** Share of picked-up items above the hero's level (all; Rares of the first 30 min); median Descent at 30 min. */
+  aboveLevelShare: number; rares30AboveLevelShare: number;
+  rollsPerHour: Record<string, number>; itemRollsPerHour: number; rarePerHour: number; legendaryPerHour: number; legendaryEligibleRollsPerHour: number;
   rarity: Record<Rarity, number>;
   pityPer10h: number; pityShareOfLegendaries: number; anchorFallbacks: number; anchorRare: number; anchorLegendary: number;
-  ashPerHour: number; embersPerHour: number;
+  ashPerHour: number; embersPerHour: number; tearsPerHour: number;
 }
 
 export function summarize(results: readonly PlayerResult[], opts: HarnessOpts): HarnessSummary {
@@ -268,61 +503,118 @@ export function summarize(results: readonly PlayerResult[], opts: HarnessOpts): 
   const hours = results.reduce((a, r) => a + r.playSec, 0) / 3600 || 1;
   const rolls: Record<string, number> = {};
   const rarity: Record<Rarity, number> = { common: 0, magic: 0, rare: 0, legendary: 0, set: 0, mythic: 0 };
-  let pity = 0, fallbacks = 0, aRare = 0, aLeg = 0, leg = 0, ash = 0, embers = 0;
+  let pity = 0, fallbacks = 0, aRare = 0, aLeg = 0, leg = 0, ash = 0, embers = 0, tears = 0, items = 0, eligible = 0;
+  let itemsAll = 0, above = 0, r30 = 0, r30a = 0;
   for (const r of results) {
     for (const [k, v] of Object.entries(r.rollsBySource)) rolls[k] = (rolls[k] ?? 0) + v;
     for (const k of Object.keys(rarity) as Rarity[]) rarity[k] += r.report.byRarity[k];
     pity += r.report.pityForced; fallbacks += r.report.anchorFallbacks; aRare += r.report.anchorRare; aLeg += r.report.anchorLegendary;
-    leg += r.report.byRarity.legendary; ash += r.currency.ash; embers += r.currency.embers;
+    leg += r.report.byRarity.legendary; ash += r.currency.ash; embers += r.currency.embers; tears += r.currency.tears; items += r.report.rolls;
+    eligible += r.legendaryEligibleRolls;
+    itemsAll += r.items; above += r.aboveLevel; r30 += r.rares30; r30a += r.rares30AboveLevel;
   }
   for (const k of Object.keys(rolls)) rolls[k] /= hours;
+  const floors = results.flatMap((r) => r.floors);
+  const sessions = results.flatMap((r) => r.sessions);
+  const share = <T>(xs: readonly T[], f: (x: T) => boolean): number => (xs.length > 0 ? xs.filter(f).length / xs.length : 0);
+  const enhance1 = ENHANCE_COSTS[0].ash;
   return {
-    players: results.length, hours: opts.hours, profile: opts.profile, pool: opts.pool ?? 'inc4',
+    players: results.length, hours: opts.hours, profile: opts.profile, pool: opts.pool ?? 'inc2', anchors: opts.anchors ?? false, vigil: opts.vigil ?? false,
     pct: {
       floor: p3(results.flatMap((r) => r.floorSecs)),
+      firstDrop: p3(results.map((r) => r.firstDrop)),
+      firstUpgrade: p3(results.map((r) => r.firstUpgrade)),
       firstRare: p3(results.map((r) => r.firstRare)),
       firstInterestingRare: p3(results.map((r) => r.firstInterestingRare)),
       firstLegendary: p3(results.map((r) => r.firstLegendary)),
+      laterLegendary: p3(results.flatMap((r) => r.legendaries.slice(1).map((t, i) => t - r.legendaries[i]))),
       level10: p3(results.map((r) => r.level10At)),
       level20: p3(results.map((r) => r.level20At)),
     },
-    pInterestingBy30: results.filter((r) => r.firstInterestingRare !== null && r.firstInterestingRare <= 1800).length / Math.max(1, results.length),
-    rollsPerHour: rolls, rarity,
+    pInterestingBy30: share(results, (r) => r.firstInterestingRare !== null && r.firstInterestingRare <= 1800),
+    pDropAndUpgradeBy2Min: share(results, (r) => r.firstDrop !== null && r.firstDrop <= 120 && r.firstUpgrade !== null && r.firstUpgrade <= 120),
+    floorEliteAndChest: share(floors, (f) => f.elites >= 1 && f.chests >= 1),
+    floorC7: share(floors, (f) => f.mixed || f.competing), floorMixed: share(floors, (f) => f.mixed), floorCompeting: share(floors, (f) => f.competing),
+    floors: floors.length,
+    session2Elites: share(sessions, (s) => s.elites >= 2), sessionEnhance1: share(sessions, (s) => s.ash >= enhance1),
+    sessionBoth: share(sessions, (s) => s.elites >= 2 && s.ash >= enhance1), sessionMin: min(percentile(sessions.map((s) => s.sec), 0.5)),
+    aboveLevelShare: itemsAll > 0 ? above / itemsAll : 0, rares30AboveLevelShare: r30 > 0 ? r30a / r30 : 0,
+    rollsPerHour: rolls, itemRollsPerHour: items / hours, rarePerHour: rarity.rare / hours, legendaryPerHour: rarity.legendary / hours,
+    legendaryEligibleRollsPerHour: eligible / hours, rarity,
     pityPer10h: (pity / hours) * 10, pityShareOfLegendaries: leg > 0 ? pity / leg : 0,
     anchorFallbacks: fallbacks, anchorRare: aRare, anchorLegendary: aLeg,
-    ashPerHour: ash / hours, embersPerHour: embers / hours,
+    ashPerHour: ash / hours, embersPerHour: embers / hours, tearsPerHour: tears / hours,
   };
 }
 
 const fmt = (x: number | null): string => (x === null ? '> horizon' : x.toFixed(1));
+const pc = (x: number): string => `${(x * 100).toFixed(1)} %`;
 
-/** Markdown report of one or more summaries (C2 bands from SPEC §4.13 next to the measured values). */
-export function renderReport(summaries: readonly HarnessSummary[], meta: { date: string; wallSec: number }): string {
+export interface ReportMeta { date: string; wallSec: number; paceSource: string; layoutSource: string; commit?: string }
+
+/** Markdown report of one or more summaries (C2 bands and the §1.2 guarantees next to the measured values). */
+export function renderReport(summaries: readonly HarnessSummary[], meta: ReportMeta): string {
   const out: string[] = [
-    '# Loot harness report (Inc 1 SKELETON)', '',
-    `Generated ${meta.date} by \`tests/balance/loot.sim.ts\` in ${meta.wallSec.toFixed(1)} s.`, '',
-    '**Status: skeleton.** Drops, ledger, gates, anchors, pity, TF, XP and the equip policy are the real game code; the',
-    'Ossuary floors are the SPEC §4.12 activity-profile stand-in timed by the §4.13 pace model (no generator before Inc 2),',
-    'and the Vigil is modelled as in the M2 end state. These numbers do NOT validate C2; the Inc 2 harness on generated',
-    'floors does. Interesting-Rare timings depend on stream C\'s `isInterestingRare` / `estimate` as built at run time.', '',
-    `Pace constants: ${JSON.stringify(PACE)}`, '',
+    '# Loot harness report v1 (M2 Increment 2)', '',
+    `Generated ${meta.date} by \`tests/balance/loot.sim.ts\` (\`npm run sim\`) in ${meta.wallSec.toFixed(1)} s${meta.commit ? ` at ${meta.commit}` : ''}.`, '',
+    '**What is real:** the game\'s own `rollDrops` (cascade, gates, TF, floors, keyed streams, the first-runs urn), the hero\'s',
+    'ledger, the game\'s drop keys, C\'s `isInterestingRare` / `estimate`, A\'s equip rules, the XP curve, and the floors:',
+    `${meta.layoutSource}, walked room by room with their encounter rosters, chests, the opening urn and the secret reliquary.`,
+    `**What is a model:** the clock (per-role seconds: ${meta.paceSource}), skill (LogNormal 0.25), the secret-find chances`,
+    '(0.6 first visit, 0.85 later [est]), deaths (5 % of floors × 1.5 time), no bag (items above the hero\'s level are',
+    'discarded), a greedy equip policy, and the C7 decision PROXY (mixed-delta item or two competing Magic+ upgrades for one',
+    'slot on a floor; navigation never counts). Inc 2 build: pool `inc2` (no named item exists yet, so no Legendary),',
+    'played-time anchors OFF (they go live with Inc 3), no Vigil (floor 3 ends at the sealed gate; completing it unlocks the',
+    'next Descent). C2 is decided by harness v2 (Inc 3); these rates are the Inc 2 evidence (rolls/h, Rare/h, Ash/h, the',
+    'session guarantees, the C7 proxy).', '',
+    `Pace constants (SPEC §4.13): ${JSON.stringify(PACE)}`, '',
   ];
+  const g = summaries[0];
+  if (g) {
+    const v = (ok: boolean): string => (ok ? 'meets' : '**MISSES**');
+    const flP50 = g.pct.floor[1], flP90 = g.pct.floor[2], ir = g.pct.firstInterestingRare[1];
+    out.push(`## Verdicts (profile \`${g.profile}\`, anchors ${g.anchors ? 'on' : 'off'}; generated)`, '');
+    out.push(`- Floor time P50 ${fmt(flP50)} / P90 ${fmt(flP90)} min: ${v(flP50 !== null && flP50 <= 5 && flP90 !== null && flP90 <= 6.5)} ≤ 5.0 / ≤ 6.5 (pace model; dungeon.sim owns this gate).`);
+    out.push(`- 2-minute guarantee (drop + equipped upgrade ≤ 120 s): ${pc(g.pDropAndUpgradeBy2Min)} — ${v(g.pDropAndUpgradeBy2Min >= 0.999)} every player.`);
+    out.push(`- 5-minute floor, ≥ 1 elite and ≥ 1 chest: ${pc(g.floorEliteAndChest)} — ${v(g.floorEliteAndChest >= 0.999)} every floor.`);
+    out.push(`- C7 decision proxy: ${pc(g.floorC7)} of floors — ${v(g.floorC7 >= 0.8)} ≥ 80 %.`);
+    out.push(`- 15-minute session: ≥ 2 elites ${pc(g.session2Elites)}, Enhance +1 from its own Ash ${pc(g.sessionEnhance1)} — ${v(g.session2Elites >= 0.999 && g.sessionEnhance1 >= 0.9)} (always / ≥ 90 %).`);
+    out.push(`- P(interesting Rare by 30 min): ${pc(g.pInterestingBy30)} — ${v(g.pInterestingBy30 >= 0.8)} ≥ 80 %${g.anchors ? '' : ' (anchors off; the anchors-on sensitivity below)'}.`);
+    out.push(`- First interesting Rare P50 ${fmt(ir)} min (C2 band 17–23 with anchors, harness v2): ${v(ir !== null && ir >= 17 && ir <= 23)} the band.`);
+    out.push(`- Items above the hero's level at pickup: ${pc(g.aboveLevelShare)} of all items (${pc(g.rares30AboveLevelShare)} of the first-30-min Rares): the highest-Descent policy (a new Descent every expedition in Inc 2) outruns the XP curve, which lowers the upgrade, interesting-Rare and C7 numbers above.`);
+    out.push(`- Grave Ash ${g.ashPerHour.toFixed(0)} per hour of play (SPEC §4.12 estimate ≈ 240; the rate is unchanged pending the owner).`);
+    out.push(`- Anchor fallbacks ${g.anchorFallbacks}${g.anchors ? '' : ' (anchors off)'}; suppressed duplicates: not modelled (the runtime counts them; expected 0).`, '');
+    for (const s of summaries.slice(1)) {
+      if (s.profile === g.profile && s.anchors !== g.anchors) {
+        out.push(`Sensitivity, anchors ${s.anchors ? 'on' : 'off'}: P(interesting Rare by 30 min) ${pc(s.pInterestingBy30)}, first interesting Rare P50 ${fmt(s.pct.firstInterestingRare[1])} / P90 ${fmt(s.pct.firstInterestingRare[2])} min, Rare anchors ${s.anchorRare} with ${s.anchorFallbacks} fallbacks (target 0).`, '');
+      }
+    }
+  }
   for (const s of summaries) {
-    out.push(`## Profile \`${s.profile}\` · pool \`${s.pool}\` · ${s.players} players × ${s.hours} h`, '');
-    out.push('| Measure (min of play) | P10 | P50 | P90 | C2 band (SPEC §4.13) |', '|---|---|---|---|---|');
-    const band: Record<string, string> = {
-      firstInterestingRare: '8.4–11.4 · **17–23** · 24.3–32.9', firstLegendary: '23–31 · **46–62** · 59.5–80.5', floor: '— · ≤ 5.0 · ≤ 6.5',
+    out.push(`## Profile \`${s.profile}\` · pool \`${s.pool}\` · anchors ${s.anchors ? 'on' : 'off'} · Vigil ${s.vigil ? 'modelled' : 'none'} · ${s.players} players × ${s.hours} h`, '');
+    out.push('| Measure (min of play) | P10 | P50 | P90 | Target (SPEC §1.2 / §4.13) |', '|---|---|---|---|---|');
+    const band: Partial<Record<PctKey, string>> = {
+      floor: 'P50 ≤ 5.0 · P90 ≤ 6.5 (dungeon.sim gates it)', firstDrop: '≤ 2 (the opening urn)', firstUpgrade: '≤ 2',
+      firstInterestingRare: 'C2: 8.4–11.4 · **17–23** · 24.3–32.9 (anchors on, harness v2)', firstLegendary: 'C2: 23–31 · **46–62** · 59.5–80.5 (Inc 3)',
     };
-    for (const [k, v] of Object.entries(s.pct)) out.push(`| ${k} | ${fmt(v[0])} | ${fmt(v[1])} | ${fmt(v[2])} | ${band[k] ?? '—'} |`);
-    out.push('', `P(interesting Rare by 30 min) = ${(s.pInterestingBy30 * 100).toFixed(1)} % (§1.2 needs ≥ 80 %)`, '');
-    out.push('| Source | rolls / h |', '|---|---|');
+    for (const [k, v] of Object.entries(s.pct) as [PctKey, [number | null, number | null, number | null]][]) out.push(`| ${k} | ${fmt(v[0])} | ${fmt(v[1])} | ${fmt(v[2])} | ${band[k] ?? '—'} |`);
+    out.push('', '**Session guarantees (SPEC §1.2)**', '', '| Guarantee | Measured | Target |', '|---|---|---|');
+    out.push(`| 2 min: an item drop and an equipped upgrade within 120 s of play | ${pc(s.pDropAndUpgradeBy2Min)} of players | every run (the urn) |`);
+    out.push(`| 5 min: floors with ≥ 1 elite and ≥ 1 chest | ${pc(s.floorEliteAndChest)} of ${s.floors} floors | 100 % |`);
+    out.push(`| 5 min: floors with a C7 decision candidate (proxy) | ${pc(s.floorC7)} (mixed ${pc(s.floorMixed)} · competing ${pc(s.floorCompeting)}) | ≥ 80 % |`);
+    out.push(`| 15 min (floors 1–2, median ${fmt(s.sessionMin)} min): ≥ 2 elites | ${pc(s.session2Elites)} | always |`);
+    out.push(`| 15 min: the session's own Grave Ash ≥ Enhance +1 (${ENHANCE_COSTS[0].ash} Ash) | ${pc(s.sessionEnhance1)} (both: ${pc(s.sessionBoth)}) | ≥ 90 % [est] |`);
+    out.push(`| 30 min: P(an interesting Rare by 30 min of play) | ${pc(s.pInterestingBy30)} | ≥ 80 % |`, '');
+    out.push('| Source | item rolls / h |', '|---|---|');
     for (const [k, v] of Object.entries(s.rollsPerHour).sort()) out.push(`| ${k as DropSourceKind} | ${v.toFixed(1)} |`);
+    out.push(`| **all** | **${s.itemRollsPerHour.toFixed(1)}** |`);
     const total = Object.values(s.rarity).reduce((a, b) => a + b, 0) || 1;
     out.push('', `Rarity histogram: ${Object.entries(s.rarity).filter(([, n]) => n > 0).map(([r, n]) => `${r} ${((n / total) * 100).toFixed(2)} %`).join(' · ')}`);
+    out.push(`Rare per hour ${s.rarePerHour.toFixed(2)} · Legendary per hour ${s.legendaryPerHour.toFixed(2)} · Legendary-eligible item rolls per hour (Ossuary, area ≥ ${LEGENDARY_MIN_AREA}, ≥ ${LEGENDARY_MIN_PLAY_SEC / 60} min; the pool decides) ${s.legendaryEligibleRollsPerHour.toFixed(1)}`);
+    out.push(`Items above the hero's level at pickup: ${pc(s.aboveLevelShare)} of all items, ${pc(s.rares30AboveLevelShare)} of the Rares found in the first 30 min (they cannot be equipped yet, so they are neither upgrades nor interesting; required level = item level − 3, and the highest-Descent policy unlocks a Descent per expedition)`);
     out.push(`Pity triggers per 10 h: ${s.pityPer10h.toFixed(2)} (${(s.pityShareOfLegendaries * 100).toFixed(1)} % of Legendaries; target < 12 %)`);
     out.push(`Anchors: Rare ${s.anchorRare}, Legendary ${s.anchorLegendary}, fallbacks ${s.anchorFallbacks} (target 0)`);
-    out.push(`Grave Ash per hour ${s.ashPerHour.toFixed(1)} · Oath Embers per hour ${s.embersPerHour.toFixed(2)}`, '');
+    out.push(`Grave Ash per hour ${s.ashPerHour.toFixed(1)} · Oath Embers per hour ${s.embersPerHour.toFixed(2)} · Martyr's Tears per hour ${s.tearsPerHour.toFixed(2)}`, '');
   }
-  out.push('TODO (Inc 2): generated floors, `loot-ci` on 20 committed layouts, C7 decision-candidate share, 15-minute session shares, Enhance affordability.');
   return out.join('\n') + '\n';
 }

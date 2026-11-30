@@ -24,7 +24,7 @@ import { emptyRollReport, rollDrops } from './drops';
 import { refilter, restoreGround, snapshotGround, spawnDrops } from './ground';
 import { heroEquipped, heroLoadout, killXp } from './hero';
 import { cloneLedger } from './ledger';
-import { collectAll, updateLanding, updatePickup } from './pickup';
+import { collectAll, settleAll, updateLanding, updatePickup } from './pickup';
 import { REGISTRY, WORLDS, emptyLootStats } from './state';
 import type { LootState, LootStats } from './state';
 import type { Drop, DropRef, GroundSnapshot, LootFilterRule, LootInit, LootLedger, LootRollCtx, LootView } from './types';
@@ -162,15 +162,15 @@ export function collectGround(w: WorldLike): { taken: number; lost: number; curr
 }
 
 /**
- * Inc 2 W0 STUB (A): settle a world's loot before the session leaves it (a chamber / floor swap, SPEC §4.8, §4.10,
- * §6.8 exits). Final behaviour (A): every item still 'gathering' goes to the sink (back to 'ground' when the bag is
- * full, so `groundSnapshots` keeps it) and every currency pile of a cleared room is banked (FX `currency` 'pickup');
- * draws no RNG. F's ExpeditionSession calls it right before `groundSnapshots(w)` and `launchWorld`. W0 default: a
- * no-op returning zeros (items mid-gather and unbanked piles are still lost at a swap until A lands it).
+ * Settle a world's loot before the session leaves it (a chamber / floor swap, SPEC §4.8, §4.10, §6.8 exits; Inc 2, A):
+ * the gather in progress completes at once — every item queued by a room clear goes to the sink, or back to 'ground'
+ * when the bag is full (so `groundSnapshots` keeps it) — and every currency pile outside an active encounter (i.e. of a
+ * cleared room) is banked with FX `currency` 'pickup'. Draws no RNG. F's ExpeditionSession calls it right before
+ * `groundSnapshots(w)` and `launchWorld`. Zeros for a world without loot (the lab). Details: pickup.ts `settleAll`.
  */
 export function settleLoot(w: WorldLike): { taken: number; returned: number; currency: number } {
-  void w;
-  return { taken: 0, returned: 0, currency: 0 };
+  const st = WORLDS.get(w);
+  return st ? settleAll(st) : { taken: 0, returned: 0, currency: 0 };
 }
 
 /** Unpicked items as RunDoc snapshots (Inc 2 resume): Rare+ first, ≤ 16 per room, ≤ 40 in all. */

@@ -5,8 +5,18 @@
  *   computeHit (i-frames, scaling, crit, guard/block, armour, resists, taken multipliers)
  *   → barrier then life (training dummies never drop below 1)
  *   → poise / stagger (× source staggerPower, halved when guarded/blocked, ignored by superArmor)
- *   → light flinch → knockback (halved when blocked) → statuses → hit-flash → run statistics
- *   → fx (hit, text, sfx, hit-stop, shake, haptics) → events → sustain → death.
+ *   → light flinch → knockback (halved when blocked, × the target's knockbackTaken) → statuses (the spec's, then
+ *     the attacker's item status chances on an attack hit) → hit-flash → run statistics
+ *   → fx (hit, text, sfx, hit-stop, shake, haptics) → events → sustain → thorns (defender side) → death.
+ *
+ * M2 hit stats (SPEC §3.6, stream A Inc 2). Each is inert without its stat, so the lab stays bit-identical:
+ *  - knockbackTaken (Iron Sabatons #37): the impulse × the target's knockbackTaken (default 1: × 1 is exact).
+ *  - bleedChance / poisonChance / burnChance (implicits #2, #8, #13; Kindre Inc 4): after a landed, damaging,
+ *    non-proc 'attack' hit that did not kill, each chance > 0 draws world.rng once (none is drawn at 0) and applies
+ *    its default magnitude: Bleed 3 s at 20 %/s of the hit, Burn 3 s at 15 %/s, Poison 3 s at 10 %/s per stack.
+ *  - thorns (family 45): a 'melee' hit that dealt damage to a surviving target with thorns > 0 deals that much
+ *    physical damage back to a living attacker: unscaled, no crit, tags ['proc'], procDepth 1 (never melee, so
+ *    thorns never answers thorns).
  *
  * DoT ticks (tag 'dot') skip everything that belongs to a "hit": crit, poise, flinch, knockback,
  * flash, hit fx/sfx, hit-stop, hitLanded. They still emit a dim 'status' damage number and
@@ -24,7 +34,7 @@ import type { HitDetail } from './damage';
 import { applyKnockback } from './physics';
 import { applyStatus } from './status';
 import type {
-  ActionSpec, DamageResult, DamageSpec, DamageType, Entity, FxEvent, RigId, SfxId, Team, WorldLike,
+  ActionSpec, DamageResult, DamageSpec, DamageType, Entity, FxEvent, RigId, SfxId, StatusId, Team, WorldLike,
 } from './types';
 
 export { isHostile } from './world';
@@ -266,7 +276,8 @@ export function dealDamage(w: WorldLike, source: Entity | null, target: Entity, 
     // ── knockback ──
     if (spec.knockback > 0) {
       const mult = source?.stats ? source.stats.get('knockback') : 1;
-      applyKnockback(target, hitDir, spec.knockback * mult * (result.blocked ? 0.5 : 1));
+      const taken = target.stats ? target.stats.get('knockbackTaken') : 1;
+      applyKnockback(target, hitDir, spec.knockback * mult * (result.blocked ? 0.5 : 1) * taken);
     }
   }
 
@@ -275,6 +286,9 @@ export function dealDamage(w: WorldLike, source: Entity | null, target: Entity, 
     for (const s of spec.statuses) {
       if (s.chance >= 1 || (s.chance > 0 && w.rng.next() < s.chance)) applyStatus(w, target, source, s.id, s.duration, s.magnitude);
     }
+  }
+  if (!killed && !isDot && total > 0 && source && source.stats && spec.tags.includes('attack') && !spec.tags.includes('proc')) {
+    rollItemStatuses(w, source, target, total);
   }
 
   if (!isDot) target.vis.hitFlash = HIT_FLASH_SECONDS;
@@ -302,8 +316,39 @@ export function dealDamage(w: WorldLike, source: Entity | null, target: Entity, 
     if (amount > 0) heal(w, source, amount);
   }
 
+  // ── thorns (defender side, M2) ──
+  if (!killed && !isDot && total > 0 && source && source !== target && target.stats && spec.tags.includes('melee')) {
+    const thorns = target.stats.get('thorns');
+    if (thorns > 0 && source.alive && !source.remove && source.health) dealDamage(w, target, source, thornsSpec(thorns));
+  }
+
   if (killed && target.alive) killEntity(w, target, source, spec);
   return result;
+}
+
+// ───────────────────────────── M2 hit stats (SPEC §3.6) ─────────────────────────────
+
+/** Item status chances of an attacker (SPEC §3.6): stat, status, duration (s) and DoT magnitude per second as a fraction of the hit. */
+export const ITEM_STATUS_CHANCES: readonly { stat: 'bleedChance' | 'poisonChance' | 'burnChance'; status: StatusId; duration: number; perSecond: number }[] = [
+  { stat: 'bleedChance', status: 'bleed', duration: 3, perSecond: 0.2 },
+  { stat: 'poisonChance', status: 'poison', duration: 3, perSecond: 0.1 },
+  { stat: 'burnChance', status: 'burn', duration: 3, perSecond: 0.15 },
+];
+
+/** Roll the attacker's item status chances on a landed attack hit: world.rng is drawn only for a chance > 0. */
+function rollItemStatuses(w: WorldLike, source: Entity, target: Entity, total: number): void {
+  const stats = source.stats!;
+  for (let i = 0; i < ITEM_STATUS_CHANCES.length; i++) {
+    const c = ITEM_STATUS_CHANCES[i];
+    const chance = stats.get(c.stat);
+    if (!(chance > 0)) continue;
+    if (chance >= 1 || w.rng.next() < chance) applyStatus(w, target, source, c.status, c.duration, total * c.perSecond);
+  }
+}
+
+/** The thorns reflection (SPEC §3.6): physical, unscaled, no crit / stagger / knockback, tag 'proc', depth 1. */
+export function thornsSpec(amount: number): DamageSpec {
+  return { base: { physical: amount }, tags: ['proc'], canCrit: false, stagger: 0, knockback: 0, unscaled: true, procDepth: 1, abilityId: 'thorns' };
 }
 
 function emitHitFeedback(
