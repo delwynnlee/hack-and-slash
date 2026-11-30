@@ -9,6 +9,7 @@ import { EARTHSPLITTER_DEF } from '../src/sim/abilities/revenant/earthsplitter';
 import { REAPING_GALE_DEF } from '../src/sim/abilities/revenant/reapingGale';
 import { RUINOUS_LEAP_DEF } from '../src/sim/abilities/revenant/ruinousLeap';
 import { interruptAction } from '../src/sim/actions';
+import { describeItem } from '../src/sim/items/describe';
 import { canAfford, castSlot } from '../src/sim/player/slots';
 import { SIM_DT, stepWorld } from '../src/sim/step';
 import type { Entity } from '../src/sim/types';
@@ -70,5 +71,11 @@ describe('resource cost reduction (SPEC §3.6, R15)', () => {
     const { hero: h } = makeDungeonWorld({ seed: 1, heroLevel: 8, heroSpec: { equipped: { weapon: sampleInc2Item('enhanced3'), amulet: sampleInc2Item('costReductionAmulet') } } });
     expect(h!.stats!.get('resourceCostReduction')).toBeCloseTo(0.04, 10);
     expect(effectiveCost(h!, EARTHSPLITTER_DEF)).toBeCloseTo(35 * 0.96, 10);
+  });
+
+  it('the tooltip reads as the cost it lowers (R15): "-4% Rage cost of abilities"', () => {
+    const d = describeItem(sampleInc2Item('costReductionAmulet'));
+    expect(d.affixes.find((l) => l.family === 'of_austerity')!.text).toBe('-4% Rage cost of abilities');
+    expect(d.affixes.find((l) => l.family === 'of_austerity')!.inert).toBe(false);
   });
 });

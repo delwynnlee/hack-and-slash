@@ -11,7 +11,7 @@
  * `text` fields are ASCII (`-` for ranges); E may typeset them differently.
  */
 import {
-  CATEGORY_LABELS, GRAIN_LABELS, INERT_NOTE, RARITY_LABELS, SOURCE_LABELS, STAT_LABELS, VEILED_TITLE,
+  CATEGORY_LABELS, GRAIN_LABELS, INERT_NOTE, RAGE_COST_LABEL, RARITY_LABELS, SOURCE_LABELS, STAT_LABELS, VEILED_TITLE,
 } from '../../content/items/names';
 import { affixDef, baseDef, namedDef } from './catalog';
 import { itemStatLines } from './stats';
@@ -91,6 +91,8 @@ function lineText(l: ItemStatLine): string {
   const label = STAT_LABELS[l.target] ?? String(l.target);
   if (l.target === 'weaponFlat') return `Adds ${fmtNum(Math.round(l.value / 2))}-${fmtNum(l.value)} weapon damage`;
   if (typeof l.target === 'string' && l.target.startsWith('added')) return `Adds ${fmtNum(l.value / 2)}-${fmtNum(l.value)} ${label}`;
+  // Ruling R15: family 59 reads as what it does to the activation cost ("-4% Rage cost of abilities").
+  if (l.target === 'resourceCostReduction') return `${signed(-l.value, l.unit)} ${RAGE_COST_LABEL}`;
   return `${signed(l.value, l.unit)} ${label}`;
 }
 
