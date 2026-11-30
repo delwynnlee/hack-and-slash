@@ -12,8 +12,14 @@
  *    AND the profile shows a VALIDATED one (`ProfileView.expedition`, the same value E's armed confirm keys on). A stale
  *    RunDoc (its run advanced) is left for C's rescue in `resumeExpedition` / `beginExpedition` (R19: its ground goes to
  *    `recovered`; abandoning it would lose the ground and record a bogus abandoned expedition).
+ *  - `abandonSavedExpedition`: the shell's side of both armed confirms — E's courtyard card (R18) and E's Chapel Descend
+ *    while an expedition is saved ("Tap again: your saved expedition ends", R21) — `endExpedition('abandoned')` BEFORE the
+ *    new run starts (`beginRun('courtyard')` / `beginExpedition`), under the same rule. Without it C's `beginExpedition`
+ *    takes its fallback: the replaced expedition is recorded abandoned but its ground is rescued to `recovered`, which is
+ *    not what the player confirmed (an abandoned expedition's ground is lost, as items left behind).
  */
 import type { ExpeditionResumeView, ProfileView } from '../../meta/types';
+import type { ExpeditionOps } from './expeditionOps';
 import type { ChapelOpenOpts, FloorMapInput, UiCallbacks } from '../../ui/types';
 
 /** The expedition session as the routes use it (ExpeditionSession; a structural type so tests can fake it). */
@@ -73,4 +79,19 @@ export function expeditionCallbacks(h: ExpeditionRouteHost): ExpeditionCallbacks
 /** R18: does a courtyard start abandon the saved expedition first? (See the module doc.) */
 export function courtyardAbandonsExpedition(ossuaryEnabled: boolean, view: { readonly expedition?: ExpeditionResumeView | null } | Pick<ProfileView, 'expedition'> | null): boolean {
   return ossuaryEnabled && !!view && view.expedition != null;
+}
+
+/**
+ * A new run (Chapel → Descend, or a courtyard start) is about to begin: end a VALIDATED saved expedition first
+ * (`endExpedition('abandoned')` with its saved statistics), the rule of `courtyardAbandonsExpedition`. Returns true when it
+ * ended one. A stale checkpoint is left for C's rescue (R19).
+ */
+export function abandonSavedExpedition(
+  ossuaryEnabled: boolean, view: Parameters<typeof courtyardAbandonsExpedition>[1], ops: Pick<ExpeditionOps, 'saved' | 'end'>,
+): boolean {
+  if (!courtyardAbandonsExpedition(ossuaryEnabled, view)) return false;
+  const saved = ops.saved();
+  if (!saved) return false;
+  ops.end('abandoned', saved.stats);
+  return true;
 }

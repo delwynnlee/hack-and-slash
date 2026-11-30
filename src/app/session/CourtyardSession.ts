@@ -9,8 +9,8 @@
  *    hero (`createHero` at the arena spawn from `profile.heroSpec(null)`), `startCourtyard`, then `installLoot`
  *    (area 'courtyard', descent 0, floor 1, the first-runs urn flag, the loot filter and pickup settings, and
  *    `?forceDrop` as `debugForce`).
- *  - start: the profile attaches to the world (every hero write snapshots the runtime's ledger copy and the
- *    hero's level / XP), the run-start hero write (a 'transition' safe point: inside the screen change), the
+ *  - start: the profile attaches to the world (every hero write snapshots the runtime's ledger copy, the
+ *    hero's level / XP and, Inc 2, the world's bestiary kill counts), the run-start hero write (a 'transition' safe point: inside the screen change), the
  *    world launch ('reset') and a 'courtyard' recorder with the report v3 collector (telemetry/m2.ts).
  *  - afterFrame: played time → `profile.addPlaySec`; a `checkpointSeq` increase (every encounter clear) →
  *    `savePoint('roomClear')` (frame-spread: `pump()` writes one document per frame from the next frame on);
@@ -43,6 +43,7 @@ import type { BakeProbeResult, Settings } from '../contracts';
 import type { ProfileService, RunStartInfo } from '../profile/types';
 import { M2Telemetry } from '../telemetry/m2';
 import type { RunTelemetry } from '../telemetry/RunTelemetry';
+import { worldKillCounts } from './killCounts';
 import { RESULTS_DELAY_MS } from './LabSession';
 import type { GameSession, SessionEnd, SessionHost } from './types';
 
@@ -176,6 +177,8 @@ export class CourtyardSession implements GameSession {
     this.host = host;
     const w = this.world;
     const info = this.info;
+    // The bestiary (SPEC §7.10, recorded from Inc 2): the world's cumulative kill counts, counted before its first step.
+    const kills = worldKillCounts(w);
     this.profile.attachWorld?.({
       ledger: () => lootLedger(w),
       hero: () => {
@@ -183,6 +186,7 @@ export class CourtyardSession implements GameSession {
         return p ? { level: p.level, xp: p.xp ?? 0 } : null;
       },
       playSec: () => info.playSec + w.time,
+      kills: () => kills,
     });
     // The run-start hero write (ledger.run advanced, rolledKeys cleared) before the run's first world plays.
     this.profile.savePoint('transition');

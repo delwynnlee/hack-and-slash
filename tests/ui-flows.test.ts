@@ -21,6 +21,7 @@ import type { ChapelHost } from '../src/ui/screens/ChapelScreen';
 import { COURTYARD_ARMED, heroChipHome } from '../src/ui/screens/TitleScreen';
 import type { RunSummary, UiMetric } from '../src/ui/types';
 import { expeditionRunSummary, sampleStairsSummary } from './fixtures/expeditionUi';
+import { fs, path, REPO_ROOT } from './helpers/node';
 
 interface Rig {
   flows: MenuFlows;
@@ -122,6 +123,24 @@ describe('results → Rest and pause → Abandon (R21)', () => {
     expect(off.log).toEqual(['onQuit', 'ui.resetHud', 'ui.showTitle']);
     expect([restTarget('expedition', false), restTarget('courtyard', true), restTarget('courtyard', false), restTarget('lab', true)])
       .toEqual(['chapel', 'chapel', 'title', 'title']);
+  });
+
+  it('Abandon during the floor-3 gate\'s results banner: the shell shows the results; the UiManager keeps the Chapel off them', () => {
+    // F's onAbandonExpedition answers an expedition that already ended at the gate with its results (shown inside the
+    // callback, ExpeditionSession.abandon() → 'results'); MenuFlows then asks for the Chapel as for any expedition Abandon.
+    const r = rig();
+    r.flows.runKind = 'expedition';
+    const cb = (r.flows as unknown as { cb: FlowCallbacks }).cb;
+    cb.onAbandonExpedition = () => { r.log.push('onAbandonExpedition'); r.flows.resultsShown(expeditionRunSummary('gate')); r.log.push('ui.showResults'); };
+    r.flows.abandon();
+    expect(r.log).toEqual(['onAbandonExpedition', 'ui.showResults', 'ui.resetHud', 'ui.showChapel {}']);
+    // So the UiManager (DOM-bound: source check) drops that Chapel when results opened during the Abandon: pause →
+    // Abandon goes through abandonRun, which marks the results count; FlowUi.showChapel compares; showResults counts.
+    const src = fs.readFileSync(path.join(REPO_ROOT, 'src/ui/UiManager.ts'), 'utf8');
+    expect(src).toContain('abandon: () => this.abandonRun(),');
+    expect(src).toContain('showChapel: (opts) => { if (this.abandonMark === null || this.abandonMark === this.resultsOpened) this.showChapel(opts); },');
+    expect(src).toMatch(/showResults\(summary: RunSummary\): void \{\s*this\.resultsOpened\+\+;/);
+    expect(src).toMatch(/private abandonRun\(\): void \{\s*this\.abandonMark = this\.resultsOpened;\s*try \{\s*this\.flows\.abandon\(\);\s*\} finally \{\s*this\.abandonMark = null;/);
   });
 
   it('Abandon in an expedition lands on the Chapel; in the courtyard on the title', () => {

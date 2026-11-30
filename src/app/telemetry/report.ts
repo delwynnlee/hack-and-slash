@@ -16,7 +16,7 @@ import { tierInfo } from '../../ui/tiers';
 import type { Settings } from '../contracts';
 import { describeBrowser, describeDevice, describeLaunch, describeOs, type DeviceInfo } from './device';
 import type { BucketRow, FrameWindow, TelemetryReport, ThermalWindows, TimelineEvent, WaveLog } from './RunTelemetry';
-import type { M2Report } from './m2';
+import type { FloorViewRender, M2Report } from './m2';
 import type { BakeProbeResult } from '../contracts';
 
 export const REPORT_VERSION = 3;
@@ -446,14 +446,36 @@ function renderSection(r: TelemetryReport, m: M2Report, lines: string[]): void {
   } else {
     lines.push(`#### Render    chamber bake p50/max ${na(x.bakeP50, (v) => String(Math.round(v)))}/${Math.round(x.maxMs)} ms (${x.bakes} bakes) · swap max ${na(x.swapMaxMs, (v) => `${Math.round(v)} ms`)}`
       + ` · resident RT ${f1(x.residentRtMB)} MB (LRU drops ${x.lruDrops}) · draw calls p95 ${f.drawP95 ?? 'n/a'} · ${trans}`);
+    if (x.floor) lines.push(floorViewLine(x.floor));
   }
   if (m.probe) lines.push(probeLine(m.probe));
+}
+
+/**
+ * Report v3 floor-view figures (SPEC §6.1 gate: entry bake ≤ 250 ms, a streamed chunk ≤ 4 ms, no frame > 50 ms at
+ * doors). "doors max frame" is D's worst door-crossing burst (`BakeStats.burst.maxMs`: the chunk work of the frame on
+ * which a crossing rendered the new room's on-screen chunks at once), read beside the stream.
+ */
+export function floorViewLine(v: FloorViewRender): string {
+  return `Floor view    entry bake max ${Math.round(v.entryMaxMs)} ms (${v.bakes} floor ${v.bakes === 1 ? 'bake' : 'bakes'})`
+    + ` · stream ${v.stream.chunks} chunks (max ${f1(v.stream.maxMs)} ms)`
+    + ` · doors max frame ${f1(v.burst.maxMs)} ms chunk work (${v.burst.frames} burst ${v.burst.frames === 1 ? 'frame' : 'frames'},`
+    + ` ${v.burst.chunks} chunks, worst ${v.burst.maxChunks} on one frame)`;
+}
+
+/** The probe's SPEC §6.1 floor-view gate (`BakeProbeResult.floorGate`), or '' when the probe carries none. */
+function floorGateText(p: BakeProbeResult): string {
+  const g = p.floorGate;
+  if (!g) return '';
+  return `floor gate (${g.source}) ${g.pass ? 'PASS' : 'FAIL'}: entry ${f1(g.entryMs)} ms (${g.entryChunks} chunks) · chunk median/max`
+    + ` ${f1(g.chunkMedianMs)}/${f1(g.chunkMaxMs)} ms (bursts included) · peak RT ${f1(g.peakRtMB)} MB · live max ${g.liveChunksMax}${g.capped ? ' · capped' : ''}`;
 }
 
 /** One line of the chamber bake probe (Device tests; SPEC §9 Inc 1). */
 export function probeLine(p: BakeProbeResult): string {
   const rows = p.rows.map((row) => `${row.label} ${f1(row.medianMs)}/${f1(row.maxMs)} ms`).join(' · ');
-  return `Bake probe (median/max): ${rows || 'no rows'} · peak RT ${f1(p.peakRtMB)} MB${p.capped ? ' · CAPPED at 32 MB' : ''}`;
+  const gate = floorGateText(p);
+  return `Bake probe (median/max): ${rows || 'no rows'} · peak RT ${f1(p.peakRtMB)} MB${p.capped ? ' · CAPPED at 32 MB' : ''}${gate ? ` · ${gate}` : ''}`;
 }
 
 /** The Device tests bake probe as a stored report (Copy from Recent reports; SPEC §9). */
@@ -461,13 +483,17 @@ export function probeReportText(p: BakeProbeResult, build: string, at: number, d
   const lines = [
     `### ${localStamp(at)} — <tester> — dungeon bake probe — build ${build}`,
     '',
-    `> Generated in-game (report v${REPORT_VERSION}). Inc 1 chamber probe: a synthetic 28 × 28 chamber, single-chunk renders, one world swap, and an extrapolated sparse-floor entry bake (estimate).`,
+    `> Generated in-game (report v${REPORT_VERSION}). Chamber probe: a synthetic 28 × 28 chamber, single-chunk renders and one world swap.`
+      + ' Sparse-floor probe (Inc 2): the real sparse bake of a 13-room floor (the entry bake), then a tour of its rooms through their'
+      + ' doors, timing every streamed chunk and every door-crossing burst (the chunks rendered at once on one frame).',
     '',
     '| row | res | median ms | max ms |', '|---|---:|---:|---:|',
     ...p.rows.map((row) => `| ${row.label} | ${row.res} | ${f1(row.medianMs)} | ${f1(row.maxMs)} |`),
     '',
     `peak RenderTexture ${f1(p.peakRtMB)} MB (cap 32 MB)${p.capped ? ' · the cap stopped the probe early' : ''}`,
   ];
+  const gate = floorGateText(p);
+  if (gate) lines.push('', `SPEC §6.1 ${gate}`);
   if (device) lines.push(`**Device** ${deviceLine(device)}`);
   return lines.join('\n');
 }

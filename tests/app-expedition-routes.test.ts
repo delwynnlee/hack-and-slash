@@ -8,17 +8,20 @@
  *  - With it enabled: Descend honours `?descent`, Rest goes through the expedition (or opens the Chapel from the
  *    results), Abandon ends the expedition then opens the Chapel — except when the gate's results show instead.
  *  - R18: a courtyard start abandons only a VALIDATED saved expedition (ProfileView.expedition), never a stale one.
+ *  - E's armed Descend (R21): a new expedition ends the saved one ('abandoned', its ground lost) BEFORE C's
+ *    beginExpedition, whose fallback would otherwise rescue that ground into `recovered`.
  */
 import { describe, expect, it } from 'vitest';
 import { createProfileService } from '../src/app/profile/ProfileService';
 import { FEATURES, Features } from '../src/app/features';
 import { expeditionOps } from '../src/app/session/expeditionOps';
 import {
-  courtyardAbandonsExpedition, expeditionCallbacks, type ExpeditionControls, type ExpeditionRouteHost,
+  abandonSavedExpedition, courtyardAbandonsExpedition, expeditionCallbacks, type ExpeditionControls, type ExpeditionRouteHost,
 } from '../src/app/session/expeditionRoutes';
 import { dungeonVersions } from '../src/sim/dungeon/generate';
 import type { ExpeditionResumeView } from '../src/meta/types';
 import { MemoryStorage } from '../src/persist/storage';
+import { sampleItems } from './fixtures/items/sample';
 import { fs, path, REPO_ROOT } from './helpers/node';
 
 function fakeExpedition(abandonResult: 'abandoned' | 'results' = 'abandoned') {
@@ -179,10 +182,75 @@ describe('R18: a courtyard start abandons only a validated saved expedition', ()
     expect(courtyardAbandonsExpedition(true, v)).toBe(false);
   });
 
-  it('Game.ts uses the routes and the R18 decision (source check: Game needs a GPU)', () => {
+  it('Game.ts uses the routes and ends a saved expedition before either new run (source check: Game needs a GPU)', () => {
     const src = fs.readFileSync(path.join(REPO_ROOT, 'src/app/Game.ts'), 'utf8');
     expect(src).toContain('...expeditionCallbacks({');
-    expect(src).toContain("if (courtyardAbandonsExpedition(this.features.enabled('ossuary'), this.profileViewForUi()))");
     expect(src).not.toMatch(/onDescend: \(/);
+    const call = "abandonSavedExpedition(this.features.enabled('ossuary'), this.profileViewForUi(), this.ops());";
+    const body = (name: string): string => src.slice(src.indexOf(`private ${name}(`), src.indexOf('\n  }\n', src.indexOf(`private ${name}(`)));
+    const courtyard = body('startCourtyardRun');
+    expect(courtyard.indexOf(call)).toBeGreaterThan(0);
+    expect(courtyard.indexOf(call)).toBeLessThan(courtyard.indexOf('new CourtyardSession('));
+    const descend = body('startExpedition');
+    expect(descend).toContain(`if (start.kind === 'new') ${call}`);
+    expect(descend.indexOf(call)).toBeLessThan(descend.indexOf('new ExpeditionSession('));
+  });
+});
+
+describe('title → Descend into the Ossuary: onEnterChapel loads (or creates) the hero synchronously, before E reads the view', () => {
+  it('Game.enterChapel loads the profile before showChapel; getProfileView loads it whenever `ossuary` is on (source check)', () => {
+    const src = fs.readFileSync(path.join(REPO_ROOT, 'src/app/Game.ts'), 'utf8');
+    const body = (name: string): string => src.slice(src.indexOf(`private ${name}(`), src.indexOf('\n  }\n', src.indexOf(`private ${name}(`)));
+    const chapel = body('enterChapel');
+    expect(chapel.indexOf('this.ensureProfile();')).toBeGreaterThan(0);
+    expect(chapel.indexOf('this.ensureProfile();')).toBeLessThan(chapel.indexOf('this.ui.showChapel(opts);'));
+    const view = body('profileViewForUi');
+    expect(view).toMatch(/if \(this\.features\.enabled\('ossuary'\)\) \{\s*this\.ensureProfile\(\);\s*return this\.profile\.view\(\);/);
+    expect(src).toContain('getProfileView: () => this.profileViewForUi(),');
+  });
+
+  it('C\'s load is synchronous and creates the hero on first entry: the view has it at once (no run started)', () => {
+    const profile = createProfileService({ mode: 'normal', storage: new MemoryStorage(), now: () => 0, clock: () => 0, seed: () => 5 });
+    const report = profile.load();
+    expect(report.source).toBe('new');
+    expect(profile.view().heroId).toBe(report.heroId);
+    expect(profile.view().expedition ?? null).toBeNull();
+  });
+});
+
+describe('E\'s armed Descend while an expedition is saved (R21): the saved one ends before the new one begins', () => {
+  function saved() {
+    const profile = createProfileService({ mode: 'normal', storage: new MemoryStorage(), now: () => 0, clock: () => 0, seed: () => 5 });
+    profile.load();
+    const ops = expeditionOps(profile);
+    const first = ops.begin(1, dungeonVersions(), { runSeed: 7 });
+    const item = { ...sampleItems().find((i) => i.rarity === 'rare')!, uid: 'left-on-floor-1' };
+    ops.checkpoint({ ...first.doc, ground: [{ item, x: 5.5, y: 5.5, roomId: first.doc.current.roomId }] }, 'menu');
+    return { profile, ops, item };
+  }
+
+  it('abandonSavedExpedition: endExpedition(\'abandoned\') first — the old ground is lost, nothing is rescued', () => {
+    const { profile, ops, item } = saved();
+    expect(profile.view().expedition).not.toBeNull();
+    expect(abandonSavedExpedition(true, profile.view(), ops)).toBe(true);
+    expect(ops.saved()).toBeNull();
+    expect(profile.view().lastExpedition).toMatchObject({ end: 'abandoned', descent: 1 });
+    // Nothing saved any more: a second call ends nothing.
+    expect(abandonSavedExpedition(true, profile.view(), ops)).toBe(false);
+    const next = ops.begin(2, dungeonVersions(), { runSeed: 9 });
+    expect(next.rescue).toBeUndefined();
+    expect(next.run).toBe(2);
+    expect(profile.view().recovered.some((i) => i.uid === item.uid)).toBe(false);
+    // `ossuary` hidden: nothing is ended (the checkpoint only goes stale, R18 / R19).
+    const b = saved();
+    expect(abandonSavedExpedition(false, b.profile.view(), b.ops)).toBe(false);
+    expect(b.ops.saved()).not.toBeNull();
+  });
+
+  it('without it C\'s beginExpedition would take its fallback and rescue the confirmed-abandoned ground (why the shell calls it)', () => {
+    const { profile, ops, item } = saved();
+    const next = ops.begin(2, dungeonVersions(), { runSeed: 9 });
+    expect(next.rescue).toEqual({ rescued: 1, lost: 0 });
+    expect(profile.view().recovered.some((i) => i.uid === item.uid)).toBe(true);
   });
 });

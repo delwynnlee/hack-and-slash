@@ -11,7 +11,8 @@
  *    `floorMap` (floor view) → `new World(map, chamberSeed(layout, room, visit, ledger.attempt))` → the hero
  *    (`createHero` at `map.playerSpawn` from `heroSpec(doc.carry)`, R6) → `startDungeonRoom` (places it) → `installLoot`
  *    (the previous world's ledger, R20; the saved ground of that room in the map frame; floor view: GROUND_CAP_FLOOR).
- *    A resume emits SHIFTED_NOTICE as an 'announce' FxEvent (style 'info') into the resumed world.
+ *    C's start notice (a 'shifted' resume: SHIFTED_NOTICE plus any rescue loss; a new expedition: a replaced
+ *    checkpoint's rescue loss) is announced into the first world as 'info' banners of ≤ NOTICE_MAX_CHARS each.
  *  - Exits (`dungeon.exit`, set by B's director, R8): a door / trapdoor / ladder of a chamber is a CHAMBER TRANSITION —
  *    `host.suspend('transition')`, fade out FADE_OUT_MS (CSS opacity, `host.fade`), then at black: `settleLoot` →
  *    `groundSnapshots` (+ origin = FLOOR frame) → `recordRoom` → `enterRoom` (exitTarget) → the next world → `attachWorld`
@@ -19,7 +20,8 @@
  *    `unsuspend` and fade in FADE_IN_MS (the new world's first frames run under it; the saves pump one document per
  *    frame there). Floor view: doors never exit (the director follows the hero; a room change is a frame-spread
  *    checkpoint, `recordRoom` alone); the trapdoor / ladder call `takeInWorldExit(w)` inside an IN_WORLD_FADE_MS fade
- *    (B's stub returns false: the session then rebuilds the floor world at the target, the same as a chamber swap).
+ *    (B's director moves the hero in place; should it ever refuse, the session rebuilds the floor world at the target,
+ *    the same as a chamber swap, settled first).
  *  - Stairs (`exit.kind 'stairs'`, floors 1–2): `suspend('stairs')`, `ui.showStairsSummary(summary)` ("Leave it?" first
  *    when Rare+ is left anywhere on the floor; spoils = this floor's only). A pause there (backgrounding, rotation, a
  *    context loss) replaces the summary: `resume()` shows it again. `stairsDescend()` (UiCallbacks.onStairsDescend): `completeFloor` →
@@ -30,8 +32,8 @@
  *    Descent) → `ops.end('gate', stats)` → expedition results after RESULTS_DELAY_MS. From `ops.end` on, nothing writes
  *    or hands out a checkpoint (`runDoc()` null, onHidden writes nothing): an ended expedition never comes back. Pause →
  *    Abandon during the banner shows the results at once (`abandon()` → 'results').
- *  - Death (R7: director phase 'defeat', exit null), booked in the frame that shows it (`bookDeath`): the live ledger,
- *    `attachWorld(null)` (the detach snapshot), `recordDeath` (the room of death keeps its kills and ground; the checkpoint
+ *  - Death (R7: director phase 'defeat', exit null), booked in the frame that shows it (`bookDeath`): `attachWorld(null)`
+ *    (the detach snapshot of the live ledger), `recordDeath` (the room of death keeps its kills and ground; the checkpoint
  *    at the floor entry, arrival 'respawn', the risen hero's full vitals, deaths + 1), `ops.noteDeath()` (attempt + 1)
  *    and `checkpoint(doc, 'transition')` — so an app kill during the fall cannot undo it (SPEC §5.6, MASTER §9). Then
  *    RISE_DELAY_MS for the fall (visual only: nothing of it is tallied or checkpointed), a fade, and at black the next
@@ -52,7 +54,7 @@
  * Shell hooks beyond GameSession (the CourtyardSession shape): `bagView`, `inventoryChanged`, `refreshLoadout`,
  * `applySettings`, `tapThroughAllowed`, `floorMap` (UiCallbacks.getFloorMap), `report`.
  */
-import { OSSUARY_FLOORS, SEALED_GATE_TEXT, ossuaryArea } from '../../content/dungeons/ossuary/descents';
+import { OSSUARY_FLOORS, SEALED_GATE_TEXT, SHIFTED_NOTICE, ossuaryArea } from '../../content/dungeons/ossuary/descents';
 import { GROUND_CAP_FLOOR } from '../../content/loot/rules';
 import { addStats, enterRoom, nextFloor, recordDeath, recordRoom, roomStartOf } from '../../meta/expedition';
 import type { ExpeditionStats, ProfileView, RunDoc } from '../../meta/types';
@@ -79,6 +81,7 @@ import { M2Telemetry } from '../telemetry/m2';
 import type { RunTelemetry } from '../telemetry/RunTelemetry';
 import { bagViewOf, bestFind, type BagView } from './CourtyardSession';
 import { expeditionOps, type ExpeditionOps } from './expeditionOps';
+import { worldKillCounts } from './killCounts';
 import { RESULTS_DELAY_MS } from './LabSession';
 import type { GameSession, SessionEnd, SessionHost } from './types';
 
@@ -91,6 +94,8 @@ export const IN_WORLD_FADE_MS = 300;
 export const RISE_DELAY_MS = 1500;
 /** SPEC §8.5 / §10: Continue → first gameplay frame. */
 export const RESUME_BUDGET_MS = 2000;
+/** One HUD 'info' banner's text at most (an announce holds ≈ 2 s; C's notices are split into banners of this size). */
+export const NOTICE_MAX_CHARS = 90;
 
 /** Continue found nothing to resume (none saved, or the saved one was stale and rescued). */
 export class NoExpeditionToResume extends Error {
@@ -151,7 +156,11 @@ export class ExpeditionSession implements GameSession {
   readonly presentation: PresentationMode;
   /** How the expedition started: 'new', or the resume kind. */
   readonly startKind: 'new' | RunResumeKind;
-  /** Continue: the notice shown in the resumed world (SHIFTED_NOTICE), else null. */
+  /**
+   * C's notice for this start, announced in the first world as 'info' banners (`noticeBanners`, each ≤ NOTICE_MAX_CHARS):
+   * Continue — SHIFTED_NOTICE, with C's rescue loss appended when `recovered` was full; a new expedition — the loss of a
+   * replaced checkpoint's ground (`ExpeditionStartInfo.notice`). Null when there is none.
+   */
   readonly notice: string | null;
   readonly ops: ExpeditionOps;
   private readonly opts: ExpeditionSessionOptions;
@@ -228,7 +237,7 @@ export class ExpeditionSession implements GameSession {
       this.firstRuns = info.firstRuns;
       this.startLevel = info.heroLevel;
       this.startKind = 'new';
-      this.notice = null;
+      this.notice = info.notice ?? null;
       this.resumePending = false;
     } else {
       const r = this.ops.resume(v);
@@ -248,7 +257,7 @@ export class ExpeditionSession implements GameSession {
     this.layoutValue = generateFloor(doc.runSeed, doc.descent, doc.floor);
     this.ops.enterFloor(doc.descent, doc.floor, this.areaLevel);
     this.worldValue = this.buildWorld(doc, ledger, doc.carry);
-    if (this.notice) this.worldValue.emitFx({ type: 'announce', text: this.notice, style: 'info' });
+    if (this.notice) for (const text of noticeBanners(this.notice)) this.worldValue.emitFx({ type: 'announce', text, style: 'info' });
     this.resetBase();
   }
 
@@ -409,9 +418,12 @@ export class ExpeditionSession implements GameSession {
   }
 
   onHidden(): void {
-    // The profile pulls the live checkpoint (ProfileWorldSource.runDoc) at its run write; the fallback keeps it here.
-    // Once the expedition has ended (the gate, Abandon) there is no checkpoint to write: it would bring it back.
-    if (!this.ended && this.endResult === null && !this.ops.native.includes('checkpoint')) this.ops.checkpoint(this.liveDoc(), 'menu');
+    // The flush pulls the live checkpoint (ProfileWorldSource.runDoc) at its run write. An item mid-gather (A: state
+    // 'gathering') is in neither the bag nor a ground snapshot until it lands, and the OS may kill a backgrounded app: the
+    // gather completes first (A's settle: into the bag, or back on the ground with the bag full). Never after a death (A),
+    // across the stairs fade (the next floor's entry is already the checkpoint) or once the expedition has ended (the
+    // gate, Abandon: nothing is pulled then, and writing a checkpoint would bring it back).
+    if (!this.ended && this.endResult === null && !this.dead && this.pending?.kind !== 'floor') settleLoot(this.worldValue);
     this.profile.flushNow('hidden');
   }
 
@@ -611,16 +623,14 @@ export class ExpeditionSession implements GameSession {
     return w;
   }
 
-  /** Attach the profile to `w` (every hero write snapshots its ledger and level; every run write pulls the live doc). */
+  /**
+   * Attach the profile to `w` (every hero write snapshots its ledger and level; every run write pulls the live doc). Called
+   * once per world, before it steps (start, every launch): the bestiary counts (`kills`) are that world's cumulative
+   * counts (killCounts.ts). A world of death is detached at the defeat and never re-attached: a kill during the fall is
+   * not folded.
+   */
   private attach(w: World): void {
-    const kills: Record<string, number> = {};
-    w.events.on('killed', (e) => {
-      const t = e.target;
-      if (t.kind !== 'enemy') return;
-      if (t.rank === 'elite') this.acc.elites++;
-      const id = t.ai?.defId ?? 'unknown';
-      kills[id] = (kills[id] ?? 0) + 1;
-    });
+    const kills = worldKillCounts(w, (t) => { if (t.rank === 'elite') this.acc.elites++; });
     const src: ProfileWorldSource = {
       ledger: () => lootLedger(w),
       hero: () => {
@@ -640,6 +650,8 @@ export class ExpeditionSession implements GameSession {
     this.worldValue = next;
     this.attach(next);
     this.ops.checkpoint(this.docValue, reason === 'stairs' ? 'stairs' : 'transition');
+    // Report v3 floor view: the world left's final stream / burst counters, before the launch's bake restarts them.
+    this.m2?.noteRender(host.renderer.bakeStats?.());
     const swap = host.launchWorld(next, { clock: 'transition', reason, startedAt: t0 });
     this.lastSwapMs = swap;
     this.transitions++;
@@ -695,11 +707,20 @@ export class ExpeditionSession implements GameSession {
       this.launch(this.buildWorld(this.docValue, ledger, this.docValue.carry), 'transition', host, t0);
     } else if (p.kind === 'inWorld') {
       if (takeInWorldExit(old)) {
-        // The floor world took the exit in place: recordRoom alone (the hero's new room is `current`).
+        // The floor world took the exit in place: recordRoom alone (the hero's new room is `current`). The room's report
+        // row opens now (the director's HUD follows at its next step; the play-phase check then sees no change).
+        const from = this.lastRoomId;
+        const before = this.docValue;
         this.commit(this.foldLive(), 'transition');
+        const to = this.docValue.current.roomId;
+        if (to !== from) {
+          this.noteBranch(before, from, to);
+          this.noteRoom(old, 0, to);
+        }
       } else {
-        // B's stub (or an exit the world cannot take in place): rebuild the floor world at the target. A's recipe:
-        // settle the loot BEFORE the ground snapshot (an item caught mid-gather with a full bag returns to the ground).
+        // Defensive (B's director takes every floor-view trapdoor / ladder in place; this runs only if it refuses one):
+        // rebuild the floor world at the target, as a chamber swap. A's recipe: settle the loot BEFORE the ground
+        // snapshot (an item caught mid-gather with a full bag returns to the ground).
         const t = exitTarget(p.exit);
         const ledger = this.leave(old, true);
         this.docValue = this.foldLive();
@@ -728,15 +749,14 @@ export class ExpeditionSession implements GameSession {
 
   /**
    * The hero died (R7: director 'defeat'): book the death at once, in the frame that shows it, so the persisted state
-   * says "died" whenever the app is killed afterwards (SPEC §5.6, MASTER §9). C's order: the live ledger handed over,
-   * `attachWorld(null)` (the detach snapshot: ledger, level / XP), `recordDeath` (the room of death keeps its kills and
-   * ground; the checkpoint moves to the floor entry with arrival 'respawn' and the risen hero's full vitals; deaths + 1),
+   * says "died" whenever the app is killed afterwards (SPEC §5.6, MASTER §9). C's order: `attachWorld(null)` (the detach
+   * snapshot: the live ledger, level / XP), `recordDeath` (the room of death keeps its kills and ground; the checkpoint
+   * moves to the floor entry with arrival 'respawn' and the risen hero's full vitals; deaths + 1),
    * `noteDeath()` (attempt + 1), then the death checkpoint. No settleLoot on a death (A). The 1.5 s fall and the rise
    * fade that follow are visual only: a DoT kill during the fall is neither recorded nor tallied, and its roll, ground
    * and XP are dropped with the world (consistent: the spawn re-arms with its key unrolled, so nothing is lost or doubled).
    */
   private bookDeath(w: World): void {
-    this.ops.noteLedger(lootLedger(w));
     const p0 = roomProgress(w);
     const g = this.floorGround(w);
     const hero = w.player();
@@ -757,9 +777,7 @@ export class ExpeditionSession implements GameSession {
   /** Leaving `w` for another world: settle its loot (A: not on death), hand its ledger over (R20). */
   private leave(w: World, settle: boolean): LootLedger {
     if (settle) settleLoot(w);
-    const ledger = lootLedger(w);
-    this.ops.noteLedger(ledger);
-    return ledger ?? this.ops.runInfo().ledger;
+    return lootLedger(w) ?? this.ops.runInfo().ledger;
   }
 
   /** The current floor done (stairs): fold, completeFloor, nextFloor at the new layout's entry, enterFloor. */
@@ -979,12 +997,12 @@ export class ExpeditionSession implements GameSession {
   }
 
   /** Report v3: a room row opens at every world launch (chamber) or room change (floor view). */
-  private noteRoom(w: World, swapMs: number): void {
-    const hud = dungeonHud(w);
-    const roomId = hud?.roomId ?? this.docValue.current.roomId;
+  private noteRoom(w: World, swapMs: number, at?: number): void {
+    const roomId = at ?? dungeonHud(w)?.roomId ?? this.docValue.current.roomId;
     this.lastRoomId = roomId;
     const room = this.layoutValue.rooms.find((r) => r.id === roomId);
     const bake = this.host?.renderer?.bakeStats?.();
+    this.m2?.noteRender(bake);
     this.m2?.enterRoom(w, {
       floor: this.docValue.floor, roomId, role: room?.role ?? 'combat', template: room?.templateId ?? '?',
       swapMs: Math.round(swapMs * 10) / 10, bakeMs: bake && !bake.lastCached ? bake.lastMs : 0, rtMB: bake ? bake.residentRtMB : null,
@@ -1051,6 +1069,31 @@ export class ExpeditionSession implements GameSession {
 }
 
 // ───────────── helpers ─────────────
+
+/**
+ * C's start notice as HUD 'info' banners of ≤ NOTICE_MAX_CHARS: SHIFTED_NOTICE and the rescue loss C appends to it
+ * ("… while you were away 3 items left in the Ossuary could not be recovered: …", ≈ 110 chars) become two banners;
+ * anything else is split at sentence ends, then at word breaks.
+ */
+export function noticeBanners(notice: string): string[] {
+  const out: string[] = [];
+  let rest = notice.trim();
+  if (rest.startsWith(SHIFTED_NOTICE) && rest.length > SHIFTED_NOTICE.length) {
+    out.push(SHIFTED_NOTICE);
+    rest = rest.slice(SHIFTED_NOTICE.length).replace(/^[\s.:;,—-]+/, '');
+  }
+  for (const sentence of rest.split(/(?<=[.!?])\s+/)) {
+    let s = sentence.trim();
+    while (s.length > NOTICE_MAX_CHARS) {
+      const cut = s.lastIndexOf(' ', NOTICE_MAX_CHARS);
+      const at = cut > 0 ? cut : NOTICE_MAX_CHARS;
+      out.push(s.slice(0, at).trim());
+      s = s.slice(at).trim();
+    }
+    if (s) out.push(s);
+  }
+  return out;
+}
 
 /** `a` ranks above `b` as a find (rarity, then item level). */
 function beats(a: ItemInstance, b: ItemInstance): boolean {

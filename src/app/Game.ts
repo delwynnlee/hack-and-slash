@@ -71,14 +71,14 @@
  * M2 Inc 2 (stream F; SPEC §1.1, §2.5, §6.1, §7.2, §8.4–§8.5):
  *  - The Ossuary (flag `ossuary`): title → Chapel (`onEnterChapel`, E's screen) → Descend (`onDescend`) / Continue
  *    (`onContinueExpedition`) start an ExpeditionSession (session/ExpeditionSession.ts) with the profile's expedition
- *    ops (session/expeditionOps.ts; C's ProfileService members, a session-local fallback until they land). The stairs
+ *    ops (session/expeditionOps.ts: C's nine ProfileService expedition members, required). The stairs
  *    summary's Descend / Rest / "Leave it?" and the pause menu's Floor map and Abandon are routed to the session; Rest,
  *    Abandon and a failed Continue open the Chapel (`SessionHost.enterChapel`). The routes are DOM-free
  *    (session/expeditionRoutes.ts) and inert while `ossuary` is not enabled on the device.
  *  - "Loot sessions" (courtyard or expedition) share the bag control, loot taps, tap-through, inventory wraps and the
- *    'menu' safe points. A Chapel Forge op (no session) is a 'chapel' safe point. Starting Courtyard Spoils while a
- *    VALIDATED expedition is saved (ProfileView.expedition) abandons it first (R18; E arms the confirm); a stale RunDoc
- *    is left for C's rescue. A decision logged after the recorder closed (the Chapel's Forge after Rest) re-stores the
+ *    'menu' safe points. A Chapel Forge op (no session) is a 'chapel' safe point. Starting Courtyard Spoils or a new
+ *    expedition (Descend) while a VALIDATED expedition is saved (ProfileView.expedition) abandons it first (R18, R21; E
+ *    arms both confirms; `abandonSavedExpedition`); a stale RunDoc is left for C's rescue. A decision logged after the recorder closed (the Chapel's Forge after Rest) re-stores the
  *    report, so it reaches the C7 line.
  *  - Transitions: `SessionHost.fade` drives the `#fade` overlay (fade.ts); `suspend` holds the sim without the pause
  *    menu (fade blacks, the stairs, the rise): frames keep rendering and pumping saves, input is off, the world is not
@@ -136,8 +136,9 @@ import type { SaveHealth } from '../meta/types';
 import { CourtyardSession } from './session/CourtyardSession';
 import { ExpeditionSession, NoExpeditionToResume } from './session/ExpeditionSession';
 import { expeditionOps, type ExpeditionOps } from './session/expeditionOps';
-import { courtyardAbandonsExpedition, expeditionCallbacks } from './session/expeditionRoutes';
+import { abandonSavedExpedition, expeditionCallbacks } from './session/expeditionRoutes';
 import { Fade } from './fade';
+import { expeditionPresentation, streamFloorChunks } from './floorView';
 import type { ChapelOpenOpts } from '../ui/types';
 import { lootStats, lootView } from '../sim/loot/runtime';
 import { probeReportText } from './telemetry/report';
@@ -433,11 +434,7 @@ export class Game {
     // R18: a saved expedition would go stale under the courtyard's run advance; while `ossuary` is enabled and the
     // profile shows a VALIDATED one (the value E's armed confirm on the courtyard card keys on), it is abandoned first
     // (its ground is lost, as items left behind). A stale RunDoc is left for C's rescue (R19: ground → recovered).
-    if (courtyardAbandonsExpedition(this.features.enabled('ossuary'), this.profileViewForUi())) {
-      const ops = this.ops();
-      const saved = ops.saved();
-      if (saved) ops.end('abandoned', saved.stats);
-    }
+    abandonSavedExpedition(this.features.enabled('ossuary'), this.profileViewForUi(), this.ops());
     this.runStarted = true;
     const q = this.debugQuery;
     // Unlock / bake as every run start does (beginSession repeats it cheaply); the session's profile.beginRun and
@@ -521,6 +518,9 @@ export class Game {
       this.session = null;
       prev.end('abandoned');
     }
+    // E's armed Descend while an expedition is saved ("Tap again: your saved expedition ends", R18 / R21): the saved one
+    // ends ('abandoned') BEFORE C's beginExpedition, whose own fallback would rescue its ground instead.
+    if (start.kind === 'new') abandonSavedExpedition(this.features.enabled('ossuary'), this.profileViewForUi(), this.ops());
     this.runStarted = true;
     const q = this.debugQuery;
     this.audio.unlock();
@@ -531,7 +531,7 @@ export class Game {
         profile: this.profile,
         settings: this.settings,
         start,
-        presentation: this.features.enabled('floorView') ? 'floor' : 'chamber',
+        presentation: expeditionPresentation(this.features),
         ...(q.dungeonSeed !== undefined ? { runSeed: q.dungeonSeed } : {}),
         ...(q.forceDrop !== undefined ? { debugForce: q.forceDrop } : {}),
         debugDrops: q.debugDrops,
@@ -1092,8 +1092,7 @@ export class Game {
       }
       const tagged = booked.kind === 'transition';
       // Floor view: stream the current room's neighbour chunks on light frames (D's cap inside, SPEC §6.10).
-      const e = this.expedition;
-      if (e && e.presentation === 'floor' && !tagged) this.renderer.streamChunks(work);
+      streamFloorChunks(this.renderer, this.expedition, tagged, work);
       // Icons queued by a pickup paint in ≤ 1 ms slices, only on frames whose CPU work was light (SPEC §11.1).
       if (work < ICON_PLAY_WORK_CAP_MS && this.icons.pending > 0) this.icons.slice(ICON_PLAY_SLICE_MS, 'gameplay');
       if (this.perfOverlay.shown) {
