@@ -19,10 +19,16 @@ import { dungeonHud, interactables, roomProgress } from '../src/sim/dungeon/dire
 import { sealsDoors } from '../src/sim/dungeon/encounters';
 import { generateFloor } from '../src/sim/dungeon/generate';
 import { ossuaryUrnKey } from '../src/sim/dungeon/keys';
-import { lootLedger } from '../src/sim/loot/runtime';
+import { itemTitle } from '../src/sim/items/describe';
+import type { ItemInstance } from '../src/sim/items/types';
+import { dropFrom, lootLedger } from '../src/sim/loot/runtime';
 import { SIM_DT, stepWorld } from '../src/sim/step';
-import { emptyIntent, type FxEvent } from '../src/sim/types';
+import { emptyIntent, type FxEvent, type Rarity } from '../src/sim/types';
+import { stairsRows } from '../src/ui/expedition/stairs';
+import { courtyardRows, expeditionRows, type CourtyardRow } from '../src/ui/screens/ResultsScreen';
 import type { RunSummary, StairsSummary } from '../src/ui/types';
+import { expeditionRunSummary } from './fixtures/expeditionUi';
+import { sampleItems } from './fixtures/items/sample';
 import { makeChamberWorld } from './helpers/dungeonWorld';
 
 interface Host extends SessionHost {
@@ -264,5 +270,156 @@ describe('ExpeditionStats.roomsCleared counts regular rooms only (R12, QA Q3/Q21
     expect(roomProgress(w)).toMatchObject({ roomId: layout.secret.roomId, cleared: true });
     expect(dungeonHud(w)!.checkpointSeq).toBe(before.checkpointSeq + 1);
     expect(dungeonHud(w)!.roomsCleared).toBe(cleared.length);
+  });
+});
+
+/** A row's text as the card shows it (parts joined by the separator). */
+const rowText = (rows: CourtyardRow[], label: string): string | null => {
+  const r = rows.find((x) => x.label === label);
+  return r ? r.parts.map((p) => p.text).join(' · ') : null;
+};
+
+/** The "Items found" text of whole-expedition counts (rarity order, zero counts left out). */
+const itemsText = (byR: Partial<Record<Rarity, number>>): string => {
+  const words: Record<Rarity, string> = { common: 'Common', magic: 'Magic', rare: 'Rare', legendary: 'Legendary', mythic: 'Mythic', set: 'Set' };
+  const parts = (['common', 'magic', 'rare', 'legendary', 'mythic', 'set'] as const).filter((r) => (byR[r] ?? 0) > 0).map((r) => `${byR[r]} ${words[r]}`);
+  return parts.length > 0 ? parts.join(' · ') : 'None';
+};
+
+/** Open `n` real chests underfoot (A's rollDrops, auto pickup: real loot / currency FX) and let the hero gather them. */
+function chests(s: ExpeditionSession, h: Host, n: number, tag: string): void {
+  for (let i = 0; i < n; i++) {
+    const hero = s.world.player()!;
+    dropFrom(s.world, { kind: 'chest', key: `test:${tag}:${i}`, pos: { x: hero.pos.x, y: hero.pos.y }, roomId: s.world.director.dungeon!.roomId });
+    for (let k = 0; k < 150; k++) frame(s, h);
+  }
+}
+
+/** A deterministic pickup: the item into the bag and the frame's pickup FX (as the loot runtime emits it). */
+function pickup(s: ExpeditionSession, h: Host, profile: ProfileService, it: ItemInstance): void {
+  expect(profile.lootSink().tryTakeItem(it)).toBe(true);
+  const fx: FxEvent[] = [{ type: 'loot', phase: 'pickup', gid: 1, uid: it.uid, rarity: it.rarity, veiled: false, pos: { x: 0, y: 0 }, method: 'walk' }];
+  s.afterFrame((h.clock += 16), 16, fx);
+}
+
+function toStairs(s: ExpeditionSession, h: Host): StairsSummary {
+  s.world.director.dungeon!.exit = { kind: 'stairs' };
+  until(s, h, () => s.state === 'stairs', 5);
+  return h.stairs.at(-1)!;
+}
+
+function toResults(s: ExpeditionSession, h: Host): RunSummary {
+  expect(s.floor).toBe(3);
+  s.world.director.dungeon!.exit = { kind: 'runEnd', result: 'cleared' };
+  until(s, h, () => h.results.length > 0, 400);
+  return h.results[0];
+}
+
+describe('expedition results count the WHOLE expedition after a Continue (QA Q18)', () => {
+  it('two floors, Rest, Continue, the gate: Items found, Currency and Best find equal the RunDoc stats, the stairs and the Chapel', () => {
+    const storage = new MemoryStorage();
+    const profile = realProfile(storage);
+    const s1 = new ExpeditionSession(opts(profile, { runSeed: 7 }));
+    const h = fakeHost();
+    s1.start(h);
+    until(s1, h, () => s1.state === 'play');
+    chests(s1, h, 2, 'f1');
+    const f1 = toStairs(s1, h);
+    s1.stairsDescend();
+    until(s1, h, () => s1.floor === 2 && s1.state === 'play');
+    chests(s1, h, 2, 'f2');
+    // One best-find rule: a Legendary of item level 12 that is no upgrade beats an upgrade Legendary of level 9 (rarity,
+    // then item level: the saved best find, the Chapel footer's); `bestFind` (upgrade first) would name the Pavise.
+    const pavise = { ...sampleItems().find((i) => i.baseId === 'pavise')!, uid: 'best-rule-pavise' };
+    const treads = { ...sampleItems().find((i) => i.baseId === 'soft_treads')!, uid: 'best-rule-treads', itemLevel: 12, veiled: false };
+    pickup(s1, h, profile, pavise);
+    pickup(s1, h, profile, treads);
+    expect(profile.view().markers(pavise.uid)?.compare).toBe('upgrade');
+    expect(profile.view().markers(treads.uid)?.compare).not.toBe('upgrade');
+    const f2 = toStairs(s1, h);
+    expect(f2.floor).toBe(2);
+    expect(f2.stats.bestFindUid).toBe(treads.uid);
+    const f2Best = rowText(stairsRows(f2), 'Best find');
+    expect(f2Best).toBe(itemTitle(treads));
+    s1.rest();
+    const before = { items: { ...s1.doc.stats.itemsByRarity }, ash: s1.doc.stats.ash, embers: s1.doc.stats.embers };
+    // What was found before the Continue: both floors' stairs counts.
+    const preItems = Object.values(f1.stats.itemsByRarity).reduce((a, b) => a + b, 0) + Object.values(f2.stats.itemsByRarity).reduce((a, b) => a + b, 0);
+    expect(preItems).toBeGreaterThanOrEqual(4);
+    expect(before.ash).toBe(f1.stats.ash + f2.stats.ash);
+    expect(before.ash).toBeGreaterThan(0);
+
+    const s2 = new ExpeditionSession(opts(profile, { start: { kind: 'continue' } }));
+    const h2 = fakeHost();
+    s2.start(h2);
+    until(s2, h2, () => s2.state === 'play');
+    chests(s2, h2, 1, 'f3');
+    const r = toResults(s2, h2);
+    const s = s2.doc.stats;
+    const last = profile.view().lastExpedition!;
+    expect(Object.values(s.itemsByRarity).reduce((a, b) => a + b, 0)).toBeGreaterThan(preItems - 1);
+    expect(r.expedition?.itemsByRarity).toEqual(last.itemsByRarity);
+    const rows = expeditionRows(r);
+    expect(rowText(rows, 'Items found')).toBe(itemsText(s.itemsByRarity));
+    expect(rowText(rows, 'Items found')).toBe(itemsText(last.itemsByRarity));
+    expect(s.ash).toBeGreaterThan(before.ash - 1);
+    const currency = [s.ash > 0 ? `+${s.ash} Grave Ash` : null, s.embers > 0 ? `+${s.embers} Embers` : null].filter(Boolean).join(' · ');
+    expect(rowText(rows, 'Currency')).toBe(currency);
+    expect(r.spoils?.currency).toEqual({ ash: s.ash, ...(s.embers > 0 ? { embers: s.embers } : {}) });
+    // The stairs card, the results card and the Chapel footer name the same item.
+    expect(s.bestFindUid).toBe(treads.uid);
+    expect(r.spoils?.bestFindUid).toBe(treads.uid);
+    expect(rowText(rows, 'Best find')).toBe(f2Best);
+    expect(last.bestFind?.name).toBe(f2Best);
+    // Time, Cleared, Foes and XP were already the whole expedition's.
+    expect(r.timeSec).toBe(s.floorSec.reduce((a, b) => a + b, 0));
+    expect(r.expedition?.roomsCleared).toBe(s.roomsCleared);
+  });
+
+  it('an app kill mid-floor, then Continue and the gate: the rows still count what was found before the kill', () => {
+    const storage = new MemoryStorage();
+    const profile = realProfile(storage);
+    const s1 = new ExpeditionSession(opts(profile, { runSeed: 7, debug: { floor: 3 } }));
+    const h = fakeHost();
+    s1.start(h);
+    until(s1, h, () => s1.state === 'play');
+    chests(s1, h, 3, 'kill');
+    const found = profile.view().bag.filter(Boolean).length;
+    expect(found).toBeGreaterThan(0);
+    profile.flushNow('pagehide');
+    // The app is killed: a fresh service on the same storage, Continue on the same floor.
+    const profile2 = realProfile(storage);
+    const s2 = new ExpeditionSession(opts(profile2, { start: { kind: 'continue' } }));
+    expect(s2.startKind).toBe('exact');
+    const h2 = fakeHost();
+    s2.start(h2);
+    until(s2, h2, () => s2.state === 'play');
+    const r = toResults(s2, h2);
+    const s = s2.doc.stats;
+    const last = profile2.view().lastExpedition!;
+    expect(Object.values(s.itemsByRarity).reduce((a, b) => a + b, 0)).toBe(found);
+    const rows = expeditionRows(r);
+    expect(rowText(rows, 'Items found')).toBe(itemsText(last.itemsByRarity));
+    expect(rowText(rows, 'Items found')).toBe(itemsText(s.itemsByRarity));
+    expect(s.ash).toBeGreaterThan(0);
+    expect(rowText(rows, 'Currency')).toContain(`+${s.ash} Grave Ash`);
+  });
+
+  it('E\'s row model: expeditionRows reads expedition.itemsByRarity when present; the courtyard rows never do', () => {
+    const base = expeditionRunSummary('gate');
+    const one = { uid: 'x1', rarity: 'magic' as const, name: 'Grave Hood', upgrade: false };
+    const withSpoils: RunSummary = { ...base, spoils: { ...base.spoils!, items: [one] } };
+    // Without the field (an older summary): counted from this session's spoils, as before.
+    expect(rowText(expeditionRows(withSpoils), 'Items found')).toBe('1 Magic');
+    const whole: RunSummary = { ...withSpoils, expedition: { ...withSpoils.expedition!, itemsByRarity: { common: 7, magic: 3, rare: 1 } } };
+    const rows = expeditionRows(whole);
+    expect(rows.find((r) => r.label === 'Items found')).toEqual({
+      label: 'Items found', kind: 'rarity',
+      parts: [{ text: '7 Common', rarity: 'common' }, { text: '3 Magic', rarity: 'magic' }, { text: '1 Rare', rarity: 'rare' }],
+    });
+    expect(rows.map((r) => r.label)).toEqual(expeditionRows(withSpoils).map((r) => r.label));
+    expect(rowText(expeditionRows({ ...whole, expedition: { ...whole.expedition!, itemsByRarity: {} } }), 'Items found')).toBe('None');
+    // The courtyard card is unchanged (no expedition block is read).
+    expect(rowText(courtyardRows(whole), 'Items found')).toBe('1 Magic');
   });
 });

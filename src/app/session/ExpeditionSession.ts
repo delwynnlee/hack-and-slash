@@ -1020,7 +1020,9 @@ export class ExpeditionSession implements GameSession {
   /**
    * Spoils since `base` (the session start for the results, the floor start for the stairs summary). After a mid-floor
    * Continue the items found before the resume are unknown to this session, so the saved best find (`stats.bestFindUid`,
-   * still owned) joins the list.
+   * still owned) joins the list. The best find is the saved one (`beats`: rarity, then item level), the item the Chapel
+   * footer names too (one rule for the stairs, the results and the footer, QA Q18); none when it is no longer held;
+   * `bestFind` only when nothing was recorded.
    */
   private spoilsOf(v: ProfileView | null, stats: ExpeditionStats, base: SpoilsBase): SpoilsSummary {
     const items = v ? newItems(v, base.uids) : [];
@@ -1042,7 +1044,7 @@ export class ExpeditionSession implements GameSession {
       currency,
       xp: stats.xp,
       levelsGained: stats.levels,
-      bestFindUid: bestFind(items, upgrade),
+      bestFindUid: stats.bestFindUid ? (items.some((it) => it.uid === stats.bestFindUid) ? stats.bestFindUid : null) : bestFind(items, upgrade),
     };
   }
 
@@ -1053,6 +1055,16 @@ export class ExpeditionSession implements GameSession {
     const st = w.player()?.player?.stats;
     const t = this.heroTotals;
     const v = safeView(this.profile);
+    // Items found and currency are the WHOLE expedition's (RunDoc stats, as the stairs summary and the Chapel footer):
+    // after a Continue this session's profile delta holds only what was picked up since (QA Q18). The item list (the
+    // prompt's choices) stays this session's, with the saved best find.
+    const spoils = this.spoilsOf(v, s, this.sessionBase);
+    const currency: SpoilsSummary['currency'] = {};
+    if (s.ash > 0) currency.ash = s.ash;
+    if (s.embers > 0) currency.embers = s.embers;
+    if (s.tears > 0) currency.tears = s.tears;
+    const itemsByRarity: Partial<Record<Rarity, number>> = {};
+    for (const [r, n] of Object.entries(s.itemsByRarity) as [Rarity, number][]) if (n > 0) itemsByRarity[r] = n;
     return {
       outcome: this.endResult === 'gate' || this.endResult === 'victory' ? 'victory' : 'defeat',
       wave: doc.floor, totalWaves: OSSUARY_FLOORS.length,
@@ -1062,7 +1074,7 @@ export class ExpeditionSession implements GameSession {
       // Every world the session played (the worlds left are in heroTotals; ExpeditionStats has no such fields).
       highestHit: Math.max(t.highestHit, st?.highestHit ?? 0), potionsUsed: t.potionsUsed + (st?.potionsUsed ?? 0), dodges: t.dodges + (st?.dodges ?? 0),
       tier: 'hollow', newRecord: false, kind: 'expedition',
-      spoils: this.spoilsOf(v, s, this.sessionBase),
+      spoils: { ...spoils, currency },
       ...(this.telemetry ? { runId: this.telemetry.meta.id } : {}),
       areaLevel: this.areaLevel,
       expedition: {
@@ -1071,6 +1083,7 @@ export class ExpeditionSession implements GameSession {
         end: this.endResult ?? 'abandoned', unlockedDescent: this.unlocked,
         gateText: this.endResult === 'gate' ? SEALED_GATE_TEXT : null,
         floorSec: [...s.floorSec],
+        itemsByRarity,
       },
     };
   }

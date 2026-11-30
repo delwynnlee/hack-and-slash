@@ -239,6 +239,12 @@ export interface ExpeditionResultView {
   gateText: string | null;
   /** playSec per floor (report v3 floor times; ExpeditionStats.floorSec). */
   floorSec: readonly number[];
+  /**
+   * QA fix round (Q18), optional: items picked up per rarity over the WHOLE expedition (ExpeditionStats.itemsByRarity,
+   * zero counts left out), as the stairs summary and the Chapel footer count them. The results' "Items found" row reads
+   * it; absent → counted from `spoils.items` (this session's only).
+   */
+  itemsByRarity?: Partial<Record<Rarity, number>>;
 }
 
 /** Inc 2 W0 delta: how the shell opens the Chapel (UiManager.showChapel). */
