@@ -493,6 +493,37 @@ describe('secrets: the trapdoor and the reliquary (SPEC §6.9; dungeon-secret)',
   });
 });
 
+describe('a trapdoor revealed mid-fight stays shut until the room is calm (QA Q29; SPEC §6.8, §6.9)', () => {
+  // A secret host with a SEALING encounter (combat / elite / treasure): a slam can reveal the trapdoor during the fight.
+  const l = findLayout(1, (x) => { const h = roomWhere(x, (r) => r.id === x.secret.hostId); return !!h.encounter && ['combat', 'elite', 'treasure'].includes(h.role); });
+  const host = roomWhere(l, (r) => r.id === l.secret.hostId);
+
+  it('slam reveal mid-fight, the hero on the hatch: no exit, the doors stay sealed; the pack dies → the trapdoor exits', () => {
+    const d = world(l, host.id, { arrival: 'door', fromDoor: host.doors[0].id });
+    until(d, () => living(d.w).length > 0, 5);
+    expect(living(d.w).length).toBeGreaterThan(0);
+    expect(dungeonHud(d.w)!.sealed).toBe(true);
+    const t = view(d, 'trapdoor')!;
+    expect(t.state).toBe('hidden');
+    d.w.events.emit('strikeResolved', { source: d.hero, abilityId: 'revenant.sundering_slam', tags: ['slam'], pos: { x: t.pos.x + 1.0, y: t.pos.y }, hits: 0 });
+    expect(t.state).toBe('idle'); // revealed during the fight
+    const onHatch = (): void => { if (living(d.w).length > 0) put(d, t.pos); };
+    put(d, t.pos);
+    step(d, 30, emptyIntent(), onHatch);
+    expect(living(d.w).length).toBeGreaterThan(0);
+    expect(dungeonHud(d.w)!.exit).toBeNull();
+    expect(dungeonHud(d.w)!.sealed).toBe(true);
+    expect(doorSolid(d, host).every((v) => v === 1)).toBe(true);
+    expect(doorViews(d, host.id).every((v) => v.state === 'locked')).toBe(true);
+    // Kill every pack (later waves too) with the hero kept on the hatch: it exits only once the room is calm.
+    until(d, () => d.cleared.includes(host.id) || dungeonHud(d.w)!.exit !== null, 30, () => { put(d, t.pos); killAll(d); });
+    expect(d.cleared).toEqual([host.id]);
+    put(d, t.pos);
+    step(d);
+    expect(dungeonHud(d.w)!.exit).toEqual({ kind: 'trapdoor', to: l.secret.roomId });
+  });
+});
+
 describe('the ladder arrival never drops the hero back through the trapdoor (QA Q1/Q22; both presentations)', () => {
   const P = OSSUARY_ROOM_PACING;
   const toward = (from: Vec2, to: Vec2): InputIntent => {
