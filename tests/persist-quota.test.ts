@@ -1,15 +1,18 @@
 /**
  * Quota gate (SPEC §8.6; M2_PLAN §1.1 #4, §2.8 C persist-quota): every store at its worst case in BOTH slots —
- * settings, records, reports at the cap with the 3-newest override, the owner's account and hero, and the
- * `hc.dev.` debug profile — fits in ≤ 2.0 M UTF-16 characters (WebKit ≈ 2.5 M). The real stores write into a
- * FaultyStorage that counts characters like WebKit (keys + values). Inc 4 adds the tester profiles, the run and
- * the stash here. Also: the reports cap itself, and storageUsage.
+ * settings, records, reports at the cap with the 3-newest override, the owner's account, hero and (Inc 2) expedition
+ * checkpoint `hc.run.<id>` (40 ground items of the largest roll), and the same three under the `hc.dev.` debug prefix —
+ * fits in ≤ 2.0 M UTF-16 characters (WebKit ≈ 2.5 M). The real stores write into a FaultyStorage that counts characters
+ * like WebKit (keys + values). Inc 4 adds the tester profiles and the stash here. Also: the reports cap itself, and
+ * storageUsage.
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/app/contracts';
 import { createAccountStore } from '../src/persist/account';
+import { RUN_DOC_MAX_CHARS } from '../src/meta/types';
 import { createHeroStore } from '../src/persist/hero';
 import { QUOTA_BUDGET_CHARS, storageUsage } from '../src/persist/quota';
+import { createRunStore } from '../src/persist/run';
 import { defaultRecords, createRecordsStore } from '../src/persist/records';
 import {
   REPORTS_KEEP_NEWEST, REPORTS_SLOT_MAX_CHARS, REPORT_TEXT_MAX, capReports, createReportsStore, deleteOldReports, upsertReport, defaultReports, type ReportEntry,
@@ -17,7 +20,7 @@ import {
 import { createSettingsStore } from '../src/persist/settings';
 import { MemoryStorage } from '../src/persist/storage';
 import { FaultyStorage } from './helpers/faultyStorage';
-import { worstAccount, worstHero } from './fixtures/saves/inc1/worstCase';
+import { worstAccount, worstHero, worstRunDoc } from './fixtures/saves/inc1/worstCase';
 
 const bigReport = (i: number): ReportEntry => ({ id: `run-${i}`, kind: 'run', title: `Courtyard Spoils run ${i}`, savedAt: 1_800_000_000_000 + i, text: `#`.repeat(REPORT_TEXT_MAX) });
 
@@ -60,15 +63,22 @@ describe('quota gate (SPEC §8.6)', () => {
     for (let i = 0; i < 12; i++) list = upsertReport(list, bigReport(i));
     twice(() => reports.save(list));
     const hero = worstHero();
+    const run = worstRunDoc();
     for (const prefix of ['hc.', 'hc.dev.'] as const) {
       const hs = createHeroStore(hero.heroId, { storage, prefix });
       twice(() => hs.save(hero));
+      // Inc 2: the expedition checkpoint at its worst case (40 ground items of the largest roll), both slots.
+      const rs = createRunStore(hero.heroId, { storage, prefix });
+      twice(() => rs.save(run));
       const as = createAccountStore({ storage, prefix });
       twice(() => as.save(worstAccount()));
     }
+    const runSlots = storage.entries().filter(([k]) => k.includes('.run.'));
+    expect(runSlots).toHaveLength(4);
+    for (const [k, v] of runSlots) expect(k.length + v.length, k).toBeLessThanOrEqual(RUN_DOC_MAX_CHARS);
     const total = storage.totalChars();
     expect(total).toBeLessThanOrEqual(QUOTA_BUDGET_CHARS);
-    // The measured total is far below the gate in Inc 1 (owner + dev profile + reports).
+    // The measured total is far below the gate in Inc 2 (owner + dev profile with their checkpoints + reports).
     expect(total).toBeLessThan(1_000_000);
     const usage = storageUsage(storage, storage.entries().map(([k]) => k));
     expect(usage.totalChars).toBe(total);

@@ -8,7 +8,7 @@
  *
  * Debug runs with `?devSave=1` use the `hc.dev.` prefix (SPEC §8.7): `heroKey(id, 'hc.dev.')`.
  */
-import type { CurrencyBatch, HeroDoc, LootLedger } from '../meta/types';
+import type { CurrencyBatch, HeroDoc, LastExpeditionRecord, LootLedger, Rarity } from '../meta/types';
 import { BAG_SIZE, HERO_DOC_VERSION, HERO_LEVEL_MAX, RECOVERED_MAX, ROLLED_KEYS_MAX } from '../meta/types';
 import type { EquipSlot, ItemInstance } from '../sim/items/types';
 import { bool, int, num, obj, sanitizeItem, str } from './items';
@@ -74,6 +74,32 @@ function sanitizeBatches(v: unknown): CurrencyBatch[] {
   return out;
 }
 
+const LAST_ENDS: readonly LastExpeditionRecord['end'][] = ['gate', 'victory', 'abandoned', 'rest'];
+const RARITY_KEYS: readonly Rarity[] = ['common', 'magic', 'rare', 'legendary', 'set', 'mythic'];
+
+/**
+ * HeroDoc.lastExpedition (Inc 2, optional): repaired, or undefined when absent or unusable (the Chapel footer is then
+ * hidden; nothing else reads it but the ended-run guard of a leftover RunDoc).
+ */
+export function sanitizeLastExpedition(raw: unknown): LastExpeditionRecord | undefined {
+  const o = obj(raw);
+  if (!o || typeof o.run !== 'number' || !Number.isFinite(o.run)) return undefined;
+  const end = LAST_ENDS.includes(o.end as LastExpeditionRecord['end']) ? (o.end as LastExpeditionRecord['end']) : 'abandoned';
+  const ir = obj(o.itemsByRarity) ?? {};
+  const itemsByRarity: Partial<Record<Rarity, number>> = {};
+  for (const r of RARITY_KEYS) { const n = int(ir[r], 0, 0, 1e9); if (n > 0) itemsByRarity[r] = n; }
+  const bf = obj(o.bestFind);
+  const bestName = bf ? str(bf.name) : null;
+  const bestRarity = bf && RARITY_KEYS.includes(bf.rarity as Rarity) ? (bf.rarity as Rarity) : null;
+  return {
+    run: int(o.run, 0, 0, 1e12), descent: int(o.descent, 1, 1, 5), floorReached: int(o.floorReached, 1, 1, 9),
+    roomsCleared: int(o.roomsCleared, 0, 0, 1e9), timeSec: Math.max(0, num(o.timeSec, 0)), deaths: int(o.deaths, 0, 0, 1e9),
+    itemsByRarity,
+    bestFind: bestName && bestRarity ? { name: bestName, rarity: bestRarity } : null,
+    end, endedAt: Math.max(0, num(o.endedAt, 0)),
+  };
+}
+
 /** Repaired HeroDoc, or null when it cannot be one (see module doc). `dropped` counts unidentifiable items. */
 export function sanitizeHeroDoc(raw: unknown, expectHeroId?: string, dropped?: { items: number }): HeroDoc | null {
   const o = obj(raw);
@@ -121,6 +147,8 @@ export function sanitizeHeroDoc(raw: unknown, expectHeroId?: string, dropped?: {
     firsts,
     unbanked: sanitizeBatches(o.unbanked),
   };
+  const last = sanitizeLastExpedition(o.lastExpedition);
+  if (last) doc.lastExpedition = last;
   if (dropped) dropped.items += lost;
   return doc;
 }

@@ -10,7 +10,7 @@
  *  - `overBudget(kind, chars)`: true when one slot of a document exceeds its SPEC §8.1 worst case — the
  *    profile logs it in the report (the write still happens: a lost save is worse than a large one).
  */
-import { ACCOUNT_DOC_MAX_CHARS, HERO_DOC_MAX_CHARS } from '../meta/types';
+import { ACCOUNT_DOC_MAX_CHARS, HERO_DOC_MAX_CHARS, RUN_DOC_MAX_CHARS } from '../meta/types';
 import { encodeSlot } from './saveCodec';
 import { safeGet, type KeyValueStorage } from './storage';
 
@@ -25,7 +25,7 @@ export const DOC_BUDGET_CHARS = {
   reports: 180_000,
   account: ACCOUNT_DOC_MAX_CHARS,
   hero: HERO_DOC_MAX_CHARS,
-  run: 30_000,
+  run: RUN_DOC_MAX_CHARS,
   stash: 220_000,
 } as const;
 export type DocKind = keyof typeof DOC_BUDGET_CHARS;

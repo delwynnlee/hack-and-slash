@@ -16,6 +16,7 @@
  * Mid-run equip (the inventory pause flow): the shell calls
  * `applyLoadout(hero, profile.heroSpec(null).equipped, hero.player.level)` after an InventoryActions call.
  */
+import { baseDef } from '../items/catalog';
 import { EQUIP_SLOTS } from '../items/equip';
 import { equipSource, itemModifiers } from '../items/stats';
 import type { EquipSlot, ItemInstance } from '../items/types';
@@ -59,17 +60,28 @@ export function applyLoadout(e: Entity, equipped: HeroSpec['equipped'], level: n
   const published: Partial<Record<EquipSlot, ItemInstance>> = {};
   for (const slot of EQUIP_SLOTS) { const it = equipped[slot]; if (it) published[slot] = it; }
   e.data[HERO_EQUIPPED_KEY] = Object.freeze(published);
+  // Inc 2: the rig shows what the hero wears (render reads `vis.equipment`; not part of the lab golden hash).
+  e.vis.equipment = heroEquipmentVisuals(equipped);
   refreshDerived(e);
 }
 
 /**
- * Inc 2 W0 STUB (owner C; consumed by D's 6 Revenant rig parts, SPEC §11.2): the rig equipment keys of a loadout —
- * `weapon` / `offhand` / `helm` / `chest` from each equipped item's base (`BaseDef.visual.equip`, e.g. 'grave_maul',
- * 'scrap_plate'), the Hollow look for a missing or unknown-base weapon and chest. C makes it real and calls it from
- * `applyLoadout` (writing `e.vis.equipment`; `vis` is outside the lab golden hash) in Inc 2. W0 default: the Hollow
- * look (`tierEquipment('hollow')`) for every loadout, and `applyLoadout` does not call it yet (no visible change).
+ * The rig equipment keys of a loadout (Inc 2, C; consumed by D's 6 Revenant rig parts, SPEC §11.2): `weapon` / `offhand`
+ * / `helm` / `chest` from each equipped item's base (`BaseDef.visual.equip`, e.g. 'grave_maul', 'scrap_plate'); a missing
+ * or unknown-base weapon and chest show the Hollow look (`tierEquipment('hollow')`: the rusted greatsword and rags), a
+ * missing or unknown helm / off-hand shows nothing. A veiled item shows its base (the veil hides the name, not the
+ * silhouette). `applyLoadout` writes it into `e.vis.equipment` (outside the lab golden hash; the lab never calls it).
  */
 export function heroEquipmentVisuals(equipped: HeroSpec['equipped']): EquipmentVisuals {
-  void equipped;
-  return tierEquipment('hollow');
+  const hollow = tierEquipment('hollow');
+  const key = (slot: 'weapon' | 'offhand' | 'helm' | 'chest'): string | undefined => {
+    const it = equipped[slot];
+    return it ? baseDef(it.baseId)?.visual.equip : undefined;
+  };
+  const out: EquipmentVisuals = { weapon: key('weapon') ?? hollow.weapon, chest: key('chest') ?? hollow.chest };
+  const offhand = key('offhand');
+  const helm = key('helm');
+  if (offhand) out.offhand = offhand;
+  if (helm) out.helm = helm;
+  return out;
 }

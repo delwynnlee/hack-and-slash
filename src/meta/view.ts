@@ -20,9 +20,10 @@ import { xpToNextLevel } from '../content/classes/revenant';
 import { EQUIP_SLOTS, displacedBy, equipSlotsFor, isTwoHandedItem, planEquip, refusalText } from '../sim/items/equip';
 import { heroSheet } from '../sim/items/estimate';
 import { INTERESTING_GAIN, compareBefore, compareDeltas, compareSlot, compareVerdict } from '../sim/items/interesting';
-import type { EquipSlot, ItemInstance } from '../sim/items/types';
+import type { CurrencyId, EquipSlot, ItemInstance } from '../sim/items/types';
+import { enhanceQuoteOf, forgeActionAvailable, salvageQuoteOf } from './forge';
 import { bagFree, locateItem } from './profile';
-import type { AccountDoc, CellMarkers, CompareModel, HeroDoc, ProfileView, SaveHealth } from './types';
+import type { AccountDoc, CellMarkers, CompareModel, ExpeditionResumeView, HeroDoc, ProfileView, SaveHealth } from './types';
 import { visibleGlyphs, visibleWallet } from './wallet';
 
 /** Compare / marker cache shared by successive views (cleared when the loadout version changes). */
@@ -56,6 +57,16 @@ export interface ViewInput {
   /** Area level of the estimates (the courtyard area of the hero's level outside a run). */
   areaLevel: number;
   cache?: CompareCache;
+  /**
+   * Inc 2 (C): fill the optional Chapel / Forge members (absent = the Inc 1 view, the members stay undefined). The
+   * expedition line is LAZY (read on access only: it may regenerate the saved floor once to count its rooms).
+   */
+  inc2?: {
+    /** The saved, non-stale expedition's Continue line (null = none); called at most once per view. */
+    expedition: () => ExpeditionResumeView | null;
+    /** The wallet Enhance may spend: the banked wallet plus every sealed batch (meta/forge.ts module doc). */
+    spendable: Readonly<Record<CurrencyId, number>>;
+  };
 }
 
 /** Verdict of a compare (SPEC §7.4 markers). */
@@ -147,5 +158,25 @@ export function buildProfileView(input: ViewInput): ProfileView {
     compare,
     markers,
   };
+  if (input.inc2) addInc2Members(view, input, input.inc2);
   return Object.freeze(view);
+}
+
+/** The Inc 2 optional members (see ViewInput.inc2): progress, Continue, the last expedition, Forge quotes. */
+function addInc2Members(view: ProfileView, input: ViewInput, x: NonNullable<ViewInput['inc2']>): void {
+  const { hero, account, saveHealth } = input;
+  const p = hero.progress;
+  const m = view as { -readonly [K in keyof ProfileView]: ProfileView[K] };
+  m.progress = Object.freeze({ descentsUnlocked: p.descentsUnlocked, floorsCleared: p.floorsCleared, runs: p.runs, deaths: p.deaths });
+  let exp: ExpeditionResumeView | null | undefined;
+  Object.defineProperty(view, 'expedition', { enumerable: true, get: () => (exp === undefined ? (exp = x.expedition()) : exp) });
+  const last = hero.lastExpedition;
+  m.lastExpedition = last ? Object.freeze({
+    descent: last.descent, floorReached: last.floorReached, roomsCleared: last.roomsCleared, timeSec: last.timeSec, deaths: last.deaths,
+    itemsByRarity: { ...last.itemsByRarity }, bestFind: last.bestFind ? { ...last.bestFind } : null, end: last.end, endedAt: last.endedAt,
+  }) : null;
+  let forge: boolean | undefined;
+  Object.defineProperty(view, 'forgeAvailable', { enumerable: true, get: () => (forge ??= forgeActionAvailable(hero, x.spendable)) });
+  m.enhanceQuote = (uid: string) => enhanceQuoteOf(hero, x.spendable, uid, saveHealth);
+  m.salvageQuote = (uids: readonly string[]) => salvageQuoteOf(hero, account, uids, saveHealth);
 }

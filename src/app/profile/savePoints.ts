@@ -3,23 +3,29 @@
  *
  *  - Gameplay safe points ('roomClear', 'bossPhase') never write in the frame that raised them (that frame
  *    already carries the clear, the door unseal and the start of the gather cascade): the dirty documents are
- *    QUEUED in the write order (hero → run → account → stash; Inc 1 has hero and account) and written ONE
+ *    QUEUED in the write order (hero → run → account → stash; Inc 2 has hero, run and account) and written ONE
  *    DOCUMENT PER FRAME by `pump()`, starting from the frame after the safe point (the first pump after a queue
  *    is skipped, so this holds whether the shell pumps at the start or the end of a frame).
+ *  - Inc 2 (R20): an expedition checkpoint (`ProfileService.checkpoint`) at a 'transition' is frame-spread the same
+ *    way — hero → run → account from the frame AFTER the swap, all inside the 220 ms fade-in (≤ 13 frames). A plain
+ *    `savePoint('transition')` (the courtyard's run start, Inc 1) still writes at once.
  *  - A queued document is serialised when its turn comes, so a change after the safe point is included: a
  *    queued write is superseded, never duplicated.
- *  - Every other reason (transition — inside the fade's black frames —, stairs, menu, chapel, runEnd) and
- *    `flushNow` (pagehide / hidden) write every dirty document synchronously, in the same order.
+ *  - Every other reason (stairs, menu, chapel, runEnd) and `flushNow` (pagehide / hidden) write every dirty
+ *    document synchronously, in the same order.
  */
 import type { SavePointReason } from './types';
 
-export type DocId = 'hero' | 'account';
+export type DocId = 'hero' | 'run' | 'account';
 
-/** Write order: destination-before-source pairs rely on it (SPEC §8.4). */
-export const WRITE_ORDER: readonly DocId[] = ['hero', 'account'];
+/** Write order: destination-before-source pairs rely on it (SPEC §8.4: pickup → hero then run; rescue → hero then run). */
+export const WRITE_ORDER: readonly DocId[] = ['hero', 'run', 'account'];
 
 /** Reasons whose writes are frame-spread (the rest write at once). */
 export const SPREAD_REASONS: ReadonlySet<SavePointReason> = new Set<SavePointReason>(['roomClear', 'bossPhase']);
+
+/** Reasons whose CHECKPOINT writes are frame-spread (R20 adds the chamber / floor transition). */
+export const CHECKPOINT_SPREAD_REASONS: ReadonlySet<SavePointReason> = new Set<SavePointReason>(['roomClear', 'bossPhase', 'transition']);
 
 export class WriteQueue {
   private readonly queue: DocId[] = [];

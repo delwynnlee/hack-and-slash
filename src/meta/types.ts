@@ -45,8 +45,13 @@ export const HERO_DOC_MAX_CHARS = 60_000;
 export const ACCOUNT_DOC_MAX_CHARS = 20_000;
 /** Inc 2 W0: SaveStore version of `hc.run.<heroId>` (SPEC §8.1); a schema change bumps it with a migration. */
 export const RUN_DOC_VERSION = 1;
-/** Inc 2 W0: worst-case characters of one `hc.run` slot (SPEC §8.1: 30 K with 40 ground items). */
-export const RUN_DOC_MAX_CHARS = 30_000;
+/**
+ * Inc 2: worst-case characters of one `hc.run` slot. SPEC §8.1 says 30 K with 40 ground items; C measured 30.6 K
+ * (tests/persist-size.test.ts: 40 ground items of the largest roll ≈ 28 K, plus a full 20-room floor, two full
+ * statistics blocks and a phase carry), so the budget is 32 K (a lead request to update SPEC §8.1; the quota gate
+ * counts it, ≈ +8 K over both slots of the owner and dev profiles).
+ */
+export const RUN_DOC_MAX_CHARS = 32_000;
 /**
  * Inc 2 W0: RunDoc.ground cap (SPEC §4.8, §8.1): ≤ 40 per floor (≤ 16 per room, Rare+ first). Mirrors content/loot/
  * rules.ts GROUND_SAVED_PER_FLOOR for persist, which may not import content (tests/w0-contracts.test.ts pins them equal).
@@ -91,6 +96,19 @@ export interface HeroDoc {
   firsts: Partial<Record<'magic' | 'rare' | 'interestingRare' | 'legendary', { sec: number; mode: 'courtyard' | 'ossuary' }>>;
   /** Currency / glyphs not yet banked into the account (see CurrencyBatch). Usually empty or one batch. */
   unbanked: CurrencyBatch[];
+  /**
+   * Inc 2 (C; lead ruling on the Chapel footer, docs/M2_INC2_HANDOFF.md §6.2): the last ENDED expedition of this hero.
+   * OPTIONAL and additive, so HeroDoc stays at version 1: an Inc 1 build's `sanitizeHeroDoc` rebuilds the doc field by
+   * field and simply drops it (tests/persist-run.test.ts proves it with a frozen copy of the Inc 1 validator); the footer
+   * is then hidden until the next expedition ends. Its `run` also marks a leftover RunDoc of that run as ended.
+   */
+  lastExpedition?: LastExpeditionRecord;
+}
+
+/** Inc 2 (C): HeroDoc.lastExpedition — the Chapel footer's view plus the ledger run it ended (see HeroDoc). */
+export interface LastExpeditionRecord extends LastExpeditionView {
+  /** HeroDoc.ledger.run of the ended expedition. */
+  run: number;
 }
 
 /** The account (`hc.account`, 20 K). */
@@ -260,7 +278,11 @@ export interface ExpeditionResumeView {
   presentation: PresentationMode;
 }
 
-/** The Chapel footer's last expedition (SPEC §7.2). Its persisted home is open (docs/M2_INC2_HANDOFF.md, C decides). */
+/**
+ * The Chapel footer's last expedition (SPEC §7.2). Persisted as HeroDoc.lastExpedition (lead ruling after W0: no
+ * AccountDoc version bump); written by `endExpedition` ('gate' | 'victory' | 'abandoned'). C never produces 'rest' in
+ * Inc 2: a Rest keeps the expedition saved, and the Continue line (`ProfileView.expedition`) shows it.
+ */
 export interface LastExpeditionView {
   descent: number; floorReached: number; roomsCleared: number; timeSec: number; deaths: number;
   itemsByRarity: Partial<Record<Rarity, number>>;

@@ -12,9 +12,9 @@ import { starterKitWeapon } from '../src/meta/profile';
 import { createArenaMap } from '../src/sim/arena';
 import { applyCarry, createHero, heroCarry } from '../src/sim/hero/create';
 import { GREATSWORD_FEEL, weaponFeelOf } from '../src/sim/hero/feel';
-import { applyLoadout } from '../src/sim/hero/loadout';
+import { applyLoadout, heroEquipmentVisuals } from '../src/sim/hero/loadout';
 import { heroStatSheet } from '../src/sim/hero/sheet';
-import { allBases } from '../src/sim/items/catalog';
+import { allBases, baseDef } from '../src/sim/items/catalog';
 import { EQUIP_SLOTS, equipSlotsFor } from '../src/sim/items/equip';
 import { rollItem } from '../src/sim/items/roll';
 import type { EquipSlot, ItemInstance } from '../src/sim/items/types';
@@ -124,5 +124,36 @@ describe('hero loadout (property)', () => {
     expect(e2.player!.slots[0]!.cooldown).toBe(e2.player!.slots[0]!.cooldownMax);
     expect(e2.player!.slots[1]!.cooldown).toBe(0);
     expect(heroCarry(w2, e2).powerCooldowns).toEqual({ a: 3 });
+  });
+});
+
+describe('heroEquipmentVisuals (Inc 2, C; D\'s Revenant rig parts, SPEC §11.2)', () => {
+  const roll = (baseId: string, uid: string): ItemInstance =>
+    rollItem(new Rng(3), { uid, rarity: 'magic', itemLevel: 5, source: 'kill', areaId: 'ossuary', areaLevel: 3, heroLevel: 5, playSec: 0, baseId, pool: 'inc2' });
+
+  it('weapon / off-hand / helm / chest from each worn base; the Hollow look for a missing or unknown weapon and chest', () => {
+    expect(heroEquipmentVisuals({})).toEqual({ weapon: 'rusted_greatsword', chest: 'rags' });
+    const maul = roll('maul', 'vis00000000001');
+    const shield = roll('heater', 'vis00000000002');
+    const helm = roll('kettle_hat', 'vis00000000003');
+    const chest = roll('scrap_plate', 'vis00000000004');
+    expect(heroEquipmentVisuals({ weapon: maul, offhand: shield, helm, chest })).toEqual({
+      weapon: baseDef('maul')!.visual.equip, offhand: baseDef('heater')!.visual.equip, helm: baseDef('kettle_hat')!.visual.equip, chest: baseDef('scrap_plate')!.visual.equip,
+    });
+    expect(heroEquipmentVisuals({ weapon: { ...maul, baseId: 'unknown_base' }, helm: { ...helm, baseId: 'unknown_base' } })).toEqual({ weapon: 'rusted_greatsword', chest: 'rags' });
+    // Every base has an equip key (the rig falls back to the Hollow parts for keys it does not draw).
+    for (const b of allBases()) expect(b.visual.equip.length, b.id).toBeGreaterThan(0);
+  });
+
+  it('applyLoadout writes it into vis.equipment on every change (the starter hero keeps the Hollow look)', () => {
+    const map = createArenaMap();
+    const w = new World(map, 1);
+    const e = createHero(w, { x: map.playerSpawn.x, y: map.playerSpawn.y }, { heroId: 'vis', level: 5, xp: 0, equipped: { weapon: starterKitWeapon('vis', 0) }, carry: null });
+    expect(e.vis.equipment).toEqual({ weapon: 'rusted_greatsword', chest: 'rags' });
+    const chest = roll('scrap_plate', 'vis00000000005');
+    applyLoadout(e, { weapon: starterKitWeapon('vis', 0), chest }, 5);
+    expect(e.vis.equipment).toEqual({ weapon: 'rusted_greatsword', chest: baseDef('scrap_plate')!.visual.equip });
+    applyLoadout(e, { weapon: starterKitWeapon('vis', 0) }, 5);
+    expect(e.vis.equipment).toEqual({ weapon: 'rusted_greatsword', chest: 'rags' });
   });
 });

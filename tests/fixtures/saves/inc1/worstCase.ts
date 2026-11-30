@@ -5,8 +5,8 @@
  */
 import { Rng } from '../../../../src/core/rng';
 import { newAccountDoc, newHeroDoc } from '../../../../src/meta/profile';
-import type { AccountDoc, HeroDoc } from '../../../../src/meta/types';
-import { BAG_SIZE, RECOVERED_MAX, REMOVED_UIDS_MAX, ROLLED_KEYS_MAX } from '../../../../src/meta/types';
+import type { AccountDoc, ExpeditionStats, HeroDoc, RunDoc } from '../../../../src/meta/types';
+import { BAG_SIZE, RECOVERED_MAX, REMOVED_UIDS_MAX, ROLLED_KEYS_MAX, RUN_GROUND_MAX } from '../../../../src/meta/types';
 import { allAffixes, allBases } from '../../../../src/sim/items/catalog';
 import { EQUIP_SLOTS } from '../../../../src/sim/items/equip';
 import { rollItem } from '../../../../src/sim/items/roll';
@@ -42,6 +42,35 @@ export function worstHero(): HeroDoc {
     progress: { descentsUnlocked: 5, vigilKills: [99, 99, 99, 99, 99], floorsCleared: 9999, runs: 9999, deaths: 999 },
     firsts: { magic: { sec: 1.5, mode: 'courtyard' }, rare: { sec: 900.25, mode: 'courtyard' }, interestingRare: { sec: 1500.5, mode: 'ossuary' }, legendary: { sec: 3600.75, mode: 'ossuary' } },
     unbanked: [{ seq: 99999, currency: { ash: 9999, embers: 999, tears: 99 }, glyphs: { vael: 9, morrah: 9, kindre: 9, haemra: 9, anvar: 9 } }],
+  };
+}
+
+/**
+ * Inc 2: the worst-case RunDoc (SPEC §8.1 "30 K (40 ground items)"): RUN_GROUND_MAX ground items of the largest roll, a
+ * 20-room floor with every room visited, cleared, chest and font lists full, the kill lists of 11 uncleared rooms and the
+ * current one at the encounter maximum (12 plan spawns each), a phase carry, and every statistic at a wide value.
+ */
+export function worstRunDoc(): RunDoc {
+  const big = largestItem();
+  const ids = Array.from({ length: 20 }, (_, i) => i);
+  const spawns = Array.from({ length: 12 }, (_, i) => i);
+  const carry = { lifeFrac: 0.123456789, rage: 99.87654321, potions: 5, potionFill: 0.987654321, dodgeCharges: 3, dodgeRecharge: 0.87654321, slotCooldowns: [11.123456789, 12.123456789, 13.123456789] as [number, number, number], powerCooldowns: { power_one: 9.87654321, power_two: 8.7654321 } };
+  const stats = (): ExpeditionStats => ({
+    kills: 99_999, elites: 9_999, roomsCleared: 99_999, encountersCleared: 99_999, floorsCleared: 999, secretsFound: 999, chestsOpened: 9_999,
+    deaths: 999, damageDealt: 99_999_999.123456, damageTaken: 9_999_999.123456,
+    itemsByRarity: { common: 99_999, magic: 99_999, rare: 9_999, legendary: 999, set: 0, mythic: 9 },
+    ash: 999_999, embers: 99_999, tears: 999, xp: 9_999_999.123456, levels: 19, bestFindUid: 'zzzzzzzzzzzzzz', floorSec: [1234.123456789, 2345.123456789, 3456.123456789],
+  });
+  return {
+    dungeonId: 'ossuary', genVersion: 99, contentHash: 'ffffffffffffffff', encounterVersion: 99, presentation: 'floor',
+    runSeed: 0xffffffff, run: 99_999, descent: 5, floor: 3, areaLevels: [14, 15, 16],
+    rooms: {
+      cleared: ids, visited: ids, chestsOpened: [0, 1, 2, 3, 4, 5], fontsUsed: ids, secretRevealed: true,
+      killed: ids.slice(1, 12).map((roomId) => ({ roomId, spawns })), visits: ids.map(() => 99),
+    },
+    current: { roomId: 19, fromDoor: 31, arrival: 'door', visit: 99, killedSpawns: spawns, bossPhase: 2, phaseCarry: { ...carry } },
+    ground: Array.from({ length: RUN_GROUND_MAX }, (_, i) => ({ item: { ...big, uid: `g${String(i).padStart(13, '0')}` }, x: 81.123456789 + i, y: 63.123456789, roomId: i % 20 })),
+    carry, stats: stats(), floorStats: stats(), playSec: 987_654.321, startedAt: 1_800_000_000_000,
   };
 }
 

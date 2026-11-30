@@ -13,11 +13,31 @@
  *  - `restRunDoc()`: Rest at the stairs of floor 1 → the checkpoint at floor 2's entry (nothing on it visited beyond).
  * Numbers in `stats` are illustrative but consistent (floor 1 fully cleared: 13 rooms, 5 encounters).
  */
-import type { ExpeditionStats, HeroCarry, RunDoc } from '../../src/meta/types';
+import type { DungeonVersions, ExpeditionStats, HeroCarry, RunDoc } from '../../src/meta/types';
+import type { DungeonLayout } from '../../src/sim/dungeon/types';
 import { sampleInc2Item } from './items/sampleInc2';
+import { fixtureLayout, type FixtureFloor } from './layouts';
 
 /** Fixed `startedAt` (2026-12-03 18:00 UTC). */
 export const RUN_DOC_STARTED_AT = Date.UTC(2026, 11, 3, 18, 0, 0);
+
+/** The versions every fixture RunDoc is stamped with (the W0 generator's; B's real contentHash replaces 'w0' in src). */
+export const FIXTURE_VERSIONS: Readonly<DungeonVersions> = Object.freeze({ genVersion: 1, contentHash: 'w0', encounterVersion: 1 });
+
+/**
+ * A ProfileService `dungeon` option (app/profile/ProfileService.ts ExpeditionDungeon) over the authored fixture floors:
+ * every seed and Descent gets authored floor `floor` (clamped to 1..3) with the inputs substituted, and the versions are
+ * FIXTURE_VERSIONS (or `v`). C's profile tests use it so they do not move when B's generator lands.
+ */
+export function fixtureDungeon(v: DungeonVersions = FIXTURE_VERSIONS): { versions(): DungeonVersions; layout(runSeed: number, descent: number, floor: number): DungeonLayout } {
+  return {
+    versions: () => ({ ...v }),
+    layout: (runSeed, descent, floor) => {
+      const l = fixtureLayout(Math.max(1, Math.min(3, Math.floor(floor))) as FixtureFloor);
+      return { ...l, runSeed: runSeed >>> 0, descent, genVersion: v.genVersion, contentHash: v.contentHash };
+    },
+  };
+}
 
 const carryMid: HeroCarry = { lifeFrac: 0.72, rage: 18, potions: 2, potionFill: 0.25, dodgeCharges: 2, dodgeRecharge: 0, slotCooldowns: [0, 2.5, 0], powerCooldowns: {} };
 const carryFull: HeroCarry = { lifeFrac: 1, rage: 0, potions: 3, potionFill: 0, dodgeCharges: 2, dodgeRecharge: 0, slotCooldowns: [0, 0, 0], powerCooldowns: {} };

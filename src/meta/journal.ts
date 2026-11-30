@@ -1,0 +1,62 @@
+/**
+ * Journal data recording (SPEC §7.10: "Data is recorded from Inc 2; the screen ships in Inc 4"). Owner: stream C. Pure:
+ * every function returns a new journal (the same object when nothing changed) and never mutates its input.
+ *
+ * What is recorded into `AccountDoc.journal` (account-wide, so a second hero shares it):
+ *  - `bases[baseId] = 1` for every item the hero takes (bag pickups; the starter kit is not a find);
+ *  - `affixBest[family]` = the best (lowest-numbered: T1 is the highest) affix tier seen on a taken item;
+ *  - `named[namedId]` = how many of that named item were taken (Inc 3 content; recorded already);
+ *  - `glyphs[glyphId] = 1` for every glyph picked up (Inc 4 content);
+ *  - `bestiary[defId]` = kills of that enemy definition, folded from the world's kill counts
+ *    (`ProfileWorldSource.kills`) as deltas, so a world's kills count once whenever they are folded.
+ * `verses` and `bosses` arrive with their content (Inc 3–4). Unknown ids are recorded as they are (the journal is
+ * keyed by frozen content ids, tests/fixtures/content-ids.json). Recording is not exactly-once critical: it only grows,
+ * and a lost account write loses at most the newest entries (re-found by play).
+ */
+import type { GlyphId, ItemInstance } from '../sim/items/types';
+import type { AccountDoc } from './types';
+
+export type Journal = AccountDoc['journal'];
+
+/** The journal after the hero took `item` (bases, affix tiers, named). */
+export function recordItemFound(j: Readonly<Journal>, item: Readonly<ItemInstance>): Journal {
+  let out: Journal | null = null;
+  const edit = (): Journal => (out ??= { ...j, bases: { ...j.bases }, affixBest: { ...j.affixBest }, named: { ...j.named } });
+  if (item.baseId && j.bases[item.baseId] !== 1) edit().bases[item.baseId] = 1;
+  for (const a of item.affixes) {
+    if (!a.family || !Number.isFinite(a.tier)) continue;
+    const prev = (out ?? j).affixBest[a.family];
+    if (prev === undefined || a.tier < prev) edit().affixBest[a.family] = a.tier;
+  }
+  if (item.namedId) {
+    const n = (out ?? j).named[item.namedId] ?? 0;
+    edit().named[item.namedId] = n + 1;
+  }
+  return out ?? (j as Journal);
+}
+
+/** The journal after a glyph pickup. */
+export function recordGlyphFound(j: Readonly<Journal>, id: GlyphId): Journal {
+  if (j.glyphs[id] === 1) return j as Journal;
+  return { ...j, glyphs: { ...j.glyphs, [id]: 1 } };
+}
+
+/**
+ * Fold a world's cumulative kill counts into the bestiary: adds `kills − folded` per defId (negative or non-finite
+ * deltas ignored) and returns the new journal and the new folded marks (pass them back on the next fold of the same
+ * world; start each world with `{}`).
+ */
+export function foldBestiary(j: Readonly<Journal>, kills: Readonly<Record<string, number>>, folded: Readonly<Record<string, number>>): { journal: Journal; folded: Record<string, number> } {
+  let bestiary: Record<string, number> | null = null;
+  const marks: Record<string, number> = { ...folded };
+  for (const [id, n] of Object.entries(kills)) {
+    if (typeof n !== 'number' || !Number.isFinite(n)) continue;
+    const total = Math.floor(n);
+    const delta = total - (folded[id] ?? 0);
+    if (delta <= 0) continue;
+    bestiary ??= { ...j.bestiary };
+    bestiary[id] = (bestiary[id] ?? 0) + delta;
+    marks[id] = total;
+  }
+  return { journal: bestiary ? { ...j, bestiary } : (j as Journal), folded: marks };
+}
