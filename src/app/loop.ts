@@ -152,3 +152,57 @@ export class FramePacer {
     this.n = 0;
   }
 }
+
+/**
+ * Frame clock of the shell around world swaps (SPEC §2.5 `LaunchOpts.clock`; stream F, Inc 2). Pure and DOM-free
+ * (tests/app-transition.test.ts):
+ *  - `begin(now)` at every rendered frame gives the real frame interval (SIM_DT before the first frame of a clock) and
+ *    the real time to simulate. After a 'transition' launch the next frame simulates EXACTLY one fixed step whatever
+ *    its real interval (the synchronous bake made it long; no 0.25 s catch-up burst), and that frame is tagged.
+ *  - The frame that performed the swap (its work includes the bake) is tagged too (`swapFrame`), so both are kept out
+ *    of the frame percentiles, long-frame counts, hitch markers and the governor window and go to the transition bucket.
+ *  - 'reset' restarts the clock (a new run); 'keep' keeps it (soak loops: the swap frame counts as a normal frame).
+ */
+export class SwapTiming {
+  private lastFrameAt = -1;
+  private oneStep = false;
+  private tagNext = false;
+  private swapped = false;
+
+  constructor(readonly dt: number, readonly maxFrame: number) {}
+
+  /** Forget the previous frame time (new run, resume from a pause, page shown again). */
+  resetClock(): void { this.lastFrameAt = -1; }
+
+  /** A world was launched during the current frame with `clock`. */
+  launched(clock: 'reset' | 'keep' | 'transition'): void {
+    if (clock === 'reset') { this.lastFrameAt = -1; return; }
+    if (clock === 'transition') {
+      this.oneStep = true;
+      this.tagNext = true;
+      this.swapped = true;
+    }
+  }
+
+  /**
+   * Start a rendered frame at `now` (ms). `intervalMs` = real time since the previous rendered frame (dt·1000 for
+   * the first); `realDt` = seconds to simulate (clamped to maxFrame; exactly dt right after a transition); `transition`
+   * = this frame follows a 'transition' launch.
+   */
+  begin(now: number): { intervalMs: number; realDt: number; transition: boolean } {
+    const intervalMs = this.lastFrameAt < 0 ? this.dt * 1000 : now - this.lastFrameAt;
+    this.lastFrameAt = now;
+    const transition = this.tagNext;
+    this.tagNext = false;
+    this.swapped = false;
+    let realDt = Math.min(this.maxFrame, Math.max(0, intervalMs / 1000));
+    if (this.oneStep) {
+      this.oneStep = false;
+      realDt = this.dt;
+    }
+    return { intervalMs, realDt, transition };
+  }
+
+  /** The current frame launched a world with 'transition' (the bake frame): it is tagged as well. */
+  get swapFrame(): boolean { return this.swapped; }
+}

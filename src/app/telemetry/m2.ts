@@ -10,7 +10,12 @@
  * Definitions (SPEC §9):
  *  - rooms: in the courtyard one row per encounter (start = the director entering 'fighting', clear = the HUD's
  *    `roomsCleared` incrementing), with kills, damage taken and flasks (deltas of the hero's run stats) and the
- *    items dropped during it by rarity;
+ *    items dropped during it by rarity. In an expedition (Inc 2, `enterRoom`) one row per room VISIT — a chamber world,
+ *    or a room of the floor-view world — opened when the session launches its world (or the hero crosses into it),
+ *    with the floor, room id, role, template, the swap time, the floor bake time of that swap (0 when the bake LRU
+ *    reused it) and the resident RT MB after it; `clear s` runs from the encounter's start ('fighting') to the HUD's
+ *    clear (from the entry for a room without an encounter) and the row stays open (kills after the clear count)
+ *    until the next room, a death ('died') or the end ('left' / 'abandoned');
  *  - pickups by method: walk / gather / tap (label tap) / tap-through (a joystick tap re-emitted for loot, SPEC
  *    §4.10) / nearest (keyboard G, gamepad) / run end (the courtyard's automatic gather, §4.8);
  *  - taps bag→equip: taps from the bag press to the Equip that succeeded, both included (M2_PLAN §2.7 C5 "≤ 2
@@ -40,13 +45,36 @@ export interface RoomLog {
   /** 1-based encounter / room index. */
   index: number;
   label: string;
-  result: 'open' | 'cleared' | 'died' | 'abandoned';
+  result: 'open' | 'cleared' | 'died' | 'abandoned' | 'left';
   /** Sim seconds from the encounter start to its clear. */
   clearSec: number | null;
   kills: number;
   damageTaken: number;
   flasks: number;
   drops: DropTally;
+  // ── expedition rows (Inc 2, report v3 Rooms table; absent in the courtyard) ──
+  floor?: number;
+  roomId?: number;
+  role?: string;
+  template?: string;
+  /** World swap of this visit (ms; 0 for a floor-view room change). */
+  swapMs?: number;
+  /** Floor bake of this visit's swap (ms; 0 = reused from the bake LRU or none). */
+  bakeMs?: number;
+  /** Resident floor RenderTexture MB after the swap (null = unknown). */
+  rtMB?: number | null;
+}
+
+/** One expedition room visit as the session announces it (M2Telemetry.enterRoom). */
+export interface RoomVisitInfo { floor: number; roomId: number; role: string; template: string; swapMs: number; bakeMs: number; rtMB: number | null }
+
+/** The expedition's own report fields (report v3 "Run" line). */
+export interface ExpeditionReportInfo {
+  descent: number;
+  floors: number;
+  presentation: 'chamber' | 'floor';
+  /** Continue: how the RunDoc resumed and the "Chamber N" it resumed in; null for a new expedition. */
+  resumed: { kind: 'exact' | 'replan' | 'shifted'; chamber: number } | null;
 }
 
 /** Render statistics the renderer reports (render/Renderer BakeStats, structurally). */
@@ -111,6 +139,8 @@ export interface M2Report {
   audio: { bakeMs: number | null; pendingBakes: number; prepareMs: number | null } | null;
   prompt: PromptAnswer | null;
   probe: BakeProbeResult | null;
+  /** Expedition only (Inc 2): Descent, presentation, resume (kind, chamber, ms from the Continue tap to playable), the floor and room now. */
+  expedition?: ExpeditionReportInfo & { resumeMs: number | null; floor: number; roomsCleared: number; roomsTotal: number };
 }
 
 const zeroTally = (): DropTally => ({ common: 0, magic: 0, rare: 0, legendary: 0 });
@@ -133,7 +163,7 @@ interface StatsLike { kills: number; damageTaken: number; potionsUsed: number }
 /** What observe() reads from a world (World satisfies it). */
 export interface M2World {
   time: number;
-  director: { phase: string; wave: number; dungeon?: { roomsCleared: number; roomsTotal: number } };
+  director: { phase: string; wave: number; dungeon?: { roomsCleared: number; roomsTotal: number; floor?: number } };
   player(): { player?: { stats: StatsLike } } | undefined;
 }
 
@@ -176,6 +206,15 @@ export class M2Telemetry {
   private swapMax = -1;
   private prompt: PromptAnswer | null = null;
   private probe: BakeProbeResult | null = null;
+  // expedition (Inc 2)
+  private expedition: ExpeditionReportInfo | null = null;
+  private resumeMs: number | null = null;
+  /** Sim time the open room's encounter started (-1 = none yet) and the room was entered. */
+  private fightAt = -1;
+  private enteredAt = 0;
+  private floorNow = 0;
+  private hudCleared = 0;
+  private hudTotal = 0;
 
   constructor(
     readonly mode: 'courtyard' | 'expedition',
@@ -196,6 +235,10 @@ export class M2Telemetry {
     const d = w.director;
     const hud = d.dungeon;
     const stats = w.player()?.player?.stats;
+    if (this.expedition) {
+      this.observeRoom(w, d.phase, hud, stats);
+      return;
+    }
     if (hud && hud.roomsCleared > this.cleared) {
       this.cleared = hud.roomsCleared;
       this.closeRoom(stats, 'cleared');
@@ -215,7 +258,79 @@ export class M2Telemetry {
 
   /** The run ended or was abandoned: an open room is closed. */
   finish(w: M2World): void {
+    if (this.expedition && this.room) {
+      this.closeVisit(w.player()?.player?.stats, w.director.phase === 'defeat' ? 'died' : this.room.clearSec !== null ? 'cleared' : 'left');
+      return;
+    }
     if (this.room) this.closeRoom(w.player()?.player?.stats, w.director.phase === 'defeat' ? 'died' : 'abandoned');
+  }
+
+  // ───────────── expedition (Inc 2) ─────────────
+
+  /** This collector belongs to an expedition (room rows per visit, the Run line's fields). */
+  setExpedition(info: ExpeditionReportInfo): void { this.expedition = { ...info, resumed: info.resumed ? { ...info.resumed } : null }; }
+
+  /** Continue → first gameplay frame (ms). */
+  noteResume(ms: number): void {
+    if (Number.isFinite(ms) && ms >= 0) this.resumeMs = r1(ms);
+  }
+
+  /**
+   * The hero is now in room `info.roomId` of world `w` (a chamber launch, a rise, or a floor-view room change): the
+   * open row closes ('cleared' when its clear was seen, else 'left') and a new one opens with `w`'s hero counters as
+   * its base. Allocates one row (≤ 64 per run).
+   */
+  enterRoom(w: M2World, info: RoomVisitInfo): void {
+    const stats = w.player()?.player?.stats;
+    if (this.room) this.closeVisit(stats, this.room.clearSec !== null ? 'cleared' : 'left');
+    this.time = w.time;
+    this.floorNow = info.floor;
+    const hud = w.director.dungeon;
+    this.hudCleared = hud?.roomsCleared ?? 0;
+    this.hudTotal = hud?.roomsTotal ?? 0;
+    this.cleared = this.hudCleared;
+    this.lastPhase = w.director.phase;
+    this.fightAt = w.director.phase === 'fighting' ? w.time : -1;
+    this.enteredAt = w.time;
+    if (this.rooms.length >= MAX_ROOMS) return;
+    const index = this.rooms.length + 1;
+    this.room = {
+      index, label: `${info.role} ${info.roomId}`, result: 'open', clearSec: null, kills: 0, damageTaken: 0, flasks: 0, drops: zeroTally(),
+      floor: info.floor, roomId: info.roomId, role: info.role, template: info.template, swapMs: info.swapMs, bakeMs: info.bakeMs, rtMB: info.rtMB,
+    };
+    this.rooms.push(this.room);
+    this.roomBase.kills = stats?.kills ?? 0;
+    this.roomBase.damageTaken = stats?.damageTaken ?? 0;
+    this.roomBase.flasks = stats?.potionsUsed ?? 0;
+  }
+
+  private observeRoom(w: M2World, phase: string, hud: { roomsCleared: number; roomsTotal: number } | undefined, stats: StatsLike | undefined): void {
+    if (phase === 'fighting' && this.lastPhase !== 'fighting' && this.fightAt < 0) this.fightAt = w.time;
+    if (hud) {
+      this.hudTotal = hud.roomsTotal;
+      if (hud.roomsCleared > this.cleared) {
+        this.cleared = hud.roomsCleared;
+        this.hudCleared = hud.roomsCleared;
+        const r = this.room;
+        if (r && r.clearSec === null) {
+          r.clearSec = r1(Math.max(0, w.time - (this.fightAt >= 0 ? this.fightAt : this.enteredAt)));
+          r.result = 'cleared';
+        }
+      }
+    }
+    if (phase === 'defeat' && this.room && this.lastPhase !== 'defeat') this.closeVisit(stats, 'died');
+    this.lastPhase = phase;
+  }
+
+  /** Close the open expedition row (its counters are deltas from its own base; the clear time is kept). */
+  private closeVisit(stats: StatsLike | undefined, result: RoomLog['result']): void {
+    const r = this.room;
+    if (!r) return;
+    r.result = result;
+    r.kills = (stats?.kills ?? 0) - this.roomBase.kills;
+    r.damageTaken = Math.round((stats?.damageTaken ?? 0) - this.roomBase.damageTaken);
+    r.flasks = (stats?.potionsUsed ?? 0) - this.roomBase.flasks;
+    this.room = null;
   }
 
   private closeRoom(stats: StatsLike | undefined, result: RoomLog['result']): void {
@@ -407,6 +522,12 @@ export class M2Telemetry {
       audio,
       prompt: this.prompt ? { ...this.prompt } : null,
       probe: this.probe,
+      ...(this.expedition ? {
+        expedition: {
+          ...this.expedition, resumed: this.expedition.resumed ? { ...this.expedition.resumed } : null, resumeMs: this.resumeMs,
+          floor: this.floorNow, roomsCleared: this.hudCleared, roomsTotal: this.hudTotal,
+        },
+      } : {}),
     };
   }
 }

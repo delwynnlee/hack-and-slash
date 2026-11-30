@@ -67,6 +67,21 @@
  *    whose CPU work was < 6 ms (SPEC §11.1).
  *  - Report v3: the courtyard recorder carries telemetry/m2.ts; UI metrics, loot taps, the prompt and the bake
  *    probe feed it; transition-tagged frames go to their own bucket.
+ *
+ * M2 Inc 2 (stream F; SPEC §1.1, §2.5, §6.1, §7.2, §8.4–§8.5):
+ *  - The Ossuary (flag `ossuary`): title → Chapel (`onEnterChapel`, E's screen) → Descend (`onDescend`) / Continue
+ *    (`onContinueExpedition`) start an ExpeditionSession (session/ExpeditionSession.ts) with the profile's expedition
+ *    ops (session/expeditionOps.ts; C's ProfileService members, a session-local fallback until they land). The stairs
+ *    summary's Descend / Rest / "Leave it?" and the pause menu's Floor map and Abandon are routed to the session; Rest,
+ *    Abandon and a failed Continue open the Chapel (`SessionHost.enterChapel`).
+ *  - "Loot sessions" (courtyard or expedition) share the bag control, loot taps, tap-through, inventory wraps and the
+ *    'menu' safe points. A Chapel Forge op (no session) is a 'chapel' safe point. Starting Courtyard Spoils while an
+ *    expedition is saved abandons it first (R18; E arms the confirm).
+ *  - Transitions: `SessionHost.fade` drives the `#fade` overlay (fade.ts); `suspend` holds the sim without the pause
+ *    menu (fade blacks, the stairs, the rise): frames keep rendering and pumping saves, input is off, the world is not
+ *    stepped. `launchWorld(…, { clock: 'transition' })` → SwapTiming (loop.ts): the next frame steps exactly one
+ *    SIM_DT; the swap frame and the next are tagged (frame statistics, telemetry and the governor skip them,
+ *    `Renderer.markTransitionFrame`). The floor view streams chunks with `Renderer.streamChunks(work)` each frame.
  */
 import { AudioEngine } from '../audio/AudioEngine';
 import { Haptics } from '../audio/Haptics';
@@ -87,7 +102,7 @@ import type { Settings } from './contracts';
 import { ControlsViewBuilder } from './controlsView';
 import { Features } from './features';
 import { FrameIntent } from './intentEdges';
-import { FixedStepper, FramePacer } from './loop';
+import { FixedStepper, FramePacer, SwapTiming } from './loop';
 import { FrameStats, type FrameSummary } from './perf';
 import { onEveryGesture, watchPageLifecycle } from './platform';
 import { GlDrawCounter, jsHeapBytes, PerfOverlay, perfFromQuery, type PerfSample } from './perfOverlay';
@@ -113,6 +128,10 @@ import { createProfileService, type RealProfileService } from './profile/Profile
 import type { ProfileLoadReport } from './profile/types';
 import type { SaveHealth } from '../meta/types';
 import { CourtyardSession } from './session/CourtyardSession';
+import { ExpeditionSession, NoExpeditionToResume } from './session/ExpeditionSession';
+import { expeditionOps, type ExpeditionOps } from './session/expeditionOps';
+import { Fade } from './fade';
+import type { ChapelOpenOpts } from '../ui/types';
 import { lootStats, lootView } from '../sim/loot/runtime';
 import { probeReportText } from './telemetry/report';
 
@@ -195,8 +214,14 @@ export class Game {
   /** The latest Device tests bake probe result of this app session (report v3 "Render"). */
   private probeResult: BakeProbeResult | null = null;
   private storageEstimate: { usage: number | null; quota: number | null } | null = null;
-  /** The next rendered frame follows a 'transition' swap: it is kept out of the frame statistics (SPEC §2.5). */
-  private transitionFrame = false;
+  /** Frame clock around world swaps (SPEC §2.5; loop.ts SwapTiming). */
+  private readonly timing = new SwapTiming(SIM_DT, MAX_FRAME);
+  /** Inc 2: the transition overlay (`#fade .hc-fade`). */
+  private readonly fade: Fade;
+  /** Inc 2: the sim is held without the pause menu (SessionHost.suspend), or null. */
+  private suspended: string | null = null;
+  /** Inc 2: the profile's expedition ops (one per profile: the pre-integration fallback keeps its RunDoc here). */
+  private expOps: ExpeditionOps | null = null;
 
   /** Create the renderer (async GPU init), then every other module, and show the title screen. */
   static async create(roots: GameRoots, win: Window = window): Promise<Game> {
@@ -236,15 +261,16 @@ export class Game {
     this.input.onButton = this.onControlPressed;
     // M2 loot input and the bag control (SPEC §4.10, §7.3).
     this.input.onBag = () => this.openInventoryFromBag();
-    this.input.lootHitTest = (x, y) => (this.modeValue === 'playing' && this.courtyard ? this.renderer.hitLoot(x, y) : null);
-    this.input.tapThroughAllowed = () => this.modeValue === 'playing' && !!this.courtyard && this.courtyard.tapThroughAllowed();
-    this.input.onLootTap = (how, gid) => this.courtyard?.report?.lootTap(how, gid);
+    this.input.lootHitTest = (x, y) => (this.modeValue === 'playing' && !this.suspended && this.lootSession ? this.renderer.hitLoot(x, y) : null);
+    this.input.tapThroughAllowed = () => this.modeValue === 'playing' && !this.suspended && !!this.lootSession && this.lootSession.tapThroughAllowed();
+    this.input.onLootTap = (how, gid) => this.lootSession?.report?.lootTap(how, gid);
     // A lost WebGL context (iOS memory pressure) pauses the run instead of simulating blind.
     renderer.onContextLost = () => {
       this.telemetry?.mark('contextLost');
       this.pause('context lost');
     };
     this.gameRoot = roots.game;
+    this.fade = new Fade(roots.game.ownerDocument);
     this.input.setEnabled(false);
 
     this.ui = new UiManager(roots.ui, roots.hud, settings, this.callbacks);
@@ -313,6 +339,28 @@ export class Game {
   /** M2: the running Courtyard Spoils session (diagnostics / smoke), or null. */
   get courtyard(): CourtyardSession | null { return this.session instanceof CourtyardSession ? this.session : null; }
 
+  /** Inc 2: the running expedition (diagnostics / smoke: state, room, resumeMs, transitions), or null. */
+  get expedition(): ExpeditionSession | null { return this.session instanceof ExpeditionSession ? this.session : null; }
+
+  /** The running session that has a profile, a loot runtime and the bag control (courtyard or expedition), or null. */
+  private get lootSession(): CourtyardSession | ExpeditionSession | null {
+    const s = this.session;
+    return s instanceof CourtyardSession || s instanceof ExpeditionSession ? s : null;
+  }
+
+  /** Inc 2 diagnostics (smoke "ossuary"): the expedition's room, state and timings, or null. */
+  expeditionDiag(): { state: string; floor: number; roomId: number; role: string; transitions: number; lastSwapMs: number; resumeMs: number | null; suspended: string | null; fadeBlack: boolean; bakeKey: string; presentation: string } | null {
+    const e = this.expedition;
+    if (!e) return null;
+    const hud = e.world.director.dungeon;
+    const roomId = hud?.roomId ?? e.doc.current.roomId;
+    return {
+      state: e.state, floor: e.floor, roomId, role: e.layout.rooms.find((r) => r.id === roomId)?.role ?? '?',
+      transitions: e.transitions, lastSwapMs: e.lastSwapMs, resumeMs: e.resumeMs, suspended: this.suspended, fadeBlack: this.fade.black,
+      bakeKey: this.renderer.bakeStats().key, presentation: e.presentation,
+    };
+  }
+
   /** M2: the profile service (diagnostics / smoke: `profileService.view()`). */
   get profileService(): RealProfileService { return this.profile; }
 
@@ -375,6 +423,13 @@ export class Game {
       this.session = null;
       prev.end('abandoned');
     }
+    // R18: a saved expedition would go stale under the courtyard's run advance; while `ossuary` is enabled the
+    // courtyard card's armed confirm (E) has asked, so it is abandoned first (its ground is lost, as items left behind).
+    if (this.features.enabled('ossuary')) {
+      const ops = this.ops();
+      const saved = ops.saved();
+      if (saved) ops.end('abandoned', saved.stats);
+    }
     this.runStarted = true;
     const q = this.debugQuery;
     // Unlock / bake as every run start does (beginSession repeats it cheaply); the session's profile.beginRun and
@@ -406,12 +461,84 @@ export class Game {
     return this.profileLoad;
   }
 
-  /** The profile view for the UI: null until a hero exists (stored, or a run started this session). */
+  /**
+   * The profile view for the UI: null until a hero exists (stored, or a run started this session). With `ossuary`
+   * enabled the Chapel needs the hero before any run, so the profile is loaded (the hero created on first entry).
+   */
   private profileViewForUi(): ReturnType<RealProfileService['view']> | null {
+    if (this.features.enabled('ossuary')) {
+      this.ensureProfile();
+      return this.profile.view();
+    }
     if (!this.features.enabled('courtyard')) return null;
     const load = this.ensureProfile();
     if (load.source !== 'stored' && !this.runStarted) return null;
     return this.profile.view();
+  }
+
+  /** The profile's expedition ops (created once the profile is loaded). */
+  private ops(): ExpeditionOps {
+    this.ensureProfile();
+    if (!this.expOps) this.expOps = expeditionOps(this.profile);
+    return this.expOps;
+  }
+
+  /**
+   * Open the Chapel (title → Chapel, Rest, Abandon, a failed Continue, results → Rest; SessionHost.enterChapel). A
+   * running session ends first (the world is dropped, ambience off); the hero is loaded before E's screen reads it.
+   */
+  private enterChapel(opts: ChapelOpenOpts = {}): void {
+    if (!this.features.enabled('ossuary')) return;
+    const s = this.session;
+    if (s) {
+      this.session = null;
+      s.end('abandoned');
+    }
+    if (this.world || this.modeValue !== 'title') this.quitToTitle();
+    this.ensureProfile();
+    this.ui.showChapel(opts);
+  }
+
+  /**
+   * Chapel → Descend (a new expedition into `descent`) or Continue (the saved RunDoc). A Continue that finds nothing
+   * (none saved, or a stale one rescued to `recovered`) returns to the Chapel with a notice.
+   */
+  private startExpedition(start: { kind: 'new'; descent: number } | { kind: 'continue' }): void {
+    if (!this.features.enabled('ossuary')) return;
+    const tapAt = performance.now();
+    this.ensureProfile();
+    const prev = this.session;
+    if (prev) {
+      this.session = null;
+      prev.end('abandoned');
+    }
+    this.runStarted = true;
+    const q = this.debugQuery;
+    this.audio.unlock();
+    const prepareMs = this.audio.prepareForRun();
+    let session: ExpeditionSession;
+    try {
+      session = new ExpeditionSession({
+        profile: this.profile,
+        settings: this.settings,
+        start,
+        presentation: this.features.enabled('floorView') ? 'floor' : 'chamber',
+        ...(q.dungeonSeed !== undefined ? { runSeed: q.dungeonSeed } : {}),
+        ...(q.forceDrop !== undefined ? { debugForce: q.forceDrop } : {}),
+        debugDrops: q.debugDrops,
+        debug: { ...(q.floor !== undefined ? { floor: q.floor } : {}), ...(q.revealSecret ? { revealSecret: true } : {}) },
+        report: { storage: () => this.storageUsage(), prepareMs, probe: () => this.probeResult },
+        ops: this.ops(),
+        tapAt,
+      });
+    } catch (err) {
+      if (!(err instanceof NoExpeditionToResume)) console.warn('[hc] expedition start failed', err);
+      this.ui.showChapel({ notice: 'Your last expedition could not be resumed.' });
+      return;
+    }
+    this.ui.setRunKind('expedition');
+    this.beginSession(session);
+    this.perfOverlay.runStartBakeMs = prepareMs;
   }
 
   /** Live playSec (the profile's, while a courtyard world runs it advances per frame). */
@@ -463,9 +590,15 @@ export class Game {
     this.lastFrameAt = -1;
     this.lastAlpha = 1;
     this.ui.hud.reset();
+    this.timing.launched(opts.clock);
     if (opts.clock === 'keep') this.lastFrameAt = lastFrameAt;
     else if (opts.clock === 'reset') this.stats.clear();
-    else this.transitionFrame = true;
+    else {
+      // 'transition' (SPEC §2.5): the real frame clock is kept so the long frame is measured (and tagged), the
+      // stepper runs exactly one SIM_DT next frame (SwapTiming), and the governor skips the tagged frames.
+      this.lastFrameAt = lastFrameAt;
+      this.renderer.markTransitionFrame();
+    }
     const swapMs = performance.now() - t0;
     if (opts.clock !== 'reset') this.telemetry?.attach(world, swapMs);
     return swapMs;
@@ -486,7 +619,7 @@ export class Game {
     if (reason !== 'background') {
       this.storeReport(false);
       // M2 (SPEC §8.4): a menu open is a safe point (backgrounding flushes in onHidden instead).
-      if (this.courtyard) this.profile.savePoint('menu');
+      if (this.lootSession) this.profile.savePoint('menu');
     }
   }
 
@@ -495,8 +628,8 @@ export class Game {
    * Magic+ item preselected (SPEC §7.3, §7.4). Called from the pointerup of the tap.
    */
   private openInventoryFromBag(): void {
-    const c = this.courtyard;
-    if (this.modeValue !== 'playing' || !c) return;
+    const c = this.lootSession;
+    if (this.modeValue !== 'playing' || this.suspended || !c) return;
     this.modeValue = 'paused';
     this.telemetry?.mark('pause', 'inventory');
     c.pause('inventory');
@@ -509,7 +642,7 @@ export class Game {
 
   /** M2: the inventory closed (✕ / Escape); resume only when it closed back into gameplay. */
   private inventoryClosed(): void {
-    const c = this.courtyard;
+    const c = this.lootSession;
     c?.report?.inventoryClosed(performance.now());
     c?.inventoryChanged(false);
     if (c) this.profile.savePoint('menu');
@@ -534,6 +667,8 @@ export class Game {
     if (this.telemetry && !this.telemetry.finished) this.closeTelemetry('abandoned');
     this.world = null;
     this.modeValue = 'title';
+    this.suspended = null;
+    this.fade.set(false, 0);
     this.setBagShown(false);
     this.renderer.setAimPreview(null);
     this.renderer.setWorld(this.backdrop);
@@ -564,8 +699,23 @@ export class Game {
       get audio() { return game.audio; },
       get stats() { return game.stats; },
       get features() { return game.features; },
-      get profile() { return game.session instanceof CourtyardSession ? game.profile : null; },
+      get profile() { return game.lootSession ? game.profile : null; },
       now: () => performance.now(),
+      // Inc 2 (SPEC §2.5, §6.1): the transition overlay, the sim hold without the pause menu, the Chapel.
+      fade: (black, ms) => this.fade.set(black, ms),
+      get fadeBlack() { return game.fade.black; },
+      suspend: (reason) => {
+        this.suspended = reason;
+        this.telemetry?.mark('pause', `suspend: ${reason}`);
+        this.syncInput();
+      },
+      unsuspend: () => {
+        if (this.suspended === null) return;
+        this.suspended = null;
+        this.telemetry?.mark('resume');
+        this.syncInput();
+      },
+      enterChapel: (opts) => this.enterChapel(opts),
     };
   }
 
@@ -669,7 +819,7 @@ export class Game {
    * combat readouts (health bars, nameplates, numbers) so they do not show through the scrims.
    */
   private syncInput(): void {
-    const enabled = this.modeValue === 'playing' && !this.ui.isMenuOpen();
+    const enabled = this.modeValue === 'playing' && !this.suspended && !this.ui.isMenuOpen();
     if (!enabled) this.renderer.setAimPreview(null);
     this.renderer.setReadoutsVisible(enabled);
     this.input.setEnabled(enabled);
@@ -682,7 +832,7 @@ export class Game {
     this.audio.applySettings(s);
     this.haptics.applySettings(s);
     this.syncPerfOverlay();
-    this.courtyard?.applySettings(s);
+    this.lootSession?.applySettings(s);
   }
 
   private syncPerfOverlay(): void {
@@ -709,7 +859,7 @@ export class Game {
   private readonly inventoryActions: InventoryActions = this.makeInventoryActions();
 
   private makeInventoryActions(): InventoryActions {
-    const actions = (): InventoryActions | null => (this.profileLoad || this.features.enabled('courtyard') ? this.profile.actions : null);
+    const actions = (): InventoryActions | null => (this.profileLoad || this.features.enabled('courtyard') || this.features.enabled('ossuary') ? this.profile.actions : null);
     const wrap = <A extends unknown[]>(op: (a: InventoryActions, ...args: A) => OpResult, after?: (r: OpResult, ...args: A) => void) =>
       (...args: A): OpResult => {
         const a = actions();
@@ -721,35 +871,47 @@ export class Game {
       };
     const loadout = (r: OpResult): void => {
       if (!r.ok) return;
-      this.courtyard?.inventoryChanged(true);
+      this.lootSession?.inventoryChanged(true);
+    };
+    // Inc 2: a Chapel op (the Forge, the Chapel's inventory) has no session to pump saves: a 'chapel' safe point.
+    const chapel = (r: OpResult): void => {
+      if (r.ok && !this.lootSession && this.profileLoad) this.profile.savePoint('chapel');
     };
     return {
       equip: wrap((a, uid: string, slot?: Parameters<InventoryActions['equip']>[1]) => a.equip(uid, slot), (r) => {
         loadout(r);
+        chapel(r);
         if (!r.ok) return;
         this.audio.play('ui_equip', undefined);
-        this.courtyard?.report?.equipped();
+        this.lootSession?.report?.equipped();
       }),
       unequip: wrap((a, slot: Parameters<InventoryActions['unequip']>[0]) => a.unequip(slot), (r) => {
         loadout(r);
+        chapel(r);
         if (r.ok) this.audio.play('ui_equip', undefined, 0.8, 0.85);
       }),
       salvage: wrap((a, uids: readonly string[]) => {
         const before = this.profile.view().wallet.ash;
         const r = a.salvage(uids);
         if (r.ok) {
-          this.courtyard?.report?.salvagedItems(uids.length, this.profile.view().wallet.ash - before);
+          this.lootSession?.report?.salvagedItems(uids.length, this.profile.view().wallet.ash - before);
           this.audio.play('forge_salvage', undefined);
-          this.courtyard?.inventoryChanged(false);
+          this.lootSession?.inventoryChanged(false);
         }
+        chapel(r);
         return r;
       }),
       markJunk: wrap((a, uid: string, on: boolean) => a.markJunk(uid, on)),
       favourite: wrap((a, uid: string, on: boolean) => a.favourite(uid, on)),
-      markSeen: wrap((a, uids: readonly string[]) => a.markSeen(uids), (r) => { if (r.ok) this.courtyard?.inventoryChanged(false); }),
+      markSeen: wrap((a, uids: readonly string[]) => a.markSeen(uids), (r) => { if (r.ok) this.lootSession?.inventoryChanged(false); }),
       sort: wrap((a) => a.sort()),
-      takeRecovered: wrap((a, uid: string) => a.takeRecovered(uid), (r) => { if (r.ok) this.courtyard?.inventoryChanged(false); }),
-      enhance: wrap((a, uid: string) => a.enhance(uid)),
+      takeRecovered: wrap((a, uid: string) => a.takeRecovered(uid), (r) => { if (r.ok) this.lootSession?.inventoryChanged(false); chapel(r); }),
+      enhance: wrap((a, uid: string) => a.enhance(uid), (r) => {
+        if (!r.ok) return;
+        this.audio.play('forge_enhance', undefined);
+        this.lootSession?.inventoryChanged(true);
+        chapel(r);
+      }),
       socket: wrap((a, uid: string, glyph: Parameters<InventoryActions['socket']>[1], index: number) => a.socket(uid, glyph, index)),
       unsocket: wrap((a, uid: string, index: number) => a.unsocket(uid, index)),
       seal: wrap((a, uid: string, verse: Parameters<InventoryActions['seal']>[1]) => a.seal(uid, verse)),
@@ -794,11 +956,30 @@ export class Game {
     onEnterCourtyard: () => this.startCourtyardRun(),
     onOpenInventory: () => {
       // The pause menu's Inventory: the sim is already paused.
-      this.courtyard?.report?.inventoryOpened(this.ui.inventoryOpenMs);
-      if (this.courtyard) this.profile.savePoint('menu');
+      this.lootSession?.report?.inventoryOpened(this.ui.inventoryOpenMs);
+      if (this.lootSession) this.profile.savePoint('menu');
     },
     onCloseInventory: () => this.inventoryClosed(),
-    onAbandonExpedition: () => this.quitToTitle(),
+    // Pause → Abandon (R21): an expedition ends and the Chapel opens; any other run returns to the title.
+    onAbandonExpedition: () => {
+      const e = this.expedition;
+      if (!e) { this.quitToTitle(); return; }
+      e.abandon();
+      this.enterChapel();
+    },
+    // Inc 2 (SPEC §7.2): title → Chapel → Descend / Continue; the stairs summary; the pause menu's Floor map.
+    onEnterChapel: () => this.enterChapel(),
+    onDescend: (descent) => this.startExpedition({ kind: 'new', descent: this.debugQuery.descent ?? descent }),
+    onContinueExpedition: () => this.startExpedition({ kind: 'continue' }),
+    onRest: () => {
+      const e = this.expedition;
+      if (e) e.rest();
+      else this.enterChapel({ highlightForge: true });   // results → Rest (the expedition already ended)
+    },
+    onStairsDescend: () => this.expedition?.stairsDescend(),
+    onLeaveIt: (choice) => this.expedition?.leaveIt(choice),
+    getFloorMap: () => this.expedition?.floorMap() ?? null,
+    onLeaveChapel: () => { if (this.profileLoad) this.profile.savePoint('chapel'); },
     inventory: this.inventoryActions,
     getProfileView: () => this.profileViewForUi(),
     onResultsPrompt: (a) => {
@@ -851,7 +1032,7 @@ export class Game {
     this.storeReport(false);
     this.session?.onHidden();
     // M2 (SPEC §8.4): pagehide / hidden flush every dirty profile doc synchronously (also on the results screen).
-    if (this.profileLoad && !(this.session instanceof CourtyardSession)) this.profile.flushNow('hidden');
+    if (this.profileLoad && !this.lootSession) this.profile.flushNow('hidden');
   }
 
   private onShown(): void {
@@ -880,24 +1061,28 @@ export class Game {
     if (!this.pacer.shouldRender(now, this.settings.frameRateCap)) return;
     const intervalMs = this.lastFrameAt < 0 ? SIM_DT * 1000 : now - this.lastFrameAt;
     this.lastFrameAt = now;
-    const realDt = Math.min(MAX_FRAME, Math.max(0, intervalMs / 1000));
+    // After a 'transition' swap the next frame simulates exactly one SIM_DT, whatever its real interval (SPEC §2.5).
+    const swap = this.timing.begin(now);
+    const realDt = swap.transition ? SIM_DT : Math.min(MAX_FRAME, Math.max(0, intervalMs / 1000));
     const world = this.world;
     if (this.modeValue === 'playing' && world) {
-      // A frame right after a 'transition' swap is not a gameplay frame statistic (SPEC §2.5; stream F
-      // reports it in report v3's transition bucket).
-      const transition = this.transitionFrame;
-      this.transitionFrame = false;
       const t0 = performance.now();
       this.playFrame(world, realDt, now, intervalMs);
       const work = performance.now() - t0;
-      if (!transition) this.stats.record(intervalMs, work, this.stepper.stepsThisFrame);
+      // The frame after a 'transition' swap, and the frame that swapped (its work holds the bake), are not gameplay
+      // frame statistics (SPEC §2.5, §9): they go to report v3's transition bucket.
+      const tagged = swap.transition || this.timing.swapFrame;
+      if (!tagged) this.stats.record(intervalMs, work, this.stepper.stepsThisFrame);
       if (!this.drawCounter.attached) this.drawCounter.attach(this.gameRoot.querySelector('canvas'));
       const draws = this.drawCounter.attached ? this.drawCounter.take() : -1;
       const t = this.telemetry;
       if (t && !t.finished) {
-        if (transition) t.transitionFrame(intervalMs);
+        if (tagged) t.transitionFrame(Math.max(intervalMs, this.timing.swapFrame ? work : 0));
         else t.frame(intervalMs, this.lastSimMs, draws, work);
       }
+      // Floor view: stream the current room's neighbour chunks on light frames (D's cap inside, SPEC §6.10).
+      const e = this.expedition;
+      if (e && e.presentation === 'floor' && !tagged) this.renderer.streamChunks(work);
       // Icons queued by a pickup paint in ≤ 1 ms slices, only on frames whose CPU work was light (SPEC §11.1).
       if (work < ICON_PLAY_WORK_CAP_MS && this.icons.pending > 0) this.icons.slice(ICON_PLAY_SLICE_MS, 'gameplay');
       if (this.perfOverlay.shown) {
@@ -948,7 +1133,8 @@ export class Game {
     // Start on a pad may have opened the pause menu just now: leave this frame unstepped.
     if (this.modeValue !== 'playing') return;
     const s0 = performance.now();
-    const alpha = this.stepper.advance(realDt, w, this.settings.hitStop, this.stepOnce);
+    // Inc 2: a suspended session (fade blacks, the stairs, the rise) renders and pumps saves, but the world stands still.
+    const alpha = this.suspended ? this.lastAlpha : this.stepper.advance(realDt, w, this.settings.hitStop, this.stepOnce);
     this.lastSimMs = performance.now() - s0;
     this.lastAlpha = alpha;
 
@@ -967,8 +1153,8 @@ export class Game {
       this.input.setPlayerScreenPos(this.renderer.getPlayerScreenPos());
       const view = this.controls.build(p);
       view.riposte = p.alive ? this.riposteGlow.fraction(w.time) : 0;
-      // M2 bag control (SPEC §7.3): only a courtyard session shows it; the lab's view keeps bag null.
-      const c = this.courtyard;
+      // M2 bag control (SPEC §7.3): only a loot session shows it; the lab's view keeps bag null.
+      const c = this.lootSession;
       view.bag = c ? c.bagView() : null;
       this.setBagShown(view.bag !== null);
       this.input.updateControls(view);
