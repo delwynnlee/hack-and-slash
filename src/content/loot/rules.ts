@@ -50,6 +50,15 @@ export const MYTHIC_RAMP_PER_HOUR = 0.1;
 
 // ───────────────────────────── Anchors (SPEC §4.6; owner question Q2) ─────────────────────────────
 
+/**
+ * Are the played-time anchors (the interesting-Rare and the first-Legendary anchor) live in the game? false in Inc 2:
+ * M2_PLAN §0 ships "pity and played-time anchors" with Inc 3, and the Inc 2 lead ruling keeps them OFF (the Rare anchor
+ * would otherwise put a Rare on Descent I floor 2, area 3, below the RARE_MIN_AREA gate). `rollDrops` reads it when the
+ * caller passes no `anchors` option (the runtime never does); the harness passes `anchors` explicitly for its
+ * anchors-on sensitivity run. Inc 3 flips it to true. Typed `boolean` so the flip is a one-word data change.
+ */
+export const ANCHORS_LIVE: boolean = false;
+
 /** Drawn once at hero creation from `new Rng(hash32(seed, 0xA7C4))`: U(22, 32) min and U(45, 75) min of playSec. */
 export const RARE_ANCHOR_WINDOW_SEC: readonly [number, number] = [22 * 60, 32 * 60];
 export const LEGENDARY_ANCHOR_WINDOW_SEC: readonly [number, number] = [45 * 60, 75 * 60];

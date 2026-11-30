@@ -26,7 +26,7 @@
 import { Rng, hash32 } from '../../src/core/rng';
 import { ENEMIES } from '../../src/content/enemies';
 import { ENHANCE_COSTS } from '../../src/content/items/rules';
-import { LEGENDARY_MIN_AREA, LEGENDARY_MIN_PLAY_SEC, URN_MAGIC_RUNS } from '../../src/content/loot/rules';
+import { ANCHORS_LIVE, LEGENDARY_MIN_AREA, LEGENDARY_MIN_PLAY_SEC, URN_MAGIC_RUNS } from '../../src/content/loot/rules';
 import { expeditionSeed } from '../../src/meta/expedition';
 import { createArenaMap } from '../../src/sim/arena';
 import { courtyardArea, courtyardChestKey, courtyardRoom, courtyardSpawnKey, courtyardUrnKey, planCourtyard } from '../../src/sim/dungeon/courtyard';
@@ -62,7 +62,7 @@ export interface HarnessOpts {
   pool?: LootPoolId;
   /** courtyardFirst: seconds of Courtyard Spoils play before the Ossuary (default 600, SPEC §4.13). */
   courtyardSec?: number;
-  /** Played-time anchors (default false: Inc 2 ships without them; M2_PLAN §3.3 "anchors off"). */
+  /** Played-time anchors (default: the game's `ANCHORS_LIVE`, false in Inc 2; M2_PLAN §3.3 "anchors off"). */
   anchors?: boolean;
   /** Model the Ashen Vigil after floor 3 (default false: Inc 2 ends at the sealed gate). */
   vigil?: boolean;
@@ -447,7 +447,7 @@ export function simulatePlayer(seed: number, opts: HarnessOpts): PlayerResult {
   const skill = drawSkill(rng);
   const p: SimPlayer = {
     seed, skill, rng, ledger: createLedger(seed), level: 1, xp: 0, equipped: { weapon: starterWeapon(`starter${seed}`) },
-    playSec: 0, runs: 0, unlocked: 1, visited: new Set(), pool: opts.pool ?? 'inc2', anchors: opts.anchors ?? false, c7: opts.c7 ?? true, floor: null,
+    playSec: 0, runs: 0, unlocked: 1, visited: new Set(), pool: opts.pool ?? 'inc2', anchors: opts.anchors ?? ANCHORS_LIVE, c7: opts.c7 ?? true, floor: null,
     res: {
       seed, skill, playSec: 0, firstDrop: null, firstUpgrade: null, firstRare: null, firstInterestingRare: null, firstLegendary: null,
       legendaries: [], level: 1, level10At: null, level20At: null, floorSecs: [], floors: [], sessions: [], courtyardRuns: 0, expeditions: 0,
@@ -519,7 +519,7 @@ export function summarize(results: readonly PlayerResult[], opts: HarnessOpts): 
   const share = <T>(xs: readonly T[], f: (x: T) => boolean): number => (xs.length > 0 ? xs.filter(f).length / xs.length : 0);
   const enhance1 = ENHANCE_COSTS[0].ash;
   return {
-    players: results.length, hours: opts.hours, profile: opts.profile, pool: opts.pool ?? 'inc2', anchors: opts.anchors ?? false, vigil: opts.vigil ?? false,
+    players: results.length, hours: opts.hours, profile: opts.profile, pool: opts.pool ?? 'inc2', anchors: opts.anchors ?? ANCHORS_LIVE, vigil: opts.vigil ?? false,
     pct: {
       floor: p3(results.flatMap((r) => r.floorSecs)),
       firstDrop: p3(results.map((r) => r.firstDrop)),
