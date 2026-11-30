@@ -5,9 +5,15 @@
  * whole text rendering is pinned in `tests/fixtures/items/describe-40.snap.txt` (regenerate with
  * `npx vitest run tests/item-describe.test.ts -u` after an intended content or wording change, and review the
  * diff). The sample fixtures add the veiled, Legendary, Mythic and junk / favourite cases.
+ *
+ * Inc 2 extension (M2_PLAN §3.7 "item-describe snapshots extended", C4 "all 46 families and 62 affix families roll and
+ * show exact tooltips"): every base of the Inc 2 pool as a Magic and a Rare, and every one of the 62 M2 affix families
+ * placed on an eligible base (family 66, unreachable below item level 24, is hand-built at its first tier), checked line
+ * by line and pinned in `tests/fixtures/items/describe-inc2.snap.txt`.
  */
 import { describe, expect, it } from 'vitest';
 import { Rng, hash32, hashString64 } from '../src/core/rng';
+import { AFFIXES } from '../src/content/items/affixes';
 import { INERT_NOTE, RARITY_LABELS, VEILED_TITLE } from '../src/content/items/names';
 import { undrawable } from '../src/render/fx/charset';
 import { affixRange, tierDef } from '../src/sim/items/affixes';
@@ -59,18 +65,8 @@ function render(d: ItemDescription): string {
   return out.join('\n');
 }
 
-describe('40 fixed Common / Magic / Rare items: describe = itemStatLines, line by line', () => {
-  const items = fixedItems();
-
-  it('covers every Inc 1 base, all three rarities and item levels 1 to 19', () => {
-    expect(new Set(items.map((i) => i.baseId)).size).toBe(droppableBases('inc1').length);
-    expect(new Set(items.map((i) => i.rarity))).toEqual(new Set(RARITIES));
-    expect(Math.min(...items.map((i) => i.itemLevel))).toBe(1);
-    expect(Math.max(...items.map((i) => i.itemLevel))).toBe(19);
-    expect(items.some((i) => i.affixes.some((a) => a.tier === 4))).toBe(true);
-  });
-
-  it.each(fixedItems().map((it, k) => [k, it] as const))('item %i: values, tiers and ranges are exactly the stat lines', (_k, item) => {
+/** describe(item) shows exactly itemStatLines(item): values, tiers, ranges, inert notes, names, base numbers, header. */
+function expectExactLines(item: ItemInstance): void {
     const s = itemStatLines(item);
     const d = describeItem(item);
     const all = [...d.implicits, ...d.drawbacks, ...d.affixes];
@@ -112,6 +108,21 @@ describe('40 fixed Common / Magic / Rare items: describe = itemStatLines, line b
     expect(d.rarityLabel).toBe(RARITY_LABELS[item.rarity]);
     expect(d.kindLine.slice(-2)).toEqual([`Item level ${item.itemLevel}`, `Requires Lv ${item.requiredLevel}`]);
     expect(d.sockets).toEqual({ count: item.sockets.max, baseMax: base.maxSockets[0], glyphs: item.sockets.glyphs });
+}
+
+describe('40 fixed Common / Magic / Rare items: describe = itemStatLines, line by line', () => {
+  const items = fixedItems();
+
+  it('covers every Inc 1 base, all three rarities and item levels 1 to 19', () => {
+    expect(new Set(items.map((i) => i.baseId)).size).toBe(droppableBases('inc1').length);
+    expect(new Set(items.map((i) => i.rarity))).toEqual(new Set(RARITIES));
+    expect(Math.min(...items.map((i) => i.itemLevel))).toBe(1);
+    expect(Math.max(...items.map((i) => i.itemLevel))).toBe(19);
+    expect(items.some((i) => i.affixes.some((a) => a.tier === 4))).toBe(true);
+  });
+
+  it.each(fixedItems().map((it, k) => [k, it] as const))('item %i: values, tiers and ranges are exactly the stat lines', (_k, item) => {
+    expectExactLines(item);
   });
 
   it('titles: Common and Rare use the tier-I base name; Magic is "<prefix> <base> <suffix>"', () => {
@@ -215,5 +226,88 @@ describe('sample fixtures (veiled, named, flags)', () => {
     expect(cs.inert).toBe(true);
     expect(cs.note).toBe(INERT_NOTE);
     expect(d.implicits.find((l) => l.target === 'critChance')!.note).toBeNull();
+  });
+});
+
+// ───────────────────────────── Inc 2: all 46 bases and all 62 M2 affix families ─────────────────────────────
+
+const SEED_INC2 = 0x1c2d;
+
+/** The eligible base for a forced family: the first Inc 2 base whose slot code the family allows. */
+function baseForFamily(familyId: string): string {
+  const f = affixDef(familyId)!;
+  return droppableBases('inc2').find((b) => f.slots.includes(b.slotCode))!.id;
+}
+
+/** Every Inc 2 base as a Magic and a Rare, then one Rare per M2 affix family with that family placed first. */
+function inc2Items(): ItemInstance[] {
+  const out: ItemInstance[] = [];
+  const bases = droppableBases('inc2');
+  bases.forEach((b, k) => {
+    (['magic', 'rare'] as const).forEach((rarity, j) => {
+      out.push(rollItem(new Rng(hash32(SEED_INC2, k, j)), {
+        uid: hashString64(`describe-inc2:${b.id}:${rarity}`), rarity, itemLevel: LEVELS[(k + j) % LEVELS.length], source: 'chest',
+        areaId: 'ossuary', areaLevel: 4, heroLevel: 6, playSec: 600 + 30 * k, descent: 1, floor: 3, baseId: b.id, pool: 'inc2',
+      }));
+    });
+  });
+  for (const f of AFFIXES) {
+    if (f.doc === 66) continue; // below item level 24 it never rolls: hand-built below
+    out.push(rollItem(new Rng(hash32(SEED_INC2, f.doc, 7)), {
+      uid: hashString64(`describe-inc2:family:${f.id}`), rarity: 'rare', itemLevel: 19, source: 'elite', areaId: 'ossuary',
+      areaLevel: 16, heroLevel: 18, playSec: 5400, descent: 5, floor: 3, baseId: baseForFamily(f.id), pool: 'inc2', affixFamilies: [f.id],
+    }));
+  }
+  // Family 66 (of the Second Step): its lowest tier (T3) unlocks at item level 24, so it is built by hand there.
+  const boots = rollItem(new Rng(hash32(SEED_INC2, 66)), {
+    uid: hashString64('describe-inc2:family:of_the_second_step'), rarity: 'magic', itemLevel: 19, source: 'debug', areaId: 'ossuary',
+    areaLevel: 16, heroLevel: 18, playSec: 5400, baseId: baseForFamily('of_the_second_step'), pool: 'inc2',
+  });
+  out.push({ ...boots, itemLevel: 24, requiredLevel: 21, affixes: [{ family: 'of_the_second_step', tier: 3, value: 1 }] });
+  return out;
+}
+
+describe('Inc 2: every base and every M2 affix family shows an exact tooltip (C4)', () => {
+  const items = inc2Items();
+
+  it('covers all 46 bases (Magic and Rare) and all 62 M2 affix families', () => {
+    expect(droppableBases('inc2')).toHaveLength(46);
+    expect(new Set(items.map((i) => i.baseId)).size).toBe(46);
+    const fams = new Set(items.flatMap((i) => i.affixes.map((a) => a.family)));
+    expect(AFFIXES).toHaveLength(62);
+    for (const f of AFFIXES) expect(fams.has(f.id), f.id).toBe(true);
+    // Each forced family landed first on its item (affixFamilies places it first when eligible).
+    for (const f of AFFIXES) expect(items.some((i) => i.affixes[0]?.family === f.id), f.id).toBe(true);
+  });
+
+  it.each(inc2Items().map((it) => [`${it.baseId} ${it.rarity} ${it.affixes[0]?.family ?? ''}`, it] as const))('%s: describe = itemStatLines', (_n, item) => {
+    expectExactLines(item);
+  });
+
+  it('every displayed string is drawable (FONT_LABEL)', () => {
+    for (const item of items) {
+      const d = describeItem(item);
+      const strings = [d.title, ...d.kindLine, ...[...d.implicits, ...d.drawbacks, ...d.affixes].flatMap((l) => [l.text, l.rangeText ?? '', l.note ?? '', l.name ?? ''])];
+      for (const s of strings) expect(undrawable(s), s).toEqual([]);
+    }
+  });
+
+  it('the Inc 2 lines read as written: added damage, thorns, cost reduction, damage vs elites, flask charge, inert hafts', () => {
+    const text = (id: string): string => describeItem(items.find((i) => i.affixes[0]?.family === id)!).affixes[0].text;
+    expect(text('smouldering')).toMatch(/^Adds \d+(\.\d+)?-\d+ fire damage to attacks$/);
+    expect(text('thorned')).toMatch(/^\+\d+ thorns damage$/);
+    expect(text('of_austerity')).toMatch(/^-\d+% Rage cost of abilities$/);
+    expect(text('crownbreakers')).toMatch(/^\+\d+% damage to elites and bosses$/);
+    expect(text('of_the_deep_flask')).toBe('+1 flask charge');
+    const bow = describeItem(items.find((i) => i.baseId === 'bow')!);
+    expect(bow.implicits.find((l) => l.target === 'projectileSpeed')!.note).toBe(INERT_NOTE);
+    const axe = describeItem(items.find((i) => i.baseId === 'great_axe')!);
+    expect(axe.implicits.map((l) => l.text)).toEqual(['+0.2 critical multiplier', '+10% chance to Bleed']);
+    expect(axe.implicits.every((l) => l.note === null)).toBe(true);
+  });
+
+  it('matches the committed text snapshot (tests/fixtures/items/describe-inc2.snap.txt)', async () => {
+    const text = items.map((i) => render(describeItem(i))).join('\n\n') + '\n';
+    await expect(text).toMatchFileSnapshot('./fixtures/items/describe-inc2.snap.txt');
   });
 });

@@ -1,0 +1,1730 @@
+02kxccu03gypwq  Rusted Greatsword of Litanies  [Magic]
+  Two-handed . Iron . Item level 1 . Requires Lv 1
+  Weapon damage 9-15 (avg 12) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  of Litanies  T5  +8% cast speed  [5-8% x1.3] (no effect for the Revenant)
+  Sockets 2/3 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0l2r8031pgrhxl  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 4 . Requires Lv 1
+  Weapon damage 14.2-23.3 (avg 18.8) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Sawtoothed  T5  Adds 2-3 weapon damage  [2-5]
+  of the Keen Eye  T5  +1.4% critical chance  [1-1.5%]
+  of Fervour  T5  +4% Rage generation  [4-6%]
+  of Slaughter  T5  +0.08 critical multiplier  [0.05-0.08]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0f4jth00inae20  Vein-drawn Notched Great Axe of the Reaper  [Magic]
+  Two-handed . Iron . Item level 4 . Requires Lv 1
+  Weapon damage 11.1-23 (avg 17.1) . 0.95 attacks/s . reach 2.3 . 2H
+  Implicit  +0.2 critical multiplier
+  Implicit  +10% chance to Bleed
+  of the Reaper  T5  +4 life on kill  [3-5 x1.3]
+  Vein-drawn  T5  Adds 2-4 blood damage to attacks  [3-7 x1.3]
+  Sockets 1/3 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1tdhn1x1al98pt  Notched Great Axe  [Rare]
+  Two-handed . Iron . Item level 7 . Requires Lv 4
+  Weapon damage 14.1-29.2 (avg 21.7) . 0.95 attacks/s . reach 2.3 . 2H
+  Implicit  +0.2 critical multiplier
+  Implicit  +10% chance to Bleed
+  Abyssal  T5  +11% void damage  [8-12%]
+  Festering  T5  +9% damage over time  [8-12%]
+  of the Breaker  T5  +8% stagger power  [5-8%]
+  Sweeping  T5  +10% area damage  [6-10%]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1tz71mr1l8l3qm  Rimebound Grave Maul of Litanies  [Magic]
+  Two-handed . Iron . Item level 7 . Requires Lv 4
+  Weapon damage 19.4-29.2 (avg 24.3) . 0.85 attacks/s . reach 2.1 . 2H
+  Implicit  +30% stagger power
+  Implicit  +25% knockback
+  Drawback  -10% area of effect
+  Rimebound  T5  Adds 2-4 cold damage to attacks  [3-7 x1.3]
+  of Litanies  T5  +8% cast speed  [5-8% x1.3] (no effect for the Revenant)
+  Sockets 2/3 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1a2a2i80q29xuc  Grave Maul  [Rare]
+  Two-handed . Iron . Item level 12 . Requires Lv 9
+  Weapon damage 26.6-39.9 (avg 33.3) . 0.85 attacks/s . reach 2.1 . 2H
+  Implicit  +30% stagger power
+  Implicit  +25% knockback
+  Drawback  -10% area of effect
+  of Litanies  T4  +9% cast speed  [7-10%] (no effect for the Revenant)
+  Abyssal  T5  +11% void damage  [8-12%]
+  Festering  T5  +12% damage over time  [8-12%]
+  Wrathful  T4  +1 Rage on hit  [1]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1p1j5mg18le1ju  Watch Halberd of Slaughter  [Magic]
+  Two-handed . Ashwood . Item level 12 . Requires Lv 9
+  Weapon damage 19.3-35.9 (avg 27.6) . 1.00 attacks/s . reach 2.7 . 2H
+  Implicit  +12% area of effect
+  Drawback  -2% critical chance
+  of Slaughter  T4  +0.17 critical multiplier  [0.12-0.18 x1.3]
+  Sockets 0/3 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0y0yys903vlg1e  Watch Halberd  [Rare]
+  Two-handed . Ashwood . Item level 15 . Requires Lv 12
+  Weapon damage 22.5-41.8 (avg 32.2) . 1.04 attacks/s . reach 2.7 . 2H
+  Implicit  +12% area of effect
+  Drawback  -2% critical chance
+  of the Flurry  T5  +4% attack speed (this item)  [3-5%]
+  Galvanic  T5  Adds 2.5-5 lightning damage to attacks  [2-8]
+  Mauling  T4  +14% melee damage  [11-16%]
+  Exsanguinating  T5  +10% blood damage  [8-12%]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1jkw2ek1lv3l95  Crownbreaker's Harvest Scythe of Force  [Magic]
+  Two-handed . Bone . Item level 15 . Requires Lv 12
+  Weapon damage 21.1-39.3 (avg 30.2) . 1.05 attacks/s . reach 2.4 . 2H
+  Implicit  +4 life on kill
+  Implicit  +8% damage over time
+  Drawback  -10% poise
+  Crownbreaker's  T4  +14% damage to elites and bosses  [13-18% x1.3]
+  of Force  T4  +27% knockback  [21-31% x1.3]
+  Sockets 2/3 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+16ksid91gedljl  Harvest Scythe  [Rare]
+  Two-handed . Bone . Item level 19 . Requires Lv 16
+  Weapon damage 25.3-46.9 (avg 36.1) . 1.05 attacks/s . reach 2.4 . 2H
+  Implicit  +4 life on kill
+  Implicit  +8% damage over time
+  Drawback  -10% poise
+  Blazing  T5  +9% fire damage  [8-12%]
+  Abyssal  T4  +14% void damage  [13-20%]
+  of Litanies  T4  +9% cast speed  [7-10%] (no effect for the Revenant)
+  Rimebound  T5  Adds 1-2 cold damage to attacks  [2-5]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1jutnvs0ppoepc  Hunter's Glaive of Fervour  [Magic]
+  Two-handed . Ashwood . Item level 19 . Requires Lv 16
+  Weapon damage 27.9-46.6 (avg 37.3) . 1.10 attacks/s . reach 2.5 . 2H
+  Implicit  +4% movement speed
+  Drawback  -15% stagger power
+  of Fervour  T4  +10% Rage generation  [9-12% x1.3]
+  Sockets 1/3 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1p0x7xl0ol01pi  Hunter's Glaive  [Rare]
+  Two-handed . Ashwood . Item level 9 . Requires Lv 6
+  Weapon damage 16.8-28 (avg 22.4) . 1.10 attacks/s . reach 2.5 . 2H
+  Implicit  +4% movement speed
+  Drawback  -15% stagger power
+  of Sundering  T5  +2% physical penetration  [2-3%]
+  Festering  T5  +8% damage over time  [8-12%]
+  Mauling  T5  +8% melee damage  [6-10%]
+  of Slaughter  T5  +0.06 critical multiplier  [0.05-0.08]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0yefsrg0xtf67y  Executioner's Arming Sword of Litanies  [Magic]
+  One-handed . Iron . Item level 9 . Requires Lv 6
+  Weapon damage 11.7-17.6 (avg 14.7) . 1.15 attacks/s . reach 1.9 . 1H
+  Implicit  +2% critical chance
+  Drawback  -10% stagger power
+  Executioner's  T5  +17% damage to staggered enemies  [13-20% x1.3]
+  of Litanies  T5  +7% cast speed  [5-8% x1.3] (no effect for the Revenant)
+  Sockets 0/2 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+10vjv0t0kmkvto  Arming Sword  [Rare]
+  One-handed . Iron . Item level 18 . Requires Lv 15
+  Weapon damage 18.7-28 (avg 23.4) . 1.15 attacks/s . reach 1.9 . 1H
+  Implicit  +2% critical chance
+  Drawback  -10% stagger power
+  Thundering  T4  +14% lightning damage  [13-20%]
+  Whetted  T4  +15% physical damage  [11-17%]
+  Galvanic  T5  Adds 1.5-3 lightning damage to attacks  [1-5]
+  of Fervour  T4  +9% Rage generation  [7-9%]
+  Sockets 0/2 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0aldgn11i2ix3x  Festering Hatchet  [Magic]
+  One-handed . Iron . Item level 18 . Requires Lv 15
+  Weapon damage 16.1-33.5 (avg 24.8) . 1.10 attacks/s . reach 1.9 . 1H
+  Implicit  +10% chance to Bleed
+  Drawback  -1.5% critical chance
+  Festering  T4  +20% damage over time  [17-26% x1.3]
+  Sockets 1/2 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1qm4fg61tmi6mw  Hatchet  [Rare]
+  One-handed . Iron . Item level 1 . Requires Lv 1
+  Weapon damage 5.1-10.7 (avg 7.9) . 1.10 attacks/s . reach 1.9 . 1H
+  Implicit  +10% chance to Bleed
+  Drawback  -1.5% critical chance
+  Smouldering  T5  Adds 1.5-3 fire damage to attacks  [1-3]
+  Abyssal  T5  +11% void damage  [8-12%]
+  Mauling  T5  +8% melee damage  [6-10%]
+  of Unmaking  T5  +2% elemental penetration  [2-3%]
+  Sockets 0/2 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+04cwpsa031w6ja  Ridged Mace of Fervour  [Magic]
+  One-handed . Iron . Item level 1 . Requires Lv 1
+  Weapon damage 7.1-9.7 (avg 8.4) . 1.00 attacks/s . reach 1.9 . 1H
+  Implicit  +20% stagger power
+  Drawback  -0.1 critical multiplier
+  of Fervour  T5  +5% Rage generation  [5-8% x1.3]
+  Sockets 1/2 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1q651gv0jhk2hr  Ridged Mace  [Rare]
+  One-handed . Iron . Item level 4 . Requires Lv 1
+  Weapon damage 9.7-13.1 (avg 11.4) . 1.00 attacks/s . reach 1.9 . 1H
+  Implicit  +20% stagger power
+  Drawback  -0.1 critical multiplier
+  Whetted  T5  +9% physical damage  [6-10%]
+  Thundering  T5  +8% lightning damage  [8-12%]
+  of Unmaking  T5  +3% elemental penetration  [2-3%]
+  Galvanic  T5  Adds 2-4 lightning damage to attacks  [1-5]
+  Sockets 0/2 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0a7410i0zpt4k5  Blazing Chain Flail of the Reaper  [Magic]
+  One-handed . Iron . Item level 4 . Requires Lv 1
+  Weapon damage 7-16.4 (avg 11.7) . 0.95 attacks/s . reach 1.9 . 1H
+  Implicit  +30% guard pierce
+  Drawback  -0.1 critical multiplier
+  Blazing  T5  +12% fire damage  [10-16% x1.3]
+  of the Reaper  T5  +3 life on kill  [3-5 x1.3]
+  Sockets 1/2 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0nfnj7b1xfxgm4  Chain Flail  [Rare]
+  One-handed . Iron . Item level 7 . Requires Lv 4
+  Weapon damage 12.4-28.5 (avg 20.5) . 0.95 attacks/s . reach 1.9 . 1H
+  Implicit  +30% guard pierce
+  Drawback  -0.1 critical multiplier
+  Venomous  T5  Adds 1-2 poison damage to attacks  [1-3]
+  Sawtoothed  T5  Adds 1-2 weapon damage  [1-3]
+  Grave-forged  T5  +25% weapon damage (this item)  [15-25%]
+  of Feasting  T5  +1 life on hit  [1]
+  Sockets 0/2 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0tg7dvy09vl0ci  Mauling Bone Knife  [Magic]
+  One-handed . Bone . Item level 7 . Requires Lv 4
+  Weapon damage 7.9-11.9 (avg 9.9) . 1.35 attacks/s . reach 1.7 . 1H
+  Implicit  +4% critical chance
+  Drawback  -20% stagger power
+  Mauling  T5  +12% melee damage  [8-13% x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0cjw0w30gemy7c  Bone Knife  [Rare]
+  One-handed . Bone . Item level 12 . Requires Lv 9
+  Weapon damage 10.8-16.2 (avg 13.5) . 1.44 attacks/s . reach 1.7 . 1H
+  Implicit  +4% critical chance
+  Drawback  -20% stagger power
+  Mauling  T4  +15% melee damage  [11-16%]
+  of the Flurry  T4  +7% attack speed (this item)  [6-8%]
+  Vampiric  T5  +0.5% life steal  [0.4-0.6%]
+  Whetted  T5  +7% physical damage  [6-10%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+11vx5b51dvu3qk  Vampiric Reaping Sickle of the Flurry  [Magic]
+  One-handed . Bone . Item level 12 . Requires Lv 9
+  Weapon damage 11.6-19.4 (avg 15.5) . 1.30 attacks/s . reach 1.9 . 1H
+  Implicit  +10% summon damage (no effect for the Revenant)
+  Drawback  -10% armour
+  of the Flurry  T4  +8% attack speed (this item)  [8-10% x1.3]
+  Vampiric  T4  +1.2% life steal  [0.9-1.3% x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0iukz560lxbf1i  Reaping Sickle  [Rare]
+  One-handed . Bone . Item level 15 . Requires Lv 12
+  Weapon damage 13.5-22.6 (avg 18.1) . 1.20 attacks/s . reach 1.9 . 1H
+  Implicit  +10% summon damage (no effect for the Revenant)
+  Drawback  -10% armour
+  Rimebound  T5  Adds 0.5-1 cold damage to attacks  [1-3]
+  Exsanguinating  T4  +14% blood damage  [13-20%]
+  Whetted  T5  +7% physical damage  [6-10%]
+  of the Keen Eye  T4  +2.2% critical chance  [1.6-2.5%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0vganfe0r7pinl  Festering Iron Talon of the Flurry  [Magic]
+  One-handed . Iron . Item level 15 . Requires Lv 12
+  Weapon damage 12.8-21.3 (avg 17.1) . 1.40 attacks/s . reach 1.9 . 1H
+  Implicit  +10% chance to Poison
+  Drawback  -10% area of effect
+  of the Flurry  T4  +8% attack speed (this item)  [8-10% x1.3]
+  Festering  T4  +22% damage over time  [17-26% x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1f0o9cv1qv4pxs  Iron Talon  [Rare]
+  One-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 15.3-25.5 (avg 20.4) . 1.34 attacks/s . reach 1.9 . 1H
+  Implicit  +10% chance to Poison
+  Drawback  -10% area of effect
+  Vampiric  T5  +0.5% life steal  [0.4-0.6%]
+  of the Flurry  T5  +3% attack speed (this item)  [3-5%]
+  Mauling  T4  +14% melee damage  [11-16%]
+  of Litanies  T5  +5% cast speed  [4-6%] (no effect for the Revenant)
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+06q0cce0w9byhf  Exsanguinating Hunting Bow of the Breaker  [Magic]
+  Two-handed ranged . Ashwood . Item level 19 . Requires Lv 16
+  Weapon damage 23.3-43.3 (avg 33.3) . 1.10 attacks/s . reach 1.8 . 2H
+  Implicit  +15% projectile speed (no effect for the Revenant)
+  Exsanguinating  T5  +12% blood damage  [10-16% x1.3]
+  of the Breaker  T4  +16% stagger power  [12-17% x1.3]
+  Sockets 0/2 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0q0n9cj0ncokuh  Hunting Bow  [Rare]
+  Two-handed ranged . Ashwood . Item level 9 . Requires Lv 6
+  Weapon damage 14-26.1 (avg 20.1) . 1.10 attacks/s . reach 1.8 . 2H
+  Implicit  +15% projectile speed (no effect for the Revenant)
+  of the Reaper  T5  +3 life on kill  [2-4]
+  of the Breaker  T5  +7% stagger power  [5-8%]
+  Venomous  T5  Adds 1-2 poison damage to attacks  [2-5]
+  Blazing  T5  +9% fire damage  [8-12%]
+  Sockets 0/2 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1hkrrui05aesxg  Vampiric Arbalest of Fervour  [Magic]
+  Two-handed ranged . Iron . Item level 9 . Requires Lv 6
+  Weapon damage 21.1-28.5 (avg 24.8) . 0.80 attacks/s . reach 1.8 . 2H
+  Implicit  +8% physical penetration
+  Implicit  +30% knockback
+  Vampiric  T5  +0.7% life steal  [0.5-0.8% x1.3]
+  of Fervour  T5  +7% Rage generation  [5-8% x1.3]
+  Sockets 0/2 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1vuxb3z1kaye0w  Arbalest  [Rare]
+  Two-handed ranged . Iron . Item level 18 . Requires Lv 15
+  Weapon damage 41.3-55.9 (avg 48.6) . 0.80 attacks/s . reach 1.8 . 2H
+  Implicit  +8% physical penetration
+  Implicit  +30% knockback
+  Grave-forged  T5  +23% weapon damage (this item)  [15-25%]
+  Mauling  T5  +10% melee damage  [6-10%]
+  Galvanic  T4  Adds 7-14 lightning damage to attacks  [3-18]
+  of Feasting  T5  +1 life on hit  [1]
+  Sockets 0/2 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+190b56g00djg7o  Festering Ashwood Staff  [Magic]
+  Two-handed caster . Ashwood . Item level 18 . Requires Lv 15
+  Weapon damage 21.1-31.6 (avg 26.4) . 1.00 attacks/s . reach 1.8 . 2H
+  Implicit  +10% cast speed (no effect for the Revenant)
+  Implicit  +15 maximum Rage
+  Drawback  -15% armour
+  Festering  T4  +17% damage over time  [17-26% x1.3]
+  Sockets 1/3 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1gz8eop1bwf7gu  Ashwood Staff  [Rare]
+  Two-handed caster . Ashwood . Item level 1 . Requires Lv 1
+  Weapon damage 8.7-14.1 (avg 11.4) . 1.00 attacks/s . reach 1.8 . 2H
+  Implicit  +10% cast speed (no effect for the Revenant)
+  Implicit  +15 maximum Rage
+  Drawback  -15% armour
+  of the Wide Arc  T5  +4% area of effect  [3-5%]
+  Sawtoothed  T5  Adds 2-4 weapon damage  [2-5]
+  Festering  T5  +11% damage over time  [8-12%]
+  of the Reaper  T5  +2 life on kill  [2-4]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+04mxy2q0nthx16  Thundering Knucklebone Wand of the Keen Eye  [Magic]
+  One-handed caster . Bone . Item level 1 . Requires Lv 1
+  Weapon damage 4.3-6.5 (avg 5.4) . 1.20 attacks/s . reach 1.8 . 1H
+  Implicit  +8% cast speed (no effect for the Revenant)
+  Implicit  +10% projectile speed (no effect for the Revenant)
+  Drawback  -10% poise
+  Thundering  T5  +12% lightning damage  [10-16% x1.3]
+  of the Keen Eye  T5  +1.8% critical chance  [1.3-2% x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0gsm8t315tctzc  Knucklebone Wand  [Rare]
+  One-handed caster . Bone . Item level 4 . Requires Lv 1
+  Weapon damage 5.8-8.8 (avg 7.3) . 1.20 attacks/s . reach 1.8 . 1H
+  Implicit  +8% cast speed (no effect for the Revenant)
+  Implicit  +10% projectile speed (no effect for the Revenant)
+  Drawback  -10% poise
+  Exsanguinating  T5  +9% blood damage  [8-12%]
+  Umbral  T5  Adds 0.5-1 void damage to attacks  [1-3]
+  of the Reaper  T5  +2 life on kill  [2-4]
+  Virulent  T5  +9% poison damage  [8-12%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1w1oa481o1r5nn  Grave-forged Iron Scepter of Feasting  [Magic]
+  One-handed caster . Iron . Item level 4 . Requires Lv 1
+  Weapon damage 9.3-13.9 (avg 11.6) . 1.00 attacks/s . reach 1.8 . 1H
+  Implicit  +1 Rage per second
+  Implicit  +4% elemental penetration
+  Drawback  -4% cast speed (no effect for the Revenant)
+  Grave-forged  T5  +30% weapon damage (this item)  [20-33% x1.3]
+  of Feasting  T5  +1 life on hit  [1 x1.3]
+  Sockets 0/2 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1y00l21005b264  Iron Scepter  [Rare]
+  One-handed caster . Iron . Item level 7 . Requires Lv 4
+  Weapon damage 9.1-13.6 (avg 11.4) . 1.00 attacks/s . reach 1.8 . 1H
+  Implicit  +1 Rage per second
+  Implicit  +4% elemental penetration
+  Drawback  -4% cast speed (no effect for the Revenant)
+  Virulent  T5  +8% poison damage  [8-12%]
+  Exsanguinating  T5  +11% blood damage  [8-12%]
+  Smouldering  T5  Adds 1-2 fire damage to attacks  [1-3]
+  of Unmaking  T5  +3% elemental penetration  [2-3%]
+  Sockets 0/2 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1ulc0cg1av66bf  Parrying Buckler of Winter  [Magic]
+  Shield . Iron . Item level 7 . Requires Lv 4
+  Armour 6.9
+  Block 12% / 40%
+  Implicit  -8% dodge recharge time
+  of Winter  T5  +9% cold resistance  [8-13% x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1wm23ch1f03d53  Parrying Buckler  [Rare]
+  Shield . Iron . Item level 12 . Requires Lv 9
+  Armour 11.5
+  Block 12% / 40%
+  Implicit  -8% dodge recharge time
+  Reinforced  T5  +24% armour (this item)  [15-25%]
+  Hale  T5  +13 maximum life  [8-17]
+  of Force  T5  +14% knockback  [10-15%]
+  Shriven  T4  -2.9% damage taken  [2-3%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+15rvytx0vrv705  Heater of Purity  [Magic]
+  Shield . Iron . Item level 12 . Requires Lv 9
+  Armour 18.6
+  Block 20% / 55%
+  Implicit  +10 poise
+  of Purity  T4  +16% poison resistance  [14-21% x1.3]
+  Sockets 1/2 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0gq3ita1nty6s4  Heater  [Rare]
+  Shield . Iron . Item level 15 . Requires Lv 12
+  Armour 56.2
+  Block 20% / 55%
+  Implicit  +10 poise
+  Reinforced  T5  +16% armour (this item)  [15-25%]
+  Hale  T5  +15 maximum life  [8-17]
+  Iron-bound  T4  +27 armour (this item)  [16-40]
+  of Cinderward  T4  +16% fire resistance  [11-16%]
+  Sockets 0/2 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0wujm1q0qfywgo  Thorned Pavise of the Bulwark  [Magic]
+  Shield . Iron . Item level 15 . Requires Lv 12
+  Armour 32.2
+  Block 28% / 65%
+  Implicit  +20 poise
+  Drawback  -6% movement speed
+  of the Bulwark  T4  +7% block chance  [7-8% x1.3]
+  Thorned  T5  +4 thorns damage  [3-7 x1.3]
+  Sockets 1/2 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0xq7alv0n96fp5  Pavise  [Rare]
+  Shield . Iron . Item level 19 . Requires Lv 16
+  Armour 44.7
+  Block 28% / 65%
+  Implicit  +20 poise
+  Drawback  -6% movement speed
+  Unbowed  T4  +10 poise  [9-14]
+  Reinforced  T5  +18% armour (this item)  [15-25%]
+  Shriven  T5  -1.9% damage taken  [1-2%]
+  of the Undying  T4  +5% maximum life  [5-6%]
+  Sockets 0/2 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1v2veub08o2tbp  Glacial Clouded Orb of Flow  [Magic]
+  Focus . Relic . Item level 19 . Requires Lv 16
+  Implicit  +20 maximum Rage
+  Implicit  +5% cast speed (no effect for the Revenant)
+  Glacial  T4  +25% cold damage  [17-26% x1.3]
+  of Flow  T5  +0.4 Rage per second  [0.4-0.7 x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1wunrtc1be96qh  Clouded Orb  [Rare]
+  Focus . Relic . Item level 9 . Requires Lv 6
+  Implicit  +20 maximum Rage
+  Implicit  +5% cast speed (no effect for the Revenant)
+  of Litanies  T5  +6% cast speed  [4-6%] (no effect for the Revenant)
+  of Turning Hours  T5  +3% cooldown recovery  [3-4%]
+  Blazing  T5  +11% fire damage  [8-12%]
+  Thundering  T5  +12% lightning damage  [8-12%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1vpqlay0z9ybwz  Thundering Hide Quiver of Flow  [Magic]
+  Focus . Hide . Item level 9 . Requires Lv 6
+  Implicit  +10% projectile speed (no effect for the Revenant)
+  Implicit  +1.5% critical chance
+  Thundering  T5  +14% lightning damage  [10-16% x1.3]
+  of Flow  T5  +0.7 Rage per second  [0.4-0.7 x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0i0nxcv0no7zye  Hide Quiver  [Rare]
+  Focus . Hide . Item level 18 . Requires Lv 15
+  Implicit  +10% projectile speed (no effect for the Revenant)
+  Implicit  +1.5% critical chance
+  of Flow  T4  +0.8 Rage per second  [0.6-0.9]
+  of Fervour  T5  +6% Rage generation  [4-6%]
+  Thundering  T4  +18% lightning damage  [13-20%]
+  Blazing  T5  +10% fire damage  [8-12%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1bec40y1ikn6c7  Glacial Grave Lantern of Unmaking  [Magic]
+  Focus . Bone . Item level 18 . Requires Lv 15
+  Implicit  +15% summon life (no effect for the Revenant)
+  Drawback  -10% void resistance
+  Glacial  T4  +25% cold damage  [17-26% x1.3]
+  of Unmaking  T5  +3% elemental penetration  [3-4% x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1q1llx311xw5n7  Grave Lantern  [Rare]
+  Focus . Bone . Item level 1 . Requires Lv 1
+  Implicit  +15% summon life (no effect for the Revenant)
+  Drawback  -10% void resistance
+  of Unmaking  T5  +2% elemental penetration  [2-3%]
+  of the Deep Well  T5  +6 maximum Rage  [4-6]
+  Blazing  T5  +8% fire damage  [8-12%]
+  Glacial  T5  +10% cold damage  [8-12%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+04xi577186o08l  Sweeping Bucket Greathelm of Fervour  [Magic]
+  Helm . Iron . Item level 1 . Requires Lv 1
+  Armour 10
+  Implicit  +8 poise
+  Drawback  +6% dodge recharge time
+  of Fervour  T5  +5% Rage generation  [5-8% x1.3]
+  Sweeping  T5  +10% area damage  [8-13% x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1l7s74w09tifyu  Bucket Greathelm  [Rare]
+  Helm . Iron . Item level 4 . Requires Lv 1
+  Armour 13.6
+  Implicit  +8 poise
+  Drawback  +6% dodge recharge time
+  Unbowed  T5  +8 poise  [4-8]
+  Sweeping  T5  +8% area damage  [6-10%]
+  of Winter  T5  +8% cold resistance  [6-10%]
+  of the Deep Well  T5  +4 maximum Rage  [4-6]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0rde3th06wln1b  Kettle Hat of Cinderward  [Magic]
+  Helm . Iron . Item level 4 . Requires Lv 1
+  Armour 8.2
+  Implicit  +1% critical chance
+  of Cinderward  T5  +12% fire resistance  [8-13% x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0q7l7em044l7de  Kettle Hat  [Rare]
+  Helm . Iron . Item level 7 . Requires Lv 4
+  Armour 12.7
+  Implicit  +1% critical chance
+  of Cinderward  T5  +8% fire resistance  [6-10%]
+  of the Wide Arc  T5  +4% area of effect  [3-5%]
+  of Fervour  T5  +5% Rage generation  [4-6%]
+  Reinforced  T5  +23% armour (this item)  [15-25%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0wzslye18loncq  Hollow Hood of Gleaning  [Magic]
+  Helm . Cloth . Item level 7 . Requires Lv 4
+  Armour 5.2
+  Implicit  -6% dodge recharge time
+  of Gleaning  T5  +8% Treasure Find  [7-10% x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0qsrqx7158a1xh  Hollow Hood  [Rare]
+  Helm . Cloth . Item level 12 . Requires Lv 9
+  Armour 8.4
+  Implicit  -6% dodge recharge time
+  Reinforced  T5  +21% armour (this item)  [15-25%]
+  of Fervour  T4  +8% Rage generation  [7-9%]
+  of Austerity  T4  -4% Rage cost of abilities  [4-5%]
+  of Winter  T4  +11% cold resistance  [11-16%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1ipreca0fz1kpm  Iron-bound Bone Circlet  [Magic]
+  Helm . Relic . Item level 12 . Requires Lv 9
+  Armour 56.6
+  Implicit  +5% cooldown recovery
+  Drawback  -5 poise
+  Iron-bound  T4  +52 armour (this item)  [21-52 x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0v11pr31wcbbp4  Bone Circlet  [Rare]
+  Helm . Relic . Item level 15 . Requires Lv 12
+  Armour 7.1
+  Implicit  +5% cooldown recovery
+  Drawback  -5 poise
+  of Cinderward  T4  +14% fire resistance  [11-16%]
+  of the Veil  T5  +7% void resistance  [6-10%]
+  Reinforced  T4  +33% armour (this item)  [26-40%]
+  of the Grounded  T5  +9% lightning resistance  [6-10%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0ufyky00y90mjp  Iron-bound Scrap Plate  [Magic]
+  Chest . Iron . Item level 15 . Requires Lv 12
+  Armour 73.2
+  Implicit  +20 poise
+  Drawback  -4% movement speed
+  Iron-bound  T5  +25 armour (this item)  [12-30 x1.3]
+  Sockets 0/2 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0n29q2x0sn4x21  Scrap Plate  [Rare]
+  Chest . Iron . Item level 19 . Requires Lv 16
+  Armour 77.9
+  Implicit  +20 poise
+  Drawback  -4% movement speed
+  of the Grounded  T5  +10% lightning resistance  [6-10%]
+  Iron-bound  T5  +21 armour (this item)  [9-23]
+  Unbowed  T5  +8 poise  [4-8]
+  Hale  T5  +13 maximum life  [8-17]
+  Sockets 0/2 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0xxjryn0yira6s  Iron-bound Studded Jack of Cinderward  [Magic]
+  Chest . Hide . Item level 19 . Requires Lv 16
+  Armour 81.8
+  Implicit  +5% fire resistance
+  Implicit  +5% cold resistance
+  Implicit  +5% lightning resistance
+  Implicit  +5% void resistance
+  Implicit  +5% poison resistance
+  Drawback  -2% movement speed
+  of Cinderward  T5  +10% fire resistance  [8-13% x1.3]
+  Iron-bound  T4  +47 armour (this item)  [31-78 x1.3]
+  Sockets 0/2 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+109q3q40ud5u17  Studded Jack  [Rare]
+  Chest . Hide . Item level 9 . Requires Lv 6
+  Armour 25.2
+  Implicit  +5% fire resistance
+  Implicit  +5% cold resistance
+  Implicit  +5% lightning resistance
+  Implicit  +5% void resistance
+  Implicit  +5% poison resistance
+  Drawback  -2% movement speed
+  of the Covenant  T5  +4% fire, cold and lightning resistance  [3-5%]
+  of the Undying  T5  +3% maximum life  [3-4%]
+  of Renewal  T5  +0.9 life per second  [0.5-1]
+  Reinforced  T5  +17% armour (this item)  [15-25%]
+  Sockets 0/2 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+106d7cy0no1ov9  Iron-bound Hunter's Leathers of Winter  [Magic]
+  Chest . Hide . Item level 9 . Requires Lv 6
+  Armour 37.8
+  Implicit  -10% dodge recharge time
+  Implicit  +3% movement speed
+  Drawback  -5% maximum life
+  Iron-bound  T5  +26 armour (this item)  [12-30 x1.3]
+  of Winter  T5  +12% cold resistance  [8-13% x1.3]
+  Sockets 1/2 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+050nr2v1b00oho  Hunter's Leathers  [Rare]
+  Chest . Hide . Item level 18 . Requires Lv 15
+  Armour 18.2
+  Implicit  -10% dodge recharge time
+  Implicit  +3% movement speed
+  Drawback  -5% maximum life
+  of Purity  T4  +12% poison resistance  [11-16%]
+  of the Undying  T5  +3% maximum life  [3-4%]
+  of the Veil  T4  +16% void resistance  [11-16%]
+  Thorned  T4  +6 thorns damage  [6-14]
+  Sockets 0/2 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+119qurq1hnncyk  Pilgrim Robe of Renewal  [Magic]
+  Chest . Cloth . Item level 18 . Requires Lv 15
+  Armour 9.1
+  Implicit  +1 Rage per second
+  Implicit  +8% fire resistance
+  Implicit  +8% cold resistance
+  Implicit  +8% lightning resistance
+  Implicit  +8% void resistance
+  Implicit  +8% poison resistance
+  Drawback  -10 poise
+  of Renewal  T4  +1.7 life per second  [1.4-3.3 x1.3]
+  Sockets 1/2 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0mbil630ltorj5  Pilgrim Robe  [Rare]
+  Chest . Cloth . Item level 1 . Requires Lv 1
+  Armour 3
+  Implicit  +1 Rage per second
+  Implicit  +8% fire resistance
+  Implicit  +8% cold resistance
+  Implicit  +8% lightning resistance
+  Implicit  +8% void resistance
+  Implicit  +8% poison resistance
+  Drawback  -10 poise
+  of Cinderward  T5  +8% fire resistance  [6-10%]
+  of the Undying  T5  +4% maximum life  [3-4%]
+  of the Veil  T5  +8% void resistance  [6-10%]
+  Unbowed  T5  +7 poise  [4-8]
+  Sockets 0/2 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1s2j7dp0ro5blu  Burial Shroud of Winter  [Magic]
+  Chest . Cloth . Item level 1 . Requires Lv 1
+  Armour 4
+  Implicit  +5 life on kill
+  Implicit  +10% summon life (no effect for the Revenant)
+  Drawback  -10% fire resistance
+  of Winter  T5  +8% cold resistance  [8-13% x1.3]
+  Sockets 0/2 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1s01qhi1grcazx  Burial Shroud  [Rare]
+  Chest . Cloth . Item level 4 . Requires Lv 1
+  Armour 26.4
+  Implicit  +5 life on kill
+  Implicit  +10% summon life (no effect for the Revenant)
+  Drawback  -10% fire resistance
+  Iron-bound  T5  +21 armour (this item)  [9-23]
+  Hale  T5  +16 maximum life  [8-17]
+  of Cinderward  T5  +9% fire resistance  [6-10%]
+  of Renewal  T5  +0.9 life per second  [0.5-1]
+  Sockets 0/2 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1hdint113kqxnj  Iron Gauntlets of the Grounded  [Magic]
+  Gloves . Iron . Item level 4 . Requires Lv 1
+  Armour 9.5
+  Implicit  +8% stagger power
+  Drawback  -3% attack speed
+  of the Grounded  T5  +13% lightning resistance  [8-13% x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+01dua1a1brhxa6  Iron Gauntlets  [Rare]
+  Gloves . Iron . Item level 7 . Requires Lv 4
+  Armour 12
+  Implicit  +8% stagger power
+  Drawback  -3% attack speed
+  Hale  T5  +12 maximum life  [6-12]
+  Smouldering  T5  Adds 1-2 fire damage to attacks  [1-3]
+  Festering  T5  +11% damage over time  [8-12%]
+  of Purity  T5  +10% poison resistance  [6-10%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0huq52i06ba7dh  Leather Bracers of Cinderward  [Magic]
+  Gloves . Hide . Item level 7 . Requires Lv 4
+  Armour 6.9
+  Implicit  +3% attack speed
+  of Cinderward  T5  +12% fire resistance  [8-13% x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1fz0qtr1t9owm4  Leather Bracers  [Rare]
+  Gloves . Hide . Item level 12 . Requires Lv 9
+  Armour 9.3
+  Implicit  +3% attack speed
+  Umbral  T4  Adds 1.5-3 void damage to attacks  [3-7]
+  of Winter  T5  +10% cold resistance  [6-10%]
+  of the Keen Eye  T5  +1.2% critical chance  [1-1.5%]
+  of Cinderward  T4  +14% fire resistance  [11-16%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1xb9zs30h8oedz  Linen Wraps of the Restless  [Magic]
+  Gloves . Cloth . Item level 12 . Requires Lv 9
+  Armour 4.6
+  Implicit  +1.5% critical chance
+  Implicit  +4% cast speed (no effect for the Revenant)
+  of the Restless  T4  -10% dodge recharge time  [9-12% x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1qf9de80c93jql  Linen Wraps  [Rare]
+  Gloves . Cloth . Item level 15 . Requires Lv 12
+  Armour 6.9
+  Implicit  +1.5% critical chance
+  Implicit  +4% cast speed (no effect for the Revenant)
+  of Litanies  T5  +5% cast speed  [4-6%] (no effect for the Revenant)
+  Reinforced  T4  +29% armour (this item)  [26-40%]
+  Wrathful  T5  +1 Rage on hit  [1]
+  of Cinderward  T5  +7% fire resistance  [6-10%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+03ke4er17w2kxt  Reinforced Iron Sabatons of Winter  [Magic]
+  Boots . Iron . Item level 15 . Requires Lv 12
+  Armour 26.3
+  Implicit  +10 poise
+  Implicit  -25% knockback taken
+  Drawback  -3% movement speed
+  Reinforced  T4  +40% armour (this item)  [34-52% x1.3]
+  of Winter  T5  +13% cold resistance  [8-13% x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0wpogtc0x6s43j  Iron Sabatons  [Rare]
+  Boots . Iron . Item level 19 . Requires Lv 16
+  Armour 22.1
+  Implicit  +10 poise
+  Implicit  -25% knockback taken
+  Drawback  -3% movement speed
+  Hale  T5  +10 maximum life  [6-12]
+  of the Breaker  T5  +6% stagger power  [5-8%]
+  Unbowed  T4  +12 poise  [9-14]
+  of Winter  T5  +7% cold resistance  [6-10%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1qfebdv1mjsbrt  Riding Boots of Gleaning  [Magic]
+  Boots . Hide . Item level 19 . Requires Lv 16
+  Armour 12.6
+  Implicit  +3% movement speed
+  of Gleaning  T4  +13% Treasure Find  [12-17% x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+017yrio1ja3b5q  Riding Boots  [Rare]
+  Boots . Hide . Item level 9 . Requires Lv 6
+  Armour 9
+  Implicit  +3% movement speed
+  of Purity  T5  +8% poison resistance  [6-10%]
+  Reinforced  T5  +15% armour (this item)  [15-25%]
+  of Cinderward  T5  +10% fire resistance  [6-10%]
+  of the Breaker  T5  +6% stagger power  [5-8%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0mo3if60heamtx  Soft Treads of the Breaker  [Magic]
+  Boots . Cloth . Item level 9 . Requires Lv 6
+  Armour 3.9
+  Implicit  -10% dodge recharge time
+  of the Breaker  T5  +8% stagger power  [7-10% x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+082hs9j1akp972  Soft Treads  [Rare]
+  Boots . Cloth . Item level 18 . Requires Lv 15
+  Armour 21.2
+  Implicit  -10% dodge recharge time
+  Iron-bound  T5  +11 armour (this item)  [6-15]
+  Reinforced  T5  +24% armour (this item)  [15-25%]
+  Hale  T5  +11 maximum life  [6-12]
+  of the Breaker  T4  +12% stagger power  [9-13%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1v017ol0nc61s3  Leather Girdle of the Veil  [Magic]
+  Belt . Hide . Item level 18 . Requires Lv 15
+  Armour 9.1
+  Implicit  +10 maximum life
+  Drawback  -5% flask effect
+  of the Veil  T5  +12% void resistance  [8-13% x1.3]
+  Sockets 0/0 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+11bi7zi1h1pau6  Leather Girdle  [Rare]
+  Belt . Hide . Item level 1 . Requires Lv 1
+  Armour 15
+  Implicit  +10 maximum life
+  Drawback  -5% flask effect
+  of the Reaper  T5  +3 life on kill  [2-4]
+  of Purity  T5  +6% poison resistance  [6-10%]
+  of Cinderward  T5  +9% fire resistance  [6-10%]
+  Iron-bound  T5  +12 armour (this item)  [6-15]
+  Sockets 0/0 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+105pt5v0m1pbar  Cord Sash of Purity  [Magic]
+  Belt . Cloth . Item level 1 . Requires Lv 1
+  Armour 1
+  Implicit  +10 maximum Rage
+  Drawback  -5% maximum life
+  of Purity  T5  +12% poison resistance  [8-13% x1.3]
+  Sockets 0/0 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+15ge5qo0zeqpun  Cord Sash  [Rare]
+  Belt . Cloth . Item level 4 . Requires Lv 1
+  Armour 1.4
+  Implicit  +10 maximum Rage
+  Drawback  -5% maximum life
+  Hale  T5  +9 maximum life  [6-12]
+  of Purity  T5  +6% poison resistance  [6-10%]
+  of Cinderward  T5  +8% fire resistance  [6-10%]
+  of the Grounded  T5  +6% lightning resistance  [6-10%]
+  Sockets 0/0 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0fyzfgm1cmg9a3  Flask Bandolier of Cinderward  [Magic]
+  Belt . Hide . Item level 4 . Requires Lv 1
+  Armour 2.7
+  Implicit  +15% flask effect
+  of Cinderward  T5  +13% fire resistance  [8-13% x1.3]
+  Sockets 0/0 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0fifuy31wurrmo  Flask Bandolier  [Rare]
+  Belt . Hide . Item level 7 . Requires Lv 4
+  Armour 3.4
+  Implicit  +15% flask effect
+  Hale  T5  +8 maximum life  [6-12]
+  of Renewal  T5  +0.8 life per second  [0.5-1]
+  Distilled  T5  +8% flask effect  [6-9%]
+  of Cinderward  T5  +7% fire resistance  [6-10%]
+  Sockets 0/0 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+12vcg3z1mn7k9g  Bone Talisman of the Flurry  [Magic]
+  Amulet . Relic . Item level 7 . Requires Lv 4
+  Implicit  +5% fire resistance
+  Implicit  +5% cold resistance
+  Implicit  +5% lightning resistance
+  of the Flurry  T5  +5% attack speed  [4-7% x1.3]
+  Sockets 0/0 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0tgag0s1qt720a  Bone Talisman  [Rare]
+  Amulet . Relic . Item level 12 . Requires Lv 9
+  Implicit  +5% fire resistance
+  Implicit  +5% cold resistance
+  Implicit  +5% lightning resistance
+  of Slaughter  T5  +0.07 critical multiplier  [0.05-0.08]
+  Gilded  T5  +5% Treasure Find  [4-6%]
+  of Litanies  T5  +4% cast speed  [4-6%] (no effect for the Revenant)
+  Distilled  T4  +13% flask effect  [10-14%]
+  Sockets 0/0 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1pkl88m1n55h5x  Mauling Tin Locket of Cinderward  [Magic]
+  Amulet . Relic . Item level 12 . Requires Lv 9
+  Mauling  T5  +12% melee damage  [8-13% x1.3]
+  of Cinderward  T4  +18% fire resistance  [14-21% x1.3]
+  Sockets 1/1 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0d66hh7039hqo2  Tin Locket  [Rare]
+  Amulet . Relic . Item level 15 . Requires Lv 12
+  of Litanies  T4  +8% cast speed  [7-10%] (no effect for the Revenant)
+  Vampiric  T5  +0.4% life steal  [0.4-0.6%]
+  of the Grounded  T4  +12% lightning resistance  [11-16%]
+  of Winter  T4  +12% cold resistance  [11-16%]
+  Sockets 1/1 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0wdrcon1kzpr97  Hale Iron Band of Winter  [Magic]
+  Ring . Relic . Item level 15 . Requires Lv 12
+  Implicit  +6 maximum life
+  of Winter  T5  +8% cold resistance  [8-13% x1.3]
+  Hale  T5  +16 maximum life  [8-16 x1.3]
+  Sockets 0/0 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0lkkv841czwmal  Iron Band  [Rare]
+  Ring . Relic . Item level 19 . Requires Lv 16
+  Implicit  +6 maximum life
+  of the Keen Eye  T5  +1.2% critical chance  [1-1.5%]
+  of Renewal  T5  +0.8 life per second  [0.5-1]
+  Vampiric  T4  +0.8% life steal  [0.7-1%]
+  of the Reaper  T5  +4 life on kill  [2-4]
+  Sockets 0/0 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1ee82rw1bj6fg4  Rimebound Wax Signet  [Magic]
+  Ring . Relic . Item level 19 . Requires Lv 16
+  Implicit  +1% critical chance
+  Drawback  -0.5 life per second
+  Rimebound  T5  Adds 1.5-3 cold damage to attacks  [1-4 x1.3]
+  Sockets 0/0 . Marks 6/6 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+0dekbbx0sbgw46  Wax Signet  [Rare]
+  Ring . Relic . Item level 9 . Requires Lv 6
+  Implicit  +1% critical chance
+  Drawback  -0.5 life per second
+  Hale  T5  +10 maximum life  [6-12]
+  Smouldering  T5  Adds 1-2 fire damage to attacks  [1-3]
+  of Unmaking  T5  +2% elemental penetration  [2-3%]
+  of the Veil  T5  +8% void resistance  [6-10%]
+  Sockets 0/0 . Marks 3/3 . Enhance +0
+  Found . chest . ossuary area 4 . Lv 6
+
+1nebcoo0u56ieu  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 38.2-63.7 (avg 51) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Whetted  T5  +9% physical damage  [6-10%]
+  Blazing  T5  +9% fire damage  [8-12%]
+  of the Keen Eye  T5  +1.2% critical chance  [1-1.5%]
+  Grave-forged  T4  +30% weapon damage (this item)  [26-40%]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+02dkjaq1k277xl  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 39.7-66.2 (avg 53) . 1.04 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Grave-forged  T4  +35% weapon damage (this item)  [26-40%]
+  of the Flurry  T5  +4% attack speed (this item)  [3-5%]
+  Whetted  T4  +15% physical damage  [11-17%]
+  Vein-drawn  T5  Adds 1.5-3 blood damage to attacks  [2-5]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0vvbpg11f3ropf  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 39.8-66.8 (avg 53.3) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Sawtoothed  T5  Adds 1-2 weapon damage  [2-5]
+  Grave-forged  T4  +31% weapon damage (this item)  [26-40%]
+  of the Reaper  T5  +2 life on kill  [2-4]
+  Thundering  T5  +10% lightning damage  [8-12%]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1vvjciy0x0hb9k  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 29.4-49 (avg 39.2) . 1.04 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Smouldering  T4  Adds 2.5-5 fire damage to attacks  [5-11]
+  of Fervour  T5  +4% Rage generation  [4-6%]
+  of the Flurry  T5  +4% attack speed (this item)  [3-5%]
+  Mauling  T5  +9% melee damage  [6-10%]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0fjctj207gtm05  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 37.1-61.8 (avg 49.5) . 1.08 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Rimebound  T4  Adds 5-10 cold damage to attacks  [5-11]
+  Grave-forged  T4  +26% weapon damage (this item)  [26-40%]
+  Blazing  T5  +11% fire damage  [8-12%]
+  of the Flurry  T4  +8% attack speed (this item)  [6-8%]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+139cyco0nh76ed  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 29.4-49 (avg 39.2) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Galvanic  T5  Adds 1.5-3 lightning damage to attacks  [2-8]
+  of Slaughter  T4  +0.12 critical multiplier  [0.09-0.14]
+  of the Keen Eye  T5  +1% critical chance  [1-1.5%]
+  of the Wide Arc  T4  +7% area of effect  [6-8%]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1388mq605dgydo  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 45.1-75.6 (avg 60.4) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Umbral  T5  Adds 2-4 void damage to attacks  [2-5]
+  Grave-forged  T4  +35% weapon damage (this item)  [26-40%]
+  of Slaughter  T5  +0.05 critical multiplier  [0.05-0.08]
+  Sawtoothed  T4  Adds 4-7 weapon damage  [5-11]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0tklzvv0dhd6g8  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 29.4-49 (avg 39.2) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Venomous  T5  Adds 2.5-5 poison damage to attacks  [2-5]
+  Glacial  T4  +17% cold damage  [13-20%]
+  Festering  T4  +18% damage over time  [13-20%]
+  of Litanies  T5  +6% cast speed  [4-6%] (no effect for the Revenant)
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+068chlg1o2fk0v  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 40.9-68.1 (avg 54.5) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Vein-drawn  T5  Adds 1-2 blood damage to attacks  [2-5]
+  Vampiric  T5  +0.6% life steal  [0.4-0.6%]
+  of Slaughter  T5  +0.08 critical multiplier  [0.05-0.08]
+  Grave-forged  T4  +39% weapon damage (this item)  [26-40%]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0irok8o09lehxo  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 30.4-51 (avg 40.7) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Blazing  T5  +9% fire damage  [8-12%]
+  of Slaughter  T4  +0.13 critical multiplier  [0.09-0.14]
+  of the Keen Eye  T4  +2.1% critical chance  [1.6-2.5%]
+  Sawtoothed  T5  Adds 1-2 weapon damage  [2-5]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+06pk1541ghfjb2  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 29.4-49 (avg 39.2) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Glacial  T4  +15% cold damage  [13-20%]
+  Mauling  T4  +14% melee damage  [11-16%]
+  Abyssal  T4  +15% void damage  [13-20%]
+  of the Keen Eye  T4  +1.6% critical chance  [1.6-2.5%]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+10ajk0j1noykwt  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 29.4-49 (avg 39.2) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Thundering  T4  +14% lightning damage  [13-20%]
+  of the Wide Arc  T5  +5% area of effect  [3-5%]
+  Glacial  T5  +10% cold damage  [8-12%]
+  Executioner's  T5  +13% damage to staggered enemies  [10-15%]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1wlwut201inshk  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 29.4-49 (avg 39.2) . 1.08 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Abyssal  T4  +16% void damage  [13-20%]
+  Crownbreaker's  T4  +13% damage to elites and bosses  [10-14%]
+  Mauling  T4  +14% melee damage  [11-16%]
+  of the Flurry  T4  +8% attack speed (this item)  [6-8%]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+15408bs1aqdfnm  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 40.9-68.1 (avg 54.5) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Virulent  T4  +17% poison damage  [13-20%]
+  Abyssal  T5  +10% void damage  [8-12%]
+  Grave-forged  T4  +39% weapon damage (this item)  [26-40%]
+  of Force  T4  +22% knockback  [16-24%]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1bl4sn418sweai  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 29.4-49 (avg 39.2) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Exsanguinating  T5  +8% blood damage  [8-12%]
+  Crownbreaker's  T4  +13% damage to elites and bosses  [10-14%]
+  of Slaughter  T5  +0.07 critical multiplier  [0.05-0.08]
+  Wrathful  T5  +1 Rage on hit  [1]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0akzjei0r4h7la  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 29.4-49 (avg 39.2) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Mauling  T4  +12% melee damage  [11-16%]
+  Executioner's  T5  +13% damage to staggered enemies  [10-15%]
+  Thundering  T4  +14% lightning damage  [13-20%]
+  of Feasting  T5  +1 life on hit  [1]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0hm6azt1r10xqm  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 33.4-56 (avg 44.7) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Sweeping  T5  +10% area damage  [6-10%]
+  of the Breaker  T5  +5% stagger power  [5-8%]
+  Sawtoothed  T4  Adds 4-7 weapon damage  [5-11]
+  Smouldering  T4  Adds 5.5-11 fire damage to attacks  [5-11]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0fjgwm40nyyshw  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 29.4-49 (avg 39.2) . 1.07 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Festering  T4  +14% damage over time  [13-20%]
+  Abyssal  T4  +17% void damage  [13-20%]
+  Glacial  T4  +14% cold damage  [13-20%]
+  of the Flurry  T4  +7% attack speed (this item)  [6-8%]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+18mo9fn18xizgv  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 30.4-51 (avg 40.7) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Executioner's  T4  +20% damage to staggered enemies  [16-24%]
+  Smouldering  T5  Adds 1-2 fire damage to attacks  [2-5]
+  Sawtoothed  T5  Adds 1-2 weapon damage  [2-5]
+  of Slaughter  T5  +0.05 critical multiplier  [0.05-0.08]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+16eedu70z3yovs  Bone Talisman  [Rare]
+  Amulet . Relic . Item level 19 . Requires Lv 16
+  Implicit  +5% fire resistance
+  Implicit  +5% cold resistance
+  Implicit  +5% lightning resistance
+  Dire  T5  +5% damage  [4-6%]
+  of the Flurry  T5  +4% attack speed  [3-5%]
+  Whetted  T5  +7% physical damage  [6-10%]
+  of Litanies  T5  +5% cast speed  [4-6%] (no effect for the Revenant)
+  Sockets 0/0 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0h1ap8x0auxswa  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 29.4-49 (avg 39.2) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Crownbreaker's  T5  +9% damage to elites and bosses  [6-9%]
+  of the Reaper  T4  +9 life on kill  [5-9]
+  Blazing  T5  +10% fire damage  [8-12%]
+  Exsanguinating  T4  +14% blood damage  [13-20%]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+063dhbt04q4lr9  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 43.4-72.8 (avg 58.1) . 1.04 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  of the Flurry  T5  +4% attack speed (this item)  [3-5%]
+  Grave-forged  T4  +30% weapon damage (this item)  [26-40%]
+  Venomous  T4  Adds 5-10 poison damage to attacks  [5-11]
+  Sawtoothed  T4  Adds 4-7 weapon damage  [5-11]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1h0virs1udz8my  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 39.1-65.2 (avg 52.2) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  of Litanies  T5  +5% cast speed  [4-6%] (no effect for the Revenant)
+  Grave-forged  T4  +33% weapon damage (this item)  [26-40%]
+  Crownbreaker's  T5  +7% damage to elites and bosses  [6-9%]
+  Festering  T5  +10% damage over time  [8-12%]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0us6ma81i317b2  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 29.4-49 (avg 39.2) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  of the Keen Eye  T5  +1% critical chance  [1-1.5%]
+  of Sundering  T4  +5% physical penetration  [4-5%]
+  of the Reaper  T4  +8 life on kill  [5-9]
+  Whetted  T4  +17% physical damage  [11-17%]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0r0r8qy008xpm2  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 29.4-49 (avg 39.2) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  of Slaughter  T5  +0.06 critical multiplier  [0.05-0.08]
+  Thundering  T4  +18% lightning damage  [13-20%]
+  Galvanic  T4  Adds 5-10 lightning damage to attacks  [3-18]
+  of Fervour  T4  +8% Rage generation  [7-9%]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1quunew05xqx4m  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 34.7-57.8 (avg 46.3) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  of Sundering  T4  +4% physical penetration  [4-5%]
+  Grave-forged  T5  +18% weapon damage (this item)  [15-25%]
+  of Fervour  T5  +5% Rage generation  [4-6%]
+  of Feasting  T4  +2 life on hit  [1-2]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1gk4ecv06weolj  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 29.4-49 (avg 39.2) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  of Unmaking  T4  +4% elemental penetration  [4-5%]
+  of Slaughter  T4  +0.09 critical multiplier  [0.09-0.14]
+  Sweeping  T4  +12% area damage  [11-16%]
+  Executioner's  T5  +13% damage to staggered enemies  [10-15%]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1ma933r0i0ikjv  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 29.4-49 (avg 39.2) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  of the Breaker  T4  +10% stagger power  [9-13%]
+  of the Wide Arc  T5  +5% area of effect  [3-5%]
+  Whetted  T4  +14% physical damage  [11-17%]
+  Executioner's  T5  +15% damage to staggered enemies  [10-15%]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0755idc0poxwkl  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 29.4-49 (avg 39.2) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  of Force  T4  +23% knockback  [16-24%]
+  Virulent  T4  +14% poison damage  [13-20%]
+  Galvanic  T5  Adds 2.5-5 lightning damage to attacks  [2-8]
+  Crownbreaker's  T5  +6% damage to elites and bosses  [6-9%]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1qfmxuh029jjoh  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 29.4-49 (avg 39.2) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  of the Wide Arc  T4  +7% area of effect  [6-8%]
+  Festering  T5  +9% damage over time  [8-12%]
+  of the Keen Eye  T5  +1.1% critical chance  [1-1.5%]
+  Vein-drawn  T4  Adds 5.5-11 blood damage to attacks  [5-11]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0quwg4m1um50hw  Clouded Orb  [Rare]
+  Focus . Relic . Item level 19 . Requires Lv 16
+  Implicit  +20 maximum Rage
+  Implicit  +5% cast speed (no effect for the Revenant)
+  of Turning Hours  T5  +4% cooldown recovery  [3-4%]
+  Thundering  T5  +12% lightning damage  [8-12%]
+  of Fervour  T5  +6% Rage generation  [4-6%]
+  Blazing  T4  +17% fire damage  [13-20%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0ar4cmh1w68qhn  Parrying Buckler  [Rare]
+  Shield . Iron . Item level 19 . Requires Lv 16
+  Armour 15.2
+  Block 12% / 40%
+  Implicit  -8% dodge recharge time
+  Hale  T5  +15 maximum life  [8-17]
+  Reinforced  T5  +20% armour (this item)  [15-25%]
+  of Purity  T4  +14% poison resistance  [11-16%]
+  of Force  T5  +13% knockback  [10-15%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0v9y5qo1q9nmmb  Parrying Buckler  [Rare]
+  Shield . Iron . Item level 19 . Requires Lv 16
+  Armour 36.6
+  Block 12% / 40%
+  Implicit  -8% dodge recharge time
+  Iron-bound  T4  +24 armour (this item)  [16-40]
+  of the Covenant  T5  +3% fire, cold and lightning resistance  [3-5%]
+  of Cinderward  T5  +9% fire resistance  [6-10%]
+  of the Grounded  T4  +13% lightning resistance  [11-16%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1ct2o920klcc1i  Parrying Buckler  [Rare]
+  Shield . Iron . Item level 19 . Requires Lv 16
+  Armour 24.4
+  Block 12% / 40%
+  Implicit  -8% dodge recharge time
+  Reinforced  T5  +18% armour (this item)  [15-25%]
+  of Cinderward  T4  +12% fire resistance  [11-16%]
+  Iron-bound  T5  +8 armour (this item)  [6-15]
+  Hale  T5  +13 maximum life  [8-17]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0ic9brf15i1eol  Parrying Buckler  [Rare]
+  Shield . Iron . Item level 19 . Requires Lv 16
+  Armour 12.6
+  Block 12% / 40%
+  Implicit  -8% dodge recharge time
+  Unbowed  T4  +10 poise  [9-14]
+  of the Grounded  T4  +13% lightning resistance  [11-16%]
+  of the Veil  T5  +9% void resistance  [6-10%]
+  of the Bulwark  T4  +6% block chance  [5-6%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1jphqci16vomft  Parrying Buckler  [Rare]
+  Shield . Iron . Item level 19 . Requires Lv 16
+  Armour 12.6
+  Block 12% / 40%
+  Implicit  -8% dodge recharge time
+  Steadfast  T4  +9% block reduction  [7-9%]
+  Hale  T5  +10 maximum life  [8-17]
+  of Cinderward  T4  +15% fire resistance  [11-16%]
+  of the Veil  T5  +9% void resistance  [6-10%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+175hknk0ez90f8  Parrying Buckler  [Rare]
+  Shield . Iron . Item level 19 . Requires Lv 16
+  Armour 12.6
+  Block 12% / 40%
+  Implicit  -8% dodge recharge time
+  Shriven  T4  -2.7% damage taken  [2-3%]
+  Thorned  T4  +12 thorns damage  [6-14]
+  of Winter  T4  +15% cold resistance  [11-16%]
+  of the Undying  T4  +6% maximum life  [5-6%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0nzge3j1c5p8lm  Parrying Buckler  [Rare]
+  Shield . Iron . Item level 19 . Requires Lv 16
+  Armour 12.6
+  Block 12% / 40%
+  Implicit  -8% dodge recharge time
+  Thorned  T4  +14 thorns damage  [6-14]
+  Hale  T5  +9 maximum life  [8-17]
+  of the Covenant  T4  +6% fire, cold and lightning resistance  [6-8%]
+  of Cinderward  T4  +13% fire resistance  [11-16%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1nqhcwv12fbyno  Parrying Buckler  [Rare]
+  Shield . Iron . Item level 19 . Requires Lv 16
+  Armour 43.6
+  Block 12% / 40%
+  Implicit  -8% dodge recharge time
+  of the Undying  T4  +6% maximum life  [5-6%]
+  Iron-bound  T4  +31 armour (this item)  [16-40]
+  Thorned  T4  +10 thorns damage  [6-14]
+  Steadfast  T5  +5% block reduction  [4-6%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0pld7vz0vxu4ez  Bucket Greathelm  [Rare]
+  Helm . Iron . Item level 19 . Requires Lv 16
+  Armour 42.6
+  Implicit  +8 poise
+  Drawback  +6% dodge recharge time
+  of Renewal  T4  +1.5 life per second  [1.1-2.5]
+  of the Veil  T4  +16% void resistance  [11-16%]
+  of the Keen Eye  T4  +2.5% critical chance  [1.6-2.5%]
+  Iron-bound  T5  +11 armour (this item)  [6-15]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1d95f7b0g14b1d  Parrying Buckler  [Rare]
+  Shield . Iron . Item level 19 . Requires Lv 16
+  Armour 12.6
+  Block 12% / 40%
+  Implicit  -8% dodge recharge time
+  of the Bulwark  T4  +5% block chance  [5-6%]
+  of the Grounded  T4  +14% lightning resistance  [11-16%]
+  of the Undying  T4  +6% maximum life  [5-6%]
+  Unbowed  T5  +7 poise  [4-8]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1d8xvti0unkgvm  Parrying Buckler  [Rare]
+  Shield . Iron . Item level 19 . Requires Lv 16
+  Armour 17.6
+  Block 12% / 40%
+  Implicit  -8% dodge recharge time
+  of Cinderward  T5  +8% fire resistance  [6-10%]
+  Hale  T5  +16 maximum life  [8-17]
+  Reinforced  T4  +39% armour (this item)  [26-40%]
+  of Winter  T4  +12% cold resistance  [11-16%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1taqtbs1koqox0  Parrying Buckler  [Rare]
+  Shield . Iron . Item level 19 . Requires Lv 16
+  Armour 27.1
+  Block 12% / 40%
+  Implicit  -8% dodge recharge time
+  of Winter  T5  +8% cold resistance  [6-10%]
+  Unbowed  T4  +13 poise  [9-14]
+  Reinforced  T4  +38% armour (this item)  [26-40%]
+  Iron-bound  T5  +7 armour (this item)  [6-15]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0kvq22v18u8xed  Parrying Buckler  [Rare]
+  Shield . Iron . Item level 19 . Requires Lv 16
+  Armour 12.6
+  Block 12% / 40%
+  Implicit  -8% dodge recharge time
+  of the Grounded  T4  +12% lightning resistance  [11-16%]
+  Hale  T4  +38 maximum life  [18-39]
+  of the Bulwark  T5  +4% block chance  [3-4%]
+  Thorned  T5  +4 thorns damage  [2-5]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0xvmx9l1uabwko  Parrying Buckler  [Rare]
+  Shield . Iron . Item level 19 . Requires Lv 16
+  Armour 12.6
+  Block 12% / 40%
+  Implicit  -8% dodge recharge time
+  of the Veil  T5  +8% void resistance  [6-10%]
+  of the Covenant  T5  +4% fire, cold and lightning resistance  [3-5%]
+  Hale  T4  +35 maximum life  [18-39]
+  of Cinderward  T4  +12% fire resistance  [11-16%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0x6wtws0s1rb23  Parrying Buckler  [Rare]
+  Shield . Iron . Item level 19 . Requires Lv 16
+  Armour 12.6
+  Block 12% / 40%
+  Implicit  -8% dodge recharge time
+  of Purity  T5  +6% poison resistance  [6-10%]
+  Steadfast  T4  +8% block reduction  [7-9%]
+  of the Grounded  T5  +7% lightning resistance  [6-10%]
+  of the Covenant  T4  +7% fire, cold and lightning resistance  [6-8%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+07j9tct0irwgeg  Parrying Buckler  [Rare]
+  Shield . Iron . Item level 19 . Requires Lv 16
+  Armour 14.9
+  Block 12% / 40%
+  Implicit  -8% dodge recharge time
+  of the Covenant  T5  +4% fire, cold and lightning resistance  [3-5%]
+  Reinforced  T5  +18% armour (this item)  [15-25%]
+  of the Veil  T5  +9% void resistance  [6-10%]
+  of the Bulwark  T4  +6% block chance  [5-6%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0xzx0ii1cq1qlv  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 31.4-53 (avg 42.2) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Wrathful  T4  +1 Rage on hit  [1]
+  Executioner's  T5  +15% damage to staggered enemies  [10-15%]
+  Sawtoothed  T5  Adds 2-4 weapon damage  [2-5]
+  of the Wide Arc  T4  +6% area of effect  [6-8%]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1lvymf21ncsksk  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 33.4-57 (avg 45.2) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  of Fervour  T4  +8% Rage generation  [7-9%]
+  Festering  T4  +15% damage over time  [13-20%]
+  Sawtoothed  T4  Adds 4-8 weapon damage  [5-11]
+  of the Keen Eye  T5  +1.1% critical chance  [1-1.5%]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+07qstvk0z0hn3c  Clouded Orb  [Rare]
+  Focus . Relic . Item level 19 . Requires Lv 16
+  Implicit  +20 maximum Rage
+  Implicit  +5% cast speed (no effect for the Revenant)
+  of the Deep Well  T5  +5 maximum Rage  [4-6]
+  Blazing  T4  +18% fire damage  [13-20%]
+  Abyssal  T5  +8% void damage  [8-12%]
+  of Litanies  T5  +6% cast speed  [4-6%] (no effect for the Revenant)
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0f0br0h0pokn8u  Clouded Orb  [Rare]
+  Focus . Relic . Item level 19 . Requires Lv 16
+  Implicit  +20 maximum Rage
+  Implicit  +5% cast speed (no effect for the Revenant)
+  of Flow  T4  +0.6 Rage per second  [0.6-0.9]
+  Exsanguinating  T5  +10% blood damage  [8-12%]
+  Glacial  T4  +19% cold damage  [13-20%]
+  of Litanies  T5  +4% cast speed  [4-6%] (no effect for the Revenant)
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1o2ns6h06cy0aw  Bucket Greathelm  [Rare]
+  Helm . Iron . Item level 19 . Requires Lv 16
+  Armour 31.6
+  Implicit  +8 poise
+  Drawback  +6% dodge recharge time
+  of Austerity  T4  -4% Rage cost of abilities  [4-5%]
+  Wrathful  T5  +1 Rage on hit  [1]
+  of the Keen Eye  T5  +1.1% critical chance  [1-1.5%]
+  Hale  T5  +10 maximum life  [6-12]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+01mq1t61di7omg  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 29.4-49 (avg 39.2) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  Vampiric  T5  +0.4% life steal  [0.4-0.6%]
+  Venomous  T5  Adds 2.5-5 poison damage to attacks  [2-5]
+  Festering  T4  +18% damage over time  [13-20%]
+  of Force  T4  +24% knockback  [16-24%]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0mdyirg0qgg6pe  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 36.2-60.3 (avg 48.3) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  of Feasting  T4  +1 life on hit  [1-2]
+  of the Breaker  T5  +7% stagger power  [5-8%]
+  of Litanies  T5  +5% cast speed  [4-6%] (no effect for the Revenant)
+  Grave-forged  T5  +23% weapon damage (this item)  [15-25%]
+  Sockets 0/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0s2e50q1h66dsa  Rusted Greatsword  [Rare]
+  Two-handed . Iron . Item level 19 . Requires Lv 16
+  Weapon damage 34.4-57.3 (avg 45.8) . 1.00 attacks/s . reach 2.3 . 2H
+  Implicit  +8% area of effect
+  Drawback  -5% stagger power
+  of the Reaper  T4  +6 life on kill  [5-9]
+  of the Keen Eye  T4  +1.9% critical chance  [1.6-2.5%]
+  Smouldering  T4  Adds 3-6 fire damage to attacks  [5-11]
+  Grave-forged  T5  +17% weapon damage (this item)  [15-25%]
+  Sockets 1/3 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1d0tlzx1ph7jzk  Leather Girdle  [Rare]
+  Belt . Hide . Item level 19 . Requires Lv 16
+  Armour 9.5
+  Implicit  +10 maximum life
+  Drawback  -5% flask effect
+  Distilled  T5  +7% flask effect  [6-9%]
+  of the Grounded  T5  +9% lightning resistance  [6-10%]
+  of Winter  T5  +8% cold resistance  [6-10%]
+  of Purity  T4  +12% poison resistance  [11-16%]
+  Sockets 0/0 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1rpk3jj1hff818  Leather Girdle  [Rare]
+  Belt . Hide . Item level 19 . Requires Lv 16
+  Armour 16.5
+  Implicit  +10 maximum life
+  Drawback  -5% flask effect
+  of the Deep Flask  T5  +1 flask charge  [1]
+  Iron-bound  T5  +7 armour (this item)  [6-15]
+  of Winter  T4  +15% cold resistance  [11-16%]
+  Unbowed  T5  +5 poise  [4-8]
+  Sockets 0/0 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0g9ocff0wuxkmp  Iron Sabatons  [Rare]
+  Boots . Iron . Item level 19 . Requires Lv 16
+  Armour 39.1
+  Implicit  +10 poise
+  Implicit  -25% knockback taken
+  Drawback  -3% movement speed
+  Fleet  T5  +4% movement speed  [3-4%]
+  of the Grounded  T4  +14% lightning resistance  [11-16%]
+  Iron-bound  T4  +17 armour (this item)  [16-40]
+  of the Restless  T4  -9% dodge recharge time  [7-9%]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+18hjus20cyq7eq  Iron Gauntlets  [Rare]
+  Gloves . Iron . Item level 19 . Requires Lv 16
+  Armour 22.1
+  Implicit  +8% stagger power
+  Drawback  -3% attack speed
+  of the Restless  T5  -4% dodge recharge time  [4-6%]
+  of Gleaning  T5  +6% Treasure Find  [5-8%]
+  of Winter  T4  +13% cold resistance  [11-16%]
+  Wrathful  T5  +1 Rage on hit  [1]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+0qollo21jtcjm7  Bucket Greathelm  [Rare]
+  Helm . Iron . Item level 19 . Requires Lv 16
+  Armour 51.6
+  Implicit  +8 poise
+  Drawback  +6% dodge recharge time
+  of Gleaning  T4  +13% Treasure Find  [9-13%]
+  of Purity  T4  +12% poison resistance  [11-16%]
+  of Renewal  T4  +2.3 life per second  [1.1-2.5]
+  Iron-bound  T4  +20 armour (this item)  [16-40]
+  Sockets 0/1 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1iqhtxc03gp2i4  Bone Talisman  [Rare]
+  Amulet . Relic . Item level 19 . Requires Lv 16
+  Implicit  +5% fire resistance
+  Implicit  +5% cold resistance
+  Implicit  +5% lightning resistance
+  Gilded  T4  +9% Treasure Find  [7-10%]
+  of Fervour  T4  +9% Rage generation  [7-9%]
+  Mauling  T4  +12% melee damage  [11-16%]
+  Thundering  T4  +15% lightning damage  [13-20%]
+  Sockets 0/0 . Marks 3/3 . Enhance +0
+  Found . elite . ossuary area 16 . Lv 18
+
+1hv18bg1df1tjf  Iron Sabatons of the Second Step  [Magic]
+  Boots . Iron . Item level 24 . Requires Lv 21
+  Armour 22.1
+  Implicit  +10 poise
+  Implicit  -25% knockback taken
+  Drawback  -3% movement speed
+  of the Second Step  T3  +1 dodge charge  [1 x1.3]
+  Sockets 0/1 . Marks 6/6 . Enhance +0
+  Found . device test . ossuary area 16 . Lv 18
