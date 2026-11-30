@@ -1,0 +1,60 @@
+/** Ossuary transit room templates (SPEC §6.3; legend in sim/dungeon/template.ts). Owner: stream B. Pure data. */
+import type { RoomTemplateSrc } from '../../../../sim/dungeon/types';
+
+export const TRANSIT_ROOMS: readonly RoomTemplateSrc[] = [
+  {
+    id: 'oss.transit.passage', roles: ['transit'], cells: { w: 1, h: 1 }, weight: 1, minFloor: 1, rotate: true, mirror: true,
+    rows: [
+      '#####DD#####',
+      '#a........b#',
+      '#..........#',
+      '#..R.......#',
+      '#....H.....#',
+      'D..........D',
+      'D.....*....D',
+      '#..........#',
+      '#.......R..#',
+      '#..........#',
+      '#c........d#',
+      '#####DD#####',
+    ],
+  },
+  {
+    id: 'oss.transit.collapsed_hall', roles: ['transit'], cells: { w: 1, h: 1 }, weight: 1, minFloor: 1, rotate: true, mirror: true,
+    rows: [
+      '######DD######',
+      '#............#',
+      '#.a........b.#',
+      '#............#',
+      '#...R....R...#',
+      '#.....B......#',
+      'D............D',
+      'D....H.......D',
+      '#............#',
+      '#...R.....R..#',
+      '#........#...#',
+      '#.c........d.#',
+      '#............#',
+      '######DD######',
+    ],
+  },
+  {
+    id: 'oss.transit.crossing', roles: ['transit'], cells: { w: 1, h: 1 }, weight: 1, minFloor: 1, rotate: true, mirror: true,
+    rows: [
+      '######DD######',
+      '#*...........#',
+      '#............#',
+      '#..a.....ub..#',
+      '#............#',
+      '#............#',
+      'D.....Y......D',
+      'D............D',
+      '#.......H....#',
+      '#............#',
+      '#..c......d..#',
+      '#............#',
+      '#...........*#',
+      '######DD######',
+    ],
+  },
+];

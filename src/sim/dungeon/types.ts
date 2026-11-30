@@ -41,6 +41,11 @@ export interface RoomTemplateSrc {
   rows: readonly string[];
   weight: number; minFloor: 1 | 2 | 3; rotate: boolean; mirror: boolean;
   tags?: readonly ('unlit' | 'ritual')[]; encounters?: readonly string[];
+  /**
+   * Inc 2 (B): an exit template whose `S` block is the SEALED VIGIL GATE (floor 3 under GEN_VERSION 1, SPEC §6.1) rather
+   * than stairs. The generator uses gate templates for floor 3's exit and stairs templates (absent / false) for floors 1–2.
+   */
+  gate?: boolean;
 }
 
 /** A pack spawn point of a room (template chars a–d, E, gate / rise points of the courtyard). */

@@ -74,6 +74,16 @@ export const TEMPLATE_CHARS: ReadonlySet<string> = new Set([
 export interface TemplateProp { ch: string; kind: PropKind | 'random'; x: number; y: number; radius: number; solid: boolean; light: boolean }
 export interface TemplateSpawn { group: 'a' | 'b' | 'c' | 'd'; x: number; y: number }
 
+/**
+ * A door slot (Inc 2): the two door-socket tiles of one CELL-EDGE SEGMENT. A 1 × 1 template has at most one slot per
+ * edge (k = 0): the two centre tiles of that edge. A 2 × 1 template (or a 1 × 2 after a quarter turn) has two slots on
+ * each long edge, one per cell (k = 0 left / top, 1 right / bottom), each centred on its cell's edge segment, because
+ * adjacent footprints connect at shared cell-edge centres (SPEC §6.1). Positions are template tiles; the template is
+ * centred in its footprint, so the slot tiles of cell k on a horizontal edge are x = 16k + 7 − ox and 16k + 8 − ox with
+ * ox = (16 · cells.w − w) / 2 (vertical edges alike).
+ */
+export interface DoorSlot { edge: DoorEdge; k: number; tiles: readonly [Vec2, Vec2] }
+
 /** One (template, orientation) parsed into tiles and sockets. */
 export interface ParsedTemplate {
   id: string;
@@ -91,6 +101,8 @@ export interface ParsedTemplate {
   floorVariant: Uint8Array;
   /** Door sockets by edge (the two tiles of each door-capable edge, in reading order). */
   doors: Partial<Record<DoorEdge, readonly [Vec2, Vec2]>>;
+  /** Every door-capable cell-edge slot (Inc 2; equals `doors` for a 1 × 1 template), in n, e, s, w then k order. */
+  slots: DoorSlot[];
   /** Every 'D' tile (lint: each must belong to a door of `doors`). */
   doorTiles: Vec2[];
   spawns: TemplateSpawn[];
@@ -195,11 +207,49 @@ export function parseTemplate(src: RoomTemplateSrc, rot: Rot = 0, mirror = false
     }
   }
   const odd = rot % 2 === 1;
+  const cells = odd ? { w: src.cells.h, h: src.cells.w } : { w: src.cells.w, h: src.cells.h };
+  const slots: DoorSlot[] = [];
+  if (w % 2 === 0 && h % 2 === 0 && w >= 2 && h >= 2) {
+    for (const s of slotCandidates(w, h, cells)) {
+      const [a, b] = s.tiles;
+      if (rows[a.y]?.[a.x] === 'D' && rows[b.y]?.[b.x] === 'D') slots.push(s);
+    }
+  }
   return {
-    id: src.id, rot, mirror, w, h, cells: odd ? { w: src.cells.h, h: src.cells.w } : { w: src.cells.w, h: src.cells.h },
-    roles: src.roles, rows, tiles, floorVariant, doors, doorTiles, spawns, marks, props,
+    id: src.id, rot, mirror, w, h, cells, roles: src.roles, rows, tiles, floorVariant, doors, slots, doorTiles, spawns, marks, props,
   };
 }
+
+/** Tiles per footprint cell side (SPEC §6.1; the same 16 as content/dungeons/ossuary/recipe.ts OSSUARY_GRID.cellTiles). */
+export const TEMPLATE_CELL_TILES = 16;
+
+/**
+ * Every possible door slot of a w × h template centred in a `cells` footprint (whether or not it holds 'D' tiles), in
+ * n, e, s, w then k order. Slots outside the template (a template larger than its footprint) are skipped.
+ */
+export function slotCandidates(w: number, h: number, cells: { w: number; h: number }): DoorSlot[] {
+  const out: DoorSlot[] = [];
+  const ox = (TEMPLATE_CELL_TILES * cells.w - w) / 2, oy = (TEMPLATE_CELL_TILES * cells.h - h) / 2;
+  const half = TEMPLATE_CELL_TILES / 2;
+  for (const edge of DOOR_EDGES) {
+    const horizontal = edge === 'n' || edge === 's';
+    const n = horizontal ? cells.w : cells.h;
+    for (let k = 0; k < n; k++) {
+      const c = TEMPLATE_CELL_TILES * k + half - 1 - (horizontal ? ox : oy);
+      let a: Vec2, b: Vec2;
+      if (edge === 'n') { a = { x: c, y: 0 }; b = { x: c + 1, y: 0 }; }
+      else if (edge === 's') { a = { x: c, y: h - 1 }; b = { x: c + 1, y: h - 1 }; }
+      else if (edge === 'w') { a = { x: 0, y: c }; b = { x: 0, y: c + 1 }; }
+      else { a = { x: w - 1, y: c }; b = { x: w - 1, y: c + 1 }; }
+      if (c < 0 || c + 1 >= (horizontal ? w : h)) continue;
+      out.push({ edge, k, tiles: [a, b] });
+    }
+  }
+  return out;
+}
+
+/** Slot key used by the generator's required-door sets ('n0', 'e1' …). */
+export const slotKey = (edge: DoorEdge, k: number): string => `${edge}${k}`;
 
 /** Door-capable edges of a parsed orientation, in n, e, s, w order. */
 export function doorEdges(t: ParsedTemplate): DoorEdge[] {
@@ -245,11 +295,9 @@ function inward(e: DoorEdge): Vec2 {
 /** Tiles of every door lane (2 wide × laneDepth deep inward of the door tiles), as y * w + x indices. */
 export function laneTiles(t: ParsedTemplate): Set<number> {
   const out = new Set<number>();
-  for (const e of DOOR_EDGES) {
-    const d = t.doors[e];
-    if (!d) continue;
-    const s = inward(e);
-    for (const tile of d) {
+  for (const slot of t.slots) {
+    const s = inward(slot.edge);
+    for (const tile of slot.tiles) {
       for (let k = 1; k <= TEMPLATE_LINT.laneDepth; k++) {
         const x = tile.x + s.x * k, y = tile.y + s.y * k;
         if (x >= 0 && y >= 0 && x < t.w && y < t.h) out.add(y * t.w + x);
@@ -301,9 +349,9 @@ function shapeProblems(src: RoomTemplateSrc): string[] {
 export function lintParsed(t: ParsedTemplate): string[] {
   const out: string[] = [];
   const at = (p: Vec2): string => `(${p.x},${p.y})`;
-  // Door sockets: exactly the two centre tiles of an edge.
+  // Door sockets: exactly the two centre tiles of an edge (of a cell-edge segment for a 2 × 1 template).
   const inDoor = new Set<string>();
-  for (const e of DOOR_EDGES) { const d = t.doors[e]; if (d) for (const p of d) inDoor.add(`${p.x},${p.y}`); }
+  for (const s of t.slots) for (const p of s.tiles) inDoor.add(`${p.x},${p.y}`);
   for (const p of t.doorTiles) if (!inDoor.has(`${p.x},${p.y}`)) out.push(`door socket ${at(p)} is not one of the two centre tiles of an edge`);
   // One connected walkable region (so every door pair is connected).
   const regions = walkableRegions(t);
@@ -320,7 +368,7 @@ export function lintParsed(t: ParsedTemplate): string[] {
     }
   }
   const doorCentres: Vec2[] = [];
-  for (const e of DOOR_EDGES) { const d = t.doors[e]; if (d) for (const p of d) doorCentres.push(p); }
+  for (const s of t.slots) for (const p of s.tiles) doorCentres.push(p);
   const solid = t.props.filter((p) => p.solid);
   for (const s of t.spawns) {
     for (const d of doorCentres) {
@@ -360,4 +408,98 @@ export function lintTemplate(src: RoomTemplateSrc): string[] {
     for (const p of lintParsed(t)) out.push(`[rot ${v.rot}, mirror ${v.mirror ? 1 : 0}] ${p}`);
   }
   return out;
+}
+
+// ───────────────────────────── Inc 2: cache, Ossuary role rules, coverage ─────────────────────────────
+
+const variantCache = new WeakMap<RoomTemplateSrc, ParsedTemplate[]>();
+
+/** Parsed orientation `(rot, mirror)` of a registry template, cached per source object (the generator and the stamp). */
+export function parsedVariant(src: RoomTemplateSrc, rot: Rot, mirror: boolean): ParsedTemplate {
+  let list = variantCache.get(src);
+  if (!list) { list = []; variantCache.set(src, list); }
+  const i = rot + (mirror ? 4 : 0);
+  return list[i] ?? (list[i] = parseTemplate(src, rot, mirror));
+}
+
+/** The top-left tile of a 2 × 2 block of `S` tiles (stairs / the sealed gate), or null. */
+export function stairsBlock(t: ParsedTemplate): Vec2 | null {
+  const s = t.marks.stairs;
+  if (s.length !== 4) return null;
+  const x0 = Math.min(...s.map((p) => p.x)), y0 = Math.min(...s.map((p) => p.y));
+  const block = s.every((p) => (p.x === x0 || p.x === x0 + 1) && (p.y === y0 || p.y === y0 + 1));
+  return block ? { x: x0, y: y0 } : null;
+}
+
+/**
+ * Ossuary role rules on top of the SPEC §6.4 lint (Inc 2, B): what each role's template must hold so the generator and
+ * the director always find their sockets. entry: one `@`; exit (stairs or the sealed gate): one 2 × 2 `S` block, one
+ * door; elite: an `E` anchor and ≥ 2 spawns; combat: ≥ 4 spawns; treasure: one `C`, one door, ≥ 2 spawns (the guard);
+ * transit: ≥ 2 spawns (stragglers); font: one `F`; secret: no doors, one `C`, `A` and `L`; every role but the secret has
+ * ≥ 1 door slot. 1 × 1 rooms with more than one door are door-capable on all four edges and 2 × 1 rooms on all six
+ * slots, so any door set the graph asks for is met (coverage, SPEC §6.4).
+ */
+export function lintRoleMarks(t: ParsedTemplate): string[] {
+  const out: string[] = [];
+  const m = t.marks;
+  for (const role of t.roles) {
+    switch (role) {
+      case 'entry': if (m.entry.length !== 1) out.push('an entry template needs exactly one @'); break;
+      case 'exit':
+        if (!stairsBlock(t)) out.push('an exit template needs one 2 x 2 block of S');
+        if (t.slots.length !== 1) out.push('an exit template has exactly one door');
+        break;
+      case 'elite':
+        if (m.elite.length < 1) out.push('an elite template needs an E anchor');
+        if (t.spawns.length < 2) out.push('an elite template needs >= 2 spawns');
+        break;
+      case 'combat': if (t.spawns.length < 4) out.push('a combat template needs >= 4 spawns'); break;
+      case 'treasure':
+        if (m.chest.length !== 1) out.push('a treasure template needs exactly one C');
+        if (t.slots.length !== 1) out.push('a treasure template has exactly one door');
+        if (t.spawns.length < 2) out.push('a treasure template needs >= 2 spawns (the guard)');
+        break;
+      case 'transit': if (t.spawns.length < 2) out.push('a transit template needs >= 2 spawns'); break;
+      case 'font': if (m.font.length !== 1) out.push('a font template needs exactly one F'); break;
+      case 'secret':
+        if (t.slots.length !== 0) out.push('a secret template has no doors');
+        if (m.chest.length !== 1 || m.arrival.length !== 1 || m.ladder.length !== 1) out.push('a secret template needs one C, one A and one L');
+        break;
+      default: break;
+    }
+  }
+  if (!t.roles.includes('secret') && t.slots.length === 0) out.push('no door slot');
+  if (t.slots.length > 1) {
+    const all = slotCandidates(t.w, t.h, t.cells).length;
+    if (t.slots.length !== all) out.push(`a multi-door template must be door-capable on every slot (${t.slots.length} of ${all})`);
+  }
+  return out;
+}
+
+/** `lintTemplate` plus the Ossuary role rules, for every orientation (the registry lint of tests/dungeon-templates). */
+export function lintOssuaryTemplate(src: RoomTemplateSrc): string[] {
+  const out = lintTemplate(src);
+  if (out.some((p) => !p.startsWith('['))) return out;
+  for (const v of templateVariants(src)) {
+    for (const p of lintRoleMarks(parsedVariant(src, v.rot, v.mirror))) out.push(`[rot ${v.rot}, mirror ${v.mirror ? 1 : 0}] ${p}`);
+  }
+  return out;
+}
+
+/** Every 1 × 1 door set of a door-shape class (the generator asks for exact edge sets). */
+export function edgeSetsOf(shape: DoorShape): DoorEdge[][] {
+  const out: DoorEdge[][] = [];
+  for (let mask = 0; mask < 16; mask++) {
+    const set = DOOR_EDGES.filter((_, i) => (mask & (1 << i)) !== 0);
+    if (doorShape(set) === shape) out.push(set);
+  }
+  return out;
+}
+
+/** Orientations of `src` whose door-capable slots hold every required 1 × 1 edge (k = 0). */
+export function eligibleOrientations(src: RoomTemplateSrc, edges: readonly DoorEdge[]): { rot: Rot; mirror: boolean }[] {
+  return templateVariants(src).filter((v) => {
+    const t = parsedVariant(src, v.rot, v.mirror);
+    return edges.every((e) => t.slots.some((s) => s.edge === e && s.k === 0));
+  });
 }

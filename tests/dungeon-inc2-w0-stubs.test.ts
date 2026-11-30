@@ -329,7 +329,7 @@ describe('Ossuary drop keys, flow helpers and the area table (B; final)', () => 
     expect(OSSUARY_FLOORS.map((f) => f.name)).toEqual(['The Charnel Stair', 'The Niche Galleries', 'The Ember Nave']);
     expect(SEALED_GATE_TEXT).toBe('The Vigil sleeps. Its door opens in a later build.');
     expect(SHIFTED_NOTICE).toBe('The Ossuary shifted while you were away');
-    expect(OSSUARY_ROOMS).toEqual([]);
+    expect(OSSUARY_ROOMS).toHaveLength(30); // B, Inc 2: the registry is filled (tests/dungeon-templates.test.ts lints it)
   });
 });
 
