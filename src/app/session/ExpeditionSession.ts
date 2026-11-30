@@ -60,7 +60,7 @@ import { addStats, enterRoom, nextFloor, recordDeath, recordRoom, roomStartOf } 
 import type { ExpeditionStats, ProfileView, RunDoc } from '../../meta/types';
 import { cancelExit, dungeonHud, roomProgress, startDungeonRoom, takeInWorldExit } from '../../sim/dungeon/director';
 import { chamberSeed, exitTarget, type ExitTarget } from '../../sim/dungeon/flow';
-import { dungeonVersions, generateFloor } from '../../sim/dungeon/generate';
+import { dungeonVersions } from '../../sim/dungeon/generate';
 import { mapDungeonInfo } from '../../sim/dungeon/layout';
 import { floorMap, roomMap } from '../../sim/dungeon/stamp';
 import type { DungeonLayout, PresentationMode, RoomProgress } from '../../sim/dungeon/types';
@@ -77,10 +77,11 @@ import { World } from '../../sim/world';
 import type { FloorMapInput, NavigationLog, RunSummary, SpoilsSummary, StairsSummary, StorageUsage } from '../../ui/types';
 import type { BakeProbeResult, Settings } from '../contracts';
 import type { ProfileService, ProfileWorldSource, RunResumeKind } from '../profile/types';
-import { M2Telemetry } from '../telemetry/m2';
+import { M2Telemetry, type FloorLayoutLog } from '../telemetry/m2';
 import type { RunTelemetry } from '../telemetry/RunTelemetry';
 import { bagViewOf, bestFind, type BagView } from './CourtyardSession';
 import { expeditionOps, type ExpeditionOps } from './expeditionOps';
+import { generateFloorLogged } from './floorLayoutLog';
 import { worldKillCounts } from './killCounts';
 import { RESULTS_DELAY_MS } from './LabSession';
 import type { GameSession, SessionEnd, SessionHost } from './types';
@@ -171,6 +172,8 @@ export class ExpeditionSession implements GameSession {
   private host: SessionHost | null = null;
   private telemetry: RunTelemetry | null = null;
   private m2: M2Telemetry | null = null;
+  /** Every floor this session generated: hash, fallback, attempts, ms (report v3 **Layouts**; SPEC §6.5 step 10). */
+  private readonly layoutLog: FloorLayoutLog[] = [];
   private phase: Phase = 'play';
   private phaseAt = 0;
   private pending: Pending | null = null;
@@ -254,7 +257,7 @@ export class ExpeditionSession implements GameSession {
     this.runSeed = doc.runSeed;
     this.descent = doc.descent;
     this.docValue = doc;
-    this.layoutValue = generateFloor(doc.runSeed, doc.descent, doc.floor);
+    this.layoutValue = generateFloorLogged(this.layoutLog, doc.runSeed, doc.descent, doc.floor);
     this.ops.enterFloor(doc.descent, doc.floor, this.areaLevel);
     this.worldValue = this.buildWorld(doc, ledger, doc.carry);
     if (this.notice) for (const text of noticeBanners(this.notice)) this.worldValue.emitFx({ type: 'announce', text, style: 'info' });
@@ -315,7 +318,7 @@ export class ExpeditionSession implements GameSession {
       // Report v3 floor times (C7 evidence) and secrets: the expedition's statistics with the live floor folded in.
       expedition: () => {
         const d = this.liveDoc();
-        return { floorSec: [...d.stats.floorSec], secretsFound: d.stats.secretsFound };
+        return { floorSec: [...d.stats.floorSec], secretsFound: d.stats.secretsFound, layouts: this.layoutLog };
       },
     });
     m2.setExpedition({
@@ -788,7 +791,7 @@ export class ExpeditionSession implements GameSession {
     const hero = w.player();
     const carry = hero ? heroCarry(w, hero) : doc.carry;
     this.ops.completeFloor(doc.descent, doc.floor);
-    const layout = generateFloor(doc.runSeed, doc.descent, doc.floor + 1);
+    const layout = generateFloorLogged(this.layoutLog, doc.runSeed, doc.descent, doc.floor + 1);
     const next = nextFloor(doc, layout, carry);
     this.layoutValue = layout;
     this.docValue = next;

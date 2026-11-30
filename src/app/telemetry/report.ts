@@ -16,7 +16,7 @@ import { tierInfo } from '../../ui/tiers';
 import type { Settings } from '../contracts';
 import { describeBrowser, describeDevice, describeLaunch, describeOs, type DeviceInfo } from './device';
 import type { BucketRow, FrameWindow, TelemetryReport, ThermalWindows, TimelineEvent, WaveLog } from './RunTelemetry';
-import type { FloorViewRender, M2Report } from './m2';
+import type { FloorLayoutLog, FloorViewRender, M2Report } from './m2';
 import type { BakeProbeResult } from '../contracts';
 
 export const REPORT_VERSION = 3;
@@ -422,6 +422,20 @@ function floorTimes(sec: readonly number[] | null | undefined, floor: number): s
   return `floor times ${parts.join(' · ') || '—'}`;
 }
 
+/**
+ * Report v3 floor layouts (SPEC §6.5 step 10: the authored fallback is "logged in the report"; §6.6 generation ms): per
+ * floor generated in this session, its layout hash, `fallback yes/no`, attempts and wall ms. A fallback floor is
+ * flagged loudly — it plays placeholder fixture rooms (QA Q32).
+ */
+function layoutsLine(ls: readonly FloorLayoutLog[] | null | undefined): string {
+  if (!ls) return '**Layouts** n/a';
+  if (ls.length === 0) return '**Layouts** none generated';
+  const fb = ls.filter((l) => l.fallback).length;
+  return '**Layouts** ' + ls.map((l) => `floor ${l.floor} ${l.hash} · fallback ${l.fallback ? 'YES (authored floor)' : 'no'}`
+    + ` (${l.attempts} ${l.attempts === 1 ? 'attempt' : 'attempts'}, ${na(l.genMs, (v) => `${f1(v)} ms`)})`).join(' · ')
+    + (fb > 0 ? ` · **${fb} authored fallback ${fb === 1 ? 'floor' : 'floors'}** (the generator failed validation 1 + retries times)` : '');
+}
+
 function savesSection(m: M2Report, lines: string[]): void {
   const s = m.saves;
   if (!s) {
@@ -523,6 +537,7 @@ function formatCourtyard(r: TelemetryReport): string {
       + ` · ${floorTimes(x.floorSec, x.floor)} · secrets found ${na(x.secretsFound)}`
       + ` · seed ${r.meta.seed} · resumed: ${resumed} · ${debug}`
       + ` · started ${localStamp(r.meta.startedAt, true)} local  `);
+    lines.push(`${layoutsLine(x.layouts)}  `);
   } else {
     lines.push(`**Run** Courtyard Spoils · **${r.status}** · encounters ${cleared}/${r.totalWaves} · area ${m ? m.areaLevel : '?'} · ${hero}`
       + ` · game time ${clock(r.gameSec)} · wall ${clock(r.wallSec)} · seed ${r.meta.seed} · resumed: no · ${debug}`
