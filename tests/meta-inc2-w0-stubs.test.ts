@@ -41,7 +41,8 @@ const floorProgress = (o: Partial<RoomProgress>): RoomProgress => progress({ pre
 
 describe('RunDoc v1 and ExpeditionStats: final shapes and budget (SPEC §8.1, §8.2)', () => {
   it('versions and caps; a 40-ground-item doc stays under RUN_DOC_MAX_CHARS', () => {
-    expect([RUN_DOC_VERSION, RUN_SAVE_VERSION, RUN_DOC_MAX_CHARS, RUN_GROUND_MAX]).toEqual([1, 1, 30_000, 40]);
+    // RUN_DOC_MAX_CHARS: 30 K at W0, 32 K since C measured the worst case (tests/persist-size.test.ts).
+    expect([RUN_DOC_VERSION, RUN_SAVE_VERSION, RUN_DOC_MAX_CHARS, RUN_GROUND_MAX]).toEqual([1, 1, 32_000, 40]);
     const items = [...sampleInc2Items(), ...sampleItems()];
     const doc = sampleRunDoc();
     doc.ground = Array.from({ length: RUN_GROUND_MAX }, (_, k) => ({ item: { ...items[k % items.length], uid: `u${String(k).padStart(13, '0')}` }, x: 10.5 + k, y: 20.5, roomId: k % 12 }));
@@ -201,7 +202,7 @@ describe('meta/expedition.ts W0 bodies (C refines)', () => {
   });
 });
 
-describe('meta/forge.ts (C): costs FINAL, enhanceItem a W0 STUB', () => {
+describe('meta/forge.ts (C): costs FINAL (enhanceItem is real since C, tests/meta-forge.test.ts)', () => {
   it('enhanceCost(n) = 10 n² Ash + max(0, n − 5) Embers for n in 1..10, else null; canEnhance reasons', () => {
     expect(enhanceCost(1)).toEqual({ ash: 10, embers: 0 });
     expect(enhanceCost(6)).toEqual({ ash: 360, embers: 1 });
@@ -212,7 +213,9 @@ describe('meta/forge.ts (C): costs FINAL, enhanceItem a W0 STUB', () => {
     expect(canEnhance(it3, { ash: 159, embers: 0, tears: 0 })).toEqual({ ok: false, reason: 'Need 160 Grave Ash' });
     expect(canEnhance({ ...it3, enhance: 5 }, { ash: 9999, embers: 0, tears: 0 })).toEqual({ ok: false, reason: 'Need 1 Oath Embers' });
     expect(canEnhance(sampleInc2Item('enhanced10'), { ash: 9999, embers: 99, tears: 0 })).toEqual({ ok: false, reason: 'Already +10' });
-    expect(enhanceItem(newHeroDoc('h', 1, 0), newAccountDoc(), 'x')).toEqual({ ok: false, reason: ENHANCE_STUB_REASON });
+    // Replaced stub (C): an unknown uid is refused with its own reason, never the W0 stub text.
+    expect(enhanceItem(newHeroDoc('h', 1, 0), newAccountDoc(), 'x')).toEqual({ ok: false, reason: 'Unknown item' });
+    expect(ENHANCE_STUB_REASON).toBe('Not available in this build');
   });
 });
 
@@ -222,14 +225,19 @@ describe('persist/run.ts and the ProfileService Inc 2 members (C)', () => {
     expect(runKey('h1', 'hc.dev.')).toBe('hc.dev.run.h1');
   });
 
-  it('createProfileService has no expedition members yet (W0: F feature-detects them; C adds them in Inc 2)', () => {
+  it('replaced stub (C): createProfileService implements every expedition member and fills the Inc 2 view members', () => {
     const p = createProfileService({ storage: new MemoryStorage() });
     for (const m of ['beginExpedition', 'resumeExpedition', 'expedition', 'checkpoint', 'runInfo', 'noteDeath', 'enterFloor', 'completeFloor', 'endExpedition'] as const) {
-      expect(p[m], m).toBeUndefined();
+      expect(typeof p[m], m).toBe('function');
     }
     p.load();
     const v = p.view();
-    for (const m of ['progress', 'expedition', 'lastExpedition', 'forgeAvailable', 'enhanceQuote', 'salvageQuote'] as const) expect(v[m], m).toBeUndefined();
+    // A fresh hero: Descent I only, no saved expedition, no ended one; the starter weapon is not salvageable and Enhance +1
+    // costs 10 Ash, so no Forge action yet (the absent-member defaults of meta/types.ts, now explicit).
+    expect(v.progress).toEqual({ descentsUnlocked: 1, floorsCleared: 0, runs: 0, deaths: 0 });
+    expect([v.expedition, v.lastExpedition, v.forgeAvailable]).toEqual([null, null, false]);
+    expect(v.enhanceQuote!(v.equipped.weapon!.uid)).toMatchObject({ from: 0, to: 1, cost: { ash: 10, embers: 0 }, affordable: false, blocked: 'Need 10 Grave Ash' });
+    expect(v.salvageQuote!([])).toMatchObject({ uids: [], blocked: 'Nothing to salvage' });
   });
 });
 

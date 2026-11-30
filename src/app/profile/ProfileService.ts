@@ -21,22 +21,45 @@
  *
  * While a world runs, `attachWorld` makes every hero write (and the view) use the loot runtime's ledger copy
  * and the hero entity's level / XP, so nothing the world did is written half.
+ *
+ * Inc 2 (C): the expedition checkpoint `hc.run.<heroId>` (persist/run.ts) and the expedition members. Write order
+ * hero → run → account (destination before source: a pickup reaches the hero before the ground it left is saved, a
+ * rescue reaches `recovered` before the run is dropped), and a run write first writes a hero that changed in anything
+ * but played time — so a stored RunDoc never holds a kill, a ground change or a pickup the stored hero has not seen
+ * (the re-roll guard of SPEC §8.4 then covers the other direction). The live checkpoint is pulled from the attached
+ * world (`ProfileWorldSource.runDoc`) at every run write, `flushNow` included. `load()` never discards or rescues a
+ * RunDoc (kill switch, R19); `resumeExpedition` / `beginExpedition` judge it (`checkRunDoc`): stale → its ground to
+ * `recovered` (hero first) and dropped; shifted → rescued and regenerated at the floor entry; replan → kills of
+ * uncleared rooms dropped. `endExpedition` records HeroDoc.lastExpedition (the Chapel footer, lead ruling: an optional
+ * HeroDoc field, no AccountDoc version bump) and removes the run slots. Enhance (R17): hero first, then the account's
+ * debit of the banked wallet. Journal data (SPEC §7.10) is recorded into AccountDoc.journal at pickups and from the
+ * world's kill counts.
  */
 import { hash32 } from '../../core/rng';
+import { SHIFTED_NOTICE } from '../../content/dungeons/ossuary/descents';
 import { ITEM_DATA_VERSION } from '../../content/items/rules';
-import { beginRunDoc, bagFree, countRunStart, heroItems, heroSpecOf, newAccountDoc, newHeroDoc, newHeroId, recordFirsts, syncAccountHero, syncHeroLevel, takeIntoBag, withHero, type RunMode } from '../../meta/profile';
+import {
+  checkRunDoc, completeFloorProgress, expeditionResumeView, expeditionSeed, fullCarry, isEndedRunDoc, lastExpeditionRecord, newRunDoc,
+  noteDeathHero, replanRunDoc, rescueGround, shiftRunDoc,
+} from '../../meta/expedition';
+import { ENHANCE_DISABLED_TEXT, enhanceItem } from '../../meta/forge';
+import { foldBestiary, recordGlyphFound, recordItemFound } from '../../meta/journal';
+import { FIRST_RUNS, beginRunDoc, bagFree, countRunStart, heroItems, heroSpecOf, newAccountDoc, newHeroDoc, newHeroId, recordFirsts, syncAccountHero, syncHeroLevel, takeIntoBag, withHero, type RunMode } from '../../meta/profile';
 import { equipItem, markFavourite, markJunk, markSeen, salvageItems, sortBag, takeRecovered, unequipSlot, type InvResult } from '../../meta/inventory';
 import { reconcileProfile } from '../../meta/reconcile';
-import type { AccountDoc, HeroDoc, ProfileView, SaveHealth } from '../../meta/types';
+import type { AccountDoc, DungeonVersions, ExpeditionStats, HeroDoc, PresentationMode, ProfileView, RunDoc, SaveHealth } from '../../meta/types';
 import { CompareCache, buildProfileView } from '../../meta/view';
 import { addToBatch, bankBatches, bankedSeq, nextBatchSeq, pruneBanked } from '../../meta/wallet';
 import { accountKey, createAccountStore } from '../../persist/account';
 import { createHeroStore, heroKey, type ProfilePrefix } from '../../persist/hero';
 import { migrateItems } from '../../persist/itemMigrations';
 import { overBudget, slotKeys, storageUsage } from '../../persist/quota';
+import { createRunStore, runKey } from '../../persist/run';
 import type { SaveStore } from '../../persist/save';
 import { MemoryStorage, defaultStorage, type KeyValueStorage } from '../../persist/storage';
 import { courtyardArea } from '../../sim/dungeon/director';
+import { dungeonVersions, generateFloor } from '../../sim/dungeon/generate';
+import type { DungeonLayout } from '../../sim/dungeon/types';
 import type { HeroCarry, HeroSpec } from '../../sim/hero/types';
 import { isInterestingRare } from '../../sim/items/interesting';
 import type { CurrencyId, EquipSlot, GlyphId, ItemInstance } from '../../sim/items/types';
@@ -44,8 +67,10 @@ import { cloneLedger } from '../../sim/loot/ledger';
 import type { LootLedger, LootSink } from '../../sim/loot/types';
 import type { InventoryActions, OpResult } from '../../ui/types';
 import { createLootSink } from './lootSink';
-import { SPREAD_REASONS, WRITE_ORDER, WriteQueue, type DocId } from './savePoints';
-import type { ProfileLoadReport, ProfileSaveStats, ProfileService, ProfileWorldSource, RunStartInfo, SavePointReason } from './types';
+import { CHECKPOINT_SPREAD_REASONS, SPREAD_REASONS, WRITE_ORDER, WriteQueue, type DocId } from './savePoints';
+import type {
+  ExpeditionResumeInfo, ExpeditionStartInfo, ProfileLoadReport, ProfileSaveStats, ProfileService, ProfileWorldSource, RunStartInfo, SavePointReason,
+} from './types';
 
 /** Player-facing text of a failed destination write (SPEC §7.13). */
 export const SAVE_FAILED_TEXT = 'Could not save — storage is full or blocked. Nothing was changed.';
@@ -69,10 +94,26 @@ export interface ProfileServiceOptions {
   seed?: () => number;
   /** 'debug' only: the in-memory hero's level (`?heroLevel=N`). */
   debugHeroLevel?: number;
+  /**
+   * Inc 2: the dungeon generator the expedition members use (the floor's entry room, the Continue line's room count, a
+   * shifted floor's regeneration). Default: B's `dungeonVersions` / `generateFloor` (sim/dungeon/generate.ts).
+   */
+  dungeon?: ExpeditionDungeon;
 }
 
-/** The service with the Inc 1 additions required (what createProfileService returns). */
-export type RealProfileService = ProfileService & Required<Pick<ProfileService, 'attachWorld' | 'syncLedger' | 'pump' | 'onVisible' | 'saveStats' | 'storageUsage'>>;
+/** What the expedition members need of the dungeon generator (ProfileServiceOptions.dungeon). */
+export interface ExpeditionDungeon {
+  versions(): DungeonVersions;
+  layout(runSeed: number, descent: number, floor: number): DungeonLayout;
+}
+
+const DEFAULT_DUNGEON: ExpeditionDungeon = { versions: dungeonVersions, layout: generateFloor };
+
+/** Inc 2 members C implements (optional in the contract so older fakes compile; required here). */
+type Inc2Members = 'beginExpedition' | 'resumeExpedition' | 'expedition' | 'checkpoint' | 'runInfo' | 'noteDeath' | 'enterFloor' | 'completeFloor' | 'endExpedition';
+
+/** The service with the Inc 1 and Inc 2 additions required (what createProfileService returns). */
+export type RealProfileService = ProfileService & Required<Pick<ProfileService, 'attachWorld' | 'syncLedger' | 'pump' | 'onVisible' | 'saveStats' | 'storageUsage' | Inc2Members>>;
 
 /** The hero with every item migrated to ITEM_DATA_VERSION (the same object when nothing changed). */
 function migrateHeroItems(h: HeroDoc): HeroDoc {
@@ -106,12 +147,18 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
   const now = opts.now ?? ((): number => Date.now());
   const clock = opts.clock ?? defaultClock;
   const newSeed = opts.seed ?? ((): number => hash32(Date.now() >>> 0, Math.floor(Math.random() * 0x100000000) >>> 0));
+  const dungeon = opts.dungeon ?? DEFAULT_DUNGEON;
 
   const accountStore = createAccountStore({ storage, prefix });
   let heroStore: SaveStore<HeroDoc | null> | null = null;
+  let runStore: SaveStore<RunDoc | null> | null = null;
 
   let account: AccountDoc = newAccountDoc();
   let hero: HeroDoc = newHeroDoc(newHeroId(0), 0, 0);
+  /** The expedition checkpoint as loaded (reconciled) or last set by `checkpoint` / pulled from the world; null = none. */
+  let runDoc: RunDoc | null = null;
+  /** Do not pull the world's live checkpoint (after `checkpoint(null)` / `endExpedition`, until the next attachWorld). */
+  let runPullOff = false;
   let loaded = false;
   /**
    * The stored account does not name this hero as active yet (a new hero): the account is the root of the
@@ -126,9 +173,16 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
   let openSeq = 0;
   const dirty = new Set<DocId>();
   const failing = new Set<DocId>();
+  /**
+   * The hero changed in more than played time since its last successful write (items, currency, ledger, level / XP,
+   * progress): a run write must write it first (module doc).
+   */
+  let heroCore = false;
   let readOnly = false;
   const queue = new WriteQueue();
   let world: ProfileWorldSource | null = null;
+  /** Bestiary marks of the attached world (meta/journal.ts foldBestiary). */
+  let bestiaryFolded: Record<string, number> = {};
   let runMode: RunMode = 'courtyard';
   let runArea: number | null = null;
   let stateVersion = 0;
@@ -137,7 +191,20 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
   const compareKey = { area: -1, full: false };
   let viewCache: { version: number; loadout: number; health: SaveHealth; view: ProfileView } | null = null;
   let known: { version: number; set: Set<string> } | null = null;
-  const stats = { autosaves: 0, writes: 0, failures: 0, maxWriteMs: 0, heroChars: 0, accountChars: 0, suppressedDuplicates: 0, overBudget: 0 };
+  const stats = { autosaves: 0, writes: 0, failures: 0, maxWriteMs: 0, heroChars: 0, accountChars: 0, runChars: 0, suppressedDuplicates: 0, overBudget: 0 };
+  /** The build's dungeon versions (a build constant; computed once, on first need). */
+  let versionsMemo: DungeonVersions | null = null;
+  const versions = (): DungeonVersions => (versionsMemo ??= dungeon.versions());
+  /** One regenerated floor (the saved expedition's): the Continue line's room count, a shifted floor's entry. */
+  let layoutMemo: { key: string; layout: DungeonLayout | null } | null = null;
+  const layoutOf = (runSeed: number, descent: number, floor: number): DungeonLayout | null => {
+    const key = `${runSeed}|${descent}|${floor}`;
+    if (layoutMemo?.key === key) return layoutMemo.layout;
+    let layout: DungeonLayout | null = null;
+    try { layout = dungeon.layout(runSeed, descent, floor); } catch { layout = null; }
+    layoutMemo = { key, layout };
+    return layout;
+  };
 
   const health = (): SaveHealth => (readOnly ? 'readOnly' : failing.size > 0 ? 'failing' : 'ok');
   /** A refused write: retried at every later safe point (the doc stays dirty); read-only when it can never work. */
@@ -159,13 +226,20 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     if (next === hero) return;
     hero = next;
     dirty.add('hero');
+    heroCore = true;
     touch(loadout);
+  };
+  const setAccount = (next: AccountDoc): void => {
+    if (next === account) return;
+    account = next;
+    dirty.add('account');
+    touch();
   };
   const areaLevel = (): number => runArea ?? courtyardArea(hero.level);
 
   /** Signature of the last ledger snapshot (cheap: counters and lengths; a change of any shows). */
   let lastLedgerSig = '';
-  /** Copy the attached world's live ledger and level / XP into the hero doc (only what changed). */
+  /** Copy the attached world's live ledger, level / XP and kill counts into the docs (only what changed). */
   const snapshotWorld = (): void => {
     if (!world) return;
     const l = world.ledger();
@@ -180,7 +254,20 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       if (lv.level !== hero.level) loadoutVersion++;
       next = lv;
     }
-    if (next !== hero) { hero = next; dirty.add('hero'); stateVersion++; }
+    if (next !== hero) { hero = next; dirty.add('hero'); heroCore = true; stateVersion++; }
+    const kills = world.kills?.();
+    if (kills) {
+      const f = foldBestiary(account.journal, kills, bestiaryFolded);
+      bestiaryFolded = f.folded;
+      if (f.journal !== account.journal) { account = { ...account, journal: f.journal }; dirty.add('account'); stateVersion++; }
+    }
+  };
+
+  /** Adopt the attached world's live checkpoint (pulled at every run write and safe point). */
+  const pullRun = (): void => {
+    if (runPullOff || !world?.runDoc) return;
+    const d = world.runDoc();
+    if (d) { runDoc = d; dirty.add('run'); }
   };
 
   // ── writes ──
@@ -207,9 +294,34 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
         openSeq = 0;
         dirty.delete('hero');
         failing.delete('hero');
+        heroCore = false;
         if (hero.unbanked.some((b) => b.seq <= heroPersistedSeq && b.seq > persistedMark)) dirty.add('account');
       } else {
         writeFailed('hero', store);
+      }
+      return ok;
+    }
+    if (id === 'run') {
+      const store = runStore;
+      if (!store) { dirty.delete('run'); return true; }
+      if (readOnly) { dirty.add('run'); return false; }
+      // Destination first (module doc): the hero this checkpoint's kills, ground and pickups belong to is stored first.
+      snapshotWorld();
+      if (heroCore && (failing.has('hero') || !writeDoc('hero'))) { dirty.add('run'); return false; }
+      pullRun();
+      const t0 = clock();
+      let ok: boolean;
+      if (runDoc) ok = store.save(runDoc);
+      else { store.clear(); ok = true; }
+      stats.writes++;
+      stats.maxWriteMs = Math.max(stats.maxWriteMs, clock() - t0);
+      if (ok) {
+        stats.runChars = runDoc ? store.lastWriteChars : 0;
+        if (overBudget('run', stats.runChars)) stats.overBudget++;
+        dirty.delete('run');
+        failing.delete('run');
+      } else {
+        writeFailed('run', store);
       }
       return ok;
     }
@@ -241,6 +353,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
   const writeAllDirty = (): boolean => {
     queue.clear();
     snapshotWorld();
+    pullRun();
     let ok = true;
     let wrote = false;
     for (const id of WRITE_ORDER) {
@@ -250,6 +363,15 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     }
     if (wrote) { stats.autosaves++; touch(); }
     return ok && health() !== 'failing';
+  };
+
+  /** Queue every dirty document (frame-spread from the next pump on). */
+  const enqueueDirty = (): boolean => {
+    snapshotWorld();
+    pullRun();
+    queue.enqueue(dirty);
+    if (queue.pending.length > 0) stats.autosaves++;
+    return health() !== 'failing';
   };
 
   // ── operations with rollback ──
@@ -269,6 +391,9 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     touch(loadout);
     return SAVE_FAIL;
   };
+
+  /** The account with every sealed batch banked (in memory): what Enhance may spend (meta/forge.ts). */
+  const bankedAccount = (): AccountDoc => bankBatches(account, hero.heroId, hero.unbanked.filter((b) => b.seq <= heroPersistedSeq));
 
   const opCtx = (): { areaLevel: number } => ({ areaLevel: areaLevel() });
   /** Every entry point loads lazily, so a caller that forgot `load()` still gets the stored profile. */
@@ -318,7 +443,21 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     },
     sort: () => { ensure(); return commitHero(sortBag(hero), false); },
     takeRecovered: (uid) => { ensure(); return commitHero(takeRecovered(hero, uid), false); },
-    enhance: () => ({ ok: false, reason: NOT_YET_TEXT }),
+    enhance: (uid) => {
+      ensure();
+      if (health() !== 'ok' && !isDebug) return { ok: false, reason: ENHANCE_DISABLED_TEXT };
+      snapshotWorld();
+      // R17: only the banked wallet is spent (every sealed batch banked first); hero first, then the account.
+      const r = enhanceItem(hero, bankedAccount(), uid);
+      if (!r.ok) return { ok: false, reason: r.reason };
+      const res = commitHero({ ok: true, hero: r.hero }, true);
+      if (!res.ok) return res;
+      setAccount(r.account);
+      if (!isDebug) writeDoc('account');   // a failure keeps the enhance without the debit (never a loss); retried later
+      else dirty.delete('account');
+      touch();
+      return { ok: true };
+    },
     socket: () => ({ ok: false, reason: NOT_YET_TEXT }),
     unsocket: () => ({ ok: false, reason: NOT_YET_TEXT }),
     seal: () => ({ ok: false, reason: NOT_YET_TEXT }),
@@ -343,6 +482,8 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       const interesting = item.rarity === 'rare' && isInterestingRare(item, { level, equipped: hero.equipped, areaLevel: areaLevel() });
       const sec = world?.playSec?.() ?? hero.playSec + pendingPlaySec;
       setHero(recordFirsts(next, item, sec, runMode, interesting));
+      const j = recordItemFound(account.journal, item);
+      if (j !== account.journal) setAccount({ ...account, journal: j });
       return true;
     },
     currency: (id: CurrencyId, n: number) => {
@@ -353,11 +494,35 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     glyph: (id: GlyphId) => {
       if (openSeq === 0) openSeq = nextBatchSeq(account, hero);
       setHero(addToBatch(hero, openSeq, { glyphs: { [id]: 1 } }));
+      const j = recordGlyphFound(account.journal, id);
+      if (j !== account.journal) account = { ...account, journal: j };
       dirty.add('account');
     },
     known: (uid) => knownSet().has(uid),
     suppressed: () => { stats.suppressedDuplicates++; },
   });
+
+  /** Forget the attached world (its last snapshot taken first). */
+  const detach = (): void => {
+    snapshotWorld();
+    world = null;
+    lastLedgerSig = '';
+    bestiaryFolded = {};
+  };
+  /** The run start info of the hero as it is now (no advance). */
+  const startInfo = (): RunStartInfo => ({
+    run: hero.ledger.run, ledger: cloneLedger(hero.ledger), heroLevel: hero.level,
+    // The current run was counted when it began: fewer than FIRST_RUNS runs BEFORE it.
+    firstRuns: hero.progress.runs - 1 < FIRST_RUNS, playSec: hero.playSec + pendingPlaySec,
+  });
+  /** The stored checkpoint, judged for this hero (null = none, ended or stale). */
+  const liveRunDoc = (): RunDoc | null => (runDoc && !isEndedRunDoc(runDoc, hero) && runDoc.run === hero.ledger.run ? runDoc : null);
+  /** Move a rescued ground into `recovered` (the caller writes hero → run). */
+  const rescue = (ground: RunDoc['ground']): void => {
+    if (ground.length === 0) return;
+    const r = rescueGround(hero, ground);
+    setHero(r.hero);
+  };
 
   const service: RealProfileService = {
     load(): ProfileLoadReport {
@@ -391,20 +556,34 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
         if (id !== heroId) heroStore = createHeroStore(id, { storage, prefix });
         dirty.add('hero');
         dirty.add('account');
+        heroCore = true;
         if (heroId) notes.push(`a fresh hero was created under ${id}`);
       }
       needsRegistration = !isDebug && storedAccount?.activeHero !== h.heroId;
+      // The expedition checkpoint (Inc 2): loaded as stored — never judged, discarded or rescued here (kill switch, R19).
+      runStore = createRunStore(h.heroId, { storage, prefix });
+      const storedRun = runStore.load();
+      if (runStore.lastLoad.source === 'fallback') notes.push(`${runStore.key}: slot ${runStore.lastLoad.slot} (fallback)`);
+      if (runStore.lastLoad.newerSlots === 2) readOnly = true;
       // Item data migrations (none at ITEM_DATA_VERSION 1); unknown content stays raw.
       const migrated = migrateHeroItems(h);
-      if (migrated !== h) { h = migrated; dirty.add('hero'); }
+      if (migrated !== h) { h = migrated; dirty.add('hero'); heroCore = true; }
       persistedMark = storedAccount ? bankedSeq(storedAccount, h.heroId) : 0;
       heroPersistedSeq = Math.max(0, ...h.unbanked.map((b) => b.seq));
-      const rec = reconcileProfile(acc, h, null, null, now());
+      const rec = reconcileProfile(acc, h, null, storedRun, now());
       notes.push(...rec.report.notes);
-      if (rec.report.removed || rec.report.deduplicated || rec.report.weaponRestored || rec.hero.ledger !== h.ledger) dirty.add('hero');
+      if (rec.report.removed || rec.report.deduplicated || rec.report.weaponRestored || rec.hero.ledger !== h.ledger) { dirty.add('hero'); heroCore = true; }
       if (rec.account !== acc) dirty.add('account');
       account = rec.account;
       hero = rec.hero;
+      // A ground copy the hero already holds is dropped in memory only (the stored checkpoint is rewritten at the next one).
+      runDoc = rec.run;
+      let run: ProfileLoadReport['run'] = 'none';
+      if (runDoc) {
+        const c = isEndedRunDoc(runDoc, hero) ? 'stale' : checkRunDoc(runDoc, hero.ledger.run, versions()).kind;
+        run = c === 'none' ? 'none' : c;
+        notes.push(`${runKey(hero.heroId, prefix)}: ${run}${run === 'stale' ? ', kept until a resume or start' : ''}`);
+      }
       openSeq = 0;
       loaded = true;
       loadoutVersion++;
@@ -412,7 +591,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       return {
         source, heroId: hero.heroId,
         reconciled: { removed: rec.report.removed, deduplicated: rec.report.deduplicated, groundDropped: rec.report.groundDropped },
-        saveHealth: health(), notes,
+        saveHealth: health(), notes, run,
       };
     },
     get saveHealth(): SaveHealth { return health(); },
@@ -426,7 +605,15 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       if (area !== compareKey.area || full !== compareKey.full) { compareKey.area = area; compareKey.full = full; loadoutVersion++; }
       const h = health();
       if (viewCache && viewCache.version === stateVersion && viewCache.loadout === loadoutVersion && viewCache.health === h) return viewCache.view;
-      const view = buildProfileView({ hero, account, saveHealth: h, isDebug, loadoutVersion, areaLevel: area, cache: compareCache });
+      const doc = liveRunDoc();
+      const heroNow = hero;
+      const view = buildProfileView({
+        hero: heroNow, account, saveHealth: h, isDebug, loadoutVersion, areaLevel: area, cache: compareCache,
+        inc2: {
+          expedition: () => (doc ? expeditionResumeView(doc, layoutOf(doc.runSeed, doc.descent, doc.floor), versions()) : null),
+          spendable: bankedAccount().wallet,
+        },
+      });
       viewCache = { version: stateVersion, loadout: loadoutVersion, health: h, view };
       return view;
     },
@@ -447,10 +634,8 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     beginRun(m: RunMode, area?: number): RunStartInfo {
       ensure();
       foldPlaySec();
-      snapshotWorld();
       // A new run never keeps the previous world: its ledger copy would overwrite the advanced one.
-      world = null;
-      lastLedgerSig = '';
+      detach();
       const r = beginRunDoc(hero, m);
       runMode = m;
       runArea = area !== undefined && Number.isFinite(area) ? area : m === 'courtyard' ? courtyardArea(r.hero.level) : null;
@@ -468,26 +653,21 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     savePoint(reason: SavePointReason): boolean {
       if (!loaded) return true;
       if (reason === 'runEnd') { runArea = null; runMode = 'courtyard'; }
-      if (isDebug) { dirty.clear(); return true; }
-      if (SPREAD_REASONS.has(reason)) {
-        snapshotWorld();
-        queue.enqueue(dirty);
-        if (queue.pending.length > 0) stats.autosaves++;
-        return health() !== 'failing';
-      }
+      if (isDebug) { pullRun(); dirty.clear(); return true; }
+      if (SPREAD_REASONS.has(reason)) return enqueueDirty();
       return writeAllDirty();
     },
     flushNow(reason: 'hidden' | 'pagehide'): boolean {
       void reason;
       if (!loaded) return true;
-      if (isDebug) { dirty.clear(); return true; }
+      if (isDebug) { pullRun(); dirty.clear(); return true; }
       return writeAllDirty();
     },
     isDebug,
     attachWorld(src: ProfileWorldSource | null): void {
-      snapshotWorld();
+      detach();
       world = src;
-      lastLedgerSig = '';
+      runPullOff = false;
       snapshotWorld();
     },
     syncLedger(ledger: LootLedger): void {
@@ -504,16 +684,150 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     onVisible(): void {
       accountStore.invalidate();
       heroStore?.invalidate();
+      runStore?.invalidate();
     },
     saveStats(): ProfileSaveStats {
       return { ...stats, maxSpreadFrames: queue.maxSpreadFrames, saveHealth: health() };
     },
     storageUsage() {
-      const keys = [...slotKeys(accountKey(prefix)), ...(heroStore ? slotKeys(heroStore.key) : [])];
+      const keys = [...slotKeys(accountKey(prefix)), ...(heroStore ? slotKeys(heroStore.key) : []), ...(runStore ? slotKeys(runStore.key) : [])];
       return storageUsage(storage, keys);
     },
     firsts() {
       return hero.firsts;
+    },
+
+    // ── Inc 2: the expedition (SPEC §5.5, §5.6, §8.2, §8.5; R5, R7, R13, R17–R21) ──
+    beginExpedition(descent: number, v: DungeonVersions, o: { presentation?: PresentationMode; runSeed?: number; floor?: number } = {}): ExpeditionStartInfo {
+      ensure();
+      foldPlaySec();
+      detach();
+      // Any stored checkpoint is replaced: its ground goes to `recovered` first (destination before source), unless
+      // its expedition already ended (that ground was left behind).
+      if (runDoc && !isEndedRunDoc(runDoc, hero)) rescue(runDoc.ground);
+      const r = beginRunDoc(hero, 'ossuary');
+      setHero(r.hero);
+      const d = Math.max(1, Math.min(5, Math.floor(descent)));
+      const floor = Math.max(1, Math.floor(o.floor ?? 1));
+      const runSeed = o.runSeed !== undefined ? o.runSeed >>> 0 : expeditionSeed(hero.ledger.seed, r.run);
+      const layout = dungeon.layout(runSeed, d, floor);
+      const doc = newRunDoc({
+        runSeed, run: r.run, descent: d, floor, versions: v, presentation: o.presentation ?? 'chamber', entryRoomId: layout.entry,
+        carry: fullCarry(), playSec: 0, startedAt: now(),
+      });
+      layoutMemo = { key: `${runSeed}|${d}|${floor}`, layout };
+      runDoc = doc;
+      runPullOff = false;
+      dirty.add('run');
+      runMode = 'ossuary';
+      const areaLevel = doc.areaLevels[floor - 1] ?? layout.areaLevel;
+      runArea = areaLevel;
+      account = countRunStart(account, 'ossuary');
+      dirty.add('account');
+      touch();
+      // Queued hero → run → account (the first world's fade-in pumps them, R20); nothing is written in this frame.
+      if (!isDebug) enqueueDirty(); else dirty.clear();
+      return { run: r.run, ledger: r.ledger, heroLevel: r.heroLevel, firstRuns: r.firstRuns, playSec: r.playSec, runSeed, descent: d, floor, areaLevel, doc };
+    },
+    resumeExpedition(v: DungeonVersions): ExpeditionResumeInfo | null {
+      ensure();
+      foldPlaySec();
+      const doc = runDoc;
+      if (!doc) return null;
+      detach();
+      const ended = isEndedRunDoc(doc, hero);
+      const c = ended ? { kind: 'stale' as const, rescue: [] } : checkRunDoc(doc, hero.ledger.run, v);
+      if (c.kind === 'none') return null;
+      let next: RunDoc;
+      let notice: string | null = null;
+      if (c.kind === 'stale') {
+        // A finished or abandoned run's checkpoint (R18, R19): its ground to `recovered`, the doc dropped (hero → run).
+        rescue(c.rescue);
+        runDoc = null;
+        runPullOff = true;
+        dirty.add('run');
+        if (!isDebug) writeAllDirty(); else dirty.clear();
+        return null;
+      }
+      if (c.kind === 'shifted') {
+        rescue(c.rescue);
+        const layout = dungeon.layout(doc.runSeed, doc.descent, doc.floor);
+        layoutMemo = { key: `${doc.runSeed}|${doc.descent}|${doc.floor}`, layout };
+        next = shiftRunDoc(doc, layout, v);
+        notice = SHIFTED_NOTICE;
+      } else if (c.kind === 'replan') next = replanRunDoc(doc, v);
+      else next = doc;
+      runPullOff = false;
+      runMode = 'ossuary';
+      runArea = next.areaLevels[next.floor - 1] ?? null;
+      if (next !== doc) {
+        runDoc = next;
+        dirty.add('run');
+        if (!isDebug) writeAllDirty(); else dirty.clear();
+      }
+      touch();
+      return { ...startInfo(), doc: next, kind: c.kind, notice };
+    },
+    expedition(): Readonly<RunDoc> | null {
+      ensure();
+      return runDoc;
+    },
+    checkpoint(doc: RunDoc | null, reason: SavePointReason): boolean {
+      ensure();
+      runDoc = doc;
+      runPullOff = doc === null;
+      dirty.add('run');
+      touch();
+      if (isDebug) { dirty.clear(); return true; }
+      if (CHECKPOINT_SPREAD_REASONS.has(reason)) return enqueueDirty();
+      return writeAllDirty();
+    },
+    runInfo(): RunStartInfo {
+      ensure();
+      snapshotWorld();
+      return startInfo();
+    },
+    noteDeath(): LootLedger {
+      ensure();
+      // R20: the world of death is detached first (its last snapshot taken), so its ledger copy cannot undo the + 1.
+      detach();
+      setHero(noteDeathHero(hero));
+      return cloneLedger(hero.ledger);
+    },
+    enterFloor(descent: number, floor: number, area: number): void {
+      ensure();
+      void floor;
+      runMode = 'ossuary';
+      runArea = Number.isFinite(area) ? area : runArea;
+      const d = Math.max(1, Math.min(5, Math.floor(descent)));
+      if (d > account.records.deepestDescent) setAccount({ ...account, records: { ...account.records, deepestDescent: d } });
+      touch(true);
+    },
+    completeFloor(descent: number, floor: number): { descentsUnlocked: number } {
+      ensure();
+      setHero(completeFloorProgress(hero, descent, floor));
+      return { descentsUnlocked: hero.progress.descentsUnlocked };
+    },
+    endExpedition(result: 'gate' | 'victory' | 'abandoned', s: ExpeditionStats): void {
+      ensure();
+      pullRun();
+      detach();
+      foldPlaySec();
+      const doc = runDoc;
+      const record = lastExpeditionRecord({ doc, stats: s, run: doc?.run ?? hero.ledger.run, hero, end: result, endedAt: now() });
+      setHero({ ...hero, lastExpedition: record });
+      const r = account.records;
+      const fastest = result !== 'abandoned' && record.timeSec > 0 && (r.fastestExpeditionSec === null || record.timeSec < r.fastestExpeditionSec)
+        ? record.timeSec : r.fastestExpeditionSec;
+      if (fastest !== r.fastestExpeditionSec) setAccount({ ...account, records: { ...r, fastestExpeditionSec: fastest } });
+      runDoc = null;
+      runPullOff = true;
+      dirty.add('run');
+      runMode = 'courtyard';
+      runArea = null;
+      touch(true);
+      if (isDebug) { dirty.clear(); return; }
+      writeAllDirty();
     },
   };
   return service;
