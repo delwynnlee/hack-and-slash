@@ -19,7 +19,7 @@
  * M2 (stream E; preview data from ui/previewData.ts: real rollItem items, real compares, a stand-in profile):
  *   screen   inventory | cytitle | cyresults | cydefeat | cyhud | cypause | loot (Settings → Loot) | devtests
  *   bag=N    items in the bag (default 34);  chip=worn|weapons|armour|jewellery;  sel=K select bag cell K
- *   via=pause|bag (inventory; default bag = newest unseen Magic+ preselected);  failing=1 saves failing
+ *   via=pause|bag (inventory; default bag = newest unseen Magic+ preselected);  failing=1 saves failing;  readonly=1 read-only profile
  *   icons=0  no icon provider (category silhouettes);  iconDelay=MS  icons arrive late (cold-cache check)
  *   lv=N     hero level (default 6);  nohero=1  title without a hero;  recovered=N  recovered items
  *   toasts=1 (cyhud) sample pickup toasts;  sealed=0 (cyhud) between encounters
@@ -48,6 +48,10 @@
  * the best find is shown in full (≤ 2 lines, no clamp) in the page's serif and in the Iowan stand-in: Times metrics at
  * 120 % (Iowan Old Style is ≈ 9 % wider than Liberation / Times, so ≈ 10 % to spare) (owner report after Inc 1: the
  * results card ran under the screen bottom on the iPhone; then the one-line best find cut the owner's own find).
+ * `chapelCheck()` (any screen; async; Inc 2 review fix): opens the Chapel with saving failing, both hands, no / one-line /
+ * two-line / overlong arrival notices, the preview's and the widest last expedition, and reports whether the "Not saved"
+ * seal lies wholly inside the save row and the safe area, the notice is ≤ 2 lines, and the footer shows no line cut
+ * at its clipped bottom (optional lines dropped whole instead), in the page's serif and in the Iowan stand-in.
  */
 import type { Settings } from '../app/contracts';
 import { InputManager } from '../input/InputManager';
@@ -61,6 +65,8 @@ import { m2CallbackStubs } from './callbackStubs';
 import { ownerRunSpoils, previewFloorMap, previewProfile, PreviewIcons, previewStairs, worstSpoils } from './previewData';
 import type { PreviewFeatureRow } from '../app/contracts';
 import type { DungeonHudState } from '../sim/types';
+import type { LastExpeditionView, ProfileView } from '../meta/types';
+import { WORST_FIND_NAME } from './previewData';
 import '../style.css';
 
 const q = new URLSearchParams(location.search);
@@ -196,7 +202,7 @@ if (flag('install')) {
 
 // M2 preview profile and feature rows.
 const profile = previewProfile({
-  level: num('lv', 6), bag: num('bag', 34), saveHealth: flag('failing') ? 'failing' : 'ok', recovered: num('recovered', 0),
+  level: num('lv', 6), bag: num('bag', 34), saveHealth: flag('failing') ? 'failing' : flag('readonly') ? 'readOnly' : 'ok', recovered: num('recovered', 0),
   fill: (q.get('fill') as Rarity | null) ?? undefined,
   ossuary: q.get('ossuary') === '0' ? undefined : {
     descentsUnlocked: num('descents', 2),
@@ -205,6 +211,8 @@ const profile = previewProfile({
   },
 });
 const noHero = flag('nohero');
+/** chapelCheck(): a per-variant edit of the ProfileView (save health, the last expedition). */
+let viewPatch: ((v: ProfileView) => ProfileView) | null = null;
 let courtyardOptIn = q.get('courtyard') !== '0';
 let ossuaryOptIn = q.get('ossuary') !== '0';
 let forgeOptIn = q.get('forge') !== '0';
@@ -217,7 +225,7 @@ const featureRows = (): PreviewFeatureRow[] => [
 
 const ui = new UiManager(document.getElementById('ui') as HTMLElement, document.getElementById('hud') as HTMLElement, settings, {
   ...m2CallbackStubs(),
-  getProfileView: () => (noHero ? null : profile.view()),
+  getProfileView: () => (noHero ? null : viewPatch ? viewPatch(profile.view()) : profile.view()),
   inventory: profile.actions,
   getPreviewFeatures: featureRows,
   setPreviewFeature: (id, on) => {
@@ -638,4 +646,97 @@ async function resultsCheck(): Promise<ResultsFitRow[]> {
   return out;
 }
 
-(window as unknown as { __hcUi: unknown }).__hcUi = { ui, world, player, foe, dummy, log, fx, settings: () => settings, profile, fitCheck, hudCheck, resultsCheck };
+interface ChapelFitRow {
+  variant: string; size: string; insets: string;
+  noticeLines: number;
+  /** Footer scrollHeight − clientHeight after the fit pass (> 1: content still clipped). */
+  footerOverflowPx: number;
+  /** Visible footer lines whose box runs past the footer's inner bottom (cut mid-line). */
+  cutLines: string[];
+  /** Optional lines the fit pass dropped. */
+  dropped: string[];
+  save: { top: number; bottom: number };
+  seal: { top: number; bottom: number; left: number; right: number } | null;
+  sealVisible: boolean;
+  ok: boolean;
+}
+
+/** Measure the open Chapel's far side (see `chapelCheck`). */
+function measureChapel(variant: string): ChapelFitRow {
+  const root = document.querySelector('.hc-screen--chapel') as HTMLElement;
+  const footer = root.querySelector('.hc-chapel__footer') as HTMLElement;
+  const save = root.querySelector('.hc-chapel__save') as HTMLElement;
+  const ins = safeInsets();
+  const W = window.innerWidth, H = window.innerHeight;
+  const fb = footer.getBoundingClientRect();
+  const cs = getComputedStyle(footer);
+  const innerBottom = fb.bottom - (parseFloat(cs.borderBottomWidth) || 0) - (parseFloat(cs.paddingBottom) || 0);
+  const shown = [...footer.children].filter((c) => !(c as HTMLElement).hidden) as HTMLElement[];
+  const cutLines = footer.offsetParent === null ? [] : shown.filter((c) => c.getBoundingClientRect().bottom > innerBottom + 0.5).map((c) => c.textContent ?? '');
+  const dropped = [...footer.children].filter((c) => (c as HTMLElement).hidden).map((c) => c.textContent ?? '');
+  const notice = footer.querySelector('.hc-chapel__notice');
+  const sb = save.getBoundingClientRect();
+  const sealEl = save.querySelector('.hc-seal-ns');
+  const seal = sealEl ? sealEl.getBoundingClientRect() : null;
+  const sealVisible = !!seal && seal.top >= sb.top - 0.5 && seal.bottom <= sb.bottom + 0.5 && seal.left >= sb.left - 0.5 && seal.right <= sb.right + 0.5
+    && seal.top >= ins.top - 0.5 && seal.bottom <= H - ins.bottom + 0.5 && seal.left >= ins.left - 0.5 && seal.right <= W - ins.right + 0.5;
+  const noticeLines = notice ? Math.round(notice.getBoundingClientRect().height / (parseFloat(getComputedStyle(notice).lineHeight) || 15.6)) : 0;
+  const footerOverflowPx = footer.offsetParent === null ? 0 : Math.max(0, footer.scrollHeight - footer.clientHeight);
+  const r = (b: DOMRect) => ({ top: round1(b.top), bottom: round1(b.bottom), left: round1(b.left), right: round1(b.right) });
+  return {
+    variant, size: `${W}x${H}`, insets: `${ins.left}/${ins.right}/${ins.top}/${ins.bottom}`, noticeLines, footerOverflowPx, cutLines, dropped,
+    save: { top: round1(sb.top), bottom: round1(sb.bottom) }, seal: seal ? r(seal) : null, sealVisible,
+    ok: sealVisible && footerOverflowPx <= 1 && cutLines.length === 0 && noticeLines <= 2,
+  };
+}
+
+/** The widest last expedition the footer can show: every rarity at 5 digits, long numbers, the longest best find. */
+function worstLastExpedition(): LastExpeditionView {
+  return {
+    descent: 5, floorReached: 3, roomsCleared: 138, timeSec: 5025, deaths: 12,
+    itemsByRarity: { common: 12_345, magic: 2_345, rare: 345, legendary: 12, set: 3, mythic: 1 },
+    bestFind: { name: WORST_FIND_NAME, rarity: 'legendary' }, end: 'gate', endedAt: Date.UTC(2026, 11, 2, 20, 0, 0),
+  };
+}
+
+/**
+ * The Chapel far side with saving failing (owner-facing SPEC §7.13 seal) for every notice length, both hands, the
+ * preview's and the widest last expedition, in the page's serif and in the Iowan stand-in (Times metrics at 120 %).
+ */
+async function chapelCheck(): Promise<ChapelFitRow[]> {
+  const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 480));
+  const s0 = ui.settings;
+  const notices: [string, string | null][] = [
+    ['no notice', null],
+    ['one-line notice', 'Your last expedition could not be resumed.'],
+    ['two-line notice', 'Your last expedition could not be resumed: the Ossuary shifted while you were away.'],
+    ['overlong notice', 'Your last expedition could not be resumed: the Ossuary shifted while you were away, and every item left on its floors is lost to the dark below the Vigil.'],
+  ];
+  const out: ChapelFitRow[] = [];
+  // The Iowan stand-in: Times metrics at IOWAN_PROXY × each far-side size (12 px lines, 11 px head / save / seal).
+  const proxyStyle = document.createElement('style');
+  const c = '.hc-screen--chapel';
+  proxyStyle.textContent = `${c} .hc-chapel__footer > *, ${c} .hc-chapel__save, ${c} .hc-seal-ns { font-family: ${TIMES_METRICS} !important; }
+${c} .hc-chapel__notice, ${c} .hc-chapel__line { font-size: ${12 * IOWAN_PROXY}px !important; }
+${c} .hc-chapel__head, ${c} .hc-chapel__save, ${c} .hc-seal-ns { font-size: ${11 * IOWAN_PROXY}px !important; }`;
+  for (const proxy of [false, true]) {
+    if (proxy) document.head.appendChild(proxyStyle);
+    for (const lh of [false, true]) {
+      for (const worst of [false, true]) {
+        for (const [name, notice] of notices) {
+          viewPatch = (v) => ({ ...v, saveHealth: 'failing', ...(worst ? { lastExpedition: worstLastExpedition() } : {}) });
+          ui.setSettings({ ...s0, leftHanded: lh });
+          ui.showChapel({ notice });
+          await settle();
+          out.push(measureChapel(`${name}${worst ? ', widest last expedition' : ''}${lh ? ', left-handed' : ''}${proxy ? ', Iowan stand-in' : ''}`));
+        }
+      }
+    }
+  }
+  proxyStyle.remove();
+  viewPatch = null;
+  ui.setSettings(s0);
+  return out;
+}
+
+(window as unknown as { __hcUi: unknown }).__hcUi = { ui, world, player, foe, dummy, log, fx, settings: () => settings, profile, fitCheck, hudCheck, resultsCheck, chapelCheck };

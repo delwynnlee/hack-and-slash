@@ -3,7 +3,11 @@
  * geometry from the pure `ui/expedition/layout.ts chapelLayout`): Title (back) · Continue (a saved expedition, 56 pt
  * primary) · the Descent picker I–V with area ranges (default = the last chosen) · Descend (56 pt primary) · Inventory ·
  * Forge (flag `forge`). Far side, read-only: the hero card (level, XP, Strike / Toughness / Life / Armour with their
- * definitions, wallet, progress) and the footer (the last expedition, save health, an arrival notice).
+ * definitions, wallet, progress), the footer (an arrival notice, clamped to 2 lines, and the last expedition) and the
+ * save-health row pinned under it (`.hc-chapel__save`, its own layout row: the "Not saved" seal of SPEC §7.13 can
+ * never be clipped by the footer). When the footer's content is taller than its box, whole optional lines are dropped
+ * (the rarity counts first, then the best find, then the rooms / time line), never cut mid-line
+ * (`__hcUi.chapelCheck()` in ui-preview.html measures it).
  *
  * Words come from the pure `ui/expedition/chapel.ts` (tests/ui-chapel.test.ts). Descend while an expedition is saved is
  * an armed two-press ("Start anew?": the shell ends the saved one, R18 / R21). Rest at the stairs or on the results
@@ -48,6 +52,11 @@ export interface ChapelHost {
 
 interface DescentBtn { el: HTMLButtonElement; numeral: HTMLElement; areas: HTMLElement }
 
+/** Footer lines dropped first when the footer overflows: the rarity counts, then the best find, then the rooms line. */
+const FIT_RARITIES = 3;
+const FIT_BEST = 2;
+const FIT_ROOMS = 1;
+
 export class ChapelScreen extends Screen {
   private readonly root: HTMLElement;
   private readonly safeProbe: HTMLElement;
@@ -65,6 +74,7 @@ export class ChapelScreen extends Screen {
   private readonly forgeBtn: HTMLButtonElement;
   private readonly hero: HTMLElement;
   private readonly footer: HTMLElement;
+  private readonly saveRow: HTMLElement;
   private layout: ChapelLayout | null = null;
   private layoutKey = '';
   private view: ProfileView | null = null;
@@ -106,9 +116,10 @@ export class ChapelScreen extends Screen {
 
     this.hero = h('div', { class: 'hc-chapel__hero' });
     this.footer = h('div', { class: 'hc-chapel__footer' });
+    this.saveRow = h('div', { class: 'hc-chapel__save' });
 
     this.root = h('div', { class: 'hc-xp' }, [
-      this.safeProbe, this.hero, this.footer, this.eyebrow, this.backBtn, this.contBtn, this.pickLabel, ...this.descentBtns.map((b) => b.el),
+      this.safeProbe, this.hero, this.footer, this.saveRow, this.eyebrow, this.backBtn, this.contBtn, this.pickLabel, ...this.descentBtns.map((b) => b.el),
       this.descendBtn, this.invBtn, this.forgeBtn,
     ]);
     this.el.appendChild(this.root);
@@ -178,6 +189,8 @@ export class ChapelScreen extends Screen {
     place(this.forgeBtn, l.pair[1]);
     place(this.hero, l.hero);
     place(this.footer, l.footer);
+    place(this.saveRow, l.save);
+    this.fitFooter();
   }
 
   // ───────── rendering ─────────
@@ -256,17 +269,47 @@ export class ChapelScreen extends Screen {
     const last = lastExpeditionLines(v?.lastExpedition);
     if (last) {
       out.push(h('p', { class: 'hc-chapel__head', text: last.head }));
-      for (const l of last.lines) out.push(h('p', { class: 'hc-chapel__line', text: l }));
+      // data-fit: the order optional lines are dropped in when the footer overflows (highest first; see fitFooter).
+      last.lines.forEach((l, i) => out.push(h('p', { class: 'hc-chapel__line', 'data-fit': i === 0 ? null : FIT_ROOMS, text: l })));
       const parts: (HTMLElement | string)[] = [];
       last.items.forEach((it, i) => {
         if (i > 0) parts.push(' ');
         parts.push(h('span', { class: 'hc-chapel__rc', 'data-r': it.rarity }, [h('i', { class: 'hc-shape', 'aria-hidden': 'true' }), it.text]));
       });
-      if (parts.length > 0) out.push(h('p', { class: 'hc-chapel__line' }, parts));
-      if (last.best) out.push(h('p', { class: 'hc-chapel__line hc-chapel__best', 'data-r': last.best.rarity }, ['Best find ', h('i', { class: 'hc-shape', 'aria-hidden': 'true' }), last.best.name]));
+      if (parts.length > 0) out.push(h('p', { class: 'hc-chapel__line', 'data-fit': FIT_RARITIES }, parts));
+      if (last.best) {
+        out.push(h('p', { class: 'hc-chapel__line hc-chapel__best', 'data-r': last.best.rarity, 'data-fit': FIT_BEST },
+          ['Best find ', h('i', { class: 'hc-shape', 'aria-hidden': 'true' }), last.best.name]));
+      }
     }
-    const sh = saveHealthText(v);
-    if (sh.text) out.push(h('p', { class: 'hc-chapel__save' }, [sh.seal ? h('span', { class: 'hc-seal-ns', text: sh.text }) : sh.text]));
     this.footer.replaceChildren(...out);
+    const sh = saveHealthText(v);
+    this.saveRow.replaceChildren(...(sh.text ? [sh.seal ? h('span', { class: 'hc-seal-ns', text: sh.text }) : sh.text] : []));
+    this.fitFooter();
+  }
+
+  /**
+   * Drop whole optional footer lines (highest `data-fit` first) until the content fits the box: a long notice or a wide
+   * serif never leaves a line cut in half at the clipped bottom. Needs layout, so only while open (onOpen re-renders).
+   */
+  private fitFooter(): void {
+    if (!this.isOpen) return;
+    const f = this.footer;
+    const optional = [...f.querySelectorAll<HTMLElement>('[data-fit]')];
+    for (const el of optional) el.hidden = false;
+    optional.sort((a, b) => Number(b.dataset.fit) - Number(a.dataset.fit));
+    // Sub-pixel: the last shown line must end inside the content box (scrollHeight rounds to whole pixels).
+    const cs = this.win?.getComputedStyle?.(f);
+    const fits = (): boolean => {
+      const shown = [...f.children].filter((c) => !(c as HTMLElement).hidden);
+      const last = shown[shown.length - 1];
+      if (!last || !cs) return f.scrollHeight <= f.clientHeight;
+      const inner = f.getBoundingClientRect().bottom - (parseFloat(cs.borderBottomWidth) || 0) - (parseFloat(cs.paddingBottom) || 0);
+      return last.getBoundingClientRect().bottom <= inner + 0.5;
+    };
+    for (const el of optional) {
+      if (fits()) break;
+      el.hidden = true;
+    }
   }
 }

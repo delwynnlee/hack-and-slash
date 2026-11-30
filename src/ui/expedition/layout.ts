@@ -9,7 +9,8 @@
  *
  *   Chapel                                           | thumb column
  *    far side: hero card (read-only), wallet,        |  row 1 (y 4–48): "Chapel" eyebrow · [Title 88]
- *    footer: last expedition · save health           |  Continue 376 × 56 (only with a saved expedition)
+ *    footer: last expedition (clipped flow);         |  Continue 376 × 56 (only with a saved expedition)
+ *    save-health row pinned at the bottom (22 pt)    |
  *                                                    |  "Descent" label · picker I–V (5 × 72 × 60, gap 4)
  *                                                    |  Descend 376 × 56
  *                                                    |  [Inventory 186] [Forge 186] × 48   (bottom − 4)
@@ -61,8 +62,14 @@ export const CHAPEL = {
   PAIR_GAP: 4,
   GAP: 8,
   BOTTOM_MARGIN: 4,
-  /** Far side: the hero card's height; the footer takes the rest down to the usable bottom. */
+  /** Far side: the hero card's height; the footer takes the rest down to the save-health row. */
   HERO_H: 196,
+  /**
+   * Far side: the save-health row ("Not saved" seal, SPEC §7.13), pinned at the bottom OUTSIDE the footer's clipped
+   * flow (review fix: a long arrival notice pushed the seal out of the footer's overflow-hidden box).
+   */
+  SAVE_H: 22,
+  SAVE_GAP: 4,
 } as const;
 
 /** Forge constants (pt). Row 1 = 88 + 2 + 88 + 6 + 56 + 2 + 56 + 6 + 44 = 348 pt. */
@@ -136,9 +143,10 @@ export interface ChapelLayout extends MenuFrame {
   descend: Rect;
   /** Inventory · Forge (reading order). */
   pair: Rect[];
-  /** Far side: the hero card (top) and the footer (last expedition, save health) down to the usable bottom. */
+  /** Far side: the hero card (top), the footer (notice, last expedition) and the save-health row at the usable bottom. */
   hero: Rect;
   footer: Rect;
+  save: Rect;
 }
 
 function chapelRight(width: number, height: number, safe: Insets): ChapelLayout {
@@ -157,10 +165,11 @@ function chapelRight(width: number, height: number, safe: Insets): ChapelLayout 
   // Continue sits above the picker; on a short screen it never climbs into row 1.
   const contY = Math.max(top + CHAPEL.ROW1_H + CHAPEL.GAP, pickerLabel.y - CHAPEL.GAP - CHAPEL.PRIMARY_H);
   const cont = rect(x0, contY, CHAPEL.ROW_W, CHAPEL.PRIMARY_H);
-  const hero = rect(f.far.x, top, f.far.w, Math.min(CHAPEL.HERO_H, Math.max(0, base - top)));
+  const save = rect(f.far.x, base - CHAPEL.SAVE_H, f.far.w, CHAPEL.SAVE_H);
+  const hero = rect(f.far.x, top, f.far.w, Math.min(CHAPEL.HERO_H, Math.max(0, save.y - CHAPEL.SAVE_GAP - top)));
   const footerTop = hero.y + hero.h + CHAPEL.GAP;
-  const footer = rect(f.far.x, footerTop, f.far.w, Math.max(0, base - footerTop));
-  return { ...f, eyebrow, back, cont, pickerLabel, descents, descend, pair, hero, footer };
+  const footer = rect(f.far.x, footerTop, f.far.w, Math.max(0, save.y - CHAPEL.SAVE_GAP - footerTop));
+  return { ...f, eyebrow, back, cont, pickerLabel, descents, descend, pair, hero, footer, save };
 }
 
 /** The Chapel layout for a viewport (left-handed: mirrored; the picker and the pair keep their reading order). */

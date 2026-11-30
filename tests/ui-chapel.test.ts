@@ -3,7 +3,10 @@
  * reference sizes × both hands — every control inside the thumb column, ≥ 44 × 44 pt, no overlaps, nothing below the
  * usable bottom, the far side read-only — and the pure model (`ui/expedition/chapel.ts`): the Descent picker (area
  * ranges, sealed Descents, the default = the last chosen floored into the unlocked range), the Continue line (R21), the
- * Forge highlight after a Rest, the footer (last expedition, save health), the hero card; and the title's R18 copy.
+ * Forge highlight after a Rest, the footer (last expedition, save health), the hero card. The save-health row is its
+ * own far-side row under the footer (review fix: the footer's overflow-hidden flow clipped the "Not saved" seal under a
+ * long notice); the browser fit of the footer itself is `__hcUi.chapelCheck()` in ui-preview.html. The title's R18
+ * arm rule and copy are tested in ui-flows.
  */
 import { describe, expect, it } from 'vitest';
 import { OSSUARY_DESCENTS } from '../src/content/dungeons/ossuary/descents';
@@ -63,14 +66,24 @@ describe('Chapel layout: thumb column, both reference sizes, both hands', () => 
         expect(l.pair[0].y).toBeGreaterThan(l.descend.y);
         expect(l.cont.y + l.cont.h).toBeLessThanOrEqual(l.pickerLabel.y);
         expect(l.pickerLabel.y + l.pickerLabel.h).toBeLessThanOrEqual(l.descents[0].y);
-        // The far side: hero card and footer, entirely outside the thumb column, inside the usable area.
-        for (const r of [l.hero, l.footer]) {
+        // The far side: hero card, footer and save row, entirely outside the thumb column, inside the usable area.
+        for (const r of [l.hero, l.footer, l.save]) {
           expect(overlaps(r, l.thumb)).toBe(false);
           expect(r.y + r.h).toBeLessThanOrEqual(bottom);
           expect(r.x).toBeGreaterThanOrEqual(leftHanded ? s.width - s.safe.right - l.far.w : s.safe.left);
         }
         expect(l.footer.y).toBeGreaterThan(l.hero.y + l.hero.h);
         expect(l.footer.h).toBeGreaterThan(80);
+      });
+
+      it(`${s.name}, ${hand}: the save-health row is pinned at the far side's bottom, outside the footer's clipped box`, () => {
+        // The "Not saved" seal (SPEC §7.13) is 19 px tall in the browser (11 px / 1.2 + 2 × 2 padding + 2 × 1 border).
+        expect(l.save.h).toBeGreaterThanOrEqual(20);
+        expect(l.save.y + l.save.h).toBe(bottom - CHAPEL.BOTTOM_MARGIN);
+        expect([l.save.x, l.save.w]).toEqual([l.footer.x, l.footer.w]);
+        expect(l.footer.y + l.footer.h).toBeLessThanOrEqual(l.save.y - CHAPEL.SAVE_GAP);
+        for (const r of [l.hero, l.footer, l.thumb]) expect(overlaps(l.save, r)).toBe(false);
+        expect(inside(l.save, l.far)).toBe(true);
         for (const { id, r } of chapelControls(l, true)) expect(overlaps(r, l.eyebrow) && id !== 'back', id).toBe(false);
       });
     }

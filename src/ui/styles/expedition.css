@@ -142,6 +142,8 @@
 }
 
 .hc-chapel__footer:empty { display: none; }
+.hc-chapel__footer > * { flex: none; }
+.hc-chapel__footer > [hidden] { display: none; }
 
 .hc-chapel__title { font: 600 16px/1.2 var(--hc-serif); color: var(--hc-bone); letter-spacing: 0.04em; }
 .hc-chapel__xp { position: relative; display: block; height: 4px; width: 100%; overflow: hidden; border-radius: 1px; background: rgba(0, 0, 0, 0.55); box-shadow: 0 0 0 1px rgba(227, 196, 124, 0.35); }
@@ -153,8 +155,30 @@
 .hc-chapel__rc { color: var(--r); white-space: nowrap; }
 .hc-chapel__best { color: var(--hc-bone); }
 .hc-chapel__best .hc-shape { margin-left: 2px; }
-.hc-chapel__notice { font: 600 12px/1.3 var(--hc-serif); color: #f3dcc4; padding-bottom: 4px; border-bottom: 1px solid rgba(184, 145, 58, 0.25); }
-.hc-chapel__save { margin-top: auto !important; font: 400 11px/1.3 var(--hc-serif); color: #a9a08f; }
+.hc-chapel__notice {
+  font: 600 12px/1.3 var(--hc-serif);
+  color: #f3dcc4;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(184, 145, 58, 0.25);
+  /* At most two lines: the footer below keeps room for the last expedition. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+/* The save-health row: its own layout row under the footer (never inside its clipped flow, SPEC §7.13). */
+.hc-chapel__save {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  font: 400 11px/1.3 var(--hc-serif);
+  color: #a9a08f;
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+}
 
 /* ───────── Forge (SPEC §7.9) ───────── */
 
