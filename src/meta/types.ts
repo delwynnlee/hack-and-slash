@@ -278,7 +278,11 @@ export interface ExpeditionResumeView {
   presentation: PresentationMode;
 }
 
-/** The Chapel footer's last expedition (SPEC §7.2). Its persisted home is open (docs/M2_INC2_HANDOFF.md, C decides). */
+/**
+ * The Chapel footer's last expedition (SPEC §7.2). Persisted as HeroDoc.lastExpedition (lead ruling after W0: no
+ * AccountDoc version bump); written by `endExpedition` ('gate' | 'victory' | 'abandoned'). C never produces 'rest' in
+ * Inc 2: a Rest keeps the expedition saved, and the Continue line (`ProfileView.expedition`) shows it.
+ */
 export interface LastExpeditionView {
   descent: number; floorReached: number; roomsCleared: number; timeSec: number; deaths: number;
   itemsByRarity: Partial<Record<Rarity, number>>;

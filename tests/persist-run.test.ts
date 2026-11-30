@@ -190,6 +190,10 @@ describe('ProfileService: starting and checkpointing an expedition', () => {
     expect(s.writes).toBe(before);
     for (let i = 0; i < 4; i++) p.pump();
     expect(writes(s, before)).toEqual(['hc.hero', 'hc.run', 'hc.account']);
+    // Device tests → Storage and report v3 Saves see the run slot.
+    const heroId = p.view().heroId;
+    expect(p.storageUsage().keys.map((k) => k.key)).toContain(`hc.run.${heroId}.${s.writtenKeys().find((k) => k.startsWith('hc.run.'))!.slice(-1)}`);
+    expect(p.saveStats().runChars).toBeGreaterThan(0);
     const q = makeProfile(s);
     q.load();
     expect(q.expedition()).toEqual(info.doc);
@@ -246,6 +250,26 @@ describe('ProfileService: starting and checkpointing an expedition', () => {
     expect(stored.ground.map((g) => g.item.uid)).toEqual([sampleInc2Item('heater').uid]);
     // The hero write of the same flush carries the two keys (written first).
     expect(createHeroStore(p.view().heroId, { storage: s }).load()?.ledger.rolledKeys).toEqual([ossuarySpawnKey(1, 1, 1, 2, 0), ossuarySpawnKey(1, 1, 1, 2, 3)]);
+  });
+
+  it('the stairs with the old floor\'s world still attached: the next floor\'s checkpoint stands (a stale world is never pulled)', () => {
+    const s = new FaultyStorage();
+    const p = storedHero(s, 0);
+    const info = p.beginExpedition(1, V);
+    const w = new FakeWorld(p, enterRoom(info.doc, 7, 'door', 6));
+    p.attachWorld(w);
+    w.kill(0);
+    p.completeFloor(1, 1);
+    const next = nextFloor(w.runDoc(), fixtureLayout(2), CARRY);
+    expect(p.checkpoint(next, 'stairs')).toBe(true);
+    expect(p.flushNow('pagehide')).toBe(true);
+    expect(createRunStore(p.view().heroId, { storage: s }).load()).toEqual(next);
+    // The next floor's world attaches: its live checkpoint is pulled again.
+    const w2 = new FakeWorld(p, next);
+    p.attachWorld(w2);
+    w2.kill(4);
+    p.flushNow('hidden');
+    expect(createRunStore(p.view().heroId, { storage: s }).load()?.current).toMatchObject({ roomId: 0, killedSpawns: [4] });
   });
 
   it('destination first: a run write writes a hero that changed since its own queued write, and never runs ahead of a failed one', () => {

@@ -22,6 +22,15 @@
  * PURE: imports core, content, sim types and the pure sim/loot/snapshots.ts (tests/arch-boundaries.test.ts). The
  * build's versions enter as a `DungeonVersions` parameter (meta may not import sim/dungeon/generate.ts). Inputs are
  * never mutated; every op returns a new doc.
+ *
+ * Inc 2 (C): the W0 bodies are kept as the rules (tests/meta-inc2-w0-stubs.test.ts pins them); C added the profile-side
+ * rules ProfileService (app/profile) applies — `fullCarry` (a new expedition's vitals), `isEndedRunDoc` (a leftover slot
+ * of an ended run), `regularRoomIds` / `expeditionResumeView` (the Continue line, R12, R21), `completeFloorProgress`
+ * (Descent unlocks), `noteDeathHero` (attempt + 1, deaths + 1) and `lastExpeditionRecord` (the Chapel footer). With the
+ * service, F's recipe above becomes: attach the NEW world (`attachWorld`, its `runDoc()` returning that world's
+ * checkpoint) and then `profile.checkpoint(doc, 'transition')` — the live world's checkpoint is pulled again at the
+ * write, so it must describe the world the hero is in; a death is `recordDeath` → `noteDeath()` (detaches) → the new
+ * world → `checkpoint(doc, 'transition')`; the stairs are `completeFloor` → `checkpoint(nextFloor(…), 'stairs')`.
  */
 import { hash32 } from '../core/rng';
 import { DESCENT_COUNT, FLOORS_PER_DESCENT, ossuaryArea } from '../content/dungeons/ossuary/descents';

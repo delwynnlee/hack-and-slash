@@ -159,6 +159,8 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
   let runDoc: RunDoc | null = null;
   /** Do not pull the world's live checkpoint (after `checkpoint(null)` / `endExpedition`, until the next attachWorld). */
   let runPullOff = false;
+  /** Run and floor of the last explicit `checkpoint` since the world was attached (see pullRun). */
+  let pinned: { run: number; floor: number } | null = null;
   let loaded = false;
   /**
    * The stored account does not name this hero as active yet (a new hero): the account is the root of the
@@ -267,7 +269,12 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
   const pullRun = (): void => {
     if (runPullOff || !world?.runDoc) return;
     const d = world.runDoc();
-    if (d) { runDoc = d; dirty.add('run'); }
+    if (!d) return;
+    // A world of another run or floor than the last explicit checkpoint is stale (the stairs checkpointed the next
+    // floor while the old floor's world was still attached): the explicit checkpoint stands until a new world attaches.
+    if (pinned && (d.run !== pinned.run || d.floor !== pinned.floor)) return;
+    runDoc = d;
+    dirty.add('run');
   };
 
   // ── writes ──
@@ -668,6 +675,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       detach();
       world = src;
       runPullOff = false;
+      pinned = null;
       snapshotWorld();
     },
     syncLedger(ledger: LootLedger): void {
@@ -776,6 +784,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       ensure();
       runDoc = doc;
       runPullOff = doc === null;
+      pinned = doc ? { run: doc.run, floor: doc.floor } : null;
       dirty.add('run');
       touch();
       if (isDebug) { dirty.clear(); return true; }
