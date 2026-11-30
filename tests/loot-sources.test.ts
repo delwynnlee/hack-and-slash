@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { SOURCES } from '../src/content/loot/sources';
 import { RARE_MIN_AREA } from '../src/content/loot/rules';
 import { ossuaryChestKey, ossuarySecretKey, ossuarySpawnKey, ossuaryUrnKey } from '../src/sim/dungeon/keys';
-import { rollDrops } from '../src/sim/loot/drops';
+import { emptyRollReport, rollDrops } from '../src/sim/loot/drops';
 import { createLedger } from '../src/sim/loot/ledger';
 import { dropFrom, groundSnapshots, installLoot, lootView, settleLoot, updateLoot } from '../src/sim/loot/runtime';
 import type { Drop, DropRef, LootContext, LootRollCtx } from '../src/sim/loot/types';
@@ -115,6 +115,27 @@ describe('Ossuary sources roll their rows (keys from sim/dungeon/keys.ts)', () =
     expect(low.rarities.filter((r) => r === 'rare')).toHaveLength(0);
     const high = tally('chest', (k) => ossuaryChestKey(k + 1, 1, 3, 9, 1), 3000, ctx(4, { descent: 1, floor: 3 }));
     expect(high.rarities.filter((r) => r === 'rare').length).toBeGreaterThan(100);
+  });
+});
+
+describe('rollDrops anchors switch (harness v1 "anchors off")', () => {
+  it('default: the interesting-Rare anchor fires on a floor-2 elite past its time; anchors: false never fires it', () => {
+    const run = (anchors: boolean | undefined) => {
+      const ledger = createLedger(77);
+      const report = emptyRollReport();
+      const out: Drop[] = [];
+      rollDrops({ kind: 'elite', key: ossuarySpawnKey(1, 1, 2, 5, 0), pos: { x: 0, y: 0 }, roomId: 5 },
+        ctx(3, { descent: 1, floor: 2, playSec: ledger.rareAnchorAtSec + 1 }), ledger, out, anchors === undefined ? { report } : { report, anchors });
+      return { report, ledger, out };
+    };
+    const on = run(undefined);
+    expect(on.report.anchorRare).toBe(1);
+    expect(on.ledger.anchorFired.rare).toBe(true);
+    const off = run(false);
+    expect(off.report.anchorRare).toBe(0);
+    expect(off.ledger.anchorFired.rare).toBe(false);
+    // Area 3: without the anchor no Rare can drop at all (the gate).
+    expect(off.out.some((d) => d.kind === 'item' && d.item.rarity === 'rare')).toBe(false);
   });
 });
 

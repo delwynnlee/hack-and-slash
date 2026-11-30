@@ -1,12 +1,19 @@
 /**
  * Pace model of the loot harness (SPEC §4.13, r2 constants) [est]. Owner: stream A. Pure, seeded (core Rng).
  *
- * Every constant below is the SPEC §4.13 text, kept in one table so the report can print it next to measured
- * values. It is CALIBRATED LATER: from `tests/balance/dungeon.sim.ts` (M1 bots + room navigation, Inc 2) and from
- * report v3 room logs (Inc 5). Inc 1 has no Ossuary generator, so the per-floor room counts come from the §4.12
- * activity profile (`FLOOR_PROFILE`), not from generated floors: the harness labels that as a stand-in.
+ * Every constant below is the SPEC §4.13 text, kept in one table so the report prints it next to measured values.
+ *
+ * Calibration (lead ruling, Inc 2): stream B's `tests/balance/dungeon.sim.ts` writes the MEASURED per-role clear seconds
+ * (bot × 1.3 human pace) as a typed object in `tests/balance/dungeonPace.ts` (generated, committed). This module loads
+ * that file when it exists (`import.meta.glob`, so the harness compiles and runs before B's file lands) and otherwise
+ * uses `FALLBACK_ROLE_SEC`, the SPEC §4.13 constants. Accepted shape of B's export (any export name): an object whose
+ * values are seconds per `RoomRole` — `{ combat: 31.2, elite: 44.0, … }` — or that object under a `clearSec` key
+ * (`{ clearSec: { combat: … }, … }`). A role value is a number or `{ mean: number }` / `{ p50: number }`. Combat seconds are
+ * for the mean combat budget `MEAN_COMBAT_BUDGET` and scale with the room's budget as the SPEC formula does. The report
+ * says which source was used ("calibrated (dungeon.sim)" or "fallback (SPEC §4.13 constants)").
  */
 import type { Rng } from '../../src/core/rng';
+import type { RoomRole } from '../../src/sim/types';
 
 export const PACE = {
   /** Skill s ~ LogNormal(0, 0.25). */
@@ -39,12 +46,74 @@ export const PACE = {
 /**
  * Per-floor room counts of the §4.12 activity profile (r2 floor recipe) [est]: 12.5 regular rooms, 4.1–4.6 combat
  * rooms, 1 elite on floor 1 and 1.5 on floors 2–3, 1.4 treasure chests, 2.9 transits, 0.6 fonts, ≈ 29–32 kills;
- * a secret found with p 0.6 on a first visit and 0.85 later; one urn per expedition (floor 1).
+ * a secret found with p 0.6 on a first visit and 0.85 later; one urn per expedition (floor 1). The v1 harness walks
+ * real layouts instead; only the secret-find chances and the stand-in `floorSec` (kept for the Inc 1 tests) use it.
  */
 export const FLOOR_PROFILE = {
   rooms: 12.5, leaves: 4, combatRooms: [4.1, 4.6] as const, elites: [1, 1.5, 1.5] as const, chests: 1.4, transits: 2.9,
   fonts: 0.6, kills: [29, 32] as const, branchRooms: 3, secretFirst: 0.6, secretLater: 0.85,
 } as const;
+
+// ───────────────────────────── Per-role clear seconds (calibration seam) ─────────────────────────────
+
+/** Seconds per room role at skill 1 (combat: at MEAN_COMBAT_BUDGET); missing roles fall back to FALLBACK_ROLE_SEC. */
+export type RoleSeconds = Partial<Record<RoomRole, number>>;
+
+/** The combat budget the combat seconds refer to (SPEC §4.13 stand-in mean). */
+export const MEAN_COMBAT_BUDGET = PACE.combatBudget;
+
+/** SPEC §4.13 r2 constants as per-role seconds at skill 1 (fallback until dungeon.sim's measured table lands). */
+export const FALLBACK_ROLE_SEC: Readonly<Required<Pick<RoleSeconds, 'combat' | 'elite' | 'treasure' | 'transit' | 'entry' | 'exit' | 'font' | 'secret' | 'antechamber'>>> = {
+  combat: PACE.combatBase + PACE.combatPerBudget * MEAN_COMBAT_BUDGET,
+  elite: PACE.eliteSec,
+  treasure: PACE.treasureSec,
+  transit: PACE.transitSec,
+  entry: PACE.entrySec,
+  exit: PACE.exitSec,
+  font: PACE.fontSec,
+  secret: PACE.treasureSec,
+  antechamber: PACE.exitSec,
+};
+
+const ROLES: readonly RoomRole[] = ['entry', 'combat', 'elite', 'treasure', 'transit', 'font', 'exit', 'secret', 'antechamber', 'boss'];
+
+function roleValue(v: unknown): number | null {
+  if (typeof v === 'number' && Number.isFinite(v) && v > 0) return v;
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    for (const k of ['mean', 'p50', 'sec']) if (typeof o[k] === 'number' && Number.isFinite(o[k]) && (o[k] as number) > 0) return o[k] as number;
+  }
+  return null;
+}
+
+/** Read a per-role seconds table out of an arbitrary module export (see module doc); null when it does not fit. */
+export function adaptRoleSeconds(v: unknown): RoleSeconds | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const src = o.clearSec && typeof o.clearSec === 'object' ? (o.clearSec as Record<string, unknown>) : o;
+  const out: RoleSeconds = {};
+  let n = 0;
+  for (const r of ROLES) {
+    const x = roleValue(src[r]);
+    if (x !== null) { out[r] = x; n++; }
+  }
+  return n > 0 && out.combat !== undefined ? out : null;
+}
+
+const B_PACE = import.meta.glob('./dungeonPace.ts', { eager: true }) as Record<string, Record<string, unknown>>;
+
+/** The calibration in use: B's measured table when tests/balance/dungeonPace.ts exists and fits, else the fallback. */
+export function roleSeconds(): { sec: RoleSeconds; source: 'calibrated (dungeon.sim)' | 'fallback (SPEC §4.13 constants)' } {
+  for (const mod of Object.values(B_PACE)) {
+    for (const v of Object.values(mod)) {
+      const t = adaptRoleSeconds(v);
+      if (t) return { sec: t, source: 'calibrated (dungeon.sim)' };
+    }
+  }
+  return { sec: { ...FALLBACK_ROLE_SEC }, source: 'fallback (SPEC §4.13 constants)' };
+}
+
+// ───────────────────────────── Draws ─────────────────────────────
 
 /** Standard normal (Box–Muller, two draws). */
 export function normal(rng: Rng): number {
@@ -58,10 +127,12 @@ export function drawSkill(rng: Rng): number {
   return Math.exp(PACE.skillSigma * normal(rng));
 }
 
-/** Seconds of one combat encounter of `budget` for skill `s`. */
-export function combatSec(rng: Rng, budget: number, s: number): number {
+/** Seconds of one combat encounter of `budget` for skill `s` (SPEC formula; `perBudgetScale` = calibrated / fallback). */
+export function combatSec(rng: Rng, budget: number, s: number, calibrated?: number): number {
   const f = Math.max(PACE.combatMinFactor, 1 + PACE.combatNoise * normal(rng));
-  return (PACE.combatBase + PACE.combatPerBudget * budget) * s * f;
+  const spec = PACE.combatBase + PACE.combatPerBudget * budget;
+  const scale = calibrated !== undefined ? calibrated / FALLBACK_ROLE_SEC.combat : 1;
+  return spec * scale * s * f;
 }
 
 /** A count with a fractional mean: ⌊m⌋ + Bernoulli(m − ⌊m⌋). */
@@ -70,7 +141,7 @@ export function fracCount(rng: Rng, mean: number): number {
   return n + (rng.next() < mean - n ? 1 : 0);
 }
 
-/** Seconds of one Ossuary floor (everything but the Vigil) given its counted rooms. */
+/** Seconds of one stand-in floor (the Inc 1 activity profile; kept for tests/loot-harness.test.ts). */
 export function floorSec(rng: Rng, s: number, rooms: { combat: number; elites: number; chests: number; secret: boolean }): number {
   let t = 0;
   for (let k = 0; k < rooms.combat; k++) t += combatSec(rng, PACE.combatBudget, s);

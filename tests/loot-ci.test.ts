@@ -1,0 +1,40 @@
+/**
+ * loot-ci (SPEC §4.13 "CI guard", §12.3; M2_PLAN §3.8): the loot harness v1 on the 20 COMMITTED layouts
+ * (`tests/fixtures/layouts/ci`, `ciLayouts()`; never the 4 500-floor generator cache), 200 players × 2 h of play, fixed
+ * seeds, the Inc 2 build's settings (pool inc2, anchors off, no Vigil), ≤ 10 s. Every P50 (and rate) stays within ±25 %
+ * of the committed baseline `tests/balance/lootCiBaseline.ts`; a drift beyond that is a loot-rate change that must be
+ * re-baselined on purpose (with the reason in the commit and docs/LOOT_REPORT.md re-run).
+ *
+ * Until stream B's dump lands, `ciLayouts()` falls back to the generator stub (the three authored floors): the baseline
+ * then says `layouts: 'w0-stub'`, and the integration re-baselines once the real dumps are committed (handoff §2 A).
+ */
+import { describe, expect, it } from 'vitest';
+import { LOOT_CI_BASELINE, LOOT_CI_KEYS, lootCiMetrics } from './balance/lootCiBaseline';
+import type { LootCiKey } from './balance/lootCiBaseline';
+import { fixedLayouts, simulatePlayer, summarize } from './balance/lootHarness';
+import type { HarnessOpts } from './balance/lootHarness';
+import { FALLBACK_ROLE_SEC } from './balance/lootPace';
+import { ciLayouts } from './fixtures/layouts/ci';
+
+const PLAYERS = 200;
+const HOURS = 2;
+
+describe('loot-ci: 200 players × 2 h on the 20 committed layouts', () => {
+  it('every P50 and rate within ± 25 % of the committed baseline', () => {
+    const layouts = ciLayouts();
+    expect(layouts).toHaveLength(20);
+    // The fixed calibration of the baseline (the SPEC constants), so B's dungeon.sim table cannot move this guard.
+    const opts: HarnessOpts = { hours: HOURS, profile: 'ossuary', pool: 'inc2', anchors: false, vigil: false, layouts: fixedLayouts(layouts), roleSec: { ...FALLBACK_ROLE_SEC }, c7: false };
+    const t0 = performance.now();
+    const s = summarize(Array.from({ length: PLAYERS }, (_, k) => simulatePlayer(1 + k, opts)), opts);
+    const sec = (performance.now() - t0) / 1000;
+    const got = lootCiMetrics(s);
+    const off: string[] = [];
+    for (const k of LOOT_CI_KEYS) {
+      const want = LOOT_CI_BASELINE.metrics[k as LootCiKey];
+      const v = got[k as LootCiKey];
+      if (v === null || !(Math.abs(v - want) <= 0.25 * Math.abs(want))) off.push(`${k}: ${v === null ? 'null' : v.toFixed(3)} vs baseline ${want} (± 25 %)`);
+    }
+    expect(off, `measured ${JSON.stringify(got)} in ${sec.toFixed(1)} s`).toEqual([]);
+  }, 10_000);
+});
