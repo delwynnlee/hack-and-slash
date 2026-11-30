@@ -23,6 +23,7 @@ import { formatDuration } from '../format';
 import { TIERS } from '../tiers';
 import { sigilSvg } from '../widgets/sigil';
 import { ArmedPress } from '../expedition/dom';
+import { courtyardNeedsConfirm } from '../expedition/flows';
 import { Screen } from './Screen';
 import '../styles/title.css';
 
@@ -108,7 +109,8 @@ export class TitleScreen extends Screen {
     this.spoilsName = h('span', { class: 'hc-title__spoils-name', text: 'Courtyard Spoils' });
     this.spoilsSub = h('span', { class: 'hc-title__spoils-sub', text: 'A short loot run in the courtyard' });
     this.spoilsBtn = h('button', { type: 'button', class: 'hc-btn hc-btn--primary hc-title__spoils', hidden: true }, [this.spoilsName, this.spoilsSub, this.chip]);
-    this.spoilsPress = new ArmedPress(this.spoilsBtn, () => this.ossuary.enabled && this.ossuary.cont !== null, (on) => this.renderSpoilsArmed(on), () => this.actions.courtyard?.());
+    this.spoilsPress = new ArmedPress(this.spoilsBtn, () => courtyardNeedsConfirm(this.ossuary.enabled, this.ossuary.cont !== null),
+      (on) => this.renderSpoilsArmed(on), () => this.actions.courtyard?.());
 
     this.descendSub = h('span', { class: 'hc-title__descend-sub', text: 'The Chapel · Descents and the Forge' });
     this.descendBtn = h('button', { type: 'button', class: 'hc-btn hc-btn--primary hc-title__descend', hidden: true }, [

@@ -2,8 +2,8 @@
  * Inc 2 expedition results (SPEC §7.11, R21; tests/fixtures/expeditionUi.ts): the rows (time, depth, encounters, foes,
  * damage, items, currency, best find, XP: never more rows than the courtyard card, which ui-results-fit sizes) and the
  * words for the sealed Vigil gate (its text and the Descent unlocked) and an abandoned expedition. The 3-tap
- * prompt is the courtyard's (ui-prompt); Again / Rest are routed by the UiManager (a new expedition into
- * Settings.lastDescent / the Chapel).
+ * prompt is the courtyard's (ui-prompt); Again / Rest are routed by the UiManager's MenuFlows (a new expedition into the
+ * Descent just finished / the Chapel), tested in ui-flows.
  */
 import { describe, expect, it } from 'vitest';
 import { SEALED_GATE_TEXT } from '../src/content/dungeons/ossuary/descents';

@@ -28,13 +28,15 @@ import '../styles/expedition.css';
 
 export interface ChapelHost {
   view(): ProfileView | null;
-  /** Settings.lastDescent (hidden key; floored into the unlocked range here). */
+  /** Settings.lastDescent (hidden key; floored into the unlocked range here): the picker's default on opening. */
   lastDescent(): number;
   leftHanded(): boolean;
   /** The `forge` feature is enabled on this device (the Forge button is hidden otherwise). */
   forgeEnabled(): boolean;
-  /** A Descent was picked (persist Settings.lastDescent). */
-  pick(descent: number): void;
+  /**
+   * Descend into the picked Descent (the host writes Settings.lastDescent then, src/app/contracts.ts; a pick alone
+   * stays local to the screen, so results → Again can never inherit a Descent that was only looked at).
+   */
   descend(descent: number): void;
   cont(): void;
   inventory(): void;
@@ -185,7 +187,6 @@ export class ChapelScreen extends Screen {
     if (!c || c.locked) return;
     this.selected = d;
     this.descendPress.disarm();
-    this.host.pick(d);
     this.render();
   }
 

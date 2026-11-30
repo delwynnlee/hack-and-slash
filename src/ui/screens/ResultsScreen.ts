@@ -42,9 +42,9 @@ export interface ResultsActions {
   title(): void;
   /** Copy the finished run's playtest report (called inside the tap; `btn` shows the feedback). */
   copyReport(btn: HTMLButtonElement): void;
-  /** M2 courtyard: Again (a new courtyard run). */
+  /** M2: Again (a new courtyard run, or a new expedition into the Descent just finished, R21). */
   again?(): void;
-  /** M2 courtyard: Rest (Inc 1: back to the title; the Chapel from Inc 2). */
+  /** M2: Rest (the Chapel with the Forge highlighted after an expedition, and after a courtyard run while `ossuary` is on; else the title). */
   rest?(): void;
   /** M2: the prompt's answer, once per results screen (SPEC §7.11). */
   prompt?(a: PromptAnswer): void;

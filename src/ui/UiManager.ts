@@ -38,9 +38,12 @@
  * .hc-chapel__forge, .hc-screen--forge, .hc-forge__tab[data-tab="salvage|enhance"], .hc-screen--stairs,
  * .hc-leaveit__leave, .hc-leaveit__back, .hc-stairs__descend, .hc-stairs__rest, .hc-pause__map, .hc-screen--floorMap.
  * The title's Descend card exists only while `ossuary` is enabled (FeatureView), as the courtyard card follows `courtyard`.
- * Title → Courtyard Spoils and results → Again call onEnterCourtyard (menus already hidden); results → Rest and
- * Title call onQuit; pause → Abandon (armed) calls onAbandonExpedition (the shell ends the run like onQuit); the
- * results prompt calls onResultsPrompt once per results screen; inventory taps / decisions go to onUiMetric.
+ * Title → Courtyard Spoils and results → Again call onEnterCourtyard (menus already hidden); results → Title calls
+ * onQuit; pause → Abandon (armed) calls onAbandonExpedition (the shell ends the run like onQuit); the results prompt
+ * calls onResultsPrompt once per results screen; inventory taps / decisions go to onUiMetric. The routing of these
+ * flows and the Inc 2 ones (title → Chapel, Descend / Continue, the stairs, results Again = the Descent just finished,
+ * Rest = onQuit then the Chapel after an expedition, or after a courtyard run while `ossuary` is on; Abandon in an
+ * expedition → the Chapel) lives in the pure `expedition/flows.ts` MenuFlows (tests/ui-flows.test.ts).
  */
 import { buildLabel } from '../app/buildInfo';
 import type { FeatureId, FeatureView, ItemIconProvider, Settings } from '../app/contracts';
@@ -73,8 +76,8 @@ import { ChapelScreen } from './screens/ChapelScreen';
 import { ForgeScreen } from './screens/ForgeScreen';
 import { StairsScreen } from './screens/StairsScreen';
 import { FloorMapScreen } from './screens/FloorMapScreen';
-import { navDetail } from './expedition/stairs';
-import { continueLine, savedExpedition } from './expedition/chapel';
+import { continueLine, savedExpedition, unlockedDescents } from './expedition/chapel';
+import { MenuFlows, type RunKind } from './expedition/flows';
 import { InventoryScreen, type InventoryVia } from './screens/InventoryScreen';
 import { PauseScreen } from './screens/PauseScreen';
 import { ReportScreen, type ReportView } from './screens/ReportScreen';
@@ -134,15 +137,13 @@ export class UiManager {
   private readonly forge: ForgeScreen;
   private readonly stairs: StairsScreen;
   private readonly floorMap: FloorMapScreen;
-  /** What the running (or last) run is: decides the pause menu's mode. */
-  private runKind: 'lab' | 'courtyard' | 'expedition' = 'lab';
+  /** The routing of the M2 / Inc 2 menu actions (pure, tests/ui-flows.test.ts); it also holds the run kind. */
+  private readonly flows: MenuFlows;
   /** Where the inventory returns to on close. */
   private inventoryFrom: 'pause' | 'game' | 'other' = 'game';
   private inventoryReturn: Screen | null = null;
   private features: FeatureView | null = null;
   private playSecSource: (() => number) | null = null;
-  /** The kind of the results on screen (Again / Rest route by it). */
-  private resultsKind: 'lab' | 'courtyard' | 'expedition' = 'lab';
 
   private readonly onPointerDown = (): void => {
     this.keyboardMode = false;
@@ -160,15 +161,28 @@ export class UiManager {
     this.hud.setVisible(false);
     this.iconHub = new IconHub(this.win);
     this.hud.setToastLookup((uid) => this.toastInfo(uid));
+    this.flows = new MenuFlows({
+      hideMenus: () => this.hideMenus(),
+      resetHud: () => this.hud.reset(),
+      showTitle: () => this.showTitle(),
+      showChapel: (opts) => this.showChapel(opts),
+      writeSettings: (patch) => this.change(patch, true),
+      lastMode: () => this.value.lastMode,
+      lastDescent: () => this.value.lastDescent,
+      requestPersist: () => this.requestPersist(),
+      ossuaryEnabled: () => this.featureEnabled('ossuary'),
+      unlockedDescents: () => unlockedDescents(this.profileView()),
+      playSec: () => this.playSecSource?.() ?? -1,
+    }, callbacks);
 
     this.title = new TitleScreen({
       enter: (tier) => this.start(tier),
       settings: () => this.openSettings('title'),
       howTo: () => this.openHowTo('title'),
       tierChanged: (tier) => this.change({ lastTier: tier }, true),
-      courtyard: () => this.enterCourtyard(),
-      descend: () => this.openChapelFromTitle(),
-      cont: () => this.continueExpedition(),
+      courtyard: () => this.flows.enterCourtyard(),
+      descend: () => this.flows.openChapelFromTitle(),
+      cont: () => this.flows.continueExpedition(),
     }, this.value.lastTier);
     this.pause = new PauseScreen({
       resume: () => this.resume(),
@@ -179,7 +193,7 @@ export class UiManager {
       spawn: (id, elite) => this.callbacks.onSpawn(id, elite),
       copyReport: (btn) => this.copyReport(btn, 'pause'),
       inventory: () => this.openInventoryFromPause(),
-      abandon: () => this.abandon(),
+      abandon: () => this.flows.abandon(),
       floorMap: () => this.openFloorMap(),
     });
     this.devTests = new DeviceTestsPanel({
@@ -206,13 +220,13 @@ export class UiManager {
     this.results = new ResultsScreen({
       retry: (tier) => this.start(tier),
       changeTier: () => {
-        this.leaveRun();
+        this.flows.leaveRun();
         this.title.focusTiers();
       },
-      title: () => this.leaveRun(),
+      title: () => this.flows.leaveRun(),
       copyReport: (btn) => this.copyReport(btn, 'results'),
-      again: () => this.resultsAgain(),
-      rest: () => this.resultsRest(),
+      again: () => this.flows.resultsAgain(),
+      rest: () => this.flows.resultsRest(),
       prompt: (a) => this.callbacks.onResultsPrompt(a),
       resolveItem: (uid) => this.findItem(uid),
       leftHanded: () => this.value.leftHanded,
@@ -231,12 +245,11 @@ export class UiManager {
       lastDescent: () => this.value.lastDescent,
       leftHanded: () => this.value.leftHanded,
       forgeEnabled: () => this.featureEnabled('forge'),
-      pick: (d) => this.change({ lastDescent: d }, true),
-      descend: (d) => this.descend(d),
-      cont: () => this.continueExpedition(),
+      descend: (d) => this.flows.descend(d),
+      cont: () => this.flows.continueExpedition(),
       inventory: () => this.openInventoryFromChapel(),
       forge: () => this.openForge(),
-      leave: () => this.leaveChapel(),
+      leave: () => this.flows.leaveChapel(),
       metric: (ev) => this.callbacks.onUiMetric(ev),
     }, this.win);
     this.forge = new ForgeScreen({
@@ -250,10 +263,10 @@ export class UiManager {
     }, this.win);
     this.stairs = new StairsScreen({
       leftHanded: () => this.value.leftHanded,
-      goBack: (st) => this.stairsGoBack(st),
-      leaveIt: (st) => this.stairsLeaveIt(st),
-      descend: (st) => this.stairsDescend(st),
-      rest: (st) => this.stairsRest(st),
+      goBack: (st) => this.flows.stairsGoBack(st),
+      leaveIt: (st) => this.flows.stairsLeaveIt(st),
+      descend: (st) => this.flows.stairsDescend(st),
+      rest: (st) => this.flows.stairsRest(st),
       metric: (ev) => this.callbacks.onUiMetric(ev),
     }, this.win);
     this.floorMap = new FloorMapScreen({
@@ -318,11 +331,11 @@ export class UiManager {
   }
 
   /** M2: what the current run is (the title and Again set it; the shell only needs this for its own starts). */
-  setRunKind(kind: 'lab' | 'courtyard' | 'expedition'): void {
-    this.runKind = kind;
+  setRunKind(kind: RunKind): void {
+    this.flows.runKind = kind;
   }
 
-  get currentRunKind(): 'lab' | 'courtyard' | 'expedition' { return this.runKind; }
+  get currentRunKind(): RunKind { return this.flows.runKind; }
 
   /**
    * Inc 2 (SPEC §7.2): open the Chapel — Descend / Continue with the Descent picker, Inventory, Forge — after a Rest,
@@ -394,8 +407,8 @@ export class UiManager {
 
   showPause(): void {
     this.hud.setVisible(true);
-    this.pause.setMode(this.runKind === 'lab' ? 'lab' : 'dungeon');
-    this.pause.setFloorMap(this.runKind === 'expedition');
+    this.pause.setMode(this.flows.runKind === 'lab' ? 'lab' : 'dungeon');
+    this.pause.setFloorMap(this.flows.runKind === 'expedition');
     this.pause.el.classList.toggle('is-lh', this.value.leftHanded);
     this.open(this.pause);
   }
@@ -406,7 +419,7 @@ export class UiManager {
   }
 
   showResults(summary: RunSummary): void {
-    this.resultsKind = summary.kind ?? 'lab';
+    this.flows.resultsShown(summary);
     this.hud.setVisible(false);
     this.results.show(summary, this.records);
     this.open(this.results);
@@ -438,7 +451,7 @@ export class UiManager {
   /** The soak ended: pill away, its report shown; Back returns to the title through onQuit. */
   endSoak(view: ReportView): void {
     this.soak.hide();
-    this.showReport({ ...view, backLabel: 'Title' }, () => this.leaveRun());
+    this.showReport({ ...view, backLabel: 'Title' }, () => this.flows.leaveRun());
   }
 
   setRecords(records: LabRecords): void {
@@ -577,11 +590,8 @@ export class UiManager {
     if (tier !== this.value.lastTier) this.change({ lastTier: tier }, true);
     // The title highlight remembers the mode only when there is a choice (the courtyard card is shown).
     if (this.title.courtyardShown && this.value.lastMode !== 'lab') this.change({ lastMode: 'lab' }, true);
-    this.runKind = 'lab';
-    if (!this.persistRequested) {
-      this.persistRequested = true;
-      void requestPersistentStorage();
-    }
+    this.flows.runKind = 'lab';
+    this.requestPersist();
     this.hud.reset();
     this.hideMenus();
     this.callbacks.onStart(tier);
@@ -599,65 +609,10 @@ export class UiManager {
   }
 
   private quit(): void {
-    this.leaveRun();
+    this.flows.leaveRun();
   }
 
-  // ───────── M2 flows ─────────
-
-  /** Title → Courtyard Spoils, results → Again. */
-  private enterCourtyard(): void {
-    if (this.value.lastMode !== 'courtyard') this.change({ lastMode: 'courtyard' }, true);
-    if (!this.persistRequested) {
-      this.persistRequested = true;
-      void requestPersistentStorage();
-    }
-    this.runKind = 'courtyard';
-    this.hud.reset();
-    this.hideMenus();
-    this.callbacks.onEnterCourtyard();
-  }
-
-  /** Pause → Abandon (armed): the shell ends the run; back to the title (an expedition: the Chapel, R21). */
-  private abandon(): void {
-    const expedition = this.runKind === 'expedition';
-    this.callbacks.onAbandonExpedition();
-    this.hud.reset();
-    if (expedition) this.showChapel({});
-    else this.showTitle();
-  }
-
-  // ───────── Inc 2: the Ossuary flows (SPEC §1.1, §7.2) ─────────
-
-  /**
-   * Title → Descend into the Ossuary: the shell first loads (and on first entry creates) the hero (onEnterChapel), then
-   * the Chapel reads the ProfileView. A shell that opens the Chapel itself from onEnterChapel is harmless (showChapel
-   * re-reads).
-   */
-  private openChapelFromTitle(): void {
-    this.requestPersist();
-    this.callbacks.onEnterChapel();
-    this.showChapel({});
-  }
-
-  /** Chapel → Descend (a new expedition into Descent `d`; an armed two-press when one is saved, R21). */
-  private descend(d: number): void {
-    this.change({ lastDescent: d, lastMode: 'ossuary' }, true);
-    this.requestPersist();
-    this.runKind = 'expedition';
-    this.hud.reset();
-    this.hideMenus();
-    this.callbacks.onDescend(d);
-  }
-
-  /** Title / Chapel → Continue the saved expedition. */
-  private continueExpedition(): void {
-    if (this.value.lastMode !== 'ossuary') this.change({ lastMode: 'ossuary' }, true);
-    this.requestPersist();
-    this.runKind = 'expedition';
-    this.hud.reset();
-    this.hideMenus();
-    this.callbacks.onContinueExpedition();
-  }
+  // ───────── M2 / Inc 2 flows (routing in `expedition/flows.ts` MenuFlows; the screens' own steps here) ─────────
 
   private openInventoryFromChapel(): void {
     this.showInventory('chapel');
@@ -679,34 +634,6 @@ export class UiManager {
 
   get forgeOpen(): boolean { return this.current === this.forge; }
 
-  private logNav(choice: 'stairsDescend' | 'stairsRest' | 'leaveIt' | 'goBack', s: StairsSummary): void {
-    this.callbacks.onUiMetric({ kind: 'navigation', choice: { at: this.playSecSource?.() ?? -1, choice, detail: navDetail(s) } });
-  }
-
-  private stairsGoBack(s: StairsSummary): void {
-    this.logNav('goBack', s);
-    this.hideMenus();
-    this.callbacks.onLeaveIt('goBack');
-  }
-
-  private stairsLeaveIt(s: StairsSummary): void {
-    this.logNav('leaveIt', s);
-    this.callbacks.onLeaveIt('leave');
-  }
-
-  private stairsDescend(s: StairsSummary): void {
-    this.logNav('stairsDescend', s);
-    this.hideMenus();
-    this.callbacks.onStairsDescend();
-  }
-
-  /** Rest: the shell checkpoints at the next floor's entry and leaves the world; the Chapel opens with Forge highlighted. */
-  private stairsRest(s: StairsSummary): void {
-    this.logNav('stairsRest', s);
-    this.callbacks.onRest();
-    this.showChapel({ highlightForge: true });
-  }
-
   /** Pause → Floor map (expeditions; read-only). */
   private openFloorMap(): void {
     let input = null;
@@ -724,26 +651,6 @@ export class UiManager {
   }
 
   get floorMapOpen(): boolean { return this.current === this.floorMap; }
-
-  /** Results → Again: a new courtyard run, or a new expedition into the same Descent (R21). */
-  private resultsAgain(): void {
-    if (this.resultsKind === 'expedition') this.descend(Math.max(1, Math.floor(this.value.lastDescent)));
-    else this.enterCourtyard();
-  }
-
-  /** Results → Rest: the title (courtyard), or the Chapel with the Forge highlighted (expedition, R21). */
-  private resultsRest(): void {
-    if (this.resultsKind !== 'expedition') { this.leaveRun(); return; }
-    this.callbacks.onQuit();
-    this.hud.reset();
-    this.showChapel({ highlightForge: true });
-  }
-
-  /** Chapel → Title. */
-  private leaveChapel(): void {
-    this.callbacks.onLeaveChapel?.();
-    this.showTitle();
-  }
 
   private requestPersist(): void {
     if (this.persistRequested) return;
@@ -818,13 +725,6 @@ export class UiManager {
 
   private nowMs(): number {
     return typeof performance !== 'undefined' ? performance.now() : Date.now();
-  }
-
-  /** Abandon the run (pause Quit, results Title / Change tier) and show the title. */
-  private leaveRun(): void {
-    this.callbacks.onQuit();
-    this.hud.reset();
-    this.showTitle();
   }
 
   private dismissBoot(): void {
