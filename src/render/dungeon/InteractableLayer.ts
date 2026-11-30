@@ -8,7 +8,8 @@
  *    from its `edge`, full height on the back edges ('n', 'w'), low on the camera side; FX seal / open drop bone dust.
  *    The door marker of the room beyond (`to`, its RoomInstance.marker) floats over it on this room's side;
  *  - chest: 'locked' = shut and chained; 'idle' = beckoning (ember seam glow, gold light, ground pulse, motes);
- *    'open' = lid thrown back, the glow fading (FX open: gold sparks, ring, motes, flash). Inc 1's Courtyard Reliquary;
+ *    'open' = lid thrown back, the glow fading (FX open: gold sparks, ring, motes, flash). The Ossuary's bone coffer
+ *    (`oss.chest.*`) in an Ossuary world (`ossuary`, set per world by the Renderer), else Inc 1's Courtyard Reliquary;
  *  - urn: 'idle' = whole; 'open' = shards (FX open: bone shards, dust, a small flash);
  *  - trapdoor: 'hidden' = the ash drift with ember motes every 2 s while `tell` (R10); 'idle' = the revealed hatch with
  *    ember light in its seams; 'used' = open over its shaft (FX reveal: ash burst, embers, flash);
@@ -80,6 +81,8 @@ export class InteractableLayer {
   private stamp = 0;
   /** RoomInstance.marker of a room id (the door marker shown for the room beyond a door); set per world. */
   markerOf: (roomId: number) => string = () => 'unknown';
+  /** The world is an Ossuary map (theme 'ossuary'): chests draw the bone coffer; set per world. */
+  ossuary = false;
 
   constructor(private readonly bank: TextureBank, private readonly sorted: Container, private readonly emit: Emitters | null = null) {}
 
@@ -119,7 +122,7 @@ export class InteractableLayer {
     const opened = it.state === 'open' || it.state === 'used';
     switch (it.kind) {
       case 'urn': return opened ? 'prop.urn.broken' : 'prop.urn.whole';
-      case 'chest': return opened ? 'prop.chest.open' : 'prop.chest.closed';
+      case 'chest': return `${this.ossuary ? 'oss' : 'prop'}.chest.${opened ? 'open' : 'closed'}`;
       case 'door': return doorKey(it.edge, it.state);
       case 'trapdoor': return it.state === 'hidden' ? 'oss.trapdoor.drift' : it.state === 'used' ? 'oss.trapdoor.open' : 'oss.trapdoor.shut';
       case 'ladder': return 'oss.ladder';

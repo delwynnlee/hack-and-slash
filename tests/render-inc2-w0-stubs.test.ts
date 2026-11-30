@@ -7,7 +7,7 @@
  *    Renderer.mapBounds) and then adds the `render-mapkey` guard against `.solid[` reads elsewhere in src/render;
  *  - `Renderer.bakeStats()` Inc 2 fields at their pre-bake values; `streamChunks` REPLACED by D (floor view only: ≤ 1
  *    chunk on a frame under FLOOR_STREAM_WORK_CAP_MS; its timings in bakeStats().stream); `markTransitionFrame`
- *    REPLACED by D (the governor skips the frame after a swap once);
+ *    REPLACED by D (the governor drops the synthetic SIM_DT sample of the frame after a swap);
  *  - the W0 rectangle stamp's maps carry what the rock plan and walls branch on (theme 'ossuary', a wallMask, the room
  *    rects in `mapDungeonInfo`), on the authored fixture floors.
  */
@@ -20,6 +20,7 @@ import { Renderer } from '../src/render/Renderer';
 import { createArenaMap } from '../src/sim/arena';
 import { mapDungeonInfo } from '../src/sim/dungeon/layout';
 import { floorMap, roomMap } from '../src/sim/dungeon/stamp';
+import { SIM_DT } from '../src/sim/step';
 import { fixtureLayout } from './fixtures/layouts';
 
 describe('staticSolid (D; final)', () => {
@@ -69,25 +70,30 @@ describe('Renderer Inc 2 W0 additions (D)', () => {
     expect(st).toEqual({ chunks: 2, lastMs: 3.5, maxMs: 3.5 });
   });
 
-  it('markTransitionFrame (D, Inc 2): the next governed frame skips the governor once, then sampling resumes', () => {
+  it('markTransitionFrame (D, Inc 2): the synthetic SIM_DT of the frame after a swap never enters the governor window', () => {
+    // The real sequence (Game.ts, inc2-F-s1): frame S runs `launchWorld(…, { clock: 'transition' })` inside its work (the
+    // bake and the teardown); its realDt is the interval BEFORE the swap, a real measurement. launchWorld calls
+    // markTransitionFrame. Frame S+1's real interval holds the bake (report v3's transition bucket), but Game.ts hands the
+    // renderer realDt = SIM_DT (SwapTiming: the stepper runs exactly one step) — not a measurement. The governor drops
+    // that one sample; without the skip a fake 16.7 ms frame would enter its window after every chamber swap.
     const r = new Renderer({} as HTMLElement, DEFAULT_SETTINGS);
     const gov = (r as unknown as { governor: { sample(dt: number): boolean } }).governor;
     const samples: number[] = [];
     gov.sample = (dt: number): boolean => { samples.push(dt); return false; };
     const govern = (r as unknown as { governFrame(w: { time: number }, dt: number): void }).governFrame.bind(r);
     const w = { time: 1 };
-    govern(w, 0.016);
-    expect(samples).toEqual([0.016]);
+    govern(w, 0.024); // a gameplay frame
     expect(r.transitionFrameMarked).toBe(false);
-    r.markTransitionFrame();
+    w.time = 1.02;
+    govern(w, 0.025); // frame S: the swap runs inside it, after its realDt was measured
+    r.markTransitionFrame(); // launchWorld(…, 'transition')
     expect(r.transitionFrameMarked).toBe(true);
-    w.time = 1.1;
-    govern(w, 0.25); // the swap frame (bake + teardown): excluded
-    expect(samples).toEqual([0.016]);
+    w.time = 1.04;
+    govern(w, SIM_DT); // frame S+1: the synthetic step, skipped
     expect(r.transitionFrameMarked).toBe(false);
-    w.time = 1.2;
-    govern(w, 0.017);
-    expect(samples).toEqual([0.016, 0.017]);
+    w.time = 1.06;
+    govern(w, 0.023); // S+2 onward: sampled again
+    expect(samples).toEqual([0.024, 0.025, 0.023]);
   });
 });
 

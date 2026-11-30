@@ -5,15 +5,21 @@
  *    font sharing a number never collide;
  *  - the portcullis texture follows the door's edge (axis) and side (full at the back, low on the camera side) and its
  *    state ('locked' = down);
- *  - an unlit room: ambient × 0.7 per channel and its own lamps at half strength; other rooms and maps untouched.
+ *  - an unlit room: ambient × 0.7 per channel and its own lamps at half strength; other rooms and maps untouched. In a
+ *    chamber the room's ambient is the light map's; in the floor view only the unlit room's footprint is darker (a patch
+ *    under the lights), whichever room the hero stands in.
  */
+import { Texture } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_SETTINGS } from '../src/app/contracts';
 import { OSSUARY_THEME, UNLIT_TAG } from '../src/content/dungeons/ossuary/theme';
 import { doorKey, viewKey } from '../src/render/dungeon/InteractableLayer';
-import { lightScaleAt, roomAmbient, UNLIT_LIGHT_SCALE } from '../src/render/dungeon/unlit';
+import { type AmbientPatch, lightScaleAt, roomAmbient, UNLIT_LIGHT_SCALE, unlitPatches } from '../src/render/dungeon/unlit';
+import { Lighting } from '../src/render/lighting/Lighting';
+import { Renderer } from '../src/render/Renderer';
 import { createArenaMap } from '../src/sim/arena';
 import { interactables } from '../src/sim/dungeon/director';
-import { roomFootprint } from '../src/sim/dungeon/layout';
+import { mapDungeonInfo, roomFootprint } from '../src/sim/dungeon/layout';
 import { floorMap, roomMap } from '../src/sim/dungeon/stamp';
 import type { InteractKind } from '../src/sim/types';
 import { makeChamberWorld } from './helpers/dungeonWorld';
@@ -84,5 +90,68 @@ describe('unlit rooms (R11)', () => {
     expect(lightScaleAt(fm, (fq.x0 + fq.x1) / 2, (fq.y0 + fq.y1) / 2)).toBe(1);
     const arena = createArenaMap();
     for (const li of arena.lights) expect(lightScaleAt(arena, li.pos.x, li.pos.y)).toBe(1);
+  });
+});
+
+describe('unlit rooms in the floor view: one room dimmed, not the screen (R11, review D-fix 8)', () => {
+  /** A Renderer whose Pixi systems are stubs that record the light-map calls (applyTheme is GPU-free). */
+  function themed(w: ReturnType<typeof makeChamberWorld>['w']): { ambient: number[]; patches: (readonly AmbientPatch[] | null)[] } {
+    const rec = { ambient: [] as number[], patches: [] as (readonly AmbientPatch[] | null)[] };
+    const r = new Renderer({} as HTMLElement, DEFAULT_SETTINGS);
+    const ri = r as unknown as { sys: unknown; applyTheme(w: unknown): void };
+    ri.sys = {
+      app: { renderer: { background: { color: 0 } } },
+      lighting: { setAmbient: (c: number) => rec.ambient.push(c), setAmbientPatches: (p: readonly AmbientPatch[] | null) => rec.patches.push(p) },
+      interactables: { markerOf: null },
+    };
+    ri.applyTheme(w);
+    return rec;
+  }
+
+  it('unlitPatches: the footprint rhombus of every unlit room with its dimmed ambient; nothing for chambers or the lab', () => {
+    const l = fixtureLayout(1);
+    const fm = floorMap(l);
+    const unlit = l.rooms.filter((r) => r.tags.includes(UNLIT_TAG));
+    const patches = unlitPatches(fm);
+    expect(patches.length).toBe(unlit.length);
+    const info = mapDungeonInfo(fm)!;
+    unlit.forEach((room, i) => {
+      const r = info.rooms.find((q) => q.roomId === room.id)!;
+      const iso = (x: number, y: number): number[] => [(x - y) * 32, (x + y) * 16];
+      expect(patches[i].pts).toEqual([...iso(r.x, r.y), ...iso(r.x + r.w, r.y), ...iso(r.x + r.w, r.y + r.h), ...iso(r.x, r.y + r.h)]);
+      expect(patches[i].color).toBe(roomAmbient(OSSUARY_THEME.ambient, [UNLIT_TAG]));
+    });
+    expect(unlitPatches(roomMap(l, unlit[0].id))).toEqual([]);
+    expect(unlitPatches(createArenaMap())).toEqual([]);
+  });
+
+  it('floor view: the light map keeps the lit ambient while the hero stands in the unlit room; the unlit room is a patch', () => {
+    const l = fixtureLayout(1);
+    const unlit = l.rooms.find((r) => r.tags.includes(UNLIT_TAG))!;
+    const { w } = makeChamberWorld({ layout: l, presentation: 'floor', roomId: unlit.id });
+    const rec = themed(w);
+    expect(rec.ambient).toEqual([OSSUARY_THEME.ambient]);
+    expect(rec.patches).toEqual([unlitPatches(w.map)]);
+    expect(rec.patches[0]!.length).toBeGreaterThan(0);
+  });
+
+  it('chamber: the unlit room dims the whole light map (it is all that is on screen), no patches', () => {
+    const l = fixtureLayout(1);
+    const unlit = l.rooms.find((r) => r.tags.includes(UNLIT_TAG))!;
+    const rec = themed(makeChamberWorld({ layout: l, roomId: unlit.id }).w);
+    expect(rec.ambient).toEqual([roomAmbient(OSSUARY_THEME.ambient, [UNLIT_TAG])]);
+    expect(rec.patches).toEqual([[]]);
+  });
+
+  it('Lighting paints the patches under the lights (normal blend, first child of the light root)', () => {
+    const li = new Lighting(Texture.WHITE);
+    expect(li.ambientPatches).toBe(0);
+    li.setAmbientPatches(unlitPatches(floorMap(fixtureLayout(1))));
+    expect(li.ambientPatches).toBeGreaterThan(0);
+    expect(li.patchGfx.visible).toBe(true);
+    expect(li.patchGfx.parent?.getChildIndex(li.patchGfx)).toBe(0);
+    li.setAmbientPatches(null);
+    expect(li.ambientPatches).toBe(0);
+    expect(li.patchGfx.visible).toBe(false);
   });
 });

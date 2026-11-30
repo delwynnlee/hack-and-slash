@@ -70,7 +70,7 @@ import { laneNeighbour } from './map/sparsePlan';
 import { MapView, type ViewRect } from './map/MapView';
 import { OUTER_FAR_COLOR } from './map/outerPlan';
 import { OSSUARY_THEME } from '../content/dungeons/ossuary/theme';
-import { roomAmbient } from './dungeon/unlit';
+import { roomAmbient, unlitPatches } from './dungeon/unlit';
 import type { TextureBank } from './paint/bank';
 import { DrawCallCounter } from './probe/drawCalls';
 import { runChamberProbe, type ProbeOptions } from './probe/bakeProbe';
@@ -373,7 +373,8 @@ export class Renderer implements CameraView, FxConsumer {
 
   /**
    * Per-world look (SPEC §6.10, §6.2): the clear colour (Ossuary soot, else the courtyard murk), the ambient light (an
-   * unlit room ×0.7 from its tag, R11: the stamp never pre-dims), and the door markers of the layout's rooms.
+   * unlit room ×0.7 from its tag, R11: the stamp never pre-dims — a chamber dims its whole light map, the floor view only
+   * each unlit room's footprint, `unlitPatches`), and the door markers of the layout's rooms.
    */
   private applyTheme(world: World): void {
     const s = this.sys;
@@ -382,17 +383,22 @@ export class Renderer implements CameraView, FxConsumer {
     s.app.renderer.background.color = world.map.theme === 'ossuary' ? OSSUARY_THEME.soot : OUTER_FAR_COLOR;
     this.ambientRoom = Number.NaN;
     this.updateAmbient(world);
+    s.lighting.setAmbientPatches(unlitPatches(world.map));
     const markers = new Map<number, string>();
     if (info) for (const r of info.layout.rooms) markers.set(r.id, r.marker);
     s.interactables.markerOf = (id: number): string => markers.get(id) ?? 'unknown';
+    s.interactables.ossuary = world.map.theme === 'ossuary';
   }
 
-  /** Ambient of the room the hero is in (chamber: the map's room; floor view: the director's current room). */
+  /**
+   * Base ambient of the light map: a chamber's room (its unlit tag dims everything on screen); the floor view and every
+   * other map keep the map's ambient (the floor view's unlit rooms are patches, applyTheme).
+   */
   private updateAmbient(world: World): void {
     const s = this.sys;
     if (!s) return;
     const info = mapDungeonInfo(world.map);
-    const roomId = info ? (info.presentation === 'chamber' ? info.roomId ?? -1 : dungeonHud(world)?.roomId ?? -1) : -1;
+    const roomId = info && info.presentation === 'chamber' ? info.roomId ?? -1 : -1;
     if (roomId === this.ambientRoom) return;
     this.ambientRoom = roomId;
     s.lighting.setAmbient(roomAmbient(world.map.ambientColor, info?.layout.rooms.find((r) => r.id === roomId)?.tags ?? []));
@@ -524,7 +530,6 @@ export class Renderer implements CameraView, FxConsumer {
 
     // M2: interactables (urn, chest) and ground loot (beams, pips, labels, gather flights). Both are no-ops
     // in the lab (no loot view, no dungeon mode).
-    if (this.bakedPresentation === 'floor') this.updateAmbient(world);
     s.interactables.update(this.interactableSource(world), this.clock, dt, this.lights, this.settings.reducedFlashes, this.bakedPresentation === 'floor' ? this.viewRect : null);
     let hero: Vec2 | null = null;
     if (player) { this.heroWorld.x = pv ? pv.wx : player.pos.x; this.heroWorld.y = pv ? pv.wy : player.pos.y; hero = this.heroWorld; }
@@ -656,8 +661,10 @@ export class Renderer implements CameraView, FxConsumer {
   }
 
   /**
-   * F calls it after a `launchWorld(…, { clock: 'transition' })`: the next rendered frame follows a chamber swap and stays
-   * out of the resolution governor's window (SPEC §2.5): `governFrame` skips that one sample and clears the flag.
+   * F calls it from `launchWorld(…, { clock: 'transition' })`: the next rendered frame follows a chamber swap and stays
+   * out of the resolution governor's window (SPEC §2.5). Game.ts hands that frame realDt = SIM_DT (the stepper runs
+   * exactly one step) instead of its real interval (which holds the bake, report v3's transition bucket), so its sample
+   * is synthetic: `governFrame` drops it once and clears the flag. The bake's own cost never reaches the governor.
    */
   markTransitionFrame(): void {
     this.transitionFramePending = true;
@@ -700,7 +707,8 @@ export class Renderer implements CameraView, FxConsumer {
 
   /**
    * Feed the resolution governor with gameplay frames only (menus redraw slowly on purpose). The frame after a chamber
-   * swap (`markTransitionFrame`, SPEC §2.5) is skipped once: its bake / teardown cost is the transition's, not the game's.
+   * swap (`markTransitionFrame`, SPEC §2.5) is skipped once: its realDt is the shell's synthetic SIM_DT, not a measured
+   * interval, and must not count as a fast frame.
    */
   private governFrame(world: World, realDt: number): void {
     if (this.transitionFramePending) {

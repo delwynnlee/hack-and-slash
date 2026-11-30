@@ -91,20 +91,65 @@ describe('a sealed fight changes nothing the renderer bakes (staticSolid)', () =
   });
 });
 
+/**
+ * A line of render code that reads a `solid` member (SPEC §6.10: only staticSolid.ts may read MapData.solid). Comments are
+ * stripped first. Flagged: any `.solid` / `?.solid` / `['solid']` that is not the target of an assignment (render/preview
+ * sets an ENTITY's boolean `e.solid = true`), and any destructuring of `solid` out of an object. Not flagged: an
+ * assignment `x.solid = …` and an object key `solid: …` (types, literals): neither reads a map. Review D-fix 6: the
+ * Inc 2 first cut caught only `.solid[`, `.solid.<member>` and `= x.solid;`, and missed `m.wallMask ?? m.solid`,
+ * `walkableAt(m, m.solid, …)`, `const { solid } = m` and `for (const v of map.solid)`.
+ */
+function readsSolid(line: string): boolean {
+  const t = line.trim();
+  if (t.startsWith('*') || t.startsWith('/*') || t.startsWith('//')) return false;
+  const code = line.replace(/\/\/.*$/, '').replace(/\/\*.*?\*\//g, '');
+  return /\.\s*solid\b(?!\s*=(?!=))/.test(code)
+    || /\[\s*['"`]solid['"`]\s*\](?!\s*=(?!=))/.test(code)
+    || /\{[^}]*\bsolid\b[^}]*\}\s*=(?!=)/.test(code);
+}
+
 describe('no direct MapData.solid read in src/render outside staticSolid.ts', () => {
   const root = path.join(REPO_ROOT, 'src', 'render');
   const files = listTs(root);
 
   it('finds the render sources', () => expect(files.length).toBeGreaterThan(50));
 
-  it('every `.solid[`, `.solid.<member>` and `= x.solid` alias is in staticSolid.ts', () => {
-    // Entity `.solid` (a boolean, e.g. `e.solid = true` in render/preview) is an assignment, never indexed or aliased.
+  it('the guard catches every way to read `solid` and leaves entity assignments and object keys alone', () => {
+    for (const line of [
+      'const walls = m.wallMask ?? m.solid;',
+      'if (walkableAt(m, m.solid, x, y)) n++;',
+      'const { solid, floor } = m;',
+      'const { width, solid } = this.map;',
+      'for (const v of map.solid) n += v;',
+      'const s = map.solid;',
+      'const v = m.solid[i];',
+      'n = m.solid.length;',
+      'k = m.solid.reduce((a, b) => a + b, 0);',
+      "const s = m['solid'];",
+      'return w?.map?.solid;',
+      'f(map.solid)',
+      'if (e.solid === false) continue;',
+      'const s = (m as MapData).solid ;',
+    ]) expect(readsSolid(line), line).toBe(true);
+    for (const line of [
+      'e.solid = true;',
+      '  tgt.solid = false;',
+      'const o = { solid: new Uint8Array(4), floor };',
+      '  solid: Uint8Array;',
+      '// `.solid[` is forbidden here',
+      ' * doors toggle map.solid only',
+      'const walls = staticSolid(m); // never m.solid',
+      'const isSolidTile = true;',
+    ]) expect(readsSolid(line), line).toBe(false);
+  });
+
+  it('no render file but staticSolid.ts reads `solid` (any form above)', () => {
     const bad: string[] = [];
     for (const f of files) {
       const rel = path.relative(root, f).replace(/\\/g, '/');
       if (rel === 'map/staticSolid.ts') continue;
       fs.readFileSync(f, 'utf8').split('\n').forEach((line: string, i: number) => {
-        if (/\.solid\s*\[|\.solid\s*\.\s*\w|=\s*[\w.]+\.solid\s*[;,)]|\{\s*[^}]*\bsolid\b[^}]*\}\s*=\s*\w*map\b/i.test(line)) bad.push(`${rel}:${i + 1}: ${line.trim()}`);
+        if (readsSolid(line)) bad.push(`${rel}:${i + 1}: ${line.trim()}`);
       });
     }
     expect(bad).toEqual([]);

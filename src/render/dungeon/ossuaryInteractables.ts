@@ -1,7 +1,7 @@
 /**
- * Ossuary interactable painters (SPEC §11.2 Inc 2: bone portcullis door, trapdoor, ladder, stairs, font, door markers,
- * the sealed Vigil gate; the chest reuses the Courtyard Reliquary of art/interactables.ts). Owner: stream D. Procedural
- * Canvas2D, sprite atlas, anchored at the interactable's ground point (`InteractableView.pos`).
+ * Ossuary interactable painters (SPEC §11.2 Inc 2: bone portcullis door, trapdoor, ladder, stairs, chest, font, door
+ * markers, the sealed Vigil gate). Owner: stream D. Procedural Canvas2D, sprite atlas, anchored at the interactable's
+ * ground point (`InteractableView.pos`).
  *
  *  - `oss.door.<x|y>.<full|short>.<down|up>`: the bone portcullis in a door gap. Axis x = the wall line runs along world
  *    x (a door on an 'n' / 's' edge), y = along world y ('e' / 'w'). Back doors ('n', 'w') are full height like the
@@ -11,6 +11,8 @@
  *    hatch with ember light in its seams), `.open` (used: the lid thrown up over a dark shaft);
  *  - `oss.ladder` (the reliquary's way back up, its top lost in a pale shaft of light);
  *  - `oss.stairs` (a 2 × 2 stairwell going down into ember-lit dark; anchored at the centre of its 2 × 2 tiles);
+ *  - `oss.chest.closed` / `.open` (the bone coffer: soot wood, rusted bands, bone ribs, a skull boss; the Courtyard
+ *    Reliquary's footprint, so its chains overlay `prop.chest.chains` locks it too);
  *  - `oss.font.full` / `oss.font.dry` (the Ichor Font: a bone-white basin of glowing crimson ichor, then dry);
  *  - `oss.gate` (floor 3's sealed Vigil gate: iron doors in a carved arch, an ember seal across them);
  *  - `oss.marker.<elite|treasure|stairs|font|boss|gate|unknown>`: the door marker plaques (SPEC §7.2) shown over a door
@@ -344,7 +346,82 @@ function marker(kind: typeof MARKERS[number]): Paint {
   return p;
 }
 
+// ───────────────────────────── chest (bone coffer) ─────────────────────────────
+
+/** The coffer's canvas and ground point: the same as the Courtyard Reliquary's, so its chains overlay fits it. */
+export const OSS_CHEST = { w: 64, h: 62, gx: 32, gy: 50 } as const;
+const SOOT_WOOD: [number, number, number] = [52, 40, 35];
+const RUST: [number, number, number] = [107, 58, 34];
+
+/**
+ * `oss.chest.closed` / `.open`: an Ossuary reliquary coffer — soot-black wood bound in rusted iron, a bone rib laid over
+ * each lid strap and a skull boss on the front (the Courtyard Reliquary has a gilded crest); open, the lid stands back
+ * over an ember-gold glow. Same footprint as the Reliquary (1.25 × 0.78 u), so `prop.chest.chains` locks it too.
+ */
+function ossChest(open: boolean): Paint {
+  const p = createPaint(OSS_CHEST.w, OSS_CHEST.h);
+  const { ctx } = p;
+  const rng = artRng(`oss.chest.${open ? 'open' : 'closed'}`);
+  const G: Pt = [OSS_CHEST.gx, OSS_CHEST.gy];
+  ctx.fillStyle = radial(ctx, G[0] + 4, G[1] + 1, 0, 30, [[0, 'rgba(0,0,0,0.6)'], [1, 'rgba(0,0,0,0)']]);
+  ctx.beginPath(); ctx.ellipse(G[0] + 4, G[1] + 1, 30, 11, 0, 0, Math.PI * 2); ctx.fill();
+  const W = 1.25, D = 0.78, H = 0.5;
+  isoBox(ctx, G[0], G[1], W, D, H, SOOT_WOOD, rng);
+  // Plank seams and ash on the two visible faces.
+  ctx.strokeStyle = 'rgba(10,7,6,0.55)'; ctx.lineWidth = 0.6;
+  for (const z of [0.17, 0.34]) {
+    const a = iso(G, -W / 2, D / 2, z), b = iso(G, W / 2, D / 2, z), c = iso(G, W / 2, -D / 2, z);
+    ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.lineTo(...c); ctx.stroke();
+  }
+  const fa = iso(G, -W / 2, D / 2, H), fb = iso(G, W / 2, D / 2, 0);
+  speckle(ctx, poly([...fa, ...iso(G, W / 2, D / 2, H), ...fb, ...iso(G, -W / 2, D / 2, 0)]), rng, 14, 'rgba(150,138,124,0.35)', 0.3, 0.9, [fa[0], fa[1], fb[0] - fa[0], fb[1] - fa[1]]);
+  // Rusted bands down both faces, a lit edge on each.
+  ctx.lineWidth = 2.6; ctx.strokeStyle = shade(RUST, 0.8);
+  const bands: [Pt, Pt][] = [
+    ...[-0.34, 0.34].map((t) => [iso(G, t, D / 2, H), iso(G, t, D / 2, 0)] as [Pt, Pt]),
+    ...[-0.22, 0.22].map((t) => [iso(G, W / 2, t, H), iso(G, W / 2, t, 0)] as [Pt, Pt]),
+  ];
+  for (const [a, b] of bands) { ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); }
+  ctx.lineWidth = 0.8; ctx.strokeStyle = 'rgba(214,140,90,0.45)';
+  for (const [a, b] of bands) { ctx.beginPath(); ctx.moveTo(a[0] - 0.9, a[1]); ctx.lineTo(b[0] - 0.9, b[1]); ctx.stroke(); }
+  const L = iso(G, -W / 2, D / 2, H), F = iso(G, W / 2, D / 2, H), R = iso(G, W / 2, -D / 2, H), Bk = iso(G, -W / 2, -D / 2, H);
+  if (!open) {
+    // Shallow coffin-lid ridge over the top face.
+    const lid = new Path2D();
+    lid.moveTo(...L); lid.lineTo(...F); lid.lineTo(...R);
+    lid.quadraticCurveTo(R[0] - 5, R[1] - 9, Bk[0], Bk[1] - 7);
+    lid.quadraticCurveTo(L[0] - 2, L[1] - 10, L[0], L[1]);
+    lid.closePath();
+    ctx.fillStyle = linear(ctx, L[0], Bk[1] - 9, R[0], F[1], [[0, shade(SOOT_WOOD, 1.4)], [0.6, shade(SOOT_WOOD, 1.0)], [1, shade(SOOT_WOOD, 0.7)]]);
+    ctx.fill(lid);
+    ctx.strokeStyle = 'rgba(8,6,6,0.85)'; ctx.lineWidth = 0.8; ctx.stroke(lid);
+    // A bone rib along each lid strap.
+    for (const t of [-0.34, 0.34]) {
+      const a = iso(G, t, D / 2, H), b = iso(G, t, -D / 2, H);
+      longBone(ctx, a[0], a[1] - 1, b[0], b[1] - 7, 2.2, rng, 0.9);
+    }
+    // Skull boss on the front face.
+    const c = iso(G, 0, D / 2, H * 0.55);
+    skull(ctx, c[0], c[1] - 1, 4.2, rng);
+  } else {
+    const inside = poly([...L, ...F, ...R, ...Bk]);
+    ctx.fillStyle = radial(ctx, (L[0] + R[0]) / 2, (Bk[1] + F[1]) / 2, 1, 22, [[0, 'rgba(255,196,120,0.92)'], [0.45, 'rgba(190,84,34,0.85)'], [1, 'rgba(26,14,10,0.95)']]);
+    ctx.fill(inside);
+    ctx.strokeStyle = 'rgba(8,6,6,0.8)'; ctx.lineWidth = 0.8; ctx.stroke(inside);
+    const lid = poly([...Bk, ...R, R[0] + 2, R[1] - 20, Bk[0] + 2, Bk[1] - 24]);
+    ctx.fillStyle = linear(ctx, Bk[0], Bk[1] - 24, R[0], R[1], [[0, shade(SOOT_WOOD, 0.8)], [1, shade(SOOT_WOOD, 0.45)]]);
+    ctx.fill(lid);
+    ctx.stroke(lid);
+    longBone(ctx, Bk[0] + 3, Bk[1] - 13, R[0] + 1, R[1] - 11, 2.2, rng, 0.8);
+    const c = iso(G, 0, D / 2, H * 0.55);
+    skull(ctx, c[0], c[1] - 1, 4.2, rng);
+  }
+  return p;
+}
+
 export function paintOssuaryInteractables(atlas: AtlasBuilder): void {
+  atlas.add('oss.chest.closed', ossChest(false), OSS_CHEST.gx / OSS_CHEST.w, OSS_CHEST.gy / OSS_CHEST.h);
+  atlas.add('oss.chest.open', ossChest(true), OSS_CHEST.gx / OSS_CHEST.w, OSS_CHEST.gy / OSS_CHEST.h);
   for (const axis of ['x', 'y'] as const) for (const full of [true, false]) for (const down of [true, false]) {
     const d = door(axis, full, down);
     atlas.add(`oss.door.${axis}.${full ? 'full' : 'short'}.${down ? 'down' : 'up'}`, d.p, d.ax, d.ay);

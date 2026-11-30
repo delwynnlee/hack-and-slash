@@ -15,7 +15,8 @@
  *  - chamber LRU (D-fix 4): `invalidateFloor` empties the LRU (context loss), a 2 × 1 pair above 48 MB destroys the
  *    older bake BEFORE creating the new one (LRU 1, one drop), a 1 × 1 pair stays resident (LRU 2, A → B → A reuses A);
  *  - InteractableLayer (D-fix 5): one view per (kind, id, roomId) on a floor world (both sides of every door), the
- *    portcullis from its edge, the door marker from `to`, the hidden trapdoor's ash drift and ember tell;
+ *    portcullis from its edge, the door marker from `to`, the hidden trapdoor's ash drift and ember tell, the Ossuary
+ *    chest (bone coffer) in an Ossuary world;
  *  - EntityLayer.cull (D-fix 5): a rig outside the cull rect is counted and hidden, the hero never is.
  */
 import { Container, RenderTexture, Texture, TextureSource, type Renderer as PixiRenderer } from 'pixi.js';
@@ -42,7 +43,7 @@ import { mapDungeonInfo } from '../src/sim/dungeon/layout';
 import { floorMap, roomMap } from '../src/sim/dungeon/stamp';
 import type { DungeonLayout, InteractableView } from '../src/sim/dungeon/types';
 import { createEnemy } from '../src/sim/enemies/factory';
-import { makeChamberWorld } from './helpers/dungeonWorld';
+import { makeChamberWorld, makeDungeonWorld } from './helpers/dungeonWorld';
 
 vi.mock('../src/render/map/outerZone', async (importOriginal) => {
   const m = await importOriginal<typeof import('../src/render/map/outerZone')>();
@@ -337,6 +338,29 @@ describe('InteractableLayer on a floor world (D-fix 5, R2)', () => {
       expect(v.extra).toBe(`oss.marker.${markers.get(d.to!)}`);
     }
     for (const it of drawn) expect(layer.viewOf(it.kind, it.id, it.roomId), `${it.kind} ${it.id}/${it.roomId}`).not.toBeNull();
+  });
+
+  it('chests: the Ossuary bone coffer in an Ossuary world (set per world by the Renderer), the Reliquary elsewhere', () => {
+    const chest = (state: InteractableView['state']): InteractableView => ({ kind: 'chest', id: 0, roomId: 11, pos: { x: 5, y: 5 }, state }) as InteractableView;
+    const oss = new InteractableLayer(stubBank(), new Container(), null);
+    oss.ossuary = true;
+    const lights = new LightBuffer();
+    oss.update([chest('locked')], 0, 1 / 60, lights, false, null);
+    expect(oss.viewOf('chest', 0, 11)).toMatchObject({ texture: 'oss.chest.closed', extra: 'prop.chest.chains' });
+    oss.update([chest('open')], 1, 1 / 60, lights, false, null);
+    expect(oss.viewOf('chest', 0, 11)!.texture).toBe('oss.chest.open');
+    const court = new InteractableLayer(stubBank(), new Container(), null);
+    court.update([chest('idle')], 0, 1 / 60, lights, false, null);
+    expect(court.viewOf('chest', 0, 11)!.texture).toBe('prop.chest.closed');
+    // The Renderer sets the flag from the world's theme.
+    const r = new Renderer({} as HTMLElement, DEFAULT_SETTINGS);
+    const stub = { markerOf: null as unknown, ossuary: false };
+    const ri = r as unknown as { sys: unknown; applyTheme(w: unknown): void };
+    ri.sys = { app: { renderer: { background: { color: 0 } } }, lighting: { setAmbient: (): void => {}, setAmbientPatches: (): void => {} }, interactables: stub };
+    ri.applyTheme(makeChamberWorld({ presentation: 'floor', hero: false }).w);
+    expect(stub.ossuary).toBe(true);
+    ri.applyTheme(makeDungeonWorld({ hero: false }).w);
+    expect(stub.ossuary).toBe(false);
   });
 
   it('a hidden trapdoor with its tell draws the ash drift and puffs ember motes every 2 s; an untold one only the drift', () => {
