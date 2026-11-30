@@ -65,6 +65,7 @@ import { Telegraphs } from './fx/Telegraphs';
 import { governorDisabledByEnvironment, ResolutionGovernor } from './governor';
 import { Lighting, LightBuffer } from './lighting/Lighting';
 import { LootLayer, type LootFrame } from './loot/LootLayer';
+import { mapBounds } from './map/bounds';
 import { MapView, type ViewRect } from './map/MapView';
 import { OUTER_FAR_COLOR } from './map/outerPlan';
 import type { TextureBank } from './paint/bank';
@@ -737,17 +738,4 @@ export class Renderer implements CameraView, FxConsumer {
     s.bank.destroy();
     uninstallFonts();
   }
-}
-
-/** World AABB of the map's drawn floor (void tiles excluded) plus the allowed overhang. */
-function mapBounds(m: World['map'], margin: number): { x0: number; y0: number; x1: number; y1: number; margin: number } | null {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (let y = 0; y < m.height; y++) {
-    for (let x = 0; x < m.width; x++) {
-      if (m.floor[y * m.width + x] === 0 && m.solid[y * m.width + x] === 0) continue;
-      if (x < x0) x0 = x; if (x + 1 > x1) x1 = x + 1;
-      if (y < y0) y0 = y; if (y + 1 > y1) y1 = y + 1;
-    }
-  }
-  return Number.isFinite(x0) ? { x0, y0, x1, y1, margin } : null;
 }

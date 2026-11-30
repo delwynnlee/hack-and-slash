@@ -12,6 +12,7 @@
  */
 import { Container, Matrix, RenderTexture, Sprite, type Renderer, type Texture } from 'pixi.js';
 import { Rng } from '../../core/rng';
+import { mapDungeonInfo } from '../../sim/dungeon/layout';
 import type { LightDef, MapData, PropDef } from '../../sim/types';
 import { BRAZIER_FLAME, CANDLE_FLAMES } from '../art/props';
 import { WALL_FULL } from '../art/walls';
@@ -21,6 +22,8 @@ import type { Emitters } from '../fx/Emitters';
 import type { LightBuffer } from '../lighting/Lighting';
 import type { TextureBank } from '../paint/bank';
 import { floorBakeKey } from './bakeKey';
+import { staticSolid } from './staticSolid';
+import { planWalls } from './walls';
 import { OUTER_NEAR, planOuterZone, type OuterPlan, type OuterRect } from './outerPlan';
 import { buildOuterZone } from './outerZone';
 
@@ -101,20 +104,14 @@ export class MapView {
     return b;
   }
 
-  private walkable(m: MapData, x: number, y: number): boolean {
-    if (x < 0 || y < 0 || x >= m.width || y >= m.height) return false;
-    const i = y * m.width + x;
-    return m.solid[i] === 0 && m.floor[i] !== 0;
-  }
-
   private isVoid(m: MapData, x: number, y: number): boolean {
     if (x < 0 || y < 0 || x >= m.width || y >= m.height) return true;
-    return m.floor[y * m.width + x] === 0 && m.solid[y * m.width + x] === 0;
+    return m.floor[y * m.width + x] === 0 && staticSolid(m)[y * m.width + x] === 0;
   }
 
   private isWall(m: MapData, x: number, y: number): boolean {
     if (x < 0 || y < 0 || x >= m.width || y >= m.height) return false;
-    return m.solid[y * m.width + x] === 1;
+    return staticSolid(m)[y * m.width + x] === 1;
   }
 
   /**
@@ -177,7 +174,7 @@ export class MapView {
     const decals = new Container();
     const top = new Container();
     root.addChild(tiles, decals, top);
-    const rng = new Rng(`floor:${m.width}x${m.height}:${m.floor.length}:${m.solid.reduce((a, b) => a + b, 0)}`);
+    const rng = new Rng(`floor:${m.width}x${m.height}:${m.floor.length}:${staticSolid(m).reduce((a, b) => a + b, 0)}`);
     const t = (k: string): Texture => this.bank.tex(k);
     const put = (layer: Container, tex: Texture, ix: number, iy: number, sx = 1, sy = 1, alpha = 1): void => {
       const s = new Sprite(tex);
@@ -356,31 +353,17 @@ export class MapView {
 
   // ───────────────────────── walls ─────────────────────────
   private buildWalls(m: MapData): void {
-    // A wall is "front" (camera side) when no walkable tile lies beyond it toward +x or +y.
-    const beyondX = new Uint8Array(m.width * m.height), beyondY = new Uint8Array(m.width * m.height);
-    for (let y = 0; y < m.height; y++) {
-      let seen = 0;
-      for (let x = m.width - 1; x >= 0; x--) { beyondX[y * m.width + x] = seen; if (this.walkable(m, x, y)) seen = 1; }
-    }
-    for (let x = 0; x < m.width; x++) {
-      let seen = 0;
-      for (let y = m.height - 1; y >= 0; y--) { beyondY[y * m.width + x] = seen; if (this.walkable(m, x, y)) seen = 1; }
-    }
-    for (let y = 0; y < m.height; y++) {
-      for (let x = 0; x < m.width; x++) {
-        const i = y * m.width + x;
-        if (m.solid[i] !== 1) continue;
-        const full = beyondX[i] === 1 || beyondY[i] === 1;
-        const h = hash(x, y);
-        const tex = this.bank.tex(full ? `wall.full.${h % 3}` : `wall.short.${h % 2}`);
-        const s = new Sprite(tex);
-        s.anchor.copyFrom(tex.defaultAnchor ?? { x: 0.5, y: 0.5 });
-        const ix = (x - y) * ISO_X, iy = (x + y + 1) * ISO_Y;
-        s.position.set(ix, iy);
-        s.zIndex = x + y + 1;
-        this.sorted.addChild(s);
-        this.walls.push({ sprite: s, ix, iy, depth: x + y + 1, full, alpha: 1 });
-      }
+    // Edge walls only, full at the back and short on the camera side, from the static wall layout (map/walls.ts).
+    for (const wt of planWalls(m, mapDungeonInfo(m)?.rooms ?? [])) {
+      const { x, y, full } = wt;
+      const tex = this.bank.tex(full ? `wall.full.${wt.hash % 3}` : `wall.short.${wt.hash % 2}`);
+      const s = new Sprite(tex);
+      s.anchor.copyFrom(tex.defaultAnchor ?? { x: 0.5, y: 0.5 });
+      const ix = (x - y) * ISO_X, iy = (x + y + 1) * ISO_Y;
+      s.position.set(ix, iy);
+      s.zIndex = x + y + 1;
+      this.sorted.addChild(s);
+      this.walls.push({ sprite: s, ix, iy, depth: x + y + 1, full, alpha: 1 });
     }
   }
 
