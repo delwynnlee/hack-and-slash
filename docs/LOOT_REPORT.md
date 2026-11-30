@@ -1,6 +1,6 @@
 # Loot harness report v1 (M2 Increment 2)
 
-Generated 2026-11-30 by `tests/balance/loot.sim.ts` (`npm run sim`) in 119.2 s.
+Generated 2026-11-30 by `tests/balance/loot.sim.ts` (`npm run sim`) in 131.4 s.
 
 **What is real:** the game's own `rollDrops` (cascade, gates, TF, floors, keyed streams, the first-runs urn), the hero's
 ledger, the game's drop keys, C's `isInterestingRare` / `estimate`, A's equip rules, the XP curve, and the floors:
@@ -24,6 +24,7 @@ Pace constants (SPEC §4.13): {"skillSigma":0.25,"combatBase":6,"combatPerBudget
 - 15-minute session: ≥ 2 elites 100.0 %, Enhance +1 from its own Ash 100.0 % — meets (always / ≥ 90 %).
 - P(interesting Rare by 30 min): 60.0 % — **MISSES** ≥ 80 % (anchors off; the anchors-on sensitivity below).
 - First interesting Rare P50 23.6 min (C2 band 17–23 with anchors, harness v2): **MISSES** the band.
+- Items above the hero's level at pickup: 29.2 % of all items (18.2 % of the first-30-min Rares): the highest-Descent policy (a new Descent every expedition in Inc 2) outruns the XP curve, which lowers the upgrade, interesting-Rare and C7 numbers above.
 - Grave Ash 484 per hour of play (SPEC §4.12 estimate ≈ 240; the rate is unchanged pending the owner).
 - Anchor fallbacks 0 (anchors off); suppressed duplicates: not modelled (the runtime counts them; expected 0).
 
@@ -65,6 +66,7 @@ Sensitivity, anchors on: P(interesting Rare by 30 min) 77.1 %, first interesting
 
 Rarity histogram: common 49.38 % · magic 42.73 % · rare 7.89 %
 Rare per hour 7.91 · Legendary per hour 0.00 · Legendary-eligible item rolls per hour (Ossuary, area ≥ 4, ≥ 20 min; the pool decides) 89.5
+Items above the hero's level at pickup: 29.2 % of all items, 18.2 % of the Rares found in the first 30 min (they cannot be equipped yet, so they are neither upgrades nor interesting; required level = item level − 3, and the highest-Descent policy unlocks a Descent per expedition)
 Pity triggers per 10 h: 0.00 (0.0 % of Legendaries; target < 12 %)
 Anchors: Rare 0, Legendary 0, fallbacks 0 (target 0)
 Grave Ash per hour 484.1 · Oath Embers per hour 11.48 · Martyr's Tears per hour 0.00
@@ -105,6 +107,7 @@ Grave Ash per hour 484.1 · Oath Embers per hour 11.48 · Martyr's Tears per hou
 
 Rarity histogram: common 50.95 % · magic 41.73 % · rare 7.32 %
 Rare per hour 7.32 · Legendary per hour 0.00 · Legendary-eligible item rolls per hour (Ossuary, area ≥ 4, ≥ 20 min; the pool decides) 88.1
+Items above the hero's level at pickup: 17.2 % of all items, 0.0 % of the Rares found in the first 30 min (they cannot be equipped yet, so they are neither upgrades nor interesting; required level = item level − 3, and the highest-Descent policy unlocks a Descent per expedition)
 Pity triggers per 10 h: 0.00 (0.0 % of Legendaries; target < 12 %)
 Anchors: Rare 0, Legendary 0, fallbacks 0 (target 0)
 Grave Ash per hour 472.2 · Oath Embers per hour 10.74 · Martyr's Tears per hour 0.00
@@ -145,6 +148,7 @@ Grave Ash per hour 472.2 · Oath Embers per hour 10.74 · Martyr's Tears per hou
 
 Rarity histogram: common 49.32 % · magic 42.67 % · rare 8.02 %
 Rare per hour 8.04 · Legendary per hour 0.00 · Legendary-eligible item rolls per hour (Ossuary, area ≥ 4, ≥ 20 min; the pool decides) 89.5
+Items above the hero's level at pickup: 29.2 % of all items, 19.0 % of the Rares found in the first 30 min (they cannot be equipped yet, so they are neither upgrades nor interesting; required level = item level − 3, and the highest-Descent policy unlocks a Descent per expedition)
 Pity triggers per 10 h: 0.00 (0.0 % of Legendaries; target < 12 %)
 Anchors: Rare 434, Legendary 0, fallbacks 189 (target 0)
 Grave Ash per hour 484.1 · Oath Embers per hour 11.48 · Martyr's Tears per hour 0.00

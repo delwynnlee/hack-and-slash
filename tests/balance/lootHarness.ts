@@ -95,6 +95,10 @@ export interface PlayerResult {
   currency: { ash: number; embers: number; tears: number };
   /** Item rolls that were Legendary-eligible apart from the pool (Ossuary, area ≥ 4, playSec ≥ 20 min). */
   legendaryEligibleRolls: number;
+  /** Items picked up, and those whose required level was above the hero's at pickup (discarded: no bag model). */
+  items: number; aboveLevel: number;
+  /** Rares picked up within the first 30 min of play, and those above the hero's level. */
+  rares30: number; rares30AboveLevel: number;
 }
 
 interface SimPlayer {
@@ -238,6 +242,9 @@ function pickUp(p: SimPlayer, item: ItemInstance, area: number): void {
   const it = item.veiled ? { ...item, veiled: false } : item;
   const L = p.ledger;
   if (p.res.firstDrop === null) p.res.firstDrop = p.playSec;
+  p.res.items++;
+  if (it.requiredLevel > p.level) p.res.aboveLevel++;
+  if (it.rarity === 'rare' && p.playSec <= 1800) { p.res.rares30++; if (it.requiredLevel > p.level) p.res.rares30AboveLevel++; }
   if (it.rarity === 'rare') {
     if (p.res.firstRare === null) p.res.firstRare = p.playSec;
     if (!L.anchors.interestingRare && isInterestingRare(it, { level: p.level, equipped: p.equipped, areaLevel: area })) {
@@ -445,6 +452,7 @@ export function simulatePlayer(seed: number, opts: HarnessOpts): PlayerResult {
       seed, skill, playSec: 0, firstDrop: null, firstUpgrade: null, firstRare: null, firstInterestingRare: null, firstLegendary: null,
       legendaries: [], level: 1, level10At: null, level20At: null, floorSecs: [], floors: [], sessions: [], courtyardRuns: 0, expeditions: 0,
       rollsBySource: {}, report: emptyRollReport(), currency: { ash: 0, embers: 0, tears: 0 }, legendaryEligibleRolls: 0,
+      items: 0, aboveLevel: 0, rares30: 0, rares30AboveLevel: 0,
     },
   };
   const layouts = opts.layouts ?? generatorLayouts;
@@ -481,6 +489,8 @@ export interface HarnessSummary {
   floorEliteAndChest: number; floorC7: number; floorMixed: number; floorCompeting: number; floors: number;
   /** 15-minute session (floors 1–2 of an expedition): ≥ 2 elites; its Ash ≥ the Enhance +1 price; both; median minutes. */
   session2Elites: number; sessionEnhance1: number; sessionBoth: number; sessionMin: number | null;
+  /** Share of picked-up items above the hero's level (all; Rares of the first 30 min); median Descent at 30 min. */
+  aboveLevelShare: number; rares30AboveLevelShare: number;
   rollsPerHour: Record<string, number>; itemRollsPerHour: number; rarePerHour: number; legendaryPerHour: number; legendaryEligibleRollsPerHour: number;
   rarity: Record<Rarity, number>;
   pityPer10h: number; pityShareOfLegendaries: number; anchorFallbacks: number; anchorRare: number; anchorLegendary: number;
@@ -494,12 +504,14 @@ export function summarize(results: readonly PlayerResult[], opts: HarnessOpts): 
   const rolls: Record<string, number> = {};
   const rarity: Record<Rarity, number> = { common: 0, magic: 0, rare: 0, legendary: 0, set: 0, mythic: 0 };
   let pity = 0, fallbacks = 0, aRare = 0, aLeg = 0, leg = 0, ash = 0, embers = 0, tears = 0, items = 0, eligible = 0;
+  let itemsAll = 0, above = 0, r30 = 0, r30a = 0;
   for (const r of results) {
     for (const [k, v] of Object.entries(r.rollsBySource)) rolls[k] = (rolls[k] ?? 0) + v;
     for (const k of Object.keys(rarity) as Rarity[]) rarity[k] += r.report.byRarity[k];
     pity += r.report.pityForced; fallbacks += r.report.anchorFallbacks; aRare += r.report.anchorRare; aLeg += r.report.anchorLegendary;
     leg += r.report.byRarity.legendary; ash += r.currency.ash; embers += r.currency.embers; tears += r.currency.tears; items += r.report.rolls;
     eligible += r.legendaryEligibleRolls;
+    itemsAll += r.items; above += r.aboveLevel; r30 += r.rares30; r30a += r.rares30AboveLevel;
   }
   for (const k of Object.keys(rolls)) rolls[k] /= hours;
   const floors = results.flatMap((r) => r.floors);
@@ -526,6 +538,7 @@ export function summarize(results: readonly PlayerResult[], opts: HarnessOpts): 
     floors: floors.length,
     session2Elites: share(sessions, (s) => s.elites >= 2), sessionEnhance1: share(sessions, (s) => s.ash >= enhance1),
     sessionBoth: share(sessions, (s) => s.elites >= 2 && s.ash >= enhance1), sessionMin: min(percentile(sessions.map((s) => s.sec), 0.5)),
+    aboveLevelShare: itemsAll > 0 ? above / itemsAll : 0, rares30AboveLevelShare: r30 > 0 ? r30a / r30 : 0,
     rollsPerHour: rolls, itemRollsPerHour: items / hours, rarePerHour: rarity.rare / hours, legendaryPerHour: rarity.legendary / hours,
     legendaryEligibleRollsPerHour: eligible / hours, rarity,
     pityPer10h: (pity / hours) * 10, pityShareOfLegendaries: leg > 0 ? pity / leg : 0,
@@ -568,6 +581,7 @@ export function renderReport(summaries: readonly HarnessSummary[], meta: ReportM
     out.push(`- 15-minute session: ≥ 2 elites ${pc(g.session2Elites)}, Enhance +1 from its own Ash ${pc(g.sessionEnhance1)} — ${v(g.session2Elites >= 0.999 && g.sessionEnhance1 >= 0.9)} (always / ≥ 90 %).`);
     out.push(`- P(interesting Rare by 30 min): ${pc(g.pInterestingBy30)} — ${v(g.pInterestingBy30 >= 0.8)} ≥ 80 %${g.anchors ? '' : ' (anchors off; the anchors-on sensitivity below)'}.`);
     out.push(`- First interesting Rare P50 ${fmt(ir)} min (C2 band 17–23 with anchors, harness v2): ${v(ir !== null && ir >= 17 && ir <= 23)} the band.`);
+    out.push(`- Items above the hero's level at pickup: ${pc(g.aboveLevelShare)} of all items (${pc(g.rares30AboveLevelShare)} of the first-30-min Rares): the highest-Descent policy (a new Descent every expedition in Inc 2) outruns the XP curve, which lowers the upgrade, interesting-Rare and C7 numbers above.`);
     out.push(`- Grave Ash ${g.ashPerHour.toFixed(0)} per hour of play (SPEC §4.12 estimate ≈ 240; the rate is unchanged pending the owner).`);
     out.push(`- Anchor fallbacks ${g.anchorFallbacks}${g.anchors ? '' : ' (anchors off)'}; suppressed duplicates: not modelled (the runtime counts them; expected 0).`, '');
     for (const s of summaries.slice(1)) {
@@ -597,6 +611,7 @@ export function renderReport(summaries: readonly HarnessSummary[], meta: ReportM
     const total = Object.values(s.rarity).reduce((a, b) => a + b, 0) || 1;
     out.push('', `Rarity histogram: ${Object.entries(s.rarity).filter(([, n]) => n > 0).map(([r, n]) => `${r} ${((n / total) * 100).toFixed(2)} %`).join(' · ')}`);
     out.push(`Rare per hour ${s.rarePerHour.toFixed(2)} · Legendary per hour ${s.legendaryPerHour.toFixed(2)} · Legendary-eligible item rolls per hour (Ossuary, area ≥ ${LEGENDARY_MIN_AREA}, ≥ ${LEGENDARY_MIN_PLAY_SEC / 60} min; the pool decides) ${s.legendaryEligibleRollsPerHour.toFixed(1)}`);
+    out.push(`Items above the hero's level at pickup: ${pc(s.aboveLevelShare)} of all items, ${pc(s.rares30AboveLevelShare)} of the Rares found in the first 30 min (they cannot be equipped yet, so they are neither upgrades nor interesting; required level = item level − 3, and the highest-Descent policy unlocks a Descent per expedition)`);
     out.push(`Pity triggers per 10 h: ${s.pityPer10h.toFixed(2)} (${(s.pityShareOfLegendaries * 100).toFixed(1)} % of Legendaries; target < 12 %)`);
     out.push(`Anchors: Rare ${s.anchorRare}, Legendary ${s.anchorLegendary}, fallbacks ${s.anchorFallbacks} (target 0)`);
     out.push(`Grave Ash per hour ${s.ashPerHour.toFixed(1)} · Oath Embers per hour ${s.embersPerHour.toFixed(2)} · Martyr's Tears per hour ${s.tearsPerHour.toFixed(2)}`, '');
