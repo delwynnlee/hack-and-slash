@@ -556,6 +556,26 @@ export function renderReport(summaries: readonly HarnessSummary[], meta: ReportM
     'session guarantees, the C7 proxy).', '',
     `Pace constants (SPEC §4.13): ${JSON.stringify(PACE)}`, '',
   ];
+  const g = summaries[0];
+  if (g) {
+    const v = (ok: boolean): string => (ok ? 'meets' : '**MISSES**');
+    const flP50 = g.pct.floor[1], flP90 = g.pct.floor[2], ir = g.pct.firstInterestingRare[1];
+    out.push(`## Verdicts (profile \`${g.profile}\`, anchors ${g.anchors ? 'on' : 'off'}; generated)`, '');
+    out.push(`- Floor time P50 ${fmt(flP50)} / P90 ${fmt(flP90)} min: ${v(flP50 !== null && flP50 <= 5 && flP90 !== null && flP90 <= 6.5)} ≤ 5.0 / ≤ 6.5 (pace model; dungeon.sim owns this gate).`);
+    out.push(`- 2-minute guarantee (drop + equipped upgrade ≤ 120 s): ${pc(g.pDropAndUpgradeBy2Min)} — ${v(g.pDropAndUpgradeBy2Min >= 0.999)} every player.`);
+    out.push(`- 5-minute floor, ≥ 1 elite and ≥ 1 chest: ${pc(g.floorEliteAndChest)} — ${v(g.floorEliteAndChest >= 0.999)} every floor.`);
+    out.push(`- C7 decision proxy: ${pc(g.floorC7)} of floors — ${v(g.floorC7 >= 0.8)} ≥ 80 %.`);
+    out.push(`- 15-minute session: ≥ 2 elites ${pc(g.session2Elites)}, Enhance +1 from its own Ash ${pc(g.sessionEnhance1)} — ${v(g.session2Elites >= 0.999 && g.sessionEnhance1 >= 0.9)} (always / ≥ 90 %).`);
+    out.push(`- P(interesting Rare by 30 min): ${pc(g.pInterestingBy30)} — ${v(g.pInterestingBy30 >= 0.8)} ≥ 80 %${g.anchors ? '' : ' (anchors off; the anchors-on sensitivity below)'}.`);
+    out.push(`- First interesting Rare P50 ${fmt(ir)} min (C2 band 17–23 with anchors, harness v2): ${v(ir !== null && ir >= 17 && ir <= 23)} the band.`);
+    out.push(`- Grave Ash ${g.ashPerHour.toFixed(0)} per hour of play (SPEC §4.12 estimate ≈ 240; the rate is unchanged pending the owner).`);
+    out.push(`- Anchor fallbacks ${g.anchorFallbacks}${g.anchors ? '' : ' (anchors off)'}; suppressed duplicates: not modelled (the runtime counts them; expected 0).`, '');
+    for (const s of summaries.slice(1)) {
+      if (s.profile === g.profile && s.anchors !== g.anchors) {
+        out.push(`Sensitivity, anchors ${s.anchors ? 'on' : 'off'}: P(interesting Rare by 30 min) ${pc(s.pInterestingBy30)}, first interesting Rare P50 ${fmt(s.pct.firstInterestingRare[1])} / P90 ${fmt(s.pct.firstInterestingRare[2])} min, Rare anchors ${s.anchorRare} with ${s.anchorFallbacks} fallbacks (target 0).`, '');
+      }
+    }
+  }
   for (const s of summaries) {
     out.push(`## Profile \`${s.profile}\` · pool \`${s.pool}\` · anchors ${s.anchors ? 'on' : 'off'} · Vigil ${s.vigil ? 'modelled' : 'none'} · ${s.players} players × ${s.hours} h`, '');
     out.push('| Measure (min of play) | P10 | P50 | P90 | Target (SPEC §1.2 / §4.13) |', '|---|---|---|---|---|');
