@@ -5,12 +5,21 @@
  * write the reason here and in the commit; re-run `npm run sim` so docs/LOOT_REPORT.md moves with it.
  *  - `layouts: 'w0-stub'` = the 20 CI entries resolved by the generator stub (the three authored floors) because B's
  *    `scripts/dungeon-dump.mjs` had not committed tests/fixtures/layouts/ci/*.json yet. Re-baseline when it does.
+ *    loot-ci CHECKS the label: 'w0-stub' needs no committed dump and every CI layout equal to its authored fallback
+ *    floor; 'dump' needs the committed dumps. `layoutsHash` (`ciLayoutsHash`) fingerprints the 20 layouts the baseline
+ *    was taken on, so a real generator (before its dump), a new dump or an encounter-roster change cannot reuse it.
  *  - The guard runs with the SPEC §4.13 constant pace (not dungeon.sim's calibration) and without the C7 proxy (its
  *    estimates double the run time; loot.sim reports it), so only loot / layout / XP changes move it.
  *  - firstInterestingRareP50 and level10P50 also read stream C's `isInterestingRare` / `estimate` and XP curve.
  * 2026-11-30 (Inc 2 A, w0-stub layouts): first baseline, 2.3 s on the shared 4-CPU machine.
+ * 2026-11-30 (Inc 2 A review fix): `layoutsHash` added (the same w0-stub layouts; metrics unchanged).
  */
+import { hashString64 } from '../../src/core/rng';
+import type { DungeonLayout } from '../../src/sim/dungeon/types';
 import type { HarnessSummary } from './lootHarness';
+
+/** Fingerprint of a layout list (its JSON): what the baseline's `layoutsHash` records. */
+export const ciLayoutsHash = (layouts: readonly DungeonLayout[]): string => hashString64(JSON.stringify(layouts));
 
 export const LOOT_CI_KEYS = [
   'floorP50', 'firstRareP50', 'firstInterestingRareP50', 'level10P50', 'itemRollsPerHour', 'rarePerHour', 'ashPerHour', 'embersPerHour',
@@ -26,8 +35,9 @@ export function lootCiMetrics(s: HarnessSummary): Record<LootCiKey, number | nul
   };
 }
 
-export const LOOT_CI_BASELINE: { layouts: 'w0-stub' | 'dump'; date: string; metrics: Record<LootCiKey, number> } = {
+export const LOOT_CI_BASELINE: { layouts: 'w0-stub' | 'dump'; layoutsHash: string; date: string; metrics: Record<LootCiKey, number> } = {
   layouts: 'w0-stub',
+  layoutsHash: '14pb8dr1mm79yw', // ciLayoutsHash(ciLayouts()) of the 20 W0-stub layouts
   date: '2026-11-30',
   metrics: {
     floorP50: 4.5, firstRareP50: 15.35, firstInterestingRareP50: 27.5, level10P50: 59.8,

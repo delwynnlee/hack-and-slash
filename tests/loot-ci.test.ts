@@ -7,17 +7,42 @@
  *
  * Until stream B's dump lands, `ciLayouts()` falls back to the generator stub (the three authored floors): the baseline
  * then says `layouts: 'w0-stub'`, and the integration re-baselines once the real dumps are committed (handoff §2 A).
+ * The first case checks that label against what `ciLayouts()` returns (dumps present or not; the stub's authored floors)
+ * and the baseline's layout fingerprint, so a re-baseline cannot be skipped silently.
  */
 import { describe, expect, it } from 'vitest';
-import { LOOT_CI_BASELINE, LOOT_CI_KEYS, lootCiMetrics } from './balance/lootCiBaseline';
+import { fallbackLayout } from '../src/content/dungeons/ossuary/fallback';
+import { LOOT_CI_BASELINE, LOOT_CI_KEYS, ciLayoutsHash, lootCiMetrics } from './balance/lootCiBaseline';
 import type { LootCiKey } from './balance/lootCiBaseline';
 import { fixedLayouts, simulatePlayer, summarize } from './balance/lootHarness';
 import type { HarnessOpts } from './balance/lootHarness';
 import { FALLBACK_ROLE_SEC } from './balance/lootPace';
-import { ciLayouts } from './fixtures/layouts/ci';
+import { CI_LAYOUT_SET, ciLayouts } from './fixtures/layouts/ci';
 
 const PLAYERS = 200;
 const HOURS = 2;
+
+/** B's committed dumps (the same glob as ciLayouts()). */
+const CI_DUMPS = Object.keys(import.meta.glob('./fixtures/layouts/ci/*.json'));
+const REBASELINE = 'loot-ci layouts changed: re-baseline tests/balance/lootCiBaseline.ts on purpose (its header says how)';
+
+describe('loot-ci: the baseline belongs to the layouts ciLayouts() returns now', () => {
+  it(`label '${LOOT_CI_BASELINE.layouts}' matches the source, and the layouts fingerprint matches`, () => {
+    const layouts = ciLayouts();
+    if (LOOT_CI_BASELINE.layouts === 'dump') {
+      expect(CI_DUMPS.length, `${REBASELINE}: label 'dump' without committed dumps`).toBe(20);
+    } else {
+      expect(CI_DUMPS, `${REBASELINE}: B's dumps are committed, the baseline is still 'w0-stub'`).toEqual([]);
+      // The W0 stub: every CI entry is its authored floor (a real generator before its dump fails here).
+      CI_LAYOUT_SET.forEach((e, k) => {
+        const authored = fallbackLayout(e.runSeed, e.descent, e.floor);
+        expect({ ...layouts[k], genVersion: authored.genVersion, contentHash: authored.contentHash },
+          `${REBASELINE}: CI layout ${k} is not the W0 stub's authored floor`).toEqual(authored);
+      });
+    }
+    expect(ciLayoutsHash(layouts), REBASELINE).toBe(LOOT_CI_BASELINE.layoutsHash);
+  });
+});
 
 describe('loot-ci: 200 players × 2 h on the 20 committed layouts', () => {
   it('every P50 and rate within ± 25 % of the committed baseline', () => {
