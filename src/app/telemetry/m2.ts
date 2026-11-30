@@ -80,6 +80,58 @@ export interface ExpeditionReportInfo {
 /** Render statistics the renderer reports (render/Renderer BakeStats, structurally). */
 export interface M2RenderStats {
   bakes: number; lastMs: number; maxMs: number; recentMs: readonly number[]; residentRtMB: number; lruDrops: number;
+  // ── Inc 2 (D's BakeStats; optional so older sources compile) ──
+  /** `floorBakeKey` of the bake on screen ('' before the first). */
+  key?: string;
+  /** 'floor' while the floor view's sparse bake is on screen. */
+  presentation?: 'chamber' | 'floor' | null;
+  /** Floor view: the entry bake of the floor world on screen (ms). */
+  entryBakeMs?: number;
+  /** Floor view: chunks streamed since that entry bake and their timings (ms). */
+  stream?: { chunks: number; lastMs: number; maxMs: number };
+  /** Floor view: frames whose on-screen chunks were rendered at once (a door crossing outran the stream), since that bake. */
+  burst?: { frames: number; chunks: number; maxChunks: number; maxMs: number };
+}
+
+/**
+ * Report v3 "Render" floor-view figures for the whole expedition (SPEC §6.1 gate: streamed chunk ≤ 4 ms, no frame > 50 ms
+ * at doors): D's per-bake counters (they restart at every floor world's entry bake) summed over the bakes seen.
+ */
+export interface FloorViewRender {
+  /** Floor-world entry bakes seen and the slowest (ms). */
+  bakes: number; entryMaxMs: number;
+  stream: { chunks: number; maxMs: number };
+  /** "Doors max frame": the worst door-crossing burst frame's chunk work (ms), its frames, chunks and most chunks on one frame. */
+  burst: { frames: number; chunks: number; maxChunks: number; maxMs: number };
+}
+
+interface FloorSample { key: string; entryMs: number; stream: { chunks: number; maxMs: number }; burst: { frames: number; chunks: number; maxChunks: number; maxMs: number } }
+
+const emptyFloor = (): FloorViewRender => ({ bakes: 0, entryMaxMs: 0, stream: { chunks: 0, maxMs: 0 }, burst: { frames: 0, chunks: 0, maxChunks: 0, maxMs: 0 } });
+
+function addFloor(t: FloorViewRender, c: FloorSample): FloorViewRender {
+  return {
+    bakes: t.bakes + 1, entryMaxMs: Math.max(t.entryMaxMs, c.entryMs),
+    stream: { chunks: t.stream.chunks + c.stream.chunks, maxMs: Math.max(t.stream.maxMs, c.stream.maxMs) },
+    burst: {
+      frames: t.burst.frames + c.burst.frames, chunks: t.burst.chunks + c.burst.chunks,
+      maxChunks: Math.max(t.burst.maxChunks, c.burst.maxChunks), maxMs: Math.max(t.burst.maxMs, c.burst.maxMs),
+    },
+  };
+}
+
+/**
+ * Fold one renderer sample into (committed totals, the open bake's latest sample). A new bake — another key, or the same
+ * floor rebaked (a rise: D's counters restarted below the open sample's) — commits the open sample first. Pure.
+ */
+function foldFloor(totals: FloorViewRender, cur: FloorSample | null, r: M2RenderStats | null): { totals: FloorViewRender; cur: FloorSample | null } {
+  if (!r || r.presentation !== 'floor' || !r.stream || !r.burst) return { totals, cur };
+  const next: FloorSample = {
+    key: r.key ?? '', entryMs: r.entryBakeMs ?? 0, stream: { chunks: r.stream.chunks, maxMs: r.stream.maxMs }, burst: { ...r.burst },
+  };
+  const restarted = !!cur && (cur.key !== next.key || next.stream.chunks < cur.stream.chunks || next.burst.frames < cur.burst.frames
+    || (next.entryMs !== cur.entryMs && next.stream.chunks === 0 && next.burst.frames === 0));
+  return { totals: cur && restarted ? addFloor(totals, cur) : totals, cur: next };
 }
 
 /** Live values read at report time. Every member is optional; a missing one prints "n/a". */
@@ -140,7 +192,7 @@ export interface M2Report {
   navigation: NavigationLog[];
   droppedNavigation: number;
   saves: (ProfileSaveStats & { storageChars: number | null; estimateBytes: number | null; quotaBytes: number | null }) | null;
-  render: (M2RenderStats & { swapMaxMs: number | null; bakeP50: number | null }) | null;
+  render: (M2RenderStats & { swapMaxMs: number | null; bakeP50: number | null; floor: FloorViewRender | null }) | null;
   audio: { bakeMs: number | null; pendingBakes: number; prepareMs: number | null } | null;
   prompt: PromptAnswer | null;
   probe: BakeProbeResult | null;
@@ -223,6 +275,9 @@ export class M2Telemetry {
   private readonly navigation: NavigationLog[] = [];
   private droppedNavigation = 0;
   private swapMax = -1;
+  /** Floor view (Inc 2): D's stream / burst counters of the bakes already left, and the open bake's latest sample. */
+  private floorTotals: FloorViewRender = emptyFloor();
+  private floorCur: FloorSample | null = null;
   private prompt: PromptAnswer | null = null;
   private probe: BakeProbeResult | null = null;
   // expedition (Inc 2)
@@ -348,6 +403,14 @@ export class M2Telemetry {
     this.lastPhase = phase;
   }
 
+  /** Floor view: every bake's counters with the current sample folded in (null when no floor-view bake was seen). */
+  private floorView(render: M2RenderStats): FloorViewRender | null {
+    const f = foldFloor(this.floorTotals, this.floorCur, render);
+    if (!f.cur) return null;
+    const t = addFloor(f.totals, f.cur);
+    return { bakes: t.bakes, entryMaxMs: r1(t.entryMaxMs), stream: { chunks: t.stream.chunks, maxMs: r1(t.stream.maxMs) }, burst: { ...t.burst, maxMs: r1(t.burst.maxMs) } };
+  }
+
   /** Close the open expedition row (its counters are deltas from its own base; the clear time is kept). */
   private closeVisit(stats: StatsLike | undefined, result: RoomLog['result']): void {
     const r = this.room;
@@ -411,6 +474,17 @@ export class M2Telemetry {
 
   noteSwap(ms: number): void {
     if (Number.isFinite(ms) && ms >= 0) this.swapMax = Math.max(this.swapMax, ms);
+  }
+
+  /**
+   * The renderer's bake statistics now. The expedition session calls it right BEFORE every world launch (the launch bakes
+   * the new world synchronously and restarts D's floor counters, so the world left's final stream / burst counters are
+   * kept) and at every room row it opens; `report()` folds the current sample too.
+   */
+  noteRender(r: M2RenderStats | null | undefined): void {
+    const f = foldFloor(this.floorTotals, this.floorCur, r ?? null);
+    this.floorTotals = f.totals;
+    this.floorCur = f.cur;
   }
 
   // ───────────── UI metrics (SPEC §9) ─────────────
@@ -544,7 +618,10 @@ export class M2Telemetry {
       navigation: this.navigation.map((x) => ({ ...x })),
       droppedNavigation: this.droppedNavigation,
       saves: saves ? { ...saves, storageChars: storage ? storage.totalChars : null, estimateBytes: storage ? storage.estimateBytes : null, quotaBytes: storage ? storage.quotaBytes : null } : null,
-      render: render ? { ...render, recentMs: render.recentMs.slice(), swapMaxMs: this.swapMax >= 0 ? r1(this.swapMax) : null, bakeP50: median(render.recentMs) } : null,
+      render: render ? {
+        ...render, recentMs: render.recentMs.slice(), swapMaxMs: this.swapMax >= 0 ? r1(this.swapMax) : null, bakeP50: median(render.recentMs),
+        floor: this.floorView(render),
+      } : null,
       audio,
       prompt: this.prompt ? { ...this.prompt } : null,
       probe: this.probe,

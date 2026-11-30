@@ -650,6 +650,8 @@ export class ExpeditionSession implements GameSession {
     this.worldValue = next;
     this.attach(next);
     this.ops.checkpoint(this.docValue, reason === 'stairs' ? 'stairs' : 'transition');
+    // Report v3 floor view: the world left's final stream / burst counters, before the launch's bake restarts them.
+    this.m2?.noteRender(host.renderer.bakeStats?.());
     const swap = host.launchWorld(next, { clock: 'transition', reason, startedAt: t0 });
     this.lastSwapMs = swap;
     this.transitions++;
@@ -1000,6 +1002,7 @@ export class ExpeditionSession implements GameSession {
     this.lastRoomId = roomId;
     const room = this.layoutValue.rooms.find((r) => r.id === roomId);
     const bake = this.host?.renderer?.bakeStats?.();
+    this.m2?.noteRender(bake);
     this.m2?.enterRoom(w, {
       floor: this.docValue.floor, roomId, role: room?.role ?? 'combat', template: room?.templateId ?? '?',
       swapMs: Math.round(swapMs * 10) / 10, bakeMs: bake && !bake.lastCached ? bake.lastMs : 0, rtMB: bake ? bake.residentRtMB : null,
