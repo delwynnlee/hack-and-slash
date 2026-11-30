@@ -150,6 +150,8 @@ describe('save chain (SPEC §8.3)', () => {
       heroId, slots: profileSlots(m, keys),
       values: { account: createAccountStore({ storage: m }).load(), hero: createHeroStore(heroId, { storage: m }).load(), run: createRunStore(heroId, { storage: m }).load() },
     };
+    // A fresh checkout has no tests/fixtures/saves/inc2/ (FsLike, tests/helpers/node.ts, is the lead's: cast locally).
+    (fs as unknown as { mkdirSync(p: string, o: { recursive: boolean }): void }).mkdirSync(path.dirname(env.HC_SAVES_OUT_INC2 as string), { recursive: true });
     fs.writeFileSync(env.HC_SAVES_OUT_INC2 as string, `${JSON.stringify(out, null, 2)}\n`);
   });
 
