@@ -3,9 +3,10 @@
  * the lead; OWNER: stream C. Pins every documented default C works from in Inc 2 — when you replace one, edit only
  * this file:
  *  - the FINAL RunDoc v1 / ExpeditionStats shapes and their budget (RUN_DOC_*, a 40-item doc under 30 K);
- *  - meta/expedition.ts W0 bodies (rule-following; C refines them): seed, stats, newRunDoc, checkRunDoc, roomStartOf,
- *    enterRoom, recordRoom, recordDeath, nextFloor, shift / replan, rescueGround — with the W0 review fixes: a room left
- *    uncleared keeps its kills; a floor world's checkpoint replaces the ground and follows the hero;
+ *  - meta/expedition.ts, the real rules (W0 bodies refined by C): seed, stats, newRunDoc, checkRunDoc, roomStartOf,
+ *    enterRoom, recordRoom, recordDeath, nextFloor, shift / replan, rescueGround (Rare+ first when `recovered`
+ *    overflows, QA Q28) — with the W0 review fixes: a room left uncleared keeps its kills; a floor world's checkpoint
+ *    replaces the ground and follows the hero;
  *  - meta/forge.ts: enhanceCost / canEnhance FINAL (enhanceItem: REPLACED by C, tests/meta-forge.test.ts);
  *  - persist/run.ts: the frozen key `hc.run.<id>` and version 1 (the store: C, tests/persist-run.test.ts);
  *  - ProfileService: REPLACED by C — every Inc 2 member is implemented and the view fills its Inc 2 members
@@ -62,7 +63,7 @@ describe('RunDoc v1 and ExpeditionStats: final shapes and budget (SPEC §8.1, §
   });
 });
 
-describe('meta/expedition.ts W0 bodies (C refines)', () => {
+describe('meta/expedition.ts: the expedition rules (C, refined from the W0 bodies)', () => {
   it('expeditionSeed = hash32(ledger seed, run, 0x05a7); newRunDoc at the floor entry with the build versions', () => {
     expect(EXPEDITION_SEED_SALT).toBe(0x05a7);
     expect(expeditionSeed(42, 5)).toBe(hash32(42, 5, 0x05a7) >>> 0);
@@ -200,6 +201,25 @@ describe('meta/expedition.ts W0 bodies (C refines)', () => {
     expect(r.hero.recovered.map((i) => i.rarity)).toEqual(['rare', 'common']);
     const many = Array.from({ length: RECOVERED_MAX + 3 }, (_, k) => ({ ...ground[1], item: { ...ground[1].item, uid: `r${String(k).padStart(13, '0')}` } }));
     expect(rescueGround(hero, many)).toMatchObject({ rescued: RECOVERED_MAX, lost: 3 });
+  });
+
+  it('rescueGround that overflows keeps Rare+ first: RECOVERED_MAX Commons listed BEFORE one Rare lose a Common, never the Rare (QA Q28)', () => {
+    const hero = newHeroDoc('h-rescue', 1, 0);
+    const [rare, common] = sampleRunDoc().ground;
+    expect([rare.item.rarity, common.item.rarity]).toEqual(['rare', 'common']);
+    const commons = Array.from({ length: RECOVERED_MAX }, (_, k) => ({ ...common, item: { ...common.item, uid: `c${String(k).padStart(13, '0')}` } }));
+    const ground = [...commons, rare];
+    const r = rescueGround(hero, ground);
+    expect([r.rescued, r.lost]).toEqual([RECOVERED_MAX, 1]);
+    const kept = r.hero.recovered.map((i) => i.uid);
+    expect(kept).toContain(rare.item.uid);
+    const lost = ground.map((g) => g.item).filter((i) => !kept.includes(i.uid));
+    expect(lost.map((i) => i.rarity)).toEqual(['common']);
+    // With `recovered` already holding RECOVERED_MAX − 1 items, the one free place goes to the Rare listed last.
+    const nearlyFull = { ...hero, recovered: commons.slice(1).map((g) => g.item) };
+    const r2 = rescueGround(nearlyFull, [{ ...common, item: { ...common.item, uid: 'c9999999999999' } }, rare]);
+    expect([r2.rescued, r2.lost]).toEqual([1, 1]);
+    expect(r2.hero.recovered.at(-1)?.uid).toBe(rare.item.uid);
   });
 });
 

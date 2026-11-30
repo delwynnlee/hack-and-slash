@@ -30,6 +30,17 @@ function isWholeNumber(text: string): boolean {
   return /^\d{1,15}$/.test(text);
 }
 
+/**
+ * The sequence number in a slot record's header, NOT verified (no checksum, no JSON parse): a cheap upper bound for
+ * `SaveStore.hasExternalWrite`, which confirms a high one with the full decode. 0 when the record has no valid header.
+ */
+export function slotHeaderSeq(raw: string | null): number {
+  if (!raw || !raw.startsWith(SLOT_PREFIX)) return 0;
+  const s1 = raw.indexOf('|', SLOT_PREFIX.length);
+  const seqText = s1 < 0 ? '' : raw.slice(SLOT_PREFIX.length, s1);
+  return isWholeNumber(seqText) ? Number(seqText) : 0;
+}
+
 /** Null when the record is missing, malformed, fails its checksum or holds invalid JSON. */
 export function decodeSlot(raw: string | null): DecodedSlot | null {
   if (!raw || !raw.startsWith(SLOT_PREFIX)) return null;

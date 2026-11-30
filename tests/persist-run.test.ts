@@ -2,7 +2,8 @@
  * The expedition checkpoint `hc.run.<heroId>` (SPEC §8.1, §8.2, §8.4, §8.5; M2_PLAN §3.8 C `persist-run`; rulings R5, R7,
  * R17–R21 of docs/M2_INC2_HANDOFF.md). Owner: stream C.
  *  - persist/run.ts: `sanitizeRunDoc` round trips every fixture, repairs field by field, rejects what is not a checkpoint;
- *    the store (key, slots, fallback, two instances).
+ *    the store (key, slots, fallback, two instances); two tabs (QA Q5, SPEC §8.3 r2.3): a stale tab writes nothing once it
+ *    is read only, so the live tab stays 'ok' and keeps checkpointing (the fast per-path cases: persist-profile-fixes).
  *  - ProfileService: `beginExpedition` (the run advance written before the first RunDoc, queued hero → run → account),
  *    `checkpoint` (R20 transition spread), the live checkpoint pulled at every run write (pagehide mid-encounter), the
  *    destination-first rule (a stored RunDoc never outruns the stored hero), the kill switch (`load` never judges a RunDoc,
@@ -482,6 +483,78 @@ describe('ProfileService: removing the checkpoint keeps the store protections (S
     expect(q.saveHealth).toBe('readOnly');
     q.endExpedition('abandoned', emptyExpeditionStats());
     expect(slots()).toEqual([a, b]);
+  });
+});
+
+describe('two tabs: only the stale tab turns read only, the live tab keeps checkpointing (SPEC §8.3 r2.3; Inc 2 QA Q5)', () => {
+  /** Keys written or removed since log position `from`. */
+  const setsSince = (s: FaultyStorage, from: number): string[] => s.log.slice(from).filter((o) => o.op !== 'get').map((o) => o.key);
+
+  it('the phone order: A checkpoints, B loads, A writes the hero only, B continues and plays (writes nothing), A plays on', () => {
+    const s = new FaultyStorage();
+    const a = storedHero(s, 0);
+    const heroId = a.view().heroId;
+    // Tab A: an expedition in progress (room 1 entered and cleared, checkpointed), then hidden.
+    const info = a.beginExpedition(1, V);
+    for (let i = 0; i < 4; i++) a.pump();
+    const wa = new FakeWorld(a, enterRoom(info.doc, 1, 'door', 0));
+    a.attachWorld(wa);
+    expect(a.checkpoint(wa.runDoc(), 'transition')).toBe(true);
+    for (let i = 0; i < 4; i++) a.pump();
+    wa.kill(0); wa.kill(1); wa.cleared = true;
+    expect(a.savePoint('roomClear')).toBe(true);
+    for (let i = 0; i < 4; i++) a.pump();
+    expect(a.flushNow('hidden')).toBe(true);
+    // Tab B opens at the title: it loads and reads the view (Continue offered); hidden, it writes nothing.
+    const b = makeProfile(s);
+    b.load();
+    expect(b.view().expedition).not.toBeNull();
+    let from = s.log.length;
+    expect(b.flushNow('hidden')).toBe(true);
+    expect(setsSince(s, from)).toEqual([]);
+    // Back in tab A: an inventory action, a hero-only write, after B loaded.
+    a.onVisible();
+    expect(a.actions.favourite(a.view().equipped.weapon!.uid, true).ok).toBe(true);
+    expect(a.flushNow('hidden')).toBe(true);
+    // Tab B: Continue (exact: nothing written) and play — a kill, a room clear (queued), a hide. B is stale on the hero:
+    // it turns read only before its first write and writes NOTHING (before the fix it still wrote the account, which
+    // made A stale in turn).
+    b.onVisible();
+    from = s.log.length;
+    const r = b.resumeExpedition(V)!;
+    expect(r.kind).toBe('exact');
+    const wb = new FakeWorld(b, r.doc);
+    b.attachWorld(wb);
+    wb.kill(2); wb.cleared = true;
+    b.savePoint('roomClear');
+    for (let i = 0; i < 4; i++) b.pump();
+    expect(b.flushNow('hidden')).toBe(false);
+    expect(b.saveHealth).toBe('readOnly');
+    expect(setsSince(s, from)).toEqual([]);
+    // Back in tab A: it plays on — room 2 (a kill, its clear), then room 3 — and every checkpoint is stored.
+    a.onVisible();
+    const room2 = enterRoom(wa.runDoc(), 2, 'door', 1);
+    expect(a.checkpoint(room2, 'transition')).toBe(true);
+    const wa2 = new FakeWorld(a, room2);
+    a.attachWorld(wa2);
+    for (let i = 0; i < 4; i++) a.pump();
+    wa2.kill(0); wa2.cleared = true;
+    expect(a.savePoint('roomClear')).toBe(true);
+    for (let i = 0; i < 4; i++) a.pump();
+    const room3 = enterRoom(wa2.runDoc(), 3, 'door', 2);
+    expect(a.checkpoint(room3, 'transition')).toBe(true);
+    a.attachWorld(new FakeWorld(a, room3));
+    for (let i = 0; i < 4; i++) a.pump();
+    expect(a.flushNow('hidden')).toBe(true);
+    expect(a.saveHealth).toBe('ok');
+    const stored = createRunStore(heroId, { storage: s }).load()!;
+    expect(stored).toEqual(a.expedition());
+    expect(stored.current.roomId).toBe(3);
+    expect(stored.rooms.cleared).toEqual(expect.arrayContaining([1, 2]));
+    // A reload continues where A is.
+    const q = makeProfile(s);
+    q.load();
+    expect(q.resumeExpedition(V)).toMatchObject({ kind: 'exact', doc: { current: { roomId: 3 } } });
   });
 });
 

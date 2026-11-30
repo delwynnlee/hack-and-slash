@@ -9,13 +9,25 @@
  *  - Inc 2 (C): the Inc 1 profile under this build (no checkpoint, nothing written by load / view / Continue, an
  *    expedition starts and resumes on top of it); a typical Inc 2 profile (an ended and a saved expedition, an Enhance)
  *    round-trips; `tests/fixtures/saves/inc2/profile.json` (account, hero AND run slot strings) is written by
- *    HC_SAVES_OUT_INC2=tests/fixtures/saves/inc2/profile.json npx vitest run tests/persist-chain.test.ts — the Inc 2
- *    integration commits it (M2_PLAN §1.4 step 3), and from then on it must load and resume 'exact'.
+ *    HC_SAVES_OUT_INC2=tests/fixtures/saves/inc2/profile.json npx vitest run tests/persist-chain.test.ts — committed at
+ *    the W0 delta, so its checkpoint was taken on the injected FIXTURE dungeon (contentHash 'w0', authored-fallback room
+ *    ids; QA Q6). Frozen, never re-written: under the fixture dungeon it resumes 'exact'; under the REAL build (B's
+ *    generator, `dungeonVersions()`) it is what any pre-release Inc 2 save is — it loads and resumes 'shifted', its
+ *    ground rescued to `recovered` and nothing else touched (nothing silently lost).
+ *  - `tests/fixtures/saves/inc2/profile-real.json` (QA Q6): the same typical profile taken on the REAL dungeon (room
+ *    ids, doors and spawn sockets from `generateFloor`, the build's real versions), written by
+ *    HC_SAVES_OUT_INC2_REAL=tests/fixtures/saves/inc2/profile-real.json npx vitest run tests/persist-chain.test.ts.
+ *    The real build loads it and resumes it 'exact', in a room and through a door of the regenerated floor. A DELIBERATE
+ *    genVersion / contentHash bump (SPEC §6.6) makes it resume 'shifted' instead: change that assertion consciously to
+ *    'shifted' with the rescue checked (as the W0 fixture's test does) — never silently re-freeze the fixture. Layout
+ *    drift without a version bump is guarded by tests/dungeon-gen.test.ts (golden layout hashes) and contentHash drift by
+ *    tests/dungeon-dump.test.ts (committed generateFloor dumps).
  */
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/rng';
 import { createProfileService } from '../src/app/profile/ProfileService';
-import { emptyExpeditionStats, enterRoom, nextFloor, recordRoom } from '../src/meta/expedition';
+import { SHIFTED_NOTICE } from '../src/content/dungeons/ossuary/descents';
+import { emptyExpeditionStats, enterRoom, nextFloor, recordRoom, roomStartOf } from '../src/meta/expedition';
 import type { RunDoc } from '../src/meta/types';
 import { createAccountStore } from '../src/persist/account';
 import { createHeroStore } from '../src/persist/hero';
@@ -24,6 +36,9 @@ import { createReportsStore } from '../src/persist/reports';
 import { createRunStore } from '../src/persist/run';
 import { createSettingsStore } from '../src/persist/settings';
 import { MemoryStorage } from '../src/persist/storage';
+import { dungeonVersions, generateFloor } from '../src/sim/dungeon/generate';
+import { ossuarySpawnKey } from '../src/sim/dungeon/keys';
+import type { DungeonLayout } from '../src/sim/dungeon/types';
 import { rollItem } from '../src/sim/items/roll';
 import type { Rarity } from '../src/sim/items/types';
 import { cloneLedger } from '../src/sim/loot/ledger';
@@ -167,6 +182,97 @@ describe('save chain (SPEC §8.3)', () => {
     expect(p.resumeExpedition(V)).toMatchObject({ kind: 'exact', doc: f.values.run });
   });
 
+  it.runIf(fs.existsSync(INC2))('the frozen W0-era Inc 2 profile under the REAL build: loads, resumes \'shifted\', its ground rescued, nothing lost (QA Q6)', () => {
+    const f = JSON.parse(fs.readFileSync(INC2, 'utf8')) as { heroId: string; slots: Record<string, string>; values: { account: { wallet: unknown }; hero: HeroItems & { level: number }; run: RunDoc } };
+    const real = dungeonVersions();
+    // The fixture predates B's generator: its checkpoint names the W0 contentHash, so the real build judges it shifted.
+    expect(f.values.run.contentHash).not.toBe(real.contentHash);
+    const ground = f.values.run.ground.map((g) => g.item.uid);
+    expect(ground.length).toBeGreaterThan(0);
+    const m = new MemoryStorage();
+    for (const [k, v] of Object.entries(f.slots)) m.setItem(k, v);
+    const p = createProfileService({ storage: m, seed: () => 1 });
+    expect(p.load()).toMatchObject({ source: 'stored', heroId: f.heroId, reconciled: { removed: 0, deduplicated: 0, groundDropped: 0 }, saveHealth: 'ok', run: 'shifted' });
+    // Load and the view (Continue offered) write nothing.
+    expect(p.view().expedition).not.toBeNull();
+    for (const [k, val] of Object.entries(f.slots)) expect(m.getItem(k), k).toBe(val);
+    const r = p.resumeExpedition(real)!;
+    expect(r).toMatchObject({ kind: 'shifted', notice: SHIFTED_NOTICE, rescue: { rescued: ground.length, lost: 0 } });
+    // The floor restarts at the regenerated floor's entry with the real versions; run, Descent, floor and carry kept.
+    const layout = generateFloor(f.values.run.runSeed, f.values.run.descent, f.values.run.floor);
+    expect(r.doc).toMatchObject({
+      run: f.values.run.run, descent: f.values.run.descent, floor: f.values.run.floor, carry: f.values.run.carry, ...real,
+      current: { roomId: layout.entry, arrival: 'entry', fromDoor: null }, ground: [],
+    });
+    expect(roomStartOf(r.doc, layout).room.id).toBe(layout.entry);
+    // Nothing silently lost: every item the profile held is still held, the ground's items now in `recovered`; the
+    // wallet and level unchanged. A reload sees the same (the rescue and the shifted checkpoint were written).
+    const q = createProfileService({ storage: m, seed: () => 1 });
+    expect(q.load()).toMatchObject({ saveHealth: 'ok', run: 'exact' });
+    for (const v of [p.view(), q.view()]) {
+      expect(v.recovered.map((i) => i.uid)).toEqual(ground);
+      expect(heldUids(v)).toEqual([...heldUids(f.values.hero), ...ground].sort());
+      expect(v.hero.level).toBe(f.values.hero.level);
+      expect(v.wallet).toEqual(f.values.account.wallet);
+    }
+    expect(q.resumeExpedition(real)).toMatchObject({ kind: 'exact', doc: r.doc });
+  });
+
+  it.runIf(!!env.HC_SAVES_OUT_INC2_REAL)('writes the Inc 2 profile fixture taken on the REAL dungeon (tests/fixtures/saves/inc2/profile-real.json)', () => {
+    const m = new MemoryStorage();
+    const p = typicalInc2RealProfile(m);
+    const heroId = p.view().heroId;
+    const keys = ['hc.account.a', 'hc.account.b', `hc.hero.${heroId}.a`, `hc.hero.${heroId}.b`, `hc.run.${heroId}.a`, `hc.run.${heroId}.b`];
+    const out = {
+      key: 'inc2-profile-real', producedBy: 'tests/persist-chain.test.ts typicalInc2RealProfile() (M2 Inc 2 build, B\'s generator)',
+      note: 'Real SaveStore slot strings of hc.account, hc.hero.<id> and hc.run.<id> (version 1 each); the checkpoint was taken on generateFloor with the build\'s real dungeonVersions(). Frozen: a later build must load it; it resumes exact until a deliberate genVersion / contentHash bump (then shifted).',
+      heroId, versions: dungeonVersions(), slots: profileSlots(m, keys),
+      values: { account: createAccountStore({ storage: m }).load(), hero: createHeroStore(heroId, { storage: m }).load(), run: createRunStore(heroId, { storage: m }).load() },
+    };
+    (fs as unknown as { mkdirSync(p: string, o: { recursive: boolean }): void }).mkdirSync(path.dirname(env.HC_SAVES_OUT_INC2_REAL as string), { recursive: true });
+    fs.writeFileSync(env.HC_SAVES_OUT_INC2_REAL as string, `${JSON.stringify(out, null, 2)}\n`);
+  });
+
+  it.runIf(fs.existsSync(INC2_REAL))('the frozen real-dungeon Inc 2 profile loads, equals its values and resumes \'exact\' on the regenerated floor (QA Q6)', () => {
+    const f = JSON.parse(fs.readFileSync(INC2_REAL, 'utf8')) as { heroId: string; slots: Record<string, string>; values: { account: unknown; hero: unknown; run: RunDoc } };
+    const real = dungeonVersions();
+    // See the module doc: a deliberate genVersion / contentHash bump fails HERE first — switch the assertions below to
+    // 'shifted' with the rescue checked, consciously; never re-freeze the fixture to make this pass.
+    expect({ genVersion: f.values.run.genVersion, contentHash: f.values.run.contentHash, encounterVersion: f.values.run.encounterVersion }).toEqual(real);
+    const m = new MemoryStorage();
+    for (const [k, v] of Object.entries(f.slots)) m.setItem(k, v);
+    expect(createAccountStore({ storage: m }).load()).toEqual(f.values.account);
+    expect(createHeroStore(f.heroId, { storage: m }).load()).toEqual(f.values.hero);
+    expect(createRunStore(f.heroId, { storage: m }).load()).toEqual(f.values.run);
+    const p = createProfileService({ storage: m, seed: () => 1 });
+    expect(p.load()).toMatchObject({ source: 'stored', heroId: f.heroId, reconciled: { removed: 0, deduplicated: 0, groundDropped: 0 }, saveHealth: 'ok', run: 'exact' });
+    const r = p.resumeExpedition(real)!;
+    expect(r).toMatchObject({ kind: 'exact', notice: null, doc: f.values.run });
+    expect(r.rescue).toBeUndefined();
+    // The saved room and the door it was entered through exist in the regenerated floor (the same chamber, SPEC §8.5).
+    const { current } = r.doc;
+    const layout = generateFloor(r.doc.runSeed, r.doc.descent, r.doc.floor);
+    const room = layout.rooms.find((x) => x.id === current.roomId);
+    expect(room, `room ${current.roomId}`).toBeDefined();
+    expect(current.arrival).toBe('door');
+    expect(current.fromDoor).not.toBeNull();
+    expect(room!.doors.map((d) => d.id)).toContain(current.fromDoor);
+    expect(roomStartOf(r.doc, layout)).toMatchObject({ room: { id: current.roomId }, fromDoor: current.fromDoor, arrival: 'door' });
+    // Every ground item lies in a room of that floor; nothing was written by load, view or an exact resume.
+    expect(r.doc.ground.length).toBeGreaterThan(0);
+    for (const g of r.doc.ground) expect(layout.rooms.map((x) => x.id)).toContain(g.roomId);
+    for (const [k, val] of Object.entries(f.slots)) expect(m.getItem(k), k).toBe(val);
+  });
+
+  it('a typical Inc 2 profile taken on the REAL dungeon round-trips through a reload (resumed exact)', () => {
+    const m = new MemoryStorage();
+    const p = typicalInc2RealProfile(m);
+    const q = createProfileService({ storage: m, seed: () => 1 });
+    expect(q.load()).toMatchObject({ source: 'stored', run: 'exact', reconciled: { removed: 0, deduplicated: 0, groundDropped: 0 } });
+    expect(q.view().expedition).toEqual(p.view().expedition);
+    expect(q.resumeExpedition(dungeonVersions())!.doc).toEqual(p.expedition());
+  });
+
   it('a typical Inc 2 profile (courtyard runs, an ended and a saved expedition, an Enhance) round-trips through a reload', () => {
     const m = new MemoryStorage();
     const p = typicalInc2Profile(m);
@@ -181,6 +287,12 @@ describe('save chain (SPEC §8.3)', () => {
 });
 
 const INC2 = path.join(REPO_ROOT, 'tests/fixtures/saves/inc2/profile.json');
+const INC2_REAL = path.join(REPO_ROOT, 'tests/fixtures/saves/inc2/profile-real.json');
+
+/** What a hero holds (worn, bag, recovered), for "nothing lost" checks over a view or a stored HeroDoc. */
+interface HeroItems { equipped: Partial<Record<string, { uid: string }>>; bag: readonly ({ uid: string } | null)[]; recovered: readonly { uid: string }[] }
+const heldUids = (h: HeroItems): string[] =>
+  [...Object.values(h.equipped), ...h.bag, ...h.recovered].filter((i): i is { uid: string } => !!i).map((i) => i.uid).sort();
 
 /** A typical Inc 2 profile, deterministically: the Inc 1 courtyard runs, an abandoned expedition, a saved one mid floor 2. */
 function typicalInc2Profile(storage: MemoryStorage) {
@@ -212,6 +324,64 @@ function typicalInc2Profile(storage: MemoryStorage) {
   const heater = rollItem(new Rng(78), { uid: 'inc2fixture002', rarity: 'common', itemLevel: 3, source: 'kill', areaId: 'ossuary', areaLevel: 3, heroLevel: 3, playSec: 760, baseId: 'bow', descent: 1, floor: 2 });
   doc = enterRoom(recordRoom(doc, prog(0, [], true, null), [], carry), 1, 'door', 0);
   doc = recordRoom(doc, prog(1, [0, 2], false, 0), [{ item: heater, x: 20.5, y: 9.5, roomId: 1 }], carry);
+  p.checkpoint(doc, 'roomClear');
+  for (let i = 0; i < 4; i++) p.pump();
+  p.attachWorld(null);
+  p.savePoint('menu');
+  expect(p.actions.enhance(p.view().equipped.weapon!.uid)).toEqual({ ok: true });
+  p.flushNow('pagehide');
+  return p;
+}
+
+/**
+ * The same typical Inc 2 profile taken on the REAL dungeon (QA Q6): no injected dungeon, the build's `dungeonVersions()`,
+ * and every room id, door and spawn socket of the checkpoint read from B's `generateFloor` — the floor's entry (cleared
+ * on the first visit, R12), the room behind one of its doors, the stairs to floor 2, two chambers there with kills in
+ * the sealed room and an item left on the ground. Its kills' drop keys are in the stored ledger (destination first).
+ */
+function typicalInc2RealProfile(storage: MemoryStorage) {
+  typicalProfile(storage);
+  const p = createProfileService({ storage, now: () => 1_765_000_000_000, clock: () => 0, seed: () => 20261209 });
+  p.load();
+  const real = dungeonVersions();
+  const carry = { lifeFrac: 0.8, rage: 10, potions: 2, potionFill: 0.5, dodgeCharges: 2, dodgeRecharge: 0, slotCooldowns: [0, 1.5, 0] as [number, number, number], powerCooldowns: {} };
+  p.beginExpedition(1, real);
+  p.endExpedition('abandoned', { ...emptyExpeditionStats(), roomsCleared: 3, floorSec: [95] });
+  const info = p.beginExpedition(1, real);
+  const ledger = cloneLedger(info.ledger);
+  let doc: RunDoc = info.doc;
+  p.attachWorld({ ledger: () => ledger, hero: () => ({ level: 3, xp: 92.5 }), runDoc: () => doc });
+  const prog = (roomId: number, killedSpawns: number[], cleared: boolean, fromDoor: number | null) => ({
+    roomId, arrival: fromDoor === null ? 'entry' as const : 'door' as const, fromDoor, cleared, killedSpawns, chestsOpened: [], fontsUsed: [], secretRevealed: false, visit: 1,
+  });
+  /** The entry of `layout` and the first door out of it (its id and the room behind it, which has the same door). */
+  const firstStep = (layout: DungeonLayout): { entry: number; door: number; to: number; spawn: { x: number; y: number } } => {
+    const entry = layout.rooms.find((r) => r.id === layout.entry)!;
+    const d = entry.doors[0];
+    const to = layout.rooms.find((r) => r.id === d.to)!;
+    expect(to.doors.map((x) => x.id)).toContain(d.id);
+    expect(to.spawns.length).toBeGreaterThan(1);
+    return { entry: entry.id, door: d.id, to: to.id, spawn: to.spawns[0].pos };
+  };
+  const f1 = firstStep(generateFloor(info.runSeed, 1, 1));
+  expect(doc.current.roomId).toBe(f1.entry);
+  doc = enterRoom(recordRoom(doc, prog(f1.entry, [], true, null), [], carry), f1.to, 'door', f1.door);
+  p.checkpoint(doc, 'transition');
+  for (let i = 0; i < 4; i++) p.pump();
+  ledger.rolledKeys.push(ossuarySpawnKey(info.run, 1, 1, f1.to, 0));
+  p.lootSink().tryTakeItem(rollItem(new Rng(77), { uid: 'inc2fixture001', rarity: 'magic', itemLevel: 2, source: 'kill', areaId: 'ossuary', areaLevel: 2, heroLevel: 3, playSec: 700, baseId: 'heater', descent: 1, floor: 1 }));
+  p.lootSink().addCurrency('ash', 40);
+  p.completeFloor(1, 1);
+  const floor2 = generateFloor(info.runSeed, 1, 2);
+  doc = nextFloor(recordRoom(doc, prog(f1.to, [0], true, f1.door), [], carry), floor2, carry);
+  p.checkpoint(doc, 'stairs');
+  p.enterFloor(1, 2, floor2.areaLevel);
+  const f2 = firstStep(floor2);
+  expect(doc.current.roomId).toBe(f2.entry);
+  const bow = rollItem(new Rng(78), { uid: 'inc2fixture002', rarity: 'common', itemLevel: 3, source: 'kill', areaId: 'ossuary', areaLevel: 3, heroLevel: 3, playSec: 760, baseId: 'bow', descent: 1, floor: 2 });
+  doc = enterRoom(recordRoom(doc, prog(f2.entry, [], true, null), [], carry), f2.to, 'door', f2.door);
+  ledger.rolledKeys.push(ossuarySpawnKey(info.run, 1, 2, f2.to, 0), ossuarySpawnKey(info.run, 1, 2, f2.to, 1));
+  doc = recordRoom(doc, prog(f2.to, [0, 1], false, f2.door), [{ item: bow, x: f2.spawn.x, y: f2.spawn.y, roomId: f2.to }], carry);
   p.checkpoint(doc, 'roomClear');
   for (let i = 0; i < 4; i++) p.pump();
   p.attachWorld(null);

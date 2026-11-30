@@ -285,8 +285,11 @@ describe('ProfileService: health and reconcile on load', () => {
     p2.load();
     expect(p2.saveHealth).toBe('readOnly');
     p2.lootSink().tryTakeItem(drop());
+    const n = s.log.length;
     expect(p2.savePoint('transition')).toBe(false);
     expect(p2.view().saveHealth).toBe('readOnly');
+    // Read only refuses EVERY document (Inc 2 QA Q5): the account (its hero summary) is not rewritten from the stand-in.
+    expect(s.log.slice(n).filter((o) => o.op !== 'get')).toEqual([]);
   });
 
   it('a salvaged uid still in the stored hero is removed on load (salvage account write ok, hero write lost)', () => {
