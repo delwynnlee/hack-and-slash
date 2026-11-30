@@ -49,7 +49,8 @@ it(`dungeon.sim: ${SEEDS} seeds x Descents I and V, floor time P50 <= 5:00 and P
     const sec = mine.map((r) => r.seconds * HUMAN_PACE);
     lines.push(`Descent ${descent}: floors ${mine.length}, done ${mine.filter((r) => r.done).length}, stuck ${mine.filter((r) => r.stuck).length}, `
       + `timed out ${mine.filter((r) => r.timedOut).length}, deaths ${mine.reduce((k, r) => k + r.deaths, 0)}, `
-      + `floor time P50 ${r1(pct(sec, 0.5))} s, P90 ${r1(pct(sec, 0.9))} s, mean kills ${r1(mean(mine.map((r) => r.kills)))}`);
+      + `floor time P50 ${r1(pct(sec, 0.5))} s, P90 ${r1(pct(sec, 0.9))} s, mean kills ${r1(mean(mine.map((r) => r.kills)))}, `
+      + `unplanned trapdoor exits ${mine.reduce((k, r) => k + r.unplannedTrapdoorExits, 0)} (after the ladder ${mine.reduce((k, r) => k + r.ladderRefalls, 0)})`);
     (descent === 1 ? stats1 : stats5).push(...sec);
   }
   // Per-role room seconds (first visits; revisits = backtracking) for A's pace model.
@@ -86,6 +87,9 @@ it(`dungeon.sim: ${SEEDS} seeds x Descents I and V, floor time P50 <= 5:00 and P
     expect(pct(sec, 0.9), 'P90').toBeLessThanOrEqual(TARGET_FLOOR_SEC.p90);
   }
   expect(runs.filter((r) => !r.done).length, 'floors not finished').toBe(0);
+  // QA Q1/Q22: the ladder never drops the hero straight back through the trapdoor. (Other unplanned trapdoor exits, a
+  // door-to-door walk across the open hatch on a later visit, are printed above, not asserted: the hatch is a visible exit.)
+  expect(runs.reduce((k, r) => k + r.ladderRefalls, 0), 'trapdoor exits right after a ladder arrival').toBe(0);
 });
 
 const stats1: number[] = [];

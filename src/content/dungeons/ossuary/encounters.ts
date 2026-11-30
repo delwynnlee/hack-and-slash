@@ -117,6 +117,12 @@ export const OSSUARY_ROOM_PACING = {
   hollowEverySec: 1.2,
   /** Ladder arrival: this far beside the trapdoor. */
   ladderOffset: 1.2,
+  /**
+   * Trapdoor re-arm hysteresis (QA Q1/Q22): a ladder arrival leaves the trapdoor disarmed, and a disarmed trapdoor
+   * re-arms only once the hero's centre has been farther than `hatchRadius` + this from it, so walking off the ladder
+   * spot toward any door never drops the hero straight back into the reliquary.
+   */
+  hatchRearmMargin: 1.0,
   /** Foes appear at least this far from the hero and from every door (SPEC §6.7). */
   spawnFromHero: 4,
   spawnFromDoor: 4,

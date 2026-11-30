@@ -493,6 +493,101 @@ describe('secrets: the trapdoor and the reliquary (SPEC §6.9; dungeon-secret)',
   });
 });
 
+describe('the ladder arrival never drops the hero back through the trapdoor (QA Q1/Q22; both presentations)', () => {
+  const P = OSSUARY_ROOM_PACING;
+  const toward = (from: Vec2, to: Vec2): InputIntent => {
+    const i = emptyIntent(), dx = to.x - from.x, dy = to.y - from.y, L = Math.hypot(dx, dy) || 1;
+    i.move = { x: dx / L, y: dy / L };
+    return i;
+  };
+  /** Walk straight at `goal` (a fresh intent every step) until within `reach`, an exit, or `sec`. */
+  const walk = (d: D, goal: Vec2, reach = 0.3, sec = 6): void => {
+    for (let n = 0; n < Math.round(sec / SIM_DT); n++) {
+      if (dungeonHud(d.w)!.exit || Math.hypot(goal.x - d.hero.pos.x, goal.y - d.hero.pos.y) <= reach) return;
+      step(d, 1, toward(d.hero.pos, goal));
+    }
+  };
+  /** Walk straight away from `from` until farther than `far` (or blocked / `sec`). */
+  const walkAway = (d: D, from: Vec2, far: number, sec = 2): void => {
+    for (let n = 0; n < Math.round(sec / SIM_DT) && Math.hypot(d.hero.pos.x - from.x, d.hero.pos.y - from.y) <= far; n++) {
+      step(d, 1, toward(from, d.hero.pos));
+    }
+  };
+  const segDist = (a: Vec2, b: Vec2, p: Vec2): number => {
+    const bx = b.x - a.x, by = b.y - a.y, L2 = bx * bx + by * by;
+    const k = L2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * bx + (p.y - a.y) * by) / L2)) : 0;
+    return Math.hypot(a.x + bx * k - p.x, a.y + by * k - p.y);
+  };
+  const doorGoal = (d: D, dr: PlacedDoor): Vec2 => doorArrival(dr.tiles.map((t) => local(d, t)), dr.edge).pos;
+  const trapOf = (d: D): InteractableView => view(d, 'trapdoor')!;
+  const awayFacing = (d: D): number => {
+    const t = trapOf(d);
+    return Math.cos(d.hero.facing - Math.atan2(d.hero.pos.y - t.pos.y, d.hero.pos.x - t.pos.x));
+  };
+  const cases: DungeonLayout[] = [];
+  for (const descent of [1, 5]) for (let s = 1; s <= 12; s++) for (let f = 1; f <= 3; f++) cases.push(generateFloor(s, descent, f));
+  /** The host chamber entered by the ladder (calm, the secret revealed). */
+  const chamber = (l: DungeonLayout): D => world(l, l.secret.hostId, { arrival: 'ladder', secretRevealed: true, cleared: true, clearedRooms: [l.secret.hostId] });
+  /** Floor view: start in the reliquary, step onto the ladder, take it in-world (beside the trapdoor in the host). */
+  const floorByLadder = (l: DungeonLayout): D => {
+    const d = world(l, l.secret.roomId, { arrival: 'trapdoor', secretRevealed: true, cleared: true, clearedRooms: [l.secret.hostId, l.secret.roomId] }, 'floor');
+    put(d, view(d, 'ladder')!.pos);
+    step(d);
+    expect(dungeonHud(d.w)!.exit).toEqual({ kind: 'ladder', to: l.secret.hostId });
+    expect(takeInWorldExit(d.w)).toBe(true);
+    return d;
+  };
+
+  for (const presentation of ['chamber', 'floor'] as const) {
+    it(`${presentation}: from the ladder arrival a straight walk to EVERY door of the host takes no exit (${cases.length} floors, Descents I / V, floors 1-3)`, () => {
+      let walks = 0, crossings = 0;
+      for (const l of cases.filter((_, i) => presentation === 'chamber' || i % 3 === 0)) {
+        const host = roomWhere(l, (r) => r.id === l.secret.hostId);
+        for (const dr of host.doors) {
+          const d = presentation === 'chamber' ? chamber(l) : floorByLadder(l);
+          const t = trapOf(d);
+          const gap = Math.hypot(d.hero.pos.x - t.pos.x, d.hero.pos.y - t.pos.y);
+          expect(gap).toBeGreaterThan(P.hatchRadius);
+          expect(awayFacing(d), `seed floor ${l.descent}/${l.floor} facing`).toBeGreaterThan(0.999);
+          const goal = doorGoal(d, dr);
+          if (segDist(d.hero.pos, goal, t.pos) <= P.hatchRadius) crossings++;
+          walk(d, goal);
+          walks++;
+          expect(dungeonHud(d.w)!.exit, `D${l.descent} f${l.floor} host ${host.id} door ${dr.id}`).toBeNull();
+          expect(dungeonHud(d.w)!.roomId).toBe(host.id);
+        }
+      }
+      expect(walks).toBeGreaterThan(presentation === 'chamber' ? 100 : 30);
+      expect(crossings).toBeGreaterThan(presentation === 'chamber' ? 20 : 5); // the straight line crosses the hatch
+    });
+
+    it(`${presentation}: the trapdoor re-arms only past hatchRadius + ${P.hatchRearmMargin} u (hysteresis), then fires again`, () => {
+      let checked = 0;
+      for (const l of cases) {
+        const d = presentation === 'chamber' ? chamber(l) : floorByLadder(l);
+        const t = trapOf(d);
+        const dist = (): number => Math.hypot(d.hero.pos.x - t.pos.x, d.hero.pos.y - t.pos.y);
+        // Straight back onto the hatch from the arrival: nothing.
+        walk(d, t.pos, 0.05, 2);
+        expect(dist()).toBeLessThan(0.1);
+        expect(dungeonHud(d.w)!.exit).toBeNull();
+        // Out to just inside the re-arm radius and back: still nothing.
+        walkAway(d, t.pos, P.hatchRadius + P.hatchRearmMargin - 0.25);
+        if (dist() <= P.hatchRadius + P.hatchRearmMargin - 0.25) continue; // a wall in the way: try the next floor
+        walk(d, t.pos, 0.05, 2);
+        expect(dungeonHud(d.w)!.exit).toBeNull();
+        // Past it and back: the trapdoor fires.
+        walkAway(d, t.pos, P.hatchRadius + P.hatchRearmMargin + 0.1);
+        if (dist() <= P.hatchRadius + P.hatchRearmMargin + 0.1) continue;
+        walk(d, t.pos, 0.05, 2);
+        expect(dungeonHud(d.w)!.exit).toEqual({ kind: 'trapdoor', to: l.secret.roomId });
+        if (++checked >= 6) break;
+      }
+      expect(checked).toBe(6);
+    });
+  }
+});
+
 describe('floor view: one world, the room follows the hero (R8, RoomProgress)', () => {
   const l = findLayout(1, () => true);
 

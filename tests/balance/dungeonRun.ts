@@ -74,6 +74,13 @@ export interface FloorRunResult {
   done: boolean; timedOut: boolean; stuck: boolean;
   regularRooms: number; roomsCleared: number;
   visits: RoomVisit[];
+  /**
+   * Trapdoor exits off the tour (the bot was walking elsewhere and crossed the open hatch). The runner cancels them and
+   * walks on, but counts them so dungeon.sim can assert the director never drops the hero back in unasked (QA Q1/Q22).
+   */
+  unplannedTrapdoorExits: number;
+  /** Of those, the ones in a world the hero entered by the ladder (the ladder → trapdoor ping-pong; must be 0). */
+  ladderRefalls: number;
   /** Why a world did not end (stuck / timed out): the room, the hero, the foes, the HUD and the interactables. */
   note?: string;
 }
@@ -175,6 +182,7 @@ export function runFloor(botName: BotName, layout: DungeonLayout, seed: number, 
   const res: FloorRunResult = {
     bot: botName, seed, descent: layout.descent, floor: layout.floor, heroLevel, seconds: 0, swaps: 0, deaths: 0, kills: 0,
     done: false, timedOut: false, stuck: false, regularRooms: layout.rooms.filter((r) => r.role !== 'secret').length, roomsCleared: 0, visits: [],
+    unplannedTrapdoorExits: 0, ladderRefalls: 0,
   };
   const firstSeen = new Set<number>();
   for (let guard = 0; guard < 400; guard++) {
@@ -218,7 +226,12 @@ export function runFloor(botName: BotName, layout: DungeonLayout, seed: number, 
       const exit = dungeonHud(w)?.exit;
       if (exit) {
         const tgt = exitTarget(exit);
-        if (tgt.kind === 'room' && tgt.roomId !== target) { cancelExit(w); continue; } // a door off the tour: walk on
+        if (tgt.kind === 'room' && tgt.roomId !== target) {
+          // A door or the trapdoor off the tour: walk on. Trapdoor exits are counted (never silently cancelled).
+          if (exit.kind === 'trapdoor') { res.unplannedTrapdoorExits++; if (arrival === 'ladder') res.ladderRefalls++; }
+          cancelExit(w);
+          continue;
+        }
         exited = true;
         break;
       }
