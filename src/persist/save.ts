@@ -33,6 +33,9 @@
  * (`conflict` = true; nothing is kept in memory for load(), which reads the other instance's data) instead of
  * overwriting the other instance's newer document with its stale copy. A later `load()` clears it. Without the
  * option (settings, records, reports: M1 behaviour) the last writer wins, as before.
+ *
+ * Removal (Inc 2, the expedition checkpoint): `remove()` deletes the document with the same two protections — refused
+ * on another instance's newer write, never deleting a newer build's slot. `clear()` stays the unconditional wipe.
  */
 import { decodeExport, decodeSlot, encodeExport, encodeSlot, type ExportDecodeError } from './saveCodec';
 import { defaultStorage, safeGet, safeRemove, safeSet, type KeyValueStorage } from './storage';
@@ -243,7 +246,40 @@ export class SaveStore<T> {
     return { ok: true, value, saved: this.save(value) };
   }
 
-  /** Remove both slots and the legacy key. */
+  /**
+   * Remove this build's record of the document (Inc 2: an ended or discarded expedition checkpoint) with the protections
+   * of `save()`: the full read first; with `refuseExternalWrites`, a record another instance wrote since this one loaded
+   * or saved refuses the removal (`conflict` = true, nothing removed, false — as a refused save); a slot written by a
+   * NEWER build is never removed (it stays, `lastLoad.newerSlots` reports it). The legacy key is removed. The sequence
+   * number carries on (the next save writes above every record seen), so another instance that loaded the removed
+   * record still finds a higher sequence number in what this one writes next. Returns false only on a conflict.
+   */
+  remove(): boolean {
+    if (this.conflict) return false;
+    const known = this.knownSeq;
+    const state = this.read();
+    this.fullReads++;
+    if (this.refuseExternal && known !== null && state.maxSeq > known) {
+      this.conflict = true;
+      this.lastLoad = state.report;
+      return false;
+    }
+    const sigs: Record<SlotId, SlotSig> = { a: null, b: null };
+    for (const s of SLOTS) {
+      if (!state.newer.includes(s)) safeRemove(this.storage, this.slotKey(s));
+      sigs[s] = sigOf(safeGet(this.storage, this.slotKey(s)));
+    }
+    if (this.legacyKey) safeRemove(this.storage, this.legacyKey);
+    this.unsynced = null;
+    const seq = Math.max(state.maxSeq, known ?? 0);
+    this.knownSeq = seq;
+    this.cache = { current: null, maxSeq: seq, newer: state.newer.slice(), sigs };
+    const newerSlots = state.newer.length;
+    this.lastLoad = { source: 'defaults', slot: null, seq: 0, migratedFrom: null, rejectedSlots: newerSlots, ...(newerSlots ? { newerSlots } : {}) };
+    return true;
+  }
+
+  /** Remove both slots and the legacy key, unconditionally (tests, debug tools; the app's removals use `remove()`). */
   clear(): void {
     for (const s of SLOTS) safeRemove(this.storage, this.slotKey(s));
     if (this.legacyKey) safeRemove(this.storage, this.legacyKey);

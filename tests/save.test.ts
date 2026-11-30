@@ -253,6 +253,51 @@ describe('SaveStore rollback safety (a newer build\'s save is never destroyed)',
     expect(v1.load()).toEqual({ name: 'session', score: 9 });
   });
 
+  it('remove() (Inc 2, the run checkpoint) never deletes a newer build\'s slot, and the next save continues the sequence', () => {
+    const ls = new FakeLocalStorage();
+    const future = encodeSlot(9, 2, JSON.stringify({ name: 'future', score: 1 }));
+    ls.map.set('test.doc.a', future);
+    ls.map.set('test.doc.b', encodeSlot(4, 1, JSON.stringify({ name: 'mine', score: 3 })));
+    ls.map.set('test.doc', '{"name":"legacy","score":1}');
+    const v1 = makeStore(ls, 1);
+    expect(v1.load()).toEqual({ name: 'mine', score: 3 });
+    expect(v1.remove()).toBe(true);
+    expect(ls.map.get('test.doc.a')).toBe(future);
+    expect(ls.map.has('test.doc.b')).toBe(false);
+    expect(ls.map.has('test.doc')).toBe(false);
+    expect(v1.lastLoad).toMatchObject({ source: 'defaults', newerSlots: 1 });
+    expect(v1.load()).toEqual({ name: 'none', score: 0 });
+    // A later save writes the free slot, above every sequence number seen (the newer slot's 9).
+    expect(v1.save({ name: 'again', score: 1 })).toBe(true);
+    expect(ls.map.get('test.doc.a')).toBe(future);
+    expect(decodeSlot(ls.map.get('test.doc.b')!)).toMatchObject({ seq: 10, version: 1 });
+  });
+
+  it('remove() with refuseExternalWrites: refused (conflict, nothing removed) when another instance wrote since; the sequence carries on', () => {
+    const ls = new FakeLocalStorage();
+    const mk = (): SaveStore<Doc> => new SaveStore<Doc>({
+      key: 'test.doc', version: 1, defaults: () => ({ name: 'none', score: 0 }), validate: validateDoc, storage: ls, refuseExternalWrites: true,
+    });
+    mk().save({ name: 'start', score: 1 });
+    const tab1 = mk();
+    const tab2 = mk();
+    tab1.load(); tab2.load();
+    // Tab 2 removes the record and writes a new one ONCE: its sequence number continues above the removed one.
+    expect(tab2.remove()).toBe(true);
+    expect(tab2.save({ name: 'tab2 live', score: 2 })).toBe(true);
+    expect(decodeSlot(ls.map.get(`test.doc.${tab2.lastLoad.slot}`)!)?.seq).toBe(2);
+    // Tab 1 (stale) may neither remove nor overwrite it.
+    const before = [...ls.map.entries()];
+    expect(tab1.remove()).toBe(false);
+    expect(tab1.conflict).toBe(true);
+    expect([...ls.map.entries()]).toEqual(before);
+    expect(tab1.save({ name: 'tab1', score: 3 })).toBe(false);
+    expect(mk().load()).toEqual({ name: 'tab2 live', score: 2 });
+    // Its own removal still works for the instance that is current.
+    expect(tab2.remove()).toBe(true);
+    expect(mk().load()).toEqual({ name: 'none', score: 0 });
+  });
+
   it('lab records: a rollback never wipes a newer build\'s lifetime record', () => {
     const ls = new FakeLocalStorage();
     const newer = encodeSlot(7, 2, JSON.stringify({ ...defaultRecords(), totalKills: 5000, runs: 120 }));

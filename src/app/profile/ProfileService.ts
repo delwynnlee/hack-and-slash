@@ -26,21 +26,29 @@
  * hero → run → account (destination before source: a pickup reaches the hero before the ground it left is saved, a
  * rescue reaches `recovered` before the run is dropped), and a run write first writes a hero that changed in anything
  * but played time — so a stored RunDoc never holds a kill, a ground change or a pickup the stored hero has not seen
- * (the re-roll guard of SPEC §8.4 then covers the other direction). The live checkpoint is pulled from the attached
- * world (`ProfileWorldSource.runDoc`) at every run write, `flushNow` included. `load()` never discards or rescues a
- * RunDoc (kill switch, R19); `resumeExpedition` / `beginExpedition` judge it (`checkRunDoc`): stale → its ground to
- * `recovered` (hero first) and dropped; shifted → rescued and regenerated at the floor entry; replan → kills of
- * uncleared rooms dropped. `endExpedition` records HeroDoc.lastExpedition (the Chapel footer, lead ruling: an optional
- * HeroDoc field, no AccountDoc version bump) and removes the run slots. Enhance (R17): hero first, then the account's
- * debit of the banked wallet. Journal data (SPEC §7.10) is recorded into AccountDoc.journal at pickups and from the
- * world's kill counts.
+ * (the re-roll guard of SPEC §8.4 then covers the other direction). A QUEUED run write keeps one document per frame:
+ * when the hero changed since its own queued write, the run's turn writes the hero and pulls the checkpoint at that
+ * instant, and the next pump writes that checkpoint (savePoints.ts). The live checkpoint is pulled from the attached
+ * world (`ProfileWorldSource.runDoc`) at every run write, `flushNow` included, unless that world is behind the last
+ * explicit `checkpoint` (an earlier run, floor or room entry: the previous chamber's or floor's world still attached).
+ * `load()` never discards or rescues a RunDoc (kill switch, R19); `resumeExpedition` / `beginExpedition` judge it
+ * (`checkRunDoc`): stale → its ground to `recovered` (hero first) and dropped; shifted → rescued and regenerated at
+ * the floor entry; replan → kills of uncleared rooms dropped; rescues are counted (saveStats rescuedItems /
+ * rescueLostItems) and a loss is announced (`rescueNotice`). `endExpedition` records HeroDoc.lastExpedition (the Chapel
+ * footer, lead ruling: an optional HeroDoc field, no AccountDoc version bump) and removes the run slots with
+ * `SaveStore.remove()` (refused on another instance's newer write — this instance turns read only — and never deleting a
+ * newer build's slot). A run slot pair written by a newer build (a rollback) locks only the expedition: those slots are
+ * never written or removed, the courtyard and inventory stay usable (a courtyard run makes that checkpoint stale for the
+ * newer build, which rescues its ground, as with `ossuary` hidden, R18), and an expedition started here turns the
+ * profile read only at its first refused run write. Enhance (R17): hero first, then the account's debit of the banked wallet. Journal data (SPEC §7.10) is
+ * recorded into AccountDoc.journal at pickups and from the world's kill counts (marks kept across attaches).
  */
 import { hash32 } from '../../core/rng';
 import { SHIFTED_NOTICE } from '../../content/dungeons/ossuary/descents';
 import { ITEM_DATA_VERSION } from '../../content/items/rules';
 import {
   checkRunDoc, completeFloorProgress, expeditionResumeView, expeditionSeed, fullCarry, isEndedRunDoc, lastExpeditionRecord, newRunDoc,
-  noteDeathHero, replanRunDoc, rescueGround, shiftRunDoc,
+  noteDeathHero, replanRunDoc, rescueGround, rescueNotice, shiftRunDoc,
 } from '../../meta/expedition';
 import { ENHANCE_DISABLED_TEXT, enhanceItem } from '../../meta/forge';
 import { foldBestiary, recordGlyphFound, recordItemFound } from '../../meta/journal';
@@ -69,7 +77,7 @@ import type { InventoryActions, OpResult } from '../../ui/types';
 import { createLootSink } from './lootSink';
 import { CHECKPOINT_SPREAD_REASONS, SPREAD_REASONS, WRITE_ORDER, WriteQueue, type DocId } from './savePoints';
 import type {
-  ExpeditionResumeInfo, ExpeditionStartInfo, ProfileLoadReport, ProfileSaveStats, ProfileService, ProfileWorldSource, RunStartInfo, SavePointReason,
+  ExpeditionResumeInfo, ExpeditionStartInfo, ProfileLoadReport, ProfileSaveStats, ProfileService, ProfileWorldSource, RescueReport, RunStartInfo, SavePointReason,
 } from './types';
 
 /** Player-facing text of a failed destination write (SPEC §7.13). */
@@ -134,6 +142,20 @@ function ledgerSig(l: LootLedger): string {
     + `${l.vigilFirstKills.length}|${l.namedFound.length}|${l.mythicEligibleSec}|${l.rareAnchorAtSec}|${l.legendaryAnchorAtSec}`;
 }
 
+/**
+ * Where a checkpoint stands in its expedition, in the order the hero moves: the run, the floor, then the room entries on
+ * that floor (the sum of `rooms.visits`: `enterRoom` and `recordDeath` add one, `recordRoom` none — a floor world walking
+ * its floor stays level). Compared lexicographically (`isBehind`).
+ */
+type CheckpointPosition = readonly [run: number, floor: number, entries: number];
+const positionOf = (d: Readonly<RunDoc>): CheckpointPosition => {
+  let entries = 0;
+  for (const v of d.rooms.visits) entries += v;
+  return [d.run, d.floor, entries];
+};
+const isBehind = (a: CheckpointPosition, b: CheckpointPosition): boolean =>
+  a[0] !== b[0] ? a[0] < b[0] : a[1] !== b[1] ? a[1] < b[1] : a[2] < b[2];
+
 const defaultClock = (): number => {
   const p = (globalThis as { performance?: { now(): number } }).performance;
   return p && typeof p.now === 'function' ? p.now() : Date.now();
@@ -159,8 +181,14 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
   let runDoc: RunDoc | null = null;
   /** Do not pull the world's live checkpoint (after `checkpoint(null)` / `endExpedition`, until the next attachWorld). */
   let runPullOff = false;
-  /** Run and floor of the last explicit `checkpoint` since the world was attached (see pullRun). */
-  let pinned: { run: number; floor: number } | null = null;
+  /** Position (`positionOf`) of the last explicit `checkpoint` since the world was attached (see pullRun). */
+  let pinned: CheckpointPosition | null = null;
+  /**
+   * The checkpoint pulled right after the hero write its turn in the queue made (`pump`): consistent with that stored
+   * hero, written by the next pump (one document per frame, SPEC §8.4). Dropped by anything that changes or writes the
+   * checkpoint, or queues a newer safe point.
+   */
+  let heldRun: { doc: RunDoc | null } | null = null;
   let loaded = false;
   /**
    * The stored account does not name this hero as active yet (a new hero): the account is the root of the
@@ -183,7 +211,10 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
   let readOnly = false;
   const queue = new WriteQueue();
   let world: ProfileWorldSource | null = null;
-  /** Bestiary marks of the attached world (meta/journal.ts foldBestiary). */
+  /**
+   * Bestiary marks: the kill counts already folded (meta/journal.ts foldBestiary). Kept across attaches — re-attaching a
+   * world never counts its kills twice; a new world's counts restart below the marks, which restarts them.
+   */
   let bestiaryFolded: Record<string, number> = {};
   let runMode: RunMode = 'courtyard';
   let runArea: number | null = null;
@@ -193,7 +224,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
   const compareKey = { area: -1, full: false };
   let viewCache: { version: number; loadout: number; health: SaveHealth; view: ProfileView } | null = null;
   let known: { version: number; set: Set<string> } | null = null;
-  const stats = { autosaves: 0, writes: 0, failures: 0, maxWriteMs: 0, heroChars: 0, accountChars: 0, runChars: 0, suppressedDuplicates: 0, overBudget: 0 };
+  const stats = { autosaves: 0, writes: 0, failures: 0, maxWriteMs: 0, heroChars: 0, accountChars: 0, runChars: 0, suppressedDuplicates: 0, overBudget: 0, rescuedItems: 0, rescueLostItems: 0 };
   /** The build's dungeon versions (a build constant; computed once, on first need). */
   let versionsMemo: DungeonVersions | null = null;
   const versions = (): DungeonVersions => (versionsMemo ??= dungeon.versions());
@@ -270,9 +301,11 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     if (runPullOff || !world?.runDoc) return;
     const d = world.runDoc();
     if (!d) return;
-    // A world of another run or floor than the last explicit checkpoint is stale (the stairs checkpointed the next
-    // floor while the old floor's world was still attached): the explicit checkpoint stands until a new world attaches.
-    if (pinned && (d.run !== pinned.run || d.floor !== pinned.floor)) return;
+    // A world BEHIND the last explicit checkpoint is stale: the stairs checkpointed the next floor, or a chamber swap /
+    // a rise the next room, while the old world was still attached. The explicit checkpoint stands until a new world
+    // attaches. A world level with it (the same room entry: a room clear, a pause, a floor world walking its floor) or
+    // ahead of it is the live truth and is adopted.
+    if (pinned && isBehind(positionOf(d), pinned)) return;
     runDoc = d;
     dirty.add('run');
   };
@@ -309,28 +342,13 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       return ok;
     }
     if (id === 'run') {
-      const store = runStore;
-      if (!store) { dirty.delete('run'); return true; }
+      if (!runStore) { dirty.delete('run'); return true; }
       if (readOnly) { dirty.add('run'); return false; }
       // Destination first (module doc): the hero this checkpoint's kills, ground and pickups belong to is stored first.
       snapshotWorld();
       if (heroCore && (failing.has('hero') || !writeDoc('hero'))) { dirty.add('run'); return false; }
       pullRun();
-      const t0 = clock();
-      let ok: boolean;
-      if (runDoc) ok = store.save(runDoc);
-      else { store.clear(); ok = true; }
-      stats.writes++;
-      stats.maxWriteMs = Math.max(stats.maxWriteMs, clock() - t0);
-      if (ok) {
-        stats.runChars = runDoc ? store.lastWriteChars : 0;
-        if (overBudget('run', stats.runChars)) stats.overBudget++;
-        dirty.delete('run');
-        failing.delete('run');
-      } else {
-        writeFailed('run', store);
-      }
-      return ok;
+      return storeRun(runDoc);
     }
     const sealed = hero.unbanked.filter((b) => b.seq <= heroPersistedSeq);
     const doc = syncAccountHero(bankBatches(account, hero.heroId, sealed), hero);
@@ -356,9 +374,32 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     return ok;
   };
 
+  /**
+   * Store `doc` as the checkpoint, or remove it (null). The removal keeps the store's protections (persist/save.ts
+   * `remove`): refused when another instance wrote the checkpoint since (read only), never deleting a newer build's slot.
+   */
+  const storeRun = (doc: RunDoc | null): boolean => {
+    const store = runStore as SaveStore<RunDoc | null>;
+    heldRun = null;
+    const t0 = clock();
+    const ok = doc ? store.save(doc) : store.remove();
+    stats.writes++;
+    stats.maxWriteMs = Math.max(stats.maxWriteMs, clock() - t0);
+    if (ok) {
+      stats.runChars = doc ? store.lastWriteChars : 0;
+      if (overBudget('run', stats.runChars)) stats.overBudget++;
+      dirty.delete('run');
+      failing.delete('run');
+    } else {
+      writeFailed('run', store);
+    }
+    return ok;
+  };
+
   /** Write every dirty document now, in order. */
   const writeAllDirty = (): boolean => {
     queue.clear();
+    heldRun = null;
     snapshotWorld();
     pullRun();
     let ok = true;
@@ -372,8 +413,9 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     return ok && health() !== 'failing';
   };
 
-  /** Queue every dirty document (frame-spread from the next pump on). */
+  /** Queue every dirty document (frame-spread from the next pump on). A newer safe point supersedes a held checkpoint. */
   const enqueueDirty = (): boolean => {
+    heldRun = null;
     snapshotWorld();
     pullRun();
     queue.enqueue(dirty);
@@ -509,12 +551,13 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     suppressed: () => { stats.suppressedDuplicates++; },
   });
 
-  /** Forget the attached world (its last snapshot taken first). */
+  /** Forget the attached world (its last snapshot taken first) and the pin against it. */
   const detach = (): void => {
     snapshotWorld();
     world = null;
     lastLedgerSig = '';
-    bestiaryFolded = {};
+    heldRun = null;
+    pinned = null;
   };
   /** The run start info of the hero as it is now (no advance). */
   const startInfo = (): RunStartInfo => ({
@@ -524,11 +567,17 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
   });
   /** The stored checkpoint, judged for this hero (null = none, ended or stale). */
   const liveRunDoc = (): RunDoc | null => (runDoc && !isEndedRunDoc(runDoc, hero) && runDoc.run === hero.ledger.run ? runDoc : null);
-  /** Move a rescued ground into `recovered` (the caller writes hero → run). */
-  const rescue = (ground: RunDoc['ground']): void => {
-    if (ground.length === 0) return;
+  /**
+   * Move a rescued ground into `recovered` (the caller writes hero → run). Counted for report v3 (`saveStats`
+   * rescuedItems / rescueLostItems): items beyond RECOVERED_MAX are lost (SPEC §8.2 "logged in the report").
+   */
+  const rescue = (ground: RunDoc['ground']): RescueReport => {
+    if (ground.length === 0) return { rescued: 0, lost: 0 };
     const r = rescueGround(hero, ground);
     setHero(r.hero);
+    stats.rescuedItems += r.rescued;
+    stats.rescueLostItems += r.lost;
+    return { rescued: r.rescued, lost: r.lost };
   };
 
   const service: RealProfileService = {
@@ -571,7 +620,10 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       runStore = createRunStore(h.heroId, { storage, prefix });
       const storedRun = runStore.load();
       if (runStore.lastLoad.source === 'fallback') notes.push(`${runStore.key}: slot ${runStore.lastLoad.slot} (fallback)`);
-      if (runStore.lastLoad.newerSlots === 2) readOnly = true;
+      // Both run slots written by a newer build (review fix, narrowed): only the expedition is locked. The slots are never
+      // written or removed by this build (persist/save.ts); the courtyard and the inventory stay usable. An expedition
+      // started here cannot be checkpointed: its first run write is refused and the profile turns read only then.
+      if (runStore.lastLoad.newerSlots === 2) notes.push(`${runStore.key}: both slots written by a newer build, kept untouched`);
       // Item data migrations (none at ITEM_DATA_VERSION 1); unknown content stays raw.
       const migrated = migrateHeroItems(h);
       if (migrated !== h) { h = migrated; dirty.add('hero'); heroCore = true; }
@@ -676,6 +728,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       world = src;
       runPullOff = false;
       pinned = null;
+      // The new world's first snapshot: a fresh world's kill counts restart the bestiary marks (foldBestiary).
       snapshotWorld();
     },
     syncLedger(ledger: LootLedger): void {
@@ -685,7 +738,33 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       if (isDebug) { queue.clear(); return; }
       const id = queue.next();
       if (!id) return;
+      if (id === 'run' && heldRun) {
+        // The checkpoint pulled with the hero written by the previous pump (its kills, ground and pickups are all in it).
+        const held = heldRun.doc;
+        heldRun = null;
+        if (readOnly) dirty.add('run');
+        else storeRun(held);
+        touch();
+        return;
+      }
       if (!dirty.has(id) && !(id === 'account' && hero.unbanked.some((b) => b.seq > persistedMark && b.seq <= heroPersistedSeq))) return;
+      if (id === 'run' && runStore && !readOnly) {
+        snapshotWorld();
+        if (heroCore) {
+          // One document per frame (SPEC §8.4): the hero changed since its own queued write, so this pump writes the hero
+          // and pulls the checkpoint at the same instant; the next pump writes that checkpoint. A failed hero write leaves
+          // the run dirty (retried at the next safe point, never ahead of the hero).
+          if (!failing.has('hero') && writeDoc('hero')) {
+            pullRun();
+            heldRun = { doc: runDoc };
+            queue.retry('run');
+          } else {
+            dirty.add('run');
+          }
+          touch();
+          return;
+        }
+      }
       writeDoc(id);
       touch();
     },
@@ -711,8 +790,17 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       foldPlaySec();
       detach();
       // Any stored checkpoint is replaced: its ground goes to `recovered` first (destination before source), unless
-      // its expedition already ended (that ground was left behind).
-      if (runDoc && !isEndedRunDoc(runDoc, hero)) rescue(runDoc.ground);
+      // its expedition already ended (that ground was left behind). A LIVE one (this hero's current run: Descend while
+      // Continue was offered and the UI did not abandon it first) is also recorded as abandoned — the Chapel footer and
+      // the records see it end — but its ground is rescued, never silently lost (R21's explicit Abandon loses it).
+      let replaced: RescueReport | null = null;
+      if (runDoc && !isEndedRunDoc(runDoc, hero)) {
+        const prev = runDoc;
+        if (prev.run === hero.ledger.run) {
+          setHero({ ...hero, lastExpedition: lastExpeditionRecord({ doc: prev, stats: prev.stats, run: prev.run, hero, end: 'abandoned', endedAt: now() }) });
+        }
+        replaced = rescue(prev.ground);
+      }
       const r = beginRunDoc(hero, 'ossuary');
       setHero(r.hero);
       const d = Math.max(1, Math.min(5, Math.floor(descent)));
@@ -735,7 +823,10 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       touch();
       // Queued hero → run → account (the first world's fade-in pumps them, R20); nothing is written in this frame.
       if (!isDebug) enqueueDirty(); else dirty.clear();
-      return { run: r.run, ledger: r.ledger, heroLevel: r.heroLevel, firstRuns: r.firstRuns, playSec: r.playSec, runSeed, descent: d, floor, areaLevel, doc };
+      return {
+        run: r.run, ledger: r.ledger, heroLevel: r.heroLevel, firstRuns: r.firstRuns, playSec: r.playSec, runSeed, descent: d, floor, areaLevel, doc,
+        ...(replaced ? { rescue: replaced, notice: rescueNotice(replaced.lost) } : {}),
+      };
     },
     resumeExpedition(v: DungeonVersions): ExpeditionResumeInfo | null {
       ensure();
@@ -748,8 +839,10 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       if (c.kind === 'none') return null;
       let next: RunDoc;
       let notice: string | null = null;
+      let rescued: RescueReport | null = null;
       if (c.kind === 'stale') {
-        // A finished or abandoned run's checkpoint (R18, R19): its ground to `recovered`, the doc dropped (hero → run).
+        // A finished or abandoned run's checkpoint (R18, R19): its ground to `recovered`, the doc dropped (hero → run);
+        // the rescue is counted in saveStats (report v3).
         rescue(c.rescue);
         runDoc = null;
         runPullOff = true;
@@ -758,11 +851,12 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
         return null;
       }
       if (c.kind === 'shifted') {
-        rescue(c.rescue);
+        rescued = rescue(c.rescue);
         const layout = dungeon.layout(doc.runSeed, doc.descent, doc.floor);
         layoutMemo = { key: `${doc.runSeed}|${doc.descent}|${doc.floor}`, layout };
         next = shiftRunDoc(doc, layout, v);
-        notice = SHIFTED_NOTICE;
+        const lost = rescueNotice(rescued.lost);
+        notice = lost ? `${SHIFTED_NOTICE} ${lost}` : SHIFTED_NOTICE;
       } else if (c.kind === 'replan') next = replanRunDoc(doc, v);
       else next = doc;
       runPullOff = false;
@@ -774,7 +868,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
         if (!isDebug) writeAllDirty(); else dirty.clear();
       }
       touch();
-      return { ...startInfo(), doc: next, kind: c.kind, notice };
+      return { ...startInfo(), doc: next, kind: c.kind, notice, ...(rescued ? { rescue: rescued } : {}) };
     },
     expedition(): Readonly<RunDoc> | null {
       ensure();
@@ -784,7 +878,10 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       ensure();
       runDoc = doc;
       runPullOff = doc === null;
-      pinned = doc ? { run: doc.run, floor: doc.floor } : null;
+      // The attached world is pulled again at the write unless it is BEHIND this doc (pullRun): a swap checkpointed
+      // before the new world was attached keeps the room the hero went to.
+      pinned = doc ? positionOf(doc) : null;
+      heldRun = null;
       dirty.add('run');
       touch();
       if (isDebug) { dirty.clear(); return true; }

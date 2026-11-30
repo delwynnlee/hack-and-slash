@@ -82,12 +82,28 @@ export interface ProfileWorldSource {
    * `flushNow` included (a pagehide mid-encounter saves the live killed spawns and ground), or null outside one.
    */
   runDoc?(): RunDoc | null;
-  /** Inc 2 W0 (optional): kills per enemy defId in this world (journal bestiary recording, SPEC §7.10). */
+  /**
+   * Inc 2 W0 (optional): kills per enemy defId in this world (journal bestiary recording, SPEC §7.10). The counts are
+   * CUMULATIVE for the world behind the source (since that world was created; never decreasing while it lives). Rules
+   * (C, review fix): attach each new world (`attachWorld`, a fresh or the same source object) before its first kill is
+   * reported; re-attaching a world (a pause, a suspend) never counts its kills twice. A source that moves to another
+   * world without a new `attachWorld` is detected when a count drops below what was already folded (the counts restart
+   * from that observation), so attach rather than rely on it.
+   */
   kills?(): Readonly<Record<string, number>>;
 }
 
 /** Inc 2 W0: how a stored expedition resumes (SPEC §8.5): as saved, with re-planned packs, or regenerated at the floor entry. */
 export type RunResumeKind = 'exact' | 'replan' | 'shifted';
+
+/**
+ * Inc 2 (C, review fix): ground items of a discarded or shifted checkpoint moved to `recovered` (`rescued`), and those
+ * that did not fit (`lost`: `recovered` holds at most RECOVERED_MAX). Also counted in ProfileSaveStats (report v3).
+ */
+export interface RescueReport {
+  rescued: number;
+  lost: number;
+}
 
 /** Inc 2 W0: a new expedition (C's `beginExpedition`): the run start plus its seed, Descent and first RunDoc. */
 export interface ExpeditionStartInfo extends RunStartInfo {
@@ -98,14 +114,23 @@ export interface ExpeditionStartInfo extends RunStartInfo {
   areaLevel: number;
   /** The first checkpoint (at the floor entry), already queued for the hero → run write order. */
   doc: RunDoc;
+  /** Inc 2 (C, optional): present when a stored checkpoint was replaced (its ground rescued, see beginExpedition). */
+  rescue?: RescueReport;
+  /** Inc 2 (C, optional): `rescueNotice(lost)` (meta/expedition.ts) when replaced ground was lost, else null / absent. F announces it. */
+  notice?: string | null;
 }
 
 /** Inc 2 W0: Continue (C's `resumeExpedition`): the doc to resume (after a replan or shift) and how it was found. */
 export interface ExpeditionResumeInfo extends RunStartInfo {
   doc: RunDoc;
   kind: RunResumeKind;
-  /** SHIFTED_NOTICE for 'shifted' (content/dungeons/ossuary/descents.ts), else null. */
+  /**
+   * SHIFTED_NOTICE for 'shifted' (content/dungeons/ossuary/descents.ts), else null. When the shift's rescue lost items
+   * (recovered full), `rescueNotice(lost)` is appended (C, review fix).
+   */
   notice: string | null;
+  /** Inc 2 (C, optional): the shifted floor's ground rescue (present for 'shifted'). */
+  rescue?: RescueReport;
 }
 
 /** Report v3 "Saves" numbers (SPEC §9: autosaves · max write · doc sizes · failures). */
@@ -128,6 +153,12 @@ export interface ProfileSaveStats {
   saveHealth: SaveHealth;
   /** Inc 2 W0 (optional; C): characters of the last written `hc.run` slot record (report v3 "run 3.1 K"). */
   runChars?: number;
+  /**
+   * Inc 2 (optional; C, review fix): this session's rescues of discarded or shifted checkpoints (SPEC §8.2 "logged in the
+   * report"): ground items moved to `recovered`, and those lost because `recovered` was full.
+   */
+  rescuedItems?: number;
+  rescueLostItems?: number;
 }
 
 export interface ProfileService {
@@ -183,14 +214,18 @@ export interface ProfileService {
 
   // ── Inc 2 W0 delta (C implements them in createProfileService; OPTIONAL here so older fakes compile; F's
   // ExpeditionSession calls them). Writes go hero → run → account; a run write first writes a hero that changed in
-  // more than played time, and pulls the attached world's `runDoc()` (which therefore must describe the world the hero
-  // is in: attach the new world BEFORE checkpointing a swap). ──
+  // more than played time (a queued run write does so in its own frame: one document per frame), and pulls the
+  // attached world's `runDoc()` unless that world is BEHIND the last explicit checkpoint (an earlier run, floor or room
+  // entry: the previous chamber's world still attached during a swap). Attaching the new world before or after
+  // checkpointing a swap both work; attaching it is what lets its live state be pulled. ──
   /**
    * Start an expedition into Descent `descent` (SPEC §8.2): advances `ledger.run` (clears rolledKeys, counts the run)
    * in the hero write that precedes the first RunDoc write, builds that RunDoc at the floor's entry (`newRunDoc`, full
    * vitals) and replaces any stored one (its ground is rescued to `recovered` first, unless that expedition already
-   * ended). Detaches any attached world. Nothing is written in the calling frame: hero → run → account are QUEUED
-   * (pump them, e.g. under the first world's fade-in). `o.floor` / `o.runSeed`: debug starts (?floor, ?dungeonSeed).
+   * ended; `rescue` / `notice` of the result report it). A stored LIVE expedition (Continue was offered) is recorded as
+   * abandoned (HeroDoc.lastExpedition) — the UI should still confirm and `endExpedition('abandoned')` first, as R18 does
+   * for the courtyard; this is the fallback. Detaches any attached world. Nothing is written in the calling frame: hero →
+   * run → account are QUEUED (pump them, e.g. under the first world's fade-in). `o.floor` / `o.runSeed`: debug starts.
    */
   beginExpedition?(descent: number, v: DungeonVersions, o?: { presentation?: PresentationMode; runSeed?: number; floor?: number }): ExpeditionStartInfo;
   /**
@@ -206,7 +241,10 @@ export interface ProfileService {
   /**
    * Set (or with null clear) the run checkpoint and save it as a safe point (write order hero → run → account): 'transition'
    * (R20), 'roomClear' and 'bossPhase' are frame-spread from the next pump; every other reason writes at once. The attached
-   * world's `runDoc()` replaces `doc` at the write; null also stops that pull until the next `attachWorld`.
+   * world's `runDoc()` replaces `doc` at the write when it is level with or ahead of `doc` (the same run, floor and room
+   * entries: `doc` was made from that world, which has played on since); a world BEHIND `doc` (the stairs or a chamber
+   * swap checkpointed before the next world was attached) is ignored until the next `attachWorld`. Null removes the
+   * stored checkpoint and stops the pull until the next `attachWorld`.
    */
   checkpoint?(doc: RunDoc | null, reason: SavePointReason): boolean;
   /** The CURRENT run's start info (ledger snapshot, run, level, firstRuns, playSec) WITHOUT advancing: the next world's installLoot. */

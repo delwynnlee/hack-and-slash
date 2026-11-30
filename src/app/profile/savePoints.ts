@@ -11,6 +11,10 @@
  *    `savePoint('transition')` (the courtyard's run start, Inc 1) still writes at once.
  *  - A queued document is serialised when its turn comes, so a change after the safe point is included: a
  *    queued write is superseded, never duplicated.
+ *  - Inc 2: the run checkpoint's turn never writes two documents. When the hero changed since its own queued write (a
+ *    kill or a pickup landed in between), that pump writes the hero, pulls the checkpoint at the same instant (so it
+ *    holds nothing the stored hero lacks) and puts the run back at the head of the queue (`retry`): the next pump writes
+ *    that checkpoint. A synchronous write (stairs, menu, chapel, runEnd, `flushNow`) still writes hero then run at once.
  *  - Every other reason (stairs, menu, chapel, runEnd) and `flushNow` (pagehide / hidden) write every dirty
  *    document synchronously, in the same order.
  */
@@ -50,6 +54,11 @@ export class WriteQueue {
     const d = this.queue.shift() as DocId;
     if (this.queue.length === 0) this.maxSpreadFrames = Math.max(this.maxSpreadFrames, this.framesThisSpread);
     return d;
+  }
+
+  /** Put `id` back at the head of the queue: the next `next()` returns it (no hold frame; the spread goes on). */
+  retry(id: DocId): void {
+    if (!this.queue.includes(id)) this.queue.unshift(id);
   }
 
   /** Drop everything queued (a synchronous write took over). */

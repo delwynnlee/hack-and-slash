@@ -26,11 +26,13 @@
  * Inc 2 (C): the W0 bodies are kept as the rules (tests/meta-inc2-w0-stubs.test.ts pins them); C added the profile-side
  * rules ProfileService (app/profile) applies — `fullCarry` (a new expedition's vitals), `isEndedRunDoc` (a leftover slot
  * of an ended run), `regularRoomIds` / `expeditionResumeView` (the Continue line, R12, R21), `completeFloorProgress`
- * (Descent unlocks), `noteDeathHero` (attempt + 1, deaths + 1) and `lastExpeditionRecord` (the Chapel footer). With the
- * service, F's recipe above becomes: attach the NEW world (`attachWorld`, its `runDoc()` returning that world's
- * checkpoint) and then `profile.checkpoint(doc, 'transition')` — the live world's checkpoint is pulled again at the
- * write, so it must describe the world the hero is in; a death is `recordDeath` → `noteDeath()` (detaches) → the new
- * world → `checkpoint(doc, 'transition')`; the stairs are `completeFloor` → `checkpoint(nextFloor(…), 'stairs')`.
+ * (Descent unlocks), `noteDeathHero` (attempt + 1, deaths + 1), `lastExpeditionRecord` (the Chapel footer) and
+ * `rescueNotice` (a rescue that lost items). With the service, F's recipe above stands as written: `profile.checkpoint(doc,
+ * 'transition')` may come before or after `attachWorld(newWorld)`. The attached world's live checkpoint (`runDoc()`) is
+ * pulled at every run write unless it is BEHIND the explicit one (an earlier run, floor or room entry — the old chamber's
+ * world still attached; review fix), so attach the new world for its kills and ground to be pulled; a death is
+ * `recordDeath` → `noteDeath()` (detaches) → the new world → `checkpoint(doc, 'transition')`; the stairs are
+ * `completeFloor` → `checkpoint(nextFloor(…), 'stairs')`.
  */
 import { hash32 } from '../core/rng';
 import { DESCENT_COUNT, FLOORS_PER_DESCENT, ossuaryArea } from '../content/dungeons/ossuary/descents';
@@ -40,7 +42,7 @@ import { itemTitle } from '../sim/items/describe';
 import { isRarePlus, mergeFloorGround } from '../sim/loot/snapshots';
 import type { GroundSnapshot } from '../sim/loot/types';
 import { locateItem } from './profile';
-import { RECOVERED_MAX } from './types';
+import { FULL_CHARGES, RECOVERED_MAX } from './types';
 import type { ExpeditionResumeView, ExpeditionStats, HeroDoc, ItemInstance, LastExpeditionRecord, Rarity, RunDoc } from './types';
 
 /** Salt of the expedition seed (the courtyard's is 0xc0a7, app/session/CourtyardSession.ts). */
@@ -295,10 +297,21 @@ export function rescueGround(hero: Readonly<HeroDoc>, ground: readonly GroundSna
   return { hero: { ...hero, recovered: [...hero.recovered, ...taken] }, rescued: taken.length, lost: ordered.length - taken.length };
 }
 
+/**
+ * The player-facing line when a rescue could not keep every ground item (`rescueGround` lost > 0: `recovered` holds at
+ * most RECOVERED_MAX), or null when nothing was lost. ProfileService appends it to the shifted notice and returns it with
+ * a replaced checkpoint (`ExpeditionStartInfo.notice`); F announces it.
+ */
+export function rescueNotice(lost: number): string | null {
+  if (!(lost > 0)) return null;
+  const n = Math.floor(lost);
+  return `${n} ${n === 1 ? 'item' : 'items'} left in the Ossuary could not be recovered: Recovered is full.`;
+}
+
 // ───────────────────────────── Inc 2 (C): profile-side expedition rules ─────────────────────────────
 
-/** Charges a "full" carry asks for: `applyCarry` (sim/hero/create.ts) clamps them to the new world's potionMax / dodgeMax. */
-export const FULL_CHARGES = 99;
+/** Charges a "full" carry asks for (meta/types.ts; re-exported here, where the carry rules live). */
+export { FULL_CHARGES };
 
 /**
  * Full vitals as a carry (a new expedition's first RunDoc, SPEC §8.2): life 100 %, Rage 0, every flask and dodge charge

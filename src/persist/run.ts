@@ -14,15 +14,17 @@
  *
  * Like the hero and account stores it refuses to overwrite a record another app instance wrote after this one loaded
  * or saved (`refuseExternalWrites`, two tabs). Write order (ProfileService): hero → run → account. An ended or
- * abandoned expedition is removed with `SaveStore.clear()` (both slots; a value of null cannot be stored, because a
- * rejected slot falls back to the other one) — HeroDoc.lastExpedition.run marks a leftover slot of an ended run.
+ * abandoned expedition is removed with `SaveStore.remove()` (a value of null cannot be stored, because a rejected slot
+ * falls back to the other one), which keeps both protections of a save: it is refused when another instance wrote the
+ * checkpoint since (two tabs: that instance's live expedition survives, this one turns read only) and never deletes a
+ * newer build's slot. HeroDoc.lastExpedition.run marks a leftover slot of an ended run.
  * Debug saves (?devSave=1) use the `hc.dev.` prefix: `hc.dev.run.<heroId>`.
  *
  * persist may import only meta/types.ts (types, numeric constants) and sim item / sim types as types
  * (tests/arch-boundaries.test.ts), so this file is self-contained.
  */
 import type { ExpeditionStats, HeroCarry, PresentationMode, RoomArrival, RunDoc } from '../meta/types';
-import { RUN_DOC_VERSION, RUN_GROUND_MAX } from '../meta/types';
+import { FULL_CHARGES, RUN_DOC_VERSION, RUN_GROUND_MAX } from '../meta/types';
 import type { ProfilePrefix } from './hero';
 import { bool, int, num, obj, sanitizeItem, str } from './items';
 import { SaveStore } from './save';
@@ -66,7 +68,10 @@ function numList(v: unknown, whole: boolean, max = 64): number[] {
   });
 }
 
-/** A repaired carry (missing fields: full vitals, nothing on cooldown). */
+/**
+ * A repaired carry. Missing fields mean full vitals: life 100 %, every flask and dodge charge (FULL_CHARGES, clamped by
+ * `applyCarry` to the hero's maxima, as `fullCarry`), Rage 0, nothing on cooldown. A present value is clamped.
+ */
 export function sanitizeCarry(raw: unknown): HeroCarry {
   const o = obj(raw) ?? {};
   const cds = Array.isArray(o.slotCooldowns) ? o.slotCooldowns : [];
@@ -76,9 +81,9 @@ export function sanitizeCarry(raw: unknown): HeroCarry {
   return {
     lifeFrac: Math.max(0, Math.min(1, num(o.lifeFrac, 1))),
     rage: Math.max(0, num(o.rage, 0)),
-    potions: int(o.potions, 0, 0, 99),
+    potions: int(o.potions, FULL_CHARGES, 0, FULL_CHARGES),
     potionFill: Math.max(0, Math.min(1, num(o.potionFill, 0))),
-    dodgeCharges: int(o.dodgeCharges, 0, 0, 99),
+    dodgeCharges: int(o.dodgeCharges, FULL_CHARGES, 0, FULL_CHARGES),
     dodgeRecharge: Math.max(0, num(o.dodgeRecharge, 0)),
     slotCooldowns: [cd(0), cd(1), cd(2)],
     powerCooldowns: powers,
