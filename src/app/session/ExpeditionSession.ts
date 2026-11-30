@@ -179,6 +179,8 @@ export class ExpeditionSession implements GameSession {
   private lastCheckpoint = 0;
   private lastTime = 0;
   private lastRoomId = -1;
+  /** Report v3: BakeStats.seq at the latest room row or world launch (-1: none; QA Q13). */
+  private bakeSeq = -1;
   private acc: StatsAcc = emptyAcc();
   private base!: WorldBase;
   private firstRuns: boolean;
@@ -286,6 +288,9 @@ export class ExpeditionSession implements GameSession {
     // the first fade-in. The Inc 1 service writes the hero at once ('transition').
     this.ops.checkpoint(this.docValue, 'transition');
     host.fade?.(true, 0);
+    // Report v3 counts bakes / LRU drops from here: the title / Chapel backdrop's bakes are not this expedition's (Q16).
+    const renderBase = host.renderer.bakeStats?.() ?? null;
+    this.bakeSeq = renderBase?.seq ?? -1;
     const swap = host.launchWorld(w, { clock: 'reset', reason: this.startKind === 'new' ? 'expedition' : 'expedition resume', ...(this.opts.tapAt !== undefined ? { startedAt: this.opts.tapAt } : {}) });
     host.fade?.(false, FADE_IN_MS);
     this.lastSwapMs = swap;
@@ -323,6 +328,7 @@ export class ExpeditionSession implements GameSession {
       resumed: this.startKind === 'new' ? null : { kind: this.startKind, chamber: this.docValue.rooms.visited.length },
     });
     m2.setProbe(rep.probe?.() ?? null);
+    m2.setRenderBase(renderBase);
     t.m2 = m2;
     this.m2 = m2;
     this.noteRoom(w, swap);
@@ -651,7 +657,9 @@ export class ExpeditionSession implements GameSession {
     this.attach(next);
     this.ops.checkpoint(this.docValue, reason === 'stairs' ? 'stairs' : 'transition');
     // Report v3 floor view: the world left's final stream / burst counters, before the launch's bake restarts them.
-    this.m2?.noteRender(host.renderer.bakeStats?.());
+    const before = host.renderer.bakeStats?.();
+    this.m2?.noteRender(before);
+    if (before?.seq !== undefined) this.bakeSeq = before.seq;
     const swap = host.launchWorld(next, { clock: 'transition', reason, startedAt: t0 });
     this.lastSwapMs = swap;
     this.transitions++;
@@ -1003,9 +1011,15 @@ export class ExpeditionSession implements GameSession {
     const room = this.layoutValue.rooms.find((r) => r.id === roomId);
     const bake = this.host?.renderer?.bakeStats?.();
     this.m2?.noteRender(bake);
+    // The row's bake: one performed since the previous row or the launch (BakeStats.seq advanced; QA Q13), else none — a
+    // floor-view door crossing bakes nothing. A floor-view bake is its entry bake (lastMs holds chamber bakes only).
+    const seq = bake?.seq;
+    const baked = !!bake && (seq !== undefined && this.bakeSeq >= 0 ? seq > this.bakeSeq : !bake.lastCached);
+    if (seq !== undefined) this.bakeSeq = seq;
+    const bakeMs = !bake || !baked ? 0 : bake.presentation === 'floor' ? bake.entryBakeMs ?? bake.lastMs : bake.lastMs;
     this.m2?.enterRoom(w, {
       floor: this.docValue.floor, roomId, role: room?.role ?? 'combat', template: room?.templateId ?? '?',
-      swapMs: Math.round(swapMs * 10) / 10, bakeMs: bake && !bake.lastCached ? bake.lastMs : 0, rtMB: bake ? bake.residentRtMB : null,
+      swapMs: Math.round(swapMs * 10) / 10, bakeMs, rtMB: bake ? bake.residentRtMB : null,
     });
   }
 
