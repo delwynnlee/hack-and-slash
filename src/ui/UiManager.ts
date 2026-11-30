@@ -70,6 +70,7 @@ import { RotateOverlay } from './overlays/RotateOverlay';
 import { SoakOverlay } from './overlays/SoakOverlay';
 import { HowToScreen } from './screens/HowToScreen';
 import { ChapelScreen } from './screens/ChapelScreen';
+import { ForgeScreen } from './screens/ForgeScreen';
 import { continueLine, savedExpedition } from './expedition/chapel';
 import { InventoryScreen, type InventoryVia } from './screens/InventoryScreen';
 import { PauseScreen } from './screens/PauseScreen';
@@ -127,6 +128,7 @@ export class UiManager {
   readonly iconHub: IconHub;
   private readonly inventory: InventoryScreen;
   private readonly chapel: ChapelScreen;
+  private readonly forge: ForgeScreen;
   /** What the running (or last) run is: decides the pause menu's mode. */
   private runKind: 'lab' | 'courtyard' | 'expedition' = 'lab';
   /** Where the inventory returns to on close. */
@@ -229,6 +231,15 @@ export class UiManager {
       leave: () => this.leaveChapel(),
       metric: (ev) => this.callbacks.onUiMetric(ev),
     }, this.win);
+    this.forge = new ForgeScreen({
+      view: () => this.profileView(),
+      actions: this.callbacks.inventory,
+      leftHanded: () => this.value.leftHanded,
+      icons: this.iconHub,
+      close: () => this.closeForge(),
+      metric: (ev) => this.callbacks.onUiMetric(ev),
+      playSec: () => this.playSecSource?.() ?? -1,
+    }, this.win);
     this.report = new ReportScreen({ back: () => this.reportBack() }, this.win);
     this.soak = new SoakOverlay({
       stop: () => this.callbacks.onStopSoak?.(),
@@ -236,7 +247,7 @@ export class UiManager {
     });
     this.screens = {
       title: this.title, pause: this.pause, settings: this.settingsScreen, howto: this.howTo, results: this.results, report: this.report,
-      inventory: this.inventory, chapel: this.chapel,
+      inventory: this.inventory, chapel: this.chapel, forge: this.forge,
     };
 
     this.installHint = new InstallHint(this.win);
@@ -245,7 +256,7 @@ export class UiManager {
 
     this.el = h('div', { class: 'hc-ui' }, [
       this.soak.el, this.title.el, this.pause.el, this.settingsScreen.el, this.howTo.el, this.results.el, this.report.el, this.inventory.el, this.chapel.el,
-      this.rotate.el,
+      this.forge.el, this.rotate.el,
     ]);
     root.appendChild(this.el);
 
@@ -325,6 +336,7 @@ export class UiManager {
     this.hud.setSaveHealth(h);
     if (this.current === this.inventory) this.inventory.refresh();
     if (this.current === this.chapel) this.chapel.refresh();
+    if (this.current === this.forge) this.forge.refresh();
   }
 
   /**
@@ -427,6 +439,8 @@ export class UiManager {
     this.flushSave();
     this.iconHub.dispose();
     this.inventory.destroy();
+    this.chapel.destroy();
+    this.forge.destroy();
     if (this.notifyRaf) this.win.cancelAnimationFrame(this.notifyRaf);
     this.nav.destroy();
     this.gesture.dispose();
@@ -619,10 +633,20 @@ export class UiManager {
     this.callbacks.onOpenInventory();
   }
 
-  /** Chapel → Forge (E2). */
+  /** Chapel → Forge (flag `forge`; the Chapel hides the button otherwise). */
   private openForge(): void {
-    /* E2 */
+    if (!this.featureEnabled('forge')) return;
+    this.forge.show('salvage');
+    this.open(this.forge);
   }
+
+  /** Forge ✕ / Escape → the Chapel (re-read: the wallet and items changed). */
+  private closeForge(): void {
+    if (this.current !== this.forge) return;
+    this.open(this.chapel);
+  }
+
+  get forgeOpen(): boolean { return this.current === this.forge; }
 
   /** Chapel → Title. */
   private leaveChapel(): void {

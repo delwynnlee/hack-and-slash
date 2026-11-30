@@ -31,6 +31,7 @@
  *            "Mauling Watch Halberd of the Breaker" (`ownerRunSpoils`)
  * Inc 2 (stream E; the `ossuary` and `forge` preview rows are opted in unless ossuary=0 / forge=0):
  *   screen   chapel (hl=1 Forge highlighted after a Rest; notice=… an arrival line)
+ *            forge (tab=enhance, view=worn, sel=K,K… cells to tap, junk=1 Select junk)
  *   exp=none|entry|shifted  the saved expedition (default mid-floor);  descents=N unlocked (default 2);  last=0 no footer
  *   ash=N embers=N  the wallet (default 260 / 3)
  *   serif=…  override the serif family (e.g. serif=DejaVu%20Serif, wider than the iPhone's Iowan Old Style)
@@ -316,6 +317,16 @@ switch (screen) {
   }
   case 'cytitle': ui.showTitle(); break;
   case 'chapel': ui.showChapel({ highlightForge: flag('hl'), notice: q.get('notice') }); break;
+  case 'forge': {
+    ui.showChapel({});
+    (document.querySelector('.hc-chapel__forge') as HTMLButtonElement | null)?.click();
+    const root = document.querySelector('.hc-screen--forge') as HTMLElement;
+    if (q.get('tab') === 'enhance') (root.querySelector('[data-tab="enhance"]') as HTMLButtonElement | null)?.click();
+    if (q.get('view') === 'worn') (root.querySelector('[data-view="worn"]') as HTMLButtonElement | null)?.click();
+    for (const k of (q.get('sel') ?? '').split(',').filter(Boolean)) (root.querySelector(`.hc-forge__cell[data-i="${k}"]`) as HTMLButtonElement | null)?.click();
+    if (flag('junk')) (root.querySelector('.hc-forge__junk') as HTMLButtonElement | null)?.click();
+    break;
+  }
   case 'cyresults': ui.showResults(courtyardSummary('victory')); break;
   case 'cydefeat': ui.showResults(courtyardSummary('defeat')); break;
   case 'cypause': ui.showPause(); break;

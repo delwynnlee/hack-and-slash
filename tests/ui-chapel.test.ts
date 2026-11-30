@@ -16,7 +16,7 @@ import { CHAPEL, chapelControls, chapelLayout } from '../src/ui/expedition/layou
 import { overlaps, type Rect } from '../src/ui/items/layout';
 import { chapelProfileView, sampleProfileView } from './fixtures/profileView';
 
-export const SIZES = [
+const SIZES = [
   { name: '874 x 402 (iPhone 17 Pro)', width: 874, height: 402, safe: { top: 0, left: 62, right: 62, bottom: 21 }, thumbR: [432, 812], thumbL: [62, 442] },
   { name: '852 x 393 (6.1" class)', width: 852, height: 393, safe: { top: 0, left: 59, right: 59, bottom: 21 }, thumbR: [413, 793], thumbL: [59, 439] },
 ] as const;
