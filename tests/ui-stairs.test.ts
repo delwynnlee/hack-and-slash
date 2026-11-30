@@ -7,9 +7,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import { stairsControls, stairsLayout, STAIRS } from '../src/ui/expedition/layout';
-import { floorLine, leaveItModel, navDetail, nextFloorName, rarityParts, stairsButtons, stairsRows, stairsSteps } from '../src/ui/expedition/stairs';
+import { floorLine, leaveItModel, navDetail, nextFloorName, rarityParts, showStep, stairsButtons, stairsRows, stairsSteps } from '../src/ui/expedition/stairs';
 import { overlaps, type Rect } from '../src/ui/items/layout';
 import { sampleStairsSummary } from './fixtures/expeditionUi';
+import { fs, path, REPO_ROOT } from './helpers/node';
 
 const SIZES = [
   { name: '874 x 402', width: 874, height: 402, safe: { top: 0, left: 62, right: 62, bottom: 21 }, thumbR: [432, 812], thumbL: [62, 442] },
@@ -86,5 +87,26 @@ describe('stairs model', () => {
     });
     expect(nextFloorName(sampleStairsSummary({ floor: 2 }))).toBe('The Ember Nave');
     expect(navDetail(sampleStairsSummary({ leftBehind: 2 }))).toBe('d1 f1 282s left 2');
+  });
+});
+
+describe('stairs: a repeated show keeps the step (F re-shows the SAME summary after a pause)', () => {
+  it('Leave it, then a pause and the same summary again: no second "Leave it?"; a new summary starts over', () => {
+    const s = sampleStairsSummary({ leftBehind: 2 });
+    expect(s.leftBehind.length).toBeGreaterThan(0);
+    expect(showStep(null, s)).toBe('leaveIt');
+    expect(showStep({ summary: s, step: 'leaveIt' }, s)).toBe('leaveIt'); // paused before answering: still asked
+    expect(showStep({ summary: s, step: 'summary' }, s)).toBe('summary'); // answered "Leave it": not asked again
+    const next = { ...s };
+    expect(showStep({ summary: s, step: 'summary' }, next)).toBe('leaveIt'); // a new stairs visit asks again
+    const none = { ...s, leftBehind: [] };
+    expect(showStep({ summary: s, step: 'leaveIt' }, none)).toBe('summary');
+  });
+
+  it('StairsScreen.show takes its step from showStep (DOM-bound: source check)', () => {
+    const src = fs.readFileSync(path.join(REPO_ROOT, 'src/ui/screens/StairsScreen.ts'), 'utf8');
+    const show = src.slice(src.indexOf('  show(s: StairsSummary): void {'), src.indexOf('  get currentStep()'));
+    expect(show).toMatch(/this\.step = showStep\(/);
+    expect(show).not.toMatch(/stairsSteps\(s\)\[0\]/);
   });
 });

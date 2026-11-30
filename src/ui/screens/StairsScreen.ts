@@ -14,7 +14,7 @@
 import { button, h } from '../dom';
 import { place, readSafe, tapMetrics } from '../expedition/dom';
 import { stairsLayout, type StairsLayout } from '../expedition/layout';
-import { floorLine, leaveItModel, stairsButtons, stairsRows, stairsSteps, type StairsStep } from '../expedition/stairs';
+import { floorLine, leaveItModel, stairsButtons, stairsRows, showStep, type StairsStep } from '../expedition/stairs';
 import type { StairsSummary, UiMetric } from '../types';
 import { courtyardRowEl } from './ResultsScreen';
 import { Screen } from './Screen';
@@ -79,8 +79,8 @@ export class StairsScreen extends Screen {
 
   /** Prepare before opening: "Leave it?" first when Rare+ is left on the floor. */
   show(s: StairsSummary): void {
+    this.step = showStep(this.summary ? { summary: this.summary, step: this.step } : null, s);
     this.summary = s;
-    this.step = stairsSteps(s)[0];
     this.applyLayout(true);
     this.render();
   }

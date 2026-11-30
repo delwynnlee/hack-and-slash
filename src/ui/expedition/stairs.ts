@@ -28,6 +28,17 @@ export function stairsSteps(s: StairsSummary): StairsStep[] {
   return s.leftBehind.length > 0 ? ['leaveIt', 'summary'] : ['summary'];
 }
 
+/**
+ * The step a show opens on. A repeated show of the SAME summary (the session re-shows it after a pause, backgrounding,
+ * rotation or context loss) keeps the step the player had reached, so "Leave it" is not asked twice; a new summary
+ * starts at its first step.
+ */
+export function showStep(prev: { summary: StairsSummary | null; step: StairsStep } | null, s: StairsSummary): StairsStep {
+  const steps = stairsSteps(s);
+  if (prev && prev.summary === s && steps.includes(prev.step)) return prev.step;
+  return steps[0];
+}
+
 /** "Descent I · Floor 1 of 3". */
 export function floorLine(s: Pick<StairsSummary, 'descent' | 'floor' | 'floors'>): string {
   return `Descent ${roman(s.descent)} · Floor ${s.floor} of ${s.floors}`;

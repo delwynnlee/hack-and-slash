@@ -211,6 +211,20 @@ describe('settleLoot (the swap settle)', () => {
     expect(s.w.drainFx().filter((f) => f.type === 'loot' && f.phase === 'pickup')).toHaveLength(2);
   });
 
+  it('regression: an item in flight (gathering) is in the RunDoc snapshot, so a crash mid-gather cannot lose it', () => {
+    const s = lootWorld();
+    dropFrom(s.w, secretAt(s.hero, 8));
+    s.w.events.emit('roomCleared', { roomId: 0 });
+    let k = 0;
+    while (k++ < 600 && !lootView(s.w)!.ground.some((g) => g.state === 'gathering')) s.step();
+    const inFlight = lootView(s.w)!.ground.filter((g) => g.state === 'gathering');
+    expect(inFlight.length).toBeGreaterThan(0);
+    const snap = groundSnapshots(s.w).map((g) => g.item.uid);
+    for (const g of inFlight) expect(snap).toContain(g.item.uid);
+    // Nothing already in the bag is snapshotted twice.
+    for (const it of s.sink.bag) expect(snap).not.toContain(it.uid);
+  });
+
   it('a full bag puts the queued items back on the ground, so the RunDoc snapshot keeps them', () => {
     const s = lootWorld(0);
     dropFrom(s.w, secretAt(s.hero, 8));

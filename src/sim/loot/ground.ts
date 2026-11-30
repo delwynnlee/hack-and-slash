@@ -136,9 +136,14 @@ export function refilter(st: LootState): void {
 
 const RARITY_RANK: Record<string, number> = { mythic: 5, legendary: 4, set: 3, rare: 2, magic: 1, common: 0 };
 
-/** Live ground items as RunDoc snapshots: Rare+ first, ≤ perRoom per room, ≤ total overall (SPEC §4.8). */
+/**
+ * Live ground items as RunDoc snapshots: Rare+ first, ≤ perRoom per room, ≤ total overall (SPEC §4.8).
+ * Items in flight ('gathering') are included at their current position: a run write can be pulled mid-gather, and a
+ * crash before the item reaches the bag (and the hero write) would otherwise lose it. If the hero write lands too,
+ * reconcileProfile drops the ground copy of a uid the hero holds (meta/reconcile.ts rule 3), so it is never doubled.
+ */
 export function snapshotGround(st: LootState, perRoom = GROUND_SAVED_PER_ROOM, total = GROUND_SAVED_PER_FLOOR): GroundSnapshot[] {
-  const items = st.view.ground.filter((g) => g.state === 'ground')
+  const items = st.view.ground.filter((g) => g.state === 'ground' || g.state === 'gathering')
     .sort((a, b) => (RARITY_RANK[b.item.rarity] - RARITY_RANK[a.item.rarity]) || (a.gid - b.gid));
   const perRoomCount = new Map<number, number>();
   const out: GroundSnapshot[] = [];
