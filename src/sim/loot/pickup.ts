@@ -198,31 +198,53 @@ export function updatePickup(st: LootState, w: WorldLike, intent: InputIntent): 
   compact(st);
 }
 
+/** How a world's loot is settled (`settleLoot`'s options; all optional, the defaults are the swap settle). */
+export interface SettleOptions {
+  /**
+   * The session leaves the world for good, or may never come back to it (a door / trapdoor / ladder swap, the stairs,
+   * the gate, end / abandon; the app hidden, which the OS may kill): EVERY currency pile is banked, those of a room
+   * still being fought included. A transit room's stragglers fight unsealed, so the hero can walk out mid-fight; the
+   * kills stay checkpointed (the spawns stay dead), and currency is not part of a ground snapshot, so a pile kept on
+   * the ground would be lost with the world (QA Q11). Default false: the piles of an active encounter stay.
+   */
+  leaving?: boolean;
+  /**
+   * Bank the currency piles only: the gather in progress is left as it is (its items stay 'gathering' / 'ground', and
+   * `groundSnapshots` keeps both). A death (SPEC §5.6: nothing is picked up when the hero falls; the room of death
+   * keeps its kills and ground). Default false.
+   */
+  currencyOnly?: boolean;
+}
+
 /**
  * Settle a world's loot before the session leaves it (a chamber / floor swap, SPEC §4.8, §4.10, §6.8 exits; F calls it
  * right before `groundSnapshots` and `launchWorld`). Draws no RNG.
  *  - The gather in progress completes at once: every item queued by a room clear (state 'gathering', or still 'ground'
  *    inside its 1 s hold) goes to the sink (FX 'gather' + 'pickup', method 'gather'); with the bag full it goes back
  *    to state 'ground', so `groundSnapshots` keeps it for the RunDoc. A queued item the filter hid meanwhile is
- *    never gathered (SPEC §4.11): it stays on the ground, hidden, and counts as returned.
+ *    never gathered (SPEC §4.11): it stays on the ground, hidden, and counts as returned. Skipped with
+ *    `currencyOnly` (a death).
  *  - Every currency pile outside an active encounter is banked (FX 'currency' 'pickup', as the magnet; currency is not
- *    part of a ground snapshot, so an unbanked pile would be lost at the swap). Piles of a sealed room that is still
- *    being fought stay (a swap never happens there in the chamber presentation; a death rises in a new world).
+ *    part of a ground snapshot, so an unbanked pile would be lost at the swap). Without `leaving`, the piles of the
+ *    room still being fought stay (the world goes on: the stairs summary, which Go back returns from); with `leaving`
+ *    every pile is banked (`SettleOptions.leaving`).
  * Returns the items taken, the items put back on the ground and the currency banked.
  */
-export function settleAll(st: LootState): { taken: number; returned: number; currency: number } {
+export function settleAll(st: LootState, opts: SettleOptions = {}): { taken: number; returned: number; currency: number } {
   const w = st.w;
   const hero = w.player();
   let taken = 0, returned = 0, currency = 0;
-  while (st.gatherPending.length > 0) queueGather(st, st.gatherPending.shift() as number);
-  for (const g of st.gatherQueue) {
-    if (g.state === 'taken') continue;
-    if (!g.hidden && !g.item.veiled && hero && hero.alive && takeItem(st, hero, g, 'gather')) { taken++; continue; }
-    g.state = 'ground';
-    returned++;
+  if (!opts.currencyOnly) {
+    while (st.gatherPending.length > 0) queueGather(st, st.gatherPending.shift() as number);
+    for (const g of st.gatherQueue) {
+      if (g.state === 'taken') continue;
+      if (!g.hidden && !g.item.veiled && hero && hero.alive && takeItem(st, hero, g, 'gather')) { taken++; continue; }
+      g.state = 'ground';
+      returned++;
+    }
+    st.gatherQueue.length = 0;
   }
-  st.gatherQueue.length = 0;
-  const fighting = encounterActive(w);
+  const fighting = !opts.leaving && encounterActive(w);
   const room = currentRoom(w);
   const list = st.view.currency;
   let wi = 0;

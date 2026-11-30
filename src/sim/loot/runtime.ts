@@ -24,13 +24,14 @@ import { emptyRollReport, rollDrops } from './drops';
 import { refilter, restoreGround, snapshotGround, spawnDrops } from './ground';
 import { heroEquipped, heroLoadout, killXp } from './hero';
 import { cloneLedger } from './ledger';
-import { collectAll, settleAll, updateLanding, updatePickup } from './pickup';
+import { collectAll, settleAll, updateLanding, updatePickup, type SettleOptions } from './pickup';
 import { REGISTRY, WORLDS, emptyLootStats } from './state';
 import type { LootState, LootStats } from './state';
 import type { Drop, DropRef, GroundSnapshot, LootFilterRule, LootInit, LootLedger, LootRollCtx, LootView } from './types';
 
 export { HERO_EQUIPPED_KEY, killXp } from './hero';
 export type { LootStats } from './state';
+export type { SettleOptions } from './pickup';
 
 /** Make `w` a loot world (replaces an earlier installation of the same world). */
 export function installLoot(w: WorldLike, init: LootInit): void {
@@ -165,12 +166,14 @@ export function collectGround(w: WorldLike): { taken: number; lost: number; curr
  * Settle a world's loot before the session leaves it (a chamber / floor swap, SPEC §4.8, §4.10, §6.8 exits; Inc 2, A):
  * the gather in progress completes at once — every item queued by a room clear goes to the sink, or back to 'ground'
  * when the bag is full (so `groundSnapshots` keeps it) — and every currency pile outside an active encounter (i.e. of a
- * cleared room) is banked with FX `currency` 'pickup'. Draws no RNG. F's ExpeditionSession calls it right before
- * `groundSnapshots(w)` and `launchWorld`. Zeros for a world without loot (the lab). Details: pickup.ts `settleAll`.
+ * cleared room) is banked with FX `currency` 'pickup'. `{ leaving: true }` (the world is left for good, or the app is
+ * hidden) banks every pile, an active encounter's included; `{ currencyOnly: true }` (a death) leaves the gather alone.
+ * Draws no RNG. F's ExpeditionSession calls it right before `groundSnapshots(w)` and `launchWorld`. Zeros for a world
+ * without loot (the lab). Details: pickup.ts `settleAll`, `SettleOptions`.
  */
-export function settleLoot(w: WorldLike): { taken: number; returned: number; currency: number } {
+export function settleLoot(w: WorldLike, opts: SettleOptions = {}): { taken: number; returned: number; currency: number } {
   const st = WORLDS.get(w);
-  return st ? settleAll(st) : { taken: 0, returned: 0, currency: 0 };
+  return st ? settleAll(st, opts) : { taken: 0, returned: 0, currency: 0 };
 }
 
 /** Unpicked items as RunDoc snapshots (Inc 2 resume): Rare+ first, ≤ 16 per room, ≤ 40 in all. */
