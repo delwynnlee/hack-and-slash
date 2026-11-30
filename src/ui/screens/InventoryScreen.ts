@@ -21,7 +21,10 @@
  * Metrics (report v3, SPEC §9): every pointer-down on a control is a `tap` with its id (a doll square:
  * `doll:<slot>`, filled or empty); one in the thumb column that hits no control is a dead tap (`target: null`); the
  * rest of the far side (wallet, detail) is never counted. Equipping or salvaging an
- * item after viewing a mixed compare, or closing with one viewed and kept, logs a C7 `decision`.
+ * item after viewing a mixed compare, or closing with one viewed and kept, logs a C7 `decision` (kind 'mixed').
+ * Equipping a bag item while another bag item for the same slot from the same Descent floor also beats the worn one
+ * logs kind 'competing' (SPEC §9 (b), `items/competing.ts`; once per pair, 'mixed' wins when both apply), and a later
+ * Salvage / Junk all of that other item logs 'competing' / 'salvage' (QA Q12).
  */
 import type { CompareModel, ProfileView } from '../../meta/types';
 import { BAG_SIZE } from '../../meta/types';
@@ -36,6 +39,7 @@ import {
   SLOT_LABELS, targetSlot, type CellModel,
 } from '../items/grid';
 import { IconHub, makeIconTarget, type IconTarget } from '../items/icons';
+import { competingFind, competingText, pairKey } from '../items/competing';
 import { CHIP_IDS, contains, inventoryLayout, type ChipId, type InventoryLayout, type Rect } from '../items/layout';
 import { tooltipModel, type TooltipLine } from '../items/tooltip';
 import type { InventoryActions, OpResult, UiMetric } from '../types';
@@ -115,6 +119,12 @@ export class InventoryScreen extends Screen {
   private detailKey = '';
   /** Mixed compares viewed this open (C7 'keep' on close). */
   private readonly viewedMixed = new Map<string, { item: ItemInstance; c: CompareModel }>();
+  /**
+   * C7 (b) 'competing' (session-local; not saved): pairs already logged at an equip, and the other item of each
+   * equipped pair (its uid → the equipped item) so a later salvage of it logs 'salvage' once.
+   */
+  private readonly competingPairs = new Set<string>();
+  private readonly competingOthers = new Map<string, { equipped: ItemInstance; slot: EquipSlot }>();
   /** Duration of the last open() (ms; report v3 "first open"). */
   lastOpenMs = 0;
   opens = 0;
@@ -606,8 +616,17 @@ export class InventoryScreen extends Screen {
     const loc = locate(v, uid);
     if (!loc) return;
     const c = v.compare(uid, slot);
+    // Read before the equip: the competing find is judged against the item worn now.
+    const comp = loc.where === 'bag' && c ? competingFind(v, loc.item, c) : null;
     const r = this.host.actions.equip(uid, slot);
     if (r.ok && c && isDecision(c)) { this.logDecision('equip', loc.item, c); this.viewedMixed.delete(uid); }
+    else if (r.ok && c && comp && !this.competingPairs.has(pairKey(uid, comp.other.uid))) {
+      this.logCompeting('equip', loc.item, comp.other, c.slot, c.strikeDelta, c.toughnessDelta);
+    }
+    if (r.ok && c && comp) {
+      this.competingPairs.add(pairKey(uid, comp.other.uid));
+      this.competingOthers.set(comp.other.uid, { equipped: loc.item, slot: c.slot });
+    }
     this.run(r, `Equipped ${itemTitle(loc.item)}${c && c.replaces.length > 0 ? `; ${c.replaces.map(wornName).join(', ')} went to the bag` : ''}`, true);
   }
 
@@ -619,6 +638,8 @@ export class InventoryScreen extends Screen {
     const c = v.compare(uid);
     const r = this.host.actions.salvage([uid]);
     if (r.ok && c && isDecision(c)) { this.logDecision('salvage', loc.item, c); this.viewedMixed.delete(uid); }
+    else if (r.ok) this.logCompetingSalvage(v, uid);
+    if (r.ok) this.competingOthers.delete(uid);
     this.run(r, `Salvaged ${itemTitle(loc.item)}`, true);
   }
 
@@ -640,6 +661,7 @@ export class InventoryScreen extends Screen {
     const uids = junkUids(v);
     if (uids.length === 0) return;
     const r = this.host.actions.salvage(uids);
+    if (r.ok) for (const uid of uids) { this.logCompetingSalvage(v, uid); this.competingOthers.delete(uid); }
     this.run(r, `Salvaged ${uids.length} junk ${uids.length === 1 ? 'item' : 'items'}`, uids.includes(this.selected ?? ''));
   }
 
@@ -668,6 +690,25 @@ export class InventoryScreen extends Screen {
       decision: {
         at: this.host.playSec(), kind: 'mixed', action, uid: item.uid, otherUid, slot: c.slot,
         strikeDelta: c.strikeDelta, toughnessDelta: c.toughnessDelta, text: decisionText(action, item, c),
+      },
+    });
+  }
+
+  /** C7 (b): the salvage of the other item of an equipped competing pair (`v` = the view read before the salvage). */
+  private logCompetingSalvage(v: ProfileView, uid: string): void {
+    const pend = this.competingOthers.get(uid);
+    const loc = pend ? locate(v, uid) : null;
+    if (!pend || !loc) return;
+    const c = v.compare(uid, pend.slot);
+    this.logCompeting('salvage', loc.item, pend.equipped, pend.slot, c?.strikeDelta ?? 0, c?.toughnessDelta ?? 0);
+  }
+
+  private logCompeting(action: 'equip' | 'salvage', item: ItemInstance, other: ItemInstance, slot: EquipSlot, strikeDelta: number, toughnessDelta: number): void {
+    this.host.metric({
+      kind: 'decision',
+      decision: {
+        at: this.host.playSec(), kind: 'competing', action, uid: item.uid, otherUid: other.uid, slot,
+        strikeDelta, toughnessDelta, text: competingText(action, item, other),
       },
     });
   }
