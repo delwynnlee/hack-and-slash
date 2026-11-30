@@ -82,3 +82,116 @@ export function neededChunks(plan: SparsePlan, roomId: number): string[] {
   for (const r of roomsAround(plan, roomId)) for (const k of plan.byRoom.get(r) ?? []) if (!seen.has(k)) { seen.add(k); out.push(k); }
   return out;
 }
+
+/** Iso point of a world point (map frame). */
+function isoOf(p: { x: number; y: number }): { x: number; y: number } {
+  return { x: (p.x - p.y) * ISO_X, y: (p.x + p.y) * ISO_Y };
+}
+
+/** An iso-plane rectangle (points): the camera's view with its margin (MapView.viewRect). */
+export interface IsoRect { x0: number; y0: number; x1: number; y1: number }
+
+/**
+ * The chunks the floor view keeps resident around the hero in `roomId`, in priority order and at most `cap` long: every
+ * chunk of the current room's own dilated rect first, then the sparse chunks the camera `view` shows (any room: the
+ * corners of the screen reach diagonal rooms), then the door neighbours' chunks — each group nearest the hero first, so
+ * the side the hero walks toward fills in first. The room's own chunks always fit (a 2 × 1 room touches ≤ 11 <
+ * SPARSE_LRU) and own ∪ view stays ≤ 16 on the phone viewport (render-sparse-plan), so the LRU never evicts what the
+ * camera frames.
+ */
+export function wantedChunks(
+  plan: SparsePlan, roomId: number, hero: { x: number; y: number } | null, view: IsoRect | null = null, cap = SPARSE_LRU,
+): string[] {
+  const h = hero ? isoOf(hero) : null;
+  const dist = (k: string): number => {
+    const c = plan.chunks.get(k);
+    if (!c || !h) return 0;
+    return Math.hypot(c.x0 + CHUNK / 2 - h.x, c.y0 + CHUNK / 2 - h.y);
+  };
+  const byDist = (a: string, b: string): number => dist(a) - dist(b) || (a < b ? -1 : a > b ? 1 : 0);
+  const own = [...(plan.byRoom.get(roomId) ?? [])].sort(byDist);
+  const seen = new Set(own);
+  const shown: string[] = [];
+  if (view) {
+    for (const c of plan.chunks.values()) {
+      if (seen.has(c.key) || c.x0 >= view.x1 || c.x0 + CHUNK <= view.x0 || c.y0 >= view.y1 || c.y0 + CHUNK <= view.y0) continue;
+      shown.push(c.key);
+      seen.add(c.key);
+    }
+    shown.sort(byDist);
+  }
+  const others = neededChunks(plan, roomId).filter((k) => !seen.has(k)).sort(byDist);
+  return [...own, ...shown, ...others].slice(0, cap);
+}
+
+/**
+ * Residency bookkeeping of the floor view's chunk LRU (pure; MapView's sparse floor drives it, render-sparse-plan tests
+ * it). `step(wanted)` names the next chunk to bake and the resident chunk to destroy first (the least recently wanted
+ * one outside `wanted`), so at most `cap` chunks are ever live and a wanted chunk is never evicted for another.
+ */
+export class SparseResidency {
+  /** Least recently wanted first. */
+  private order: string[] = [];
+  /** Chunks destroyed to make room (diagnostics). */
+  evictions = 0;
+
+  constructor(readonly cap = SPARSE_LRU) {}
+
+  get size(): number { return this.order.length; }
+  get keys(): readonly string[] { return this.order; }
+  has(key: string): boolean { return this.order.includes(key); }
+
+  /** Mark the resident chunks of `wanted` as most recently wanted (in priority order: the first stays newest). */
+  touch(wanted: readonly string[]): void {
+    for (let i = wanted.length - 1; i >= 0; i--) {
+      const j = this.order.indexOf(wanted[i]);
+      if (j < 0) continue;
+      this.order.splice(j, 1);
+      this.order.push(wanted[i]);
+    }
+  }
+
+  /** The next bake toward `wanted` (null when every wanted chunk is resident or nothing may be evicted). */
+  step(wanted: readonly string[]): { bake: string; evict: string | null } | null {
+    const want = new Set(wanted);
+    for (const k of wanted) {
+      if (this.has(k)) continue;
+      if (this.order.length < this.cap) return { bake: k, evict: null };
+      const evict = this.order.find((r) => !want.has(r));
+      return evict === undefined ? null : { bake: k, evict };
+    }
+    return null;
+  }
+
+  add(key: string): void {
+    this.remove(key);
+    this.order.push(key);
+  }
+
+  remove(key: string): boolean {
+    const j = this.order.indexOf(key);
+    if (j < 0) return false;
+    this.order.splice(j, 1);
+    return true;
+  }
+
+  clear(): void { this.order = []; }
+}
+
+/** A door of `roomId` whose lane (≤ `reach` u from its gap centre, map frame) holds the hero: the room across it, else null. */
+export function laneNeighbour(
+  info: Pick<MapDungeonInfo, 'layout' | 'origin'>, roomId: number, hero: { x: number; y: number }, reach = LANE_REACH,
+): number | null {
+  const room = info.layout.rooms.find((r) => r.id === roomId);
+  if (!room) return null;
+  let best: number | null = null, bestD = reach;
+  for (const d of room.doors) {
+    const cx = (d.tiles[0].x + d.tiles[1].x) / 2 + 0.5 - info.origin.x, cy = (d.tiles[0].y + d.tiles[1].y) / 2 + 0.5 - info.origin.y;
+    const dd = Math.hypot(hero.x - cx, hero.y - cy);
+    if (dd <= bestD) { bestD = dd; best = d.to; }
+  }
+  return best;
+}
+
+/** Door-lane reach (u) for the floor view's union camera bounds (the 2-wide lane plus the hero's approach). */
+export const LANE_REACH = 3;

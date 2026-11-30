@@ -33,7 +33,7 @@ import { Application, Container, Texture } from 'pixi.js';
 import type { BakeProbeResult, CameraView, FxConsumer, ItemIconProvider, ScreenPoint, Settings } from '../app/contracts';
 import type { Vec2 } from '../core/math';
 import { dungeonHud, interactables } from '../sim/dungeon/director';
-import { mapDungeonInfo } from '../sim/dungeon/layout';
+import { mapDungeonInfo, roomIdAt, type MapDungeonInfo } from '../sim/dungeon/layout';
 import type { InteractableView, PresentationMode } from '../sim/dungeon/types';
 import { lootView } from '../sim/loot/runtime';
 import type { LootView } from '../sim/loot/types';
@@ -45,7 +45,7 @@ import { paintFogTexture, paintTrailTexture, paintVignetteTexture } from './art/
 import { bakeTextures } from './art/index';
 import { Camera, defaultFramingZones, framingZonesFromLayout, motionVelocity } from './camera';
 import { InteractableLayer } from './dungeon/InteractableLayer';
-import { EFFECTS_BUDGETS, ISO_Z, MAP_OVERHANG, SIM_STEP } from './constants';
+import { EFFECTS_BUDGETS, FLOOR_STREAM_WORK_CAP_MS, ISO_Z, MAP_OVERHANG, SIM_STEP } from './constants';
 import type { ControlLayout } from '../input/math/layout';
 import { EntityLayer } from './entities/EntityLayer';
 import type { AimPreview } from './fx/aim';
@@ -65,7 +65,8 @@ import { Telegraphs } from './fx/Telegraphs';
 import { governorDisabledByEnvironment, ResolutionGovernor } from './governor';
 import { Lighting, LightBuffer } from './lighting/Lighting';
 import { LootLayer, type LootFrame } from './loot/LootLayer';
-import { mapBounds } from './map/bounds';
+import { mapBounds, roomCameraBounds } from './map/bounds';
+import { laneNeighbour } from './map/sparsePlan';
 import { MapView, type ViewRect } from './map/MapView';
 import { OUTER_FAR_COLOR } from './map/outerPlan';
 import { OSSUARY_THEME } from '../content/dungeons/ossuary/theme';
@@ -137,11 +138,11 @@ export interface BakeStats {
   lastCached: boolean;
   /** Baked floors kept resident (chamber LRU 2 → 1 above 48 MB, SPEC §6.10); 0 before the first bake. */
   residentFloors: number;
-  /** Floor view: chunks streamed after the entry bake and their timings (gate: ≤ 4 ms each). W0: zeros. */
+  /** Floor view: chunks streamed after the entry bake and their timings (gate: ≤ 4 ms each); zeros outside it. */
   stream: { chunks: number; lastMs: number; maxMs: number };
-  /** Floor view: the entry bake (entry room + neighbours; gate ≤ 250 ms). W0: 0. */
+  /** Floor view: the latest entry bake (the room, what the camera shows, its neighbours; gate ≤ 250 ms); 0 outside it. */
   entryBakeMs: number;
-  /** Live floor chunks (floor view ≤ 16, SPEC §6.10). W0: the bake's chunk count (full + far). */
+  /** Live floor chunks: floor view the sparse chunks (≤ 16, SPEC §6.10); else the chamber bake's chunk count (full + far). */
   liveChunks: number;
 }
 
@@ -184,6 +185,11 @@ export class Renderer implements CameraView, FxConsumer {
   private controlLayout: ControlLayout | null = null;
   /** M2 W0 (SPEC §2.4, §7.3): the bag control is on screen (see setBagShown). */
   private bagShown = false;
+  /** Floor view (SPEC §6.10): the room the camera frames, the room across the door lane the hero stands in. */
+  private floorRoom = -1;
+  private floorLane: number | null = null;
+  private readonly cullRect = { x0: 0, y0: 0, x1: 0, y1: 0 };
+  private readonly streamStats = { chunks: 0, lastMs: 0, maxMs: 0 };
   /** Inc 2 W0: the next frame follows a chamber swap (markTransitionFrame); D's governFrame consumes it. */
   private transitionFramePending = false;
   /** M2: the injected icon provider (gather flights show the item's icon). */
@@ -346,11 +352,15 @@ export class Renderer implements CameraView, FxConsumer {
     s.interactables.clear();
     s.pillars.clear();
     this.applyTheme(world);
-    this.bakeMap(world);
-    this.camera.setBounds(mapBounds(world.map, MAP_OVERHANG));
+    this.floorRoom = -1;
+    this.floorLane = null;
+    const info = mapDungeonInfo(world.map);
     const p = world.player();
+    if (info?.presentation === 'floor') this.updateFloorBounds(world, info);
+    else this.camera.setBounds(mapBounds(world.map, MAP_OVERHANG));
     if (p) this.camera.snapFraming(p.pos.x, p.pos.y);
     else this.camera.snapTo(world.map.playerSpawn.x, world.map.playerSpawn.y);
+    this.bakeMap(world);
     this.lastWorldTime = Number.NaN;
     this.liveFor = Infinity;
   }
@@ -382,10 +392,38 @@ export class Renderer implements CameraView, FxConsumer {
     s.lighting.setAmbient(roomAmbient(world.map.ambientColor, info?.layout.rooms.find((r) => r.id === roomId)?.tags ?? []));
   }
 
+  /**
+   * Floor view (SPEC §6.10): the current room — the room whose footprint holds the hero (what the camera must frame;
+   * the director's `dungeon.roomId` follows it when the hero crosses a door), else the director's — and the room across
+   * a door lane the hero stands in; camera bounds = the room ⊕ 1.5 u, or the union of both in a lane (the speed-capped
+   * follow spring glides between them). Returns the current room.
+   */
+  private updateFloorBounds(world: World, info: Readonly<MapDungeonInfo>): number {
+    const hero = world.player()?.pos ?? world.map.playerSpawn;
+    let room = roomIdAt(world.map, Math.floor(hero.x), Math.floor(hero.y));
+    if (room < 0) room = dungeonHud(world)?.roomId ?? -1;
+    if (!info.rooms.some((r) => r.roomId === room)) room = info.layout.rooms[0]?.id ?? -1;
+    const lane = laneNeighbour(info, room, hero);
+    if (room !== this.floorRoom || lane !== this.floorLane) {
+      this.floorRoom = room;
+      this.floorLane = lane;
+      this.camera.setBounds(roomCameraBounds(info.rooms, room, lane) ?? mapBounds(world.map, MAP_OVERHANG));
+    }
+    return room;
+  }
+
   private bakeMap(world: World): void {
     const s = this.sys;
     if (!s) return;
-    s.mapView.bake(world.map, s.app.renderer, this.floorResolution());
+    if (mapDungeonInfo(world.map)?.presentation === 'floor') {
+      // Floor view: never a full bake; the sparse floor renders the entry set behind the floor fade (SPEC §6.10).
+      const info = mapDungeonInfo(world.map);
+      if (this.floorRoom < 0 && info) this.updateFloorBounds(world, info);
+      MapView.viewRect(this.camera, 90, this.viewRect);
+      const hero = world.player()?.pos ?? world.map.playerSpawn;
+      s.mapView.bakeSparse(world.map, s.app.renderer, this.floorResolution(), this.floorRoom, hero, this.viewRect);
+      this.streamStats.chunks = 0; this.streamStats.lastMs = 0; this.streamStats.maxMs = 0;
+    } else s.mapView.bake(world.map, s.app.renderer, this.floorResolution());
     this.bakedMap = world.map;
     this.bakedPresentation = mapDungeonInfo(world.map)?.presentation ?? null;
     this.bakedRes = this.floorResolution();
@@ -416,6 +454,8 @@ export class Renderer implements CameraView, FxConsumer {
     const cam = this.camera;
     const player = world.player();
     const shown = shownTarget(world);
+    const floorInfo = this.bakedPresentation === 'floor' ? mapDungeonInfo(world.map) : undefined;
+    if (floorInfo) this.updateFloorBounds(world, floorInfo);
     if (player) {
       const px = player.prevPos.x + (player.pos.x - player.prevPos.x) * a;
       const py = player.prevPos.y + (player.pos.y - player.prevPos.y) * a;
@@ -433,6 +473,13 @@ export class Renderer implements CameraView, FxConsumer {
     this.emissive.position.copyFrom(this.scene.position);
     this.emissive.scale.copyFrom(this.scene.scale);
     MapView.viewRect(cam, 90, this.viewRect);
+    if (floorInfo) {
+      // Floor view: the current room's chunks are always live (a jump past the stream renders them now), the rest
+      // stream through streamChunks; rigs outside the view + 3 u are not posed.
+      s.mapView.focusSparse(s.app.renderer, this.floorRoom, player ? player.pos : null, this.viewRect);
+      cam.visibleWorldBounds(3, this.cullRect);
+      s.entities.cull = this.cullRect;
+    } else s.entities.cull = null;
 
     // Bodies.
     s.entities.update(world, a, this.simTime, dt, this.settings);
@@ -575,20 +622,27 @@ export class Renderer implements CameraView, FxConsumer {
       presentation: this.bakedPresentation,
       lastCached: mv ? mv.lastCached : false,
       residentFloors: mv ? mv.residentFloors : 0,
-      stream: { chunks: 0, lastMs: 0, maxMs: 0 },
-      entryBakeMs: 0,
-      liveChunks: mv ? mv.chunkStats.full + mv.chunkStats.far : 0,
+      stream: this.bakedPresentation === 'floor' ? { ...this.streamStats } : { chunks: 0, lastMs: 0, maxMs: 0 },
+      entryBakeMs: this.bakedPresentation === 'floor' && mv ? mv.sparseTiming.entryMs : 0,
+      liveChunks: mv ? (this.bakedPresentation === 'floor' ? mv.liveSparseChunks : mv.chunkStats.full + mv.chunkStats.far) : 0,
     };
   }
 
   /**
-   * Inc 2 W0 STUB (D; F calls it from Game.ts once per rendered frame with the frame's shell CPU ms): floor view only —
-   * bake at most one queued neighbour chunk when `frameWorkMs` < FLOOR_STREAM_WORK_CAP_MS (SPEC §6.10). Returns the
-   * chunks baked. W0: 0 (no floor view yet).
+   * F calls it from Game.ts once per rendered frame with the frame's shell CPU ms: floor view only — render at most one
+   * wanted chunk (the current room's neighbours, nearest the hero first) when `frameWorkMs` < FLOOR_STREAM_WORK_CAP_MS
+   * (SPEC §6.10), evicting an unwanted one when 16 are live. Returns the chunks rendered (0 or 1). No-op outside the
+   * floor view, before init, while the context is lost or the bake probe runs.
    */
   streamChunks(frameWorkMs: number): number {
-    void frameWorkMs;
-    return 0;
+    const s = this.sys;
+    if (!s || this.bakedPresentation !== 'floor' || this.contextLost || this.probing) return 0;
+    if (!(frameWorkMs < FLOOR_STREAM_WORK_CAP_MS)) return 0;
+    const ms = s.mapView.streamSparse(s.app.renderer);
+    if (ms < 0) return 0;
+    const st = this.streamStats;
+    st.chunks++; st.lastMs = ms; st.maxMs = Math.max(st.maxMs, ms);
+    return 1;
   }
 
   /**

@@ -12,7 +12,7 @@
  */
 import { Container, Matrix, RenderTexture, Sprite, type Renderer, type Texture } from 'pixi.js';
 import { Rng } from '../../core/rng';
-import { mapDungeonInfo } from '../../sim/dungeon/layout';
+import { mapDungeonInfo, roomIdAt } from '../../sim/dungeon/layout';
 import type { LightDef, MapData, PropDef } from '../../sim/types';
 import { BRAZIER_FLAME, CANDLE_FLAMES } from '../art/props';
 import { WALL_FULL } from '../art/walls';
@@ -26,9 +26,10 @@ import { staticSolid } from './staticSolid';
 import { planWalls } from './walls';
 import { lightScaleAt } from '../dungeon/unlit';
 import { BakeLru } from './bakeLru';
-import { chamberChunkPlan, CHUNK, floorIsoBounds } from './chunks';
+import { chamberChunkPlan, CHUNK, chunkBytes, floorIsoBounds } from './chunks';
 import { planOuterZone, type OuterPlan } from './outerPlan';
 import { buildOuterZone } from './outerZone';
+import { type IsoRect, roomsAround, SparseResidency, sparsePlan, SPARSE_RES, type SparsePlan, wantedChunks } from './sparsePlan';
 
 /**
  * A pillar / statue fades (to 0.35) while the Revenant stands behind it within this many iso points
@@ -50,9 +51,28 @@ const PROP_SHADOW: Partial<Record<PropDef['kind'], number>> = {
 interface Chunk { sprite: Sprite; rt: RenderTexture; x0: number; y0: number }
 /** One baked floor (a chamber LRU entry, render/map/bakeLru.ts): its chunks in their own container. */
 interface Baked { key: string; bytes: number; root: Container; chunks: Chunk[]; ritualCenters: { x: number; y: number; r: number }[]; chunkStats: { full: number; far: number }; capped: boolean }
-interface Wall { sprite: Sprite; ix: number; iy: number; depth: number; full: boolean; alpha: number }
+interface Wall { sprite: Sprite; ix: number; iy: number; depth: number; full: boolean; alpha: number; roomId: number }
 interface Flame { sprite: Sprite; base: number; phase: number }
-interface Prop { def: PropDef; sprite: Sprite | null; ix: number; iy: number; flames: Flame[]; glow: Sprite | null; phase: number; emberT: number }
+interface Prop { def: PropDef; sprite: Sprite | null; ix: number; iy: number; flames: Flame[]; glow: Sprite | null; phase: number; emberT: number; roomId: number }
+
+/**
+ * The floor view's sparse floor (SPEC §6.10): the whole floor's composition is built once (CPU-side sprites, bucketed per
+ * chunk) and only the chunks of `plan` the hero needs are rendered into RenderTextures, ≤ SPARSE_LRU live.
+ */
+interface SparseFloor {
+  key: string;
+  map: MapData;
+  plan: SparsePlan;
+  fr: FloorRoot;
+  /** Composition sprites per sparse chunk key (each hidden except while its chunk renders). */
+  buckets: Map<string, Sprite[]>;
+  res: number;
+  residency: SparseResidency;
+  chunks: Map<string, Chunk>;
+  root: Container;
+  roomId: number;
+  wanted: string[];
+}
 interface MapLight { def: LightDef; ix: number; iy: number; phase: number }
 
 export interface ViewRect { x0: number; y0: number; x1: number; y1: number }
@@ -107,12 +127,30 @@ export class MapView {
   /** Clock for bake timings (injectable). */
   now: () => number = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
+  // ── floor view (sparse floor) ──
+  private sparse: SparseFloor | null = null;
+  /** Rooms whose wall / prop buckets are in the sorted layer (floor view: the current room and its door neighbours). */
+  private activeRooms: Set<number> | null = null;
+  /** Walls in the sorted layer (all of them outside the floor view). */
+  private activeWalls: Wall[] = [];
+  /** Floor view: the entry bake (ms) and the chunks streamed since (SPEC §6.1 gate: ≤ 250 ms, ≤ 4 ms each). */
+  readonly sparseTiming = { entryMs: 0, entryChunks: 0, streamed: 0, lastMs: 0, maxMs: 0, liveMax: 0 };
+
   constructor(private readonly bank: TextureBank, private readonly sorted: Container, private readonly emissive: Container) {}
 
-  get spriteCount(): number { return this.walls.length + this.props.length + (this.live ? this.live.chunks.length : 0); }
+  get spriteCount(): number { return this.activeWalls.length + this.props.length + (this.live ? this.live.chunks.length : 0) + (this.sparse ? this.sparse.chunks.size : 0); }
+
+  /** Floor view: live sparse chunks (≤ SPARSE_LRU), 0 otherwise. */
+  get liveSparseChunks(): number { return this.sparse ? this.sparse.chunks.size : 0; }
+
+  /** Floor view: the sparse floor's chunk keys resident now (tests, probe). */
+  get sparseKeys(): readonly string[] { return this.sparse ? this.sparse.residency.keys : []; }
+
+  /** Floor view: wall blocks in the sorted layer now (SPEC §6.10: the current room and its neighbours, ≤ 300). */
+  get activeWallCount(): number { return this.activeWalls.length; }
 
   /** Resident floor RenderTexture memory in bytes (every LRU bake: device pixels × 4 B per chunk). */
-  residentBytes(): number { return this.lru.bytes; }
+  residentBytes(): number { return this.lru.bytes + (this.sparse ? this.sparse.chunks.size * chunkBytes(this.sparse.res) : 0); }
 
   /** Baked floors resident (the chamber LRU). */
   get residentFloors(): number { return this.lru.size; }
@@ -135,10 +173,12 @@ export class MapView {
     // Every resident bake lost its GPU contents: the LRU never survives a context loss.
     this.lru.clear();
     this.live = null;
+    // The sparse floor keeps its (CPU) composition; its chunks are gone and re-bake from the entry set.
+    if (this.sparse) { this.dropSparseChunks(this.sparse); this.sparse.key = ''; }
   }
 
   /** Inc 2 W0: `floorBakeKey` of the floor on screen ('' before the first bake or after `invalidateFloor`); BakeStats.key. */
-  get bakedKey(): string { return this.live ? this.live.key : ''; }
+  get bakedKey(): string { return this.live ? this.live.key : this.sparse ? this.sparse.key : ''; }
 
   bake(map: MapData, renderer: Renderer, floorResolution: number): void {
     const key = floorBakeKey(map, floorResolution);
@@ -150,6 +190,7 @@ export class MapView {
       this.showBaked(null);
       return;
     }
+    this.destroySparse();
     const contentKey = floorBakeKey(map, 0);
     if (!this.outerPlan || this.outerKey !== contentKey) { this.outerPlan = planOuterZone(map); this.outerKey = contentKey; }
     const hit = this.live && this.live.key === key ? this.live : this.lru.get(key);
@@ -167,11 +208,16 @@ export class MapView {
       bt.recent.push(ms);
       if (bt.recent.length > 32) bt.recent.shift();
     }
-    for (const hz of this.outerPlan.hazes) {
+    this.buildLevel(map, this.outerPlan);
+  }
+
+  /** Walls, props and lights of a baked map (outer-plan hazes and smoulders, map lights, automatic prop lights). */
+  private buildLevel(map: MapData, plan: OuterPlan): void {
+    for (const hz of plan.hazes) {
       const def: LightDef = { pos: { x: hz.x, y: hz.y }, z: HAZE_LIGHT.z, radius: HAZE_LIGHT.radius, color: HAZE_LIGHT.color, intensity: HAZE_LIGHT.intensity, flicker: false };
       this.lights.push({ def, ix: (hz.x - hz.y) * ISO_X, iy: (hz.x + hz.y) * ISO_Y, phase: 0 });
     }
-    for (const sm of this.outerPlan.smoulders) {
+    for (const sm of plan.smoulders) {
       const def: LightDef = { pos: { x: sm.x, y: sm.y }, z: SMOULDER_LIGHT.z, radius: SMOULDER_LIGHT.radius, color: SMOULDER_LIGHT.color, intensity: SMOULDER_LIGHT.intensity, flicker: true };
       this.lights.push({ def, ix: (sm.x - sm.y) * ISO_X, iy: (sm.x + sm.y) * ISO_Y, phase: (sm.x * 1.3 + sm.y) % 6.28 });
       this.smoulders.push({ x: sm.x, y: sm.y, t: 0 });
@@ -410,8 +456,9 @@ export class MapView {
       const ix = (x - y) * ISO_X, iy = (x + y + 1) * ISO_Y;
       s.position.set(ix, iy);
       s.zIndex = x + y + 1;
-      this.sorted.addChild(s);
-      this.walls.push({ sprite: s, ix, iy, depth: x + y + 1, full, alpha: 1 });
+      const w: Wall = { sprite: s, ix, iy, depth: x + y + 1, full, alpha: 1, roomId: wt.roomId };
+      this.walls.push(w);
+      if (!this.activeRooms || this.activeRooms.has(wt.roomId)) { this.sorted.addChild(s); this.activeWalls.push(w); }
     }
   }
 
@@ -430,8 +477,9 @@ export class MapView {
       const mirror = def.kind === 'sarcophagus' ? Math.abs(Math.sin(def.rot)) > Math.abs(Math.cos(def.rot)) : (def.kind === 'gravestone' || def.kind === 'statue') && Math.cos(def.rot) < 0;
       s.scale.set(mirror ? -1 : 1, 1);
       s.zIndex = def.pos.x + def.pos.y + (def.kind === 'sarcophagus' ? 0.3 : 0);
-      this.sorted.addChild(s);
-      const prop: Prop = { def, sprite: s, ix, iy, flames: [], glow: null, phase: (def.id * 2.39) % 6.28, emberT: 0 };
+      const roomId = roomIdAt(m, Math.floor(def.pos.x), Math.floor(def.pos.y));
+      if (!this.activeRooms || this.activeRooms.has(roomId)) this.sorted.addChild(s);
+      const prop: Prop = { def, sprite: s, ix, iy, flames: [], glow: null, phase: (def.id * 2.39) % 6.28, emberT: 0, roomId };
       const anchors = def.kind === 'brazier' ? [BRAZIER_FLAME, BRAZIER_FLAME, BRAZIER_FLAME] : def.kind === 'candles' ? CANDLE_FLAMES[def.variant % 2] : [];
       anchors.forEach((a, i) => {
         const f = new Sprite(flameTex[i % 2]);
@@ -482,10 +530,11 @@ export class MapView {
    */
   update(dt: number, time: number, view: ViewRect, player: { x: number; y: number } | null, lights: LightBuffer, emit: Emitters | null): void {
     if (this.live) for (const c of this.live.chunks) c.sprite.visible = c.x0 < view.x1 && c.x0 + CHUNK > view.x0 && c.y0 < view.y1 && c.y0 + CHUNK > view.y0;
+    if (this.sparse) for (const c of this.sparse.chunks.values()) c.sprite.visible = c.x0 < view.x1 && c.x0 + CHUNK > view.x0 && c.y0 < view.y1 && c.y0 + CHUNK > view.y0;
     const pix = player ? (player.x - player.y) * ISO_X : 0, piy = player ? (player.x + player.y) * ISO_Y : 0;
     const pd = player ? player.x + player.y : -Infinity;
     const k = Math.min(1, dt * 9);
-    for (const w of this.walls) {
+    for (const w of this.activeWalls) {
       const vis = w.ix + 34 > view.x0 && w.ix - 34 < view.x1 && w.iy + 20 > view.y0 && w.iy - 20 - WALL_FULL * 32 < view.y1;
       w.sprite.visible = vis;
       if (!vis) continue;
@@ -499,7 +548,7 @@ export class MapView {
       w.sprite.alpha = w.alpha;
     }
     for (const p of this.props) {
-      const vis = p.ix + 60 > view.x0 && p.ix - 60 < view.x1 && p.iy + 30 > view.y0 && p.iy - 120 < view.y1;
+      const vis = (!this.activeRooms || this.activeRooms.has(p.roomId)) && p.ix + 60 > view.x0 && p.ix - 60 < view.x1 && p.iy + 30 > view.y0 && p.iy - 120 < view.y1;
       if (p.sprite) p.sprite.visible = vis;
       if (p.def.kind === 'banner' && p.sprite) p.sprite.skew.x = Math.sin(time * 0.9 + p.phase) * 0.035;
       if (p.def.kind === 'pillar' || p.def.kind === 'statue') {
@@ -555,6 +604,7 @@ export class MapView {
     for (const w of this.walls) w.sprite.destroy();
     for (const p of this.props) { p.sprite?.destroy(); for (const f of p.flames) f.sprite.destroy(); p.glow?.destroy(); }
     this.walls = [];
+    this.activeWalls = [];
     this.props = [];
     this.lights = [];
     this.smoulders = [];
@@ -568,6 +618,173 @@ export class MapView {
   clear(): void {
     this.clearLevel();
     this.clearFloor();
+    this.destroySparse();
+  }
+
+  // ───────────────────────── floor view (sparse floor, SPEC §6.10) ─────────────────────────
+  /**
+   * Bake a floor-view map: build the whole floor's composition once (sprites bucketed per sparse chunk), then render the
+   * entry set — the chunks of `roomId`, those the camera `view` shows and its door neighbours' (wantedChunks, ≤ 16) —
+   * behind the floor fade. Returns the entry bake's wall time (ms). A context-loss rebake of the same floor keeps the
+   * composition and re-renders the entry set only.
+   */
+  bakeSparse(map: MapData, renderer: Renderer, res: number, roomId: number, hero: { x: number; y: number } | null, view: IsoRect | null): number {
+    const info = mapDungeonInfo(map);
+    if (!info || info.presentation !== 'floor') throw new Error('bakeSparse: not a floor-view map');
+    const r = Math.min(res, SPARSE_RES);
+    const key = floorBakeKey(map, r);
+    const t0 = this.now();
+    this.clearLevel();
+    this.clearFloor();
+    let sf = this.sparse && this.sparse.map === map && this.sparse.res === r ? this.sparse : null;
+    if (!sf) {
+      this.destroySparse();
+      const contentKey = floorBakeKey(map, 0);
+      if (!this.outerPlan || this.outerKey !== contentKey) { this.outerPlan = planOuterZone(map); this.outerKey = contentKey; }
+      const fr = this.buildFloorRoot(map);
+      if (!fr) return 0;
+      const plan = sparsePlan(info);
+      const buckets = new Map<string, Sprite[]>();
+      for (const e of fr.sprites) {
+        e.s.visible = false;
+        const u0 = Math.floor(e.x0 / CHUNK), u1 = Math.ceil(e.x1 / CHUNK) - 1, v0 = Math.floor(e.y0 / CHUNK), v1 = Math.ceil(e.y1 / CHUNK) - 1;
+        for (let v = v0; v <= v1; v++) for (let u = u0; u <= u1; u++) {
+          const k = `${u},${v}`;
+          if (!plan.chunks.has(k)) continue;
+          let b = buckets.get(k);
+          if (!b) { b = []; buckets.set(k, b); }
+          b.push(e.s);
+        }
+      }
+      const root = new Container();
+      this.floor.addChild(root);
+      sf = { key, map, plan, fr, buckets, res: r, residency: new SparseResidency(), chunks: new Map(), root, roomId: roomId, wanted: [] };
+      this.sparse = sf;
+    }
+    sf.key = key;
+    this.setActiveRooms(new Set(roomsAround(sf.plan, roomId)));
+    sf.roomId = roomId;
+    sf.wanted = wantedChunks(sf.plan, roomId, hero, view);
+    sf.residency.touch(sf.wanted);
+    let n = 0;
+    for (let st = sf.residency.step(sf.wanted); st; st = sf.residency.step(sf.wanted)) { this.bakeSparseChunk(sf, renderer, st.bake, st.evict); n++; }
+    this.buildLevel(map, this.outerPlan as OuterPlan);
+    const ms = this.now() - t0;
+    this.lastCached = false;
+    this.floorBakes++;
+    const st = this.sparseTiming;
+    st.entryMs = ms; st.entryChunks = n; st.liveMax = Math.max(st.liveMax, sf.chunks.size);
+    const bt = this.bakeTiming;
+    bt.lastMs = ms; bt.maxMs = Math.max(bt.maxMs, ms); bt.recent.push(ms);
+    if (bt.recent.length > 32) bt.recent.shift();
+    return ms;
+  }
+
+  /**
+   * Floor view, every frame: the hero is in `roomId` at `hero`, the camera shows `view`. Moves the wall / prop buckets of
+   * the current room and its door neighbours into the sorted layer when the room changes, and re-ranks the wanted
+   * chunks. Any chunk of the current room itself that is not resident (a jump past the streaming: the trapdoor, a
+   * respawn) is rendered at once unless `immediate` is false (the probe times each chunk through `streamSparse`); the
+   * rest stream through `streamSparse`. Returns the chunks rendered now.
+   */
+  focusSparse(renderer: Renderer, roomId: number, hero: { x: number; y: number } | null, view: IsoRect | null, immediate = true): number {
+    const sf = this.sparse;
+    if (!sf) return 0;
+    if (roomId !== sf.roomId) {
+      sf.roomId = roomId;
+      this.setActiveRooms(new Set(roomsAround(sf.plan, roomId)));
+    }
+    sf.wanted = wantedChunks(sf.plan, roomId, hero, view);
+    sf.residency.touch(sf.wanted);
+    let n = 0;
+    if (immediate) for (const k of sf.plan.byRoom.get(roomId) ?? []) {
+      if (sf.chunks.has(k)) continue;
+      const st = sf.residency.step([k, ...sf.wanted]);
+      if (!st) break;
+      this.bakeSparseChunk(sf, renderer, st.bake, st.evict);
+      n++;
+    }
+    return n;
+  }
+
+  /** Floor view: render the next wanted chunk (evicting one unwanted chunk when 16 are live). Returns its ms, or -1. */
+  streamSparse(renderer: Renderer): number {
+    const sf = this.sparse;
+    if (!sf) return -1;
+    const st = sf.residency.step(sf.wanted);
+    if (!st) return -1;
+    const t0 = this.now();
+    this.bakeSparseChunk(sf, renderer, st.bake, st.evict);
+    const ms = this.now() - t0;
+    const t = this.sparseTiming;
+    t.streamed++; t.lastMs = ms; t.maxMs = Math.max(t.maxMs, ms); t.liveMax = Math.max(t.liveMax, sf.chunks.size);
+    return ms;
+  }
+
+  /** Floor view: wanted chunks not resident yet (0 = streaming settled). */
+  get sparsePending(): number {
+    const sf = this.sparse;
+    if (!sf) return 0;
+    let n = 0;
+    for (const k of sf.wanted) if (!sf.chunks.has(k)) n++;
+    return n;
+  }
+
+  private bakeSparseChunk(sf: SparseFloor, renderer: Renderer, key: string, evict: string | null): void {
+    if (evict !== null) {
+      const old = sf.chunks.get(evict);
+      if (old) { old.sprite.destroy(); old.rt.destroy(true); sf.chunks.delete(evict); }
+      sf.residency.remove(evict);
+      sf.residency.evictions++;
+    }
+    const c = sf.plan.chunks.get(key);
+    if (!c) return;
+    const bucket = sf.buckets.get(key) ?? [];
+    for (const sp of bucket) sp.visible = true;
+    const rt = RenderTexture.create({ width: CHUNK, height: CHUNK, resolution: sf.res });
+    renderer.render({ container: sf.fr.root, target: rt, clear: true, clearColor: [0, 0, 0, 0], transform: new Matrix(1, 0, 0, 1, -c.x0, -c.y0) });
+    for (const sp of bucket) sp.visible = false;
+    const sprite = new Sprite(rt);
+    sprite.position.set(c.x0, c.y0);
+    sf.root.addChild(sprite);
+    sf.chunks.set(key, { sprite, rt, x0: c.x0, y0: c.y0 });
+    sf.residency.add(key);
+  }
+
+  /** Floor view: the wall and prop buckets of `rooms` go into the sorted layer, every other bucket leaves it. */
+  private setActiveRooms(rooms: Set<number>): void {
+    this.activeRooms = rooms;
+    this.activeWalls = [];
+    for (const w of this.walls) {
+      const on = rooms.has(w.roomId);
+      if (on) this.activeWalls.push(w);
+      if (on && w.sprite.parent !== this.sorted) this.sorted.addChild(w.sprite);
+      else if (!on && w.sprite.parent === this.sorted) this.sorted.removeChild(w.sprite);
+    }
+    for (const p of this.props) {
+      if (!p.sprite) continue;
+      const on = rooms.has(p.roomId);
+      if (on && p.sprite.parent !== this.sorted) this.sorted.addChild(p.sprite);
+      else if (!on && p.sprite.parent === this.sorted) this.sorted.removeChild(p.sprite);
+    }
+  }
+
+  private dropSparseChunks(sf: SparseFloor): void {
+    for (const c of sf.chunks.values()) { c.sprite.destroy(); c.rt.destroy(true); }
+    sf.chunks.clear();
+    sf.residency.clear();
+  }
+
+  private destroySparse(): void {
+    const sf = this.sparse;
+    this.activeRooms = null;
+    if (!sf) return;
+    this.sparse = null;
+    this.dropSparseChunks(sf);
+    sf.root.parent?.removeChild(sf.root);
+    sf.root.destroy();
+    for (const e of sf.fr.sprites) e.s.visible = true;
+    this.destroyFloorRoot(sf.fr);
   }
 }
 

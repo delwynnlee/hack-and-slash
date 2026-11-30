@@ -43,7 +43,9 @@ async function main(): Promise<void> {
     hud.textContent = 'bake probe running…';
     const r = await renderer.runBakeProbe({ capMB: Number(q.get('cap') ?? 32) });
     const lines = r.rows.map((x) => `${x.label} @${x.res}: median ${x.medianMs.toFixed(1)} ms · max ${x.maxMs.toFixed(1)} ms`);
-    hud.textContent = `bake probe · peak RT ${r.peakRtMB} MB · capped ${r.capped}\n${lines.join('\n')}`;
+    const g = r.floorGate;
+    const gate = g ? `\nfloor gate (${g.source}): ${g.pass ? 'PASS' : 'FAIL'} · entry ${g.entryMs.toFixed(1)} ms (${g.entryChunks} chunks) · chunk median ${g.chunkMedianMs.toFixed(2)} / max ${g.chunkMaxMs.toFixed(2)} ms · peak ${g.peakRtMB} MB · live ≤ ${g.liveChunksMax}` : '';
+    hud.textContent = `bake probe · peak RT ${r.peakRtMB} MB · capped ${r.capped}${gate}\n${lines.join('\n')}`;
     console.info(`[preview] probe ${JSON.stringify(r)}`);
     window.__hcPreview = { ready: true, renderer, stepTo: () => {} };
     return;
@@ -68,10 +70,18 @@ async function main(): Promise<void> {
 
   const fixedT = q.get('t');
   const pump = (realDt: number): void => {
+    const w0 = performance.now();
     const alpha = scene.sim.advance(realDt);
     scene.tick?.(realDt);
     renderer.handleFx(scene.sim.world.drainFx());
     renderer.render(scene.sim.world, alpha, realDt);
+    // As Game.ts does: the floor view streams ≤ 1 chunk on a frame whose work stayed under the cap.
+    renderer.streamChunks(performance.now() - w0);
+  };
+  const floorInfo = (): string => {
+    const b = renderer.bakeStats();
+    if (b.presentation !== 'floor') return '';
+    return `\nfloor view · entry ${b.entryBakeMs.toFixed(1)} ms · live ${b.liveChunks} chunks · ${b.residentRtMB.toFixed(1)} MB · streamed ${b.stream.chunks} (max ${b.stream.maxMs.toFixed(1)} ms)`;
   };
 
   const api = {
@@ -87,7 +97,7 @@ async function main(): Promise<void> {
   if (fixedT !== null) {
     api.stepTo(Number(fixedT));
     api.ready = true;
-    hud.textContent = `${scene.title}\nt=${fixedT}s · ${bakeInfo}`;
+    hud.textContent = `${scene.title}\nt=${fixedT}s · ${bakeInfo}${floorInfo()}`;
     return;
   }
   let last = performance.now();
@@ -96,7 +106,7 @@ async function main(): Promise<void> {
     last = now;
     pump(dt);
     const s = renderer.debugStats();
-    hud.textContent = `${scene.title}\n${s.fps ?? 0} fps · ${s.sprites} sprites · ${s.particles} particles\n${bakeInfo}`;
+    hud.textContent = `${scene.title}\n${s.fps ?? 0} fps · ${s.sprites} sprites · ${s.particles} particles\n${bakeInfo}${floorInfo()}`;
     requestAnimationFrame(loop);
   };
   api.ready = true;

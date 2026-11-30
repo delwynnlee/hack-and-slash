@@ -5,7 +5,8 @@
  *  - `staticSolid(map)` FINAL: `map.wallMask ?? map.solid`, the array itself (no copy). D migrates every render wall read
  *    to it (MapView walls / chunk bounds / floor Rng seed, floorBakeKey, decal seeds, buildWalls, outerPlan.ts,
  *    Renderer.mapBounds) and then adds the `render-mapkey` guard against `.solid[` reads elsewhere in src/render;
- *  - `Renderer.bakeStats()` Inc 2 fields at their pre-bake values; `streamChunks` STUB (0); `markTransitionFrame`
+ *  - `Renderer.bakeStats()` Inc 2 fields at their pre-bake values; `streamChunks` REPLACED by D (floor view only: ≤ 1
+ *    chunk on a frame under FLOOR_STREAM_WORK_CAP_MS; its timings in bakeStats().stream); `markTransitionFrame`
  *    REPLACED by D (the governor skips the frame after a swap once);
  *  - the W0 rectangle stamp's maps carry what the rock plan and walls branch on (theme 'ossuary', a wallMask, the room
  *    rects in `mapDungeonInfo`), on the authored fixture floors.
@@ -46,10 +47,26 @@ describe('Renderer Inc 2 W0 additions (D)', () => {
     });
   });
 
-  it('streamChunks is a W0 STUB (0 chunks at any frame cost)', () => {
+  it('streamChunks (D, Inc 2): floor view only, ≤ 1 chunk on a frame whose work stayed under the cap, timings in bakeStats', () => {
     const r = new Renderer({} as HTMLElement, DEFAULT_SETTINGS);
     expect(FLOOR_STREAM_WORK_CAP_MS).toBe(6);
+    // Before init (and outside the floor view) nothing streams.
     expect([r.streamChunks(0), r.streamChunks(5.9), r.streamChunks(20)]).toEqual([0, 0, 0]);
+    // A floor view with chunks queued: the MapView's sparse floor renders one per call and reports its ms.
+    const queue = [2.5, 3.5, -1];
+    const calls: number[] = [];
+    const internals = r as unknown as { sys: unknown; bakedPresentation: string | null };
+    internals.sys = { app: { renderer: {} }, mapView: { streamSparse: (): number => { const ms = queue.shift() ?? -1; calls.push(ms); return ms; } } };
+    internals.bakedPresentation = 'chamber';
+    expect(r.streamChunks(1)).toBe(0); // a chamber never streams
+    internals.bakedPresentation = 'floor';
+    expect(r.streamChunks(FLOOR_STREAM_WORK_CAP_MS)).toBe(0); // at the cap: skipped, nothing asked
+    expect(r.streamChunks(Number.NaN)).toBe(0);
+    expect(calls).toEqual([]);
+    expect([r.streamChunks(5.9), r.streamChunks(0.5), r.streamChunks(0.5)]).toEqual([1, 1, 0]); // the queue settled
+    expect(calls).toEqual([2.5, 3.5, -1]);
+    const st = (r as unknown as { streamStats: { chunks: number; lastMs: number; maxMs: number } }).streamStats;
+    expect(st).toEqual({ chunks: 2, lastMs: 3.5, maxMs: 3.5 });
   });
 
   it('markTransitionFrame (D, Inc 2): the next governed frame skips the governor once, then sampling resumes', () => {

@@ -5,7 +5,8 @@
  *                                      real Renderer path: rock plan, walls, props, interactables of the W0 / B director
  *   ?scene=floor&floor=1..3&room=<id>  the floor view of a whole floor (`floorMap`), hero in room <id> (default entry)
  * Options: sealed=1 (doors down), revealed=1 (trapdoor revealed), used=1 (trapdoor / font used, chests open),
- * walk=1 (the hero walks a loop round the room: wall fading, camera bounds), unlit=1 (force the room's unlit ambient),
+ * walk=1 (the hero walks a loop round the room: wall fading, camera bounds), tour=1 (floor view: the hero walks the whole
+ * floor door by door — room camera bounds, door-lane glides, chunk streaming, wall buckets, culling), unlit=1 (force the room's unlit ambient),
  * props=1 (every Ossuary prop kind along the back wall; the W0 stamp places none).
  * The hero is a scripted Revenant (no combat); `t=<s>` renders deterministically for screenshots.
  */
@@ -55,7 +56,23 @@ export function buildDungeon(q: URLSearchParams, presentation: 'chamber' | 'floo
     secretRevealed: q.get('revealed') === '1' || q.get('used') === '1', clearedRooms: q.get('used') === '1' ? [room.id] : [], urnPending: false, visit: 1,
   };
   startDungeonRoom(w, start);
-  if (q.get('walk') === '1') {
+  if (q.get('tour') === '1' && presentation === 'floor') {
+    const pts = tourPath(layout, room.id);
+    const speed = 4.5;
+    sim.add((world) => {
+      let d = world.time * speed;
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const a = pts[i], b = pts[i + 1];
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        if (d > len) { d -= len; continue; }
+        const k = len > 0 ? d / len : 0;
+        P.pos.x = a.x + (b.x - a.x) * k; P.pos.y = a.y + (b.y - a.y) * k;
+        P.facing = Math.atan2(b.y - a.y, b.x - a.x);
+        if (P.vis.anim !== 'run') playAnim(P, 'run', world.time, 1);
+        return;
+      }
+    });
+  } else if (q.get('walk') === '1') {
     const r = (Math.min(fp.x1 - fp.x0, fp.y1 - fp.y0) / 2) - 3.2;
     sim.add((world) => {
       const a = world.time * 0.45;
@@ -78,4 +95,31 @@ export function buildDungeon(q: URLSearchParams, presentation: 'chamber' | 'floo
       });
     },
   };
+}
+
+/**
+ * The floor-view tour: a depth-first walk over the door graph from `start` and back (room centre → door gap → next room
+ * centre, retracing on the way back), in floor-map points (the floor map's origin is floor tile (0, 0)).
+ */
+function tourPath(layout: DungeonLayout, start: number): { x: number; y: number }[] {
+  const centre = (id: number): { x: number; y: number } => {
+    const f = roomFootprint(layout, id);
+    return { x: (f.x0 + f.x1) / 2, y: (f.y0 + f.y1) / 2 };
+  };
+  const pts = [centre(start)];
+  const seen = new Set([start]);
+  const visit = (id: number): void => {
+    const r = layout.rooms.find((x) => x.id === id);
+    if (!r) return;
+    for (const d of r.doors) {
+      if (seen.has(d.to)) continue;
+      seen.add(d.to);
+      const gap = { x: (d.tiles[0].x + d.tiles[1].x) / 2 + 0.5, y: (d.tiles[0].y + d.tiles[1].y) / 2 + 0.5 };
+      pts.push(gap, centre(d.to));
+      visit(d.to);
+      pts.push(gap, centre(id));
+    }
+  };
+  visit(start);
+  return pts;
 }

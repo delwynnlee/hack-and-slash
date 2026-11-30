@@ -1,12 +1,14 @@
 /**
  * Bake-probe inputs (SPEC §9 Inc 1 chamber probe; pure parts of src/render/probe). The GPU timings themselves run
- * on the device (Settings → Device tests → Dungeon bake probe); this checks what is baked and how the sparse
- * floor is extrapolated. DOM-free.
+ * on the device (Settings → Device tests → Dungeon bake probe); this checks what is baked, the Inc 2 sparse-floor probe's
+ * walk and its gate verdict. DOM-free.
  */
 import { describe, expect, it } from 'vitest';
-import {
-  CHAMBER_SIZE, chunksForRooms, median, neighbours, probeChamberMap, SPARSE_CHUNK_PT, sparseFloorChunks, sparseFloorRooms,
-} from '../src/render/probe/chamber';
+import { fallbackLayout } from '../src/content/dungeons/ossuary/fallback';
+import { CHAMBER_SIZE, median, probeChamberMap } from '../src/render/probe/chamber';
+import { FLOOR_GATE, floorGateOf, probeWalk } from '../src/render/probe/sparseProbe';
+import { mapDungeonInfo } from '../src/sim/dungeon/layout';
+import { floorMap } from '../src/sim/dungeon/stamp';
 import { floorBakeKey } from '../src/render/map/bakeKey';
 
 describe('synthetic chamber', () => {
@@ -25,34 +27,34 @@ describe('synthetic chamber', () => {
   });
 });
 
-describe('sparse-floor extrapolation (13 rooms, 512 pt chunks, rooms dilated by 2 tiles)', () => {
-  it('has 13 rooms (two 2 × 1), non-overlapping, and a connected neighbour graph', () => {
-    const f = sparseFloorRooms();
-    expect(f.rooms).toHaveLength(13);
-    expect(f.cells.filter((c) => c.w === 2)).toHaveLength(2);
-    for (let i = 0; i < f.rooms.length; i++) for (let j = i + 1; j < f.rooms.length; j++) {
-      const a = f.rooms[i], b = f.rooms[j];
-      expect(a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1, `${i} / ${j} overlap`).toBe(false);
+describe('sparse-floor probe (Inc 2: the real sparse baker on an authored 13-room floor)', () => {
+  it('walks every room once in door order from the entry, the hero at each room centre', () => {
+    const layout = fallbackLayout(0, 1, 1);
+    const info = mapDungeonInfo(floorMap(layout))!;
+    const walk = probeWalk(info);
+    expect(walk.length).toBe(layout.rooms.length - 1); // every room but the secret (reached by the trapdoor, not a door)
+    expect(walk[0].roomId).toBe(layout.rooms.find((r) => r.role === 'entry')!.id);
+    expect(new Set(walk.map((w) => w.roomId)).size).toBe(walk.length);
+    // Each step after the first is a door neighbour of an earlier step.
+    for (let i = 1; i < walk.length; i++) {
+      const prev = new Set(walk.slice(0, i).map((w) => w.roomId));
+      expect(layout.edges.some((e) => e.kind === 'door' && ((e.a === walk[i].roomId && prev.has(e.b)) || (e.b === walk[i].roomId && prev.has(e.a))))).toBe(true);
     }
-    const seen = new Set([0]);
-    const stack = [0];
-    while (stack.length) for (const n of neighbours(f.cells, stack.pop() as number)) if (!seen.has(n)) { seen.add(n); stack.push(n); }
-    expect(seen.size).toBe(13);
+    for (const w of walk) {
+      const r = info.rooms.find((q) => q.roomId === w.roomId)!;
+      expect(w.hero).toEqual({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+    }
   });
 
-  it('chunk counts: one room needs a handful, the entry set fewer than the whole floor, never the bounding rect', () => {
-    const one = chunksForRooms([{ x0: 1, y0: 1, x1: 19, y1: 19 }]);
-    expect(one).toBeGreaterThanOrEqual(2);
-    expect(one).toBeLessThanOrEqual(9);
-    const c = sparseFloorChunks();
-    expect(c.rooms).toBe(13);
-    expect(c.entryRooms).toBeGreaterThanOrEqual(2);
-    expect(c.entry).toBeLessThan(c.all);
-    // The floor's iso bounding rect would need far more chunks than the sparse set.
-    const f = sparseFloorRooms();
-    const x1 = Math.max(...f.rooms.map((r) => r.x1)), y1 = Math.max(...f.rooms.map((r) => r.y1));
-    const bboxChunks = Math.ceil(((x1 + y1) * 32) / SPARSE_CHUNK_PT) * Math.ceil(((x1 + y1) * 16) / SPARSE_CHUNK_PT);
-    expect(c.all).toBeLessThan(bboxChunks);
+  it('gate verdict: passes only with every probe threshold met (SPEC §6.1) and no cap hit', () => {
+    const ok = { entryMs: 180, entryChunks: 14, chunkMedianMs: 1.2, chunkMaxMs: 3.1, peakRtMB: 25.0, liveChunksMax: 16, capped: false };
+    expect(floorGateOf(ok)).toEqual({ source: 'sparse', ...ok, pass: true });
+    expect(FLOOR_GATE).toEqual({ entryMs: 250, chunkMs: 4, rtMB: 32 });
+    expect(floorGateOf({ ...ok, entryMs: 251 }).pass).toBe(false);
+    expect(floorGateOf({ ...ok, chunkMaxMs: 4.01 }).pass).toBe(false);
+    expect(floorGateOf({ ...ok, peakRtMB: 32.1 }).pass).toBe(false);
+    expect(floorGateOf({ ...ok, liveChunksMax: 17 }).pass).toBe(false);
+    expect(floorGateOf({ ...ok, capped: true }).pass).toBe(false);
   });
 
   it('median', () => {
