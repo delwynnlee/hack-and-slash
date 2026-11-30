@@ -1,0 +1,157 @@
+/*
+ * Inc 2 thumb-column screens (SPEC §7.1, §7.2, §7.9): the Chapel, the Forge, the stairs summary / "Leave it?" and the
+ * floor map. Every box is positioned in px from ui/expedition/layout.ts by its screen; this sheet only styles. Shared
+ * item visuals (rarity frames, silhouettes, cells, the "Not saved" seal) come from inventory.css. No backdrop-filter.
+ */
+
+.hc-xp-screen {
+  padding: 0;
+  display: block;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+  background: radial-gradient(120% 100% at 50% 45%, rgba(8, 6, 5, 0.82) 0%, rgba(4, 3, 3, 0.95) 100%);
+}
+
+/* The screen-level slide of .hc-screen children would shift the measured layout. */
+.hc-xp-screen > .hc-xp { transform: none; }
+
+.hc-xp {
+  position: absolute;
+  inset: 0;
+}
+
+.hc-xp > * { position: absolute; box-sizing: border-box; margin: 0; }
+
+.hc-xp__safe {
+  visibility: hidden;
+  pointer-events: none;
+  inset: 0;
+  padding: var(--hc-safe-top) var(--hc-safe-right) var(--hc-safe-bottom) var(--hc-safe-left);
+}
+
+.hc-xp p { margin: 0; }
+
+/* ───────── Chapel ───────── */
+
+.hc-screen--chapel {
+  background:
+    radial-gradient(70% 90% at 70% 40%, rgba(74, 40, 22, 0.32), rgba(11, 10, 9, 0) 70%),
+    radial-gradient(130% 120% at 50% 50%, rgba(11, 10, 9, 0.6) 35%, rgba(4, 3, 3, 0.98) 100%),
+    #0b0a09;
+}
+
+.hc-chapel__eyebrow {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding-left: 2px;
+}
+
+.is-lh .hc-chapel__eyebrow { align-items: flex-end; text-align: right; padding: 0 2px 0 0; }
+
+.hc-chapel__where { font: italic 400 12px/1.2 var(--hc-serif); color: var(--hc-bone-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.hc-chapel__back { min-height: 0; padding: 0 6px; font-size: 14px; }
+
+.hc-chapel__continue,
+.hc-chapel__descend {
+  min-height: 0;
+  padding: 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hc-chapel__label { font-size: 18px; letter-spacing: 0.14em; }
+
+.hc-chapel__sub {
+  font: italic 400 12px/1.15 var(--hc-serif);
+  font-variant-caps: normal;
+  letter-spacing: 0.02em;
+  color: #f3dcc4;
+  opacity: 0.92;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* Continue is the resume path: the same primary weight with a gold edge so it reads first. */
+.hc-chapel__continue { box-shadow: inset 0 1px 0 rgba(255, 210, 180, 0.22), 0 0 0 1px rgba(0, 0, 0, 0.85), 0 0 0 2px rgba(227, 196, 124, 0.35); }
+
+.hc-chapel__picklabel {
+  font: 600 11px/16px var(--hc-serif);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--hc-gold);
+  padding-left: 2px;
+}
+
+.hc-descent {
+  min-height: 0;
+  padding: 0 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hc-descent__n { font: 600 20px/1 var(--hc-serif); letter-spacing: 0.06em; font-variant-caps: normal; }
+.hc-descent__a { font: 400 11px/1 var(--hc-serif); letter-spacing: 0; font-variant-caps: normal; color: var(--hc-bone-dim); }
+
+.hc-descent.is-on {
+  border-color: var(--hc-gold-hi);
+  color: #fff4df;
+  background: linear-gradient(180deg, #3a2f1e 0%, #221b12 100%);
+  box-shadow: inset 0 0 0 1px rgba(227, 196, 124, 0.35), 0 0 12px rgba(227, 196, 124, 0.22);
+}
+
+.hc-descent.is-on .hc-descent__a { color: #f3dcc4; }
+.hc-descent.is-locked .hc-descent__a { font-style: italic; }
+
+.hc-chapel__inventory, .hc-chapel__forge { min-height: 0; padding: 0 8px; font-size: 16px; }
+
+/* Rest landed here and a Forge action is available (SPEC §1.2, §7.2). */
+.hc-chapel__forge.is-hl {
+  border-color: var(--hc-gold-hi);
+  color: #fff4df;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.85), 0 0 0 3px rgba(227, 196, 124, 0.45), 0 0 18px rgba(227, 196, 124, 0.4);
+  animation: hc-forge-hl 1.6s ease-in-out infinite;
+}
+
+@keyframes hc-forge-hl {
+  50% { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.85), 0 0 0 3px rgba(227, 196, 124, 0.2), 0 0 8px rgba(227, 196, 124, 0.15); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hc-chapel__forge.is-hl { animation: none; }
+}
+
+.hc-chapel__hero,
+.hc-chapel__footer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid rgba(184, 145, 58, 0.3);
+  border-radius: 3px;
+  background: linear-gradient(180deg, rgba(30, 26, 22, 0.92), rgba(15, 13, 11, 0.94));
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.hc-chapel__footer:empty { display: none; }
+
+.hc-chapel__title { font: 600 16px/1.2 var(--hc-serif); color: var(--hc-bone); letter-spacing: 0.04em; }
+.hc-chapel__xp { position: relative; display: block; height: 4px; width: 100%; overflow: hidden; border-radius: 1px; background: rgba(0, 0, 0, 0.55); box-shadow: 0 0 0 1px rgba(227, 196, 124, 0.35); }
+.hc-chapel__xpfill { position: absolute; inset: 0; transform-origin: 0 50%; transform: scaleX(0); background: linear-gradient(90deg, #6b521d, #e3c47c); }
+.hc-chapel__stats { font: 600 13px/1.3 var(--hc-serif); color: var(--hc-bone); }
+.hc-chapel__line { font: 400 12px/1.3 var(--hc-serif); color: var(--hc-bone-dim); }
+.hc-chapel__note { margin-top: auto !important; font: italic 400 11px/1.3 var(--hc-serif); color: #a9a08f; }
+.hc-chapel__head { font: 600 11px/1.3 var(--hc-serif); letter-spacing: 0.16em; text-transform: uppercase; color: var(--hc-gold); }
+.hc-chapel__rc { color: var(--r); white-space: nowrap; }
+.hc-chapel__best { color: var(--hc-bone); }
+.hc-chapel__best .hc-shape { margin-left: 2px; }
+.hc-chapel__notice { font: 600 12px/1.3 var(--hc-serif); color: #f3dcc4; padding-bottom: 4px; border-bottom: 1px solid rgba(184, 145, 58, 0.25); }
+.hc-chapel__save { margin-top: auto !important; font: 400 11px/1.3 var(--hc-serif); color: #a9a08f; }

@@ -22,6 +22,10 @@ export interface TitleActions {
   enter(tier: PowerTierId): void;
   /** M2: Courtyard Spoils. */
   courtyard?(): void;
+  /** Inc 2: Descend into the Ossuary (opens the Chapel). */
+  descend?(): void;
+  /** Inc 2: Continue the saved expedition (one tap). */
+  cont?(): void;
   settings(): void;
   howTo(): void;
   tierChanged(tier: PowerTierId): void;
@@ -37,6 +41,18 @@ export interface CourtyardCardState {
   /** Settings.lastMode === 'courtyard': the card is the focused primary. */
   highlight: boolean;
 }
+
+/** Inc 2: the "Descend into the Ossuary" card (`ossuary` enabled) and its Continue line. */
+export interface OssuaryCardState {
+  enabled: boolean;
+  /** "Continue · Descent I · Floor 2 · Chamber 6", or null (no saved expedition). */
+  cont: string | null;
+  /** Settings.lastMode === 'ossuary': the card (or Continue) is the focused primary. */
+  highlight: boolean;
+}
+
+/** R18: the courtyard card's first press while an expedition is saved arms it (a second press abandons it). */
+export const COURTYARD_ARMED = { label: 'Abandon expedition?', sub: 'Tap again: your saved expedition ends' } as const;
 
 export class TitleScreen extends Screen {
   readonly footer: HTMLElement;
