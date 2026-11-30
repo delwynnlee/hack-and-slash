@@ -24,7 +24,7 @@ import type { ItemInstance } from '../src/sim/items/types';
 import { dropFrom, lootLedger } from '../src/sim/loot/runtime';
 import { SIM_DT, stepWorld } from '../src/sim/step';
 import { emptyIntent, type FxEvent, type Rarity } from '../src/sim/types';
-import { stairsRows } from '../src/ui/expedition/stairs';
+import { leaveItModel, stairsRows } from '../src/ui/expedition/stairs';
 import { courtyardRows, expeditionRows, type CourtyardRow } from '../src/ui/screens/ResultsScreen';
 import type { RunSummary, StairsSummary } from '../src/ui/types';
 import { expeditionRunSummary } from './fixtures/expeditionUi';
@@ -421,5 +421,80 @@ describe('expedition results count the WHOLE expedition after a Continue (QA Q18
     expect(rowText(expeditionRows({ ...whole, expedition: { ...whole.expedition!, itemsByRarity: {} } }), 'Items found')).toBe('None');
     // The courtyard card is unchanged (no expedition block is read).
     expect(rowText(courtyardRows(whole), 'Items found')).toBe('1 Magic');
+  });
+});
+
+describe('"Leave it?" is offered when a Rare+ item lies anywhere on the floor (SPEC §7.2, PLAN §3.2; QA Q25)', () => {
+  it('a Rare in RunDoc.ground in another room: listed at the stairs; Go back resumes play; Leave it → Descend starts floor 2', () => {
+    const layout = generateFloor(SEED, 1, 1);
+    const other = layout.mainPath[1];
+    expect(other).not.toBe(layout.entry);
+    const rare: ItemInstance = { ...sampleItems().find((i) => i.rarity === 'rare' && !i.veiled)!, uid: 'left-behind-rare' };
+    const magic: ItemInstance = { ...sampleItems().find((i) => i.rarity === 'magic')!, uid: 'left-behind-magic' };
+    const profile = realProfile();
+    const real = expeditionOps(profile);
+    // The checkpoint holds the floor's ground (R1): a Rare and a Magic left in main-path room 1 (a Continue's RunDoc).
+    const ops: ExpeditionOps = {
+      ...real,
+      begin: (d, v, o) => {
+        const info = real.begin(d, v, o);
+        const ground = [...info.doc.ground, { item: rare, x: 12, y: 9, roomId: other }, { item: magic, x: 13, y: 9, roomId: other }];
+        return { ...info, doc: { ...info.doc, ground } };
+      },
+    };
+    const s = new ExpeditionSession(opts(profile, { runSeed: SEED, ops }));
+    const h = fakeHost();
+    s.start(h);
+    until(s, h, () => s.state === 'play');
+    expect(s.doc.current.roomId).toBe(layout.entry);
+    const left = [{ uid: rare.uid, rarity: 'rare', name: itemTitle(rare), roomId: other }];
+
+    const first = toStairs(s, h);
+    expect(s.state).toBe('stairs');
+    expect(h.suspended).toBe(true);
+    expect(first.leftBehind).toEqual(left);
+    expect(leaveItModel(first)).toMatchObject({ question: 'Leave it?', leave: 'Leave it', back: 'Go back', items: [{ name: itemTitle(rare), rarity: 'rare' }] });
+
+    // Go back: the exit is cleared and play resumes (the hero walks back for it).
+    s.leaveIt('goBack');
+    expect(dungeonHud(s.world)?.exit).toBeNull();
+    expect(s.state).toBe('play');
+    expect(h.suspended).toBe(false);
+    for (let i = 0; i < 4; i++) frame(s, h);
+    expect(s.state).toBe('play');
+
+    // Back at the stairs: offered again; Leave it keeps the summary up (the screen shows it), Descend starts floor 2.
+    const again = toStairs(s, h);
+    expect(h.stairs).toHaveLength(2);
+    expect(again.leftBehind).toEqual(left);
+    s.leaveIt('leave');
+    expect(s.state).toBe('stairs');
+    s.stairsDescend();
+    until(s, h, () => s.floor === 2 && s.state === 'play');
+    expect(s.layout.floor).toBe(2);
+    expect(s.doc.current).toMatchObject({ roomId: s.layout.entry, arrival: 'entry' });
+    // What was left behind is lost with floor 1 (SPEC §4.8): never in the new floor's ground, never in the bag.
+    expect(s.doc.ground.some((g) => g.item.uid === rare.uid)).toBe(false);
+    expect(profile.view().bag.some((it) => it?.uid === rare.uid)).toBe(false);
+  });
+
+  it('nothing Rare+ on the floor: no "Leave it?" step (a Magic left behind is not listed)', () => {
+    const magic: ItemInstance = { ...sampleItems().find((i) => i.rarity === 'magic')!, uid: 'left-magic-only' };
+    const profile = realProfile();
+    const real = expeditionOps(profile);
+    const layout = generateFloor(SEED, 1, 1);
+    const ops: ExpeditionOps = {
+      ...real,
+      begin: (d, v, o) => {
+        const info = real.begin(d, v, o);
+        return { ...info, doc: { ...info.doc, ground: [{ item: magic, x: 12, y: 9, roomId: layout.mainPath[1] }] } };
+      },
+    };
+    const s = new ExpeditionSession(opts(profile, { runSeed: SEED, ops }));
+    const h = fakeHost();
+    s.start(h);
+    until(s, h, () => s.state === 'play');
+    const st = toStairs(s, h);
+    expect(st.leftBehind).toEqual([]);
   });
 });
