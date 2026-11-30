@@ -25,10 +25,14 @@ describe('loot harness v1', () => {
   });
 
   it('an Ossuary expedition walks every regular room of the real layouts: kills, elites, chests, the urn once, 3 floors', () => {
-    const r = simulatePlayer(7, { hours: 0.3, profile: 'ossuary' });
+    // Record the layouts the harness actually walks (the real generator since stream B landed), so the kill count is
+    // checked against the rosters of those floors rather than the W0 authored floors.
+    const used: import('../src/sim/dungeon/types').DungeonLayout[] = [];
+    const spy: import('./balance/lootHarness').LayoutSource = (s, d, f) => { const l = generatorLayouts(s, d, f); used.push(l); return l; };
+    const r = simulatePlayer(7, { hours: 0.3, profile: 'ossuary', layouts: spy });
     expect(r.expeditions).toBeGreaterThanOrEqual(1);
     expect(r.floors.slice(0, 3).map((f) => [f.descent, f.floor])).toEqual([[1, 1], [1, 2], [1, 3]]);
-    const kills = [1, 2, 3].map((f) => fallbackLayout(0, 1, f).rooms.reduce((a, room) => a + (room.encounter?.packs.reduce((s, p) => s + p.defs.length, 0) ?? 0), 0));
+    const kills = used.slice(0, 3).map((l) => l.rooms.reduce((a, room) => a + (room.encounter?.packs.reduce((s, p) => s + p.defs.length, 0) ?? 0), 0));
     expect(r.floors.slice(0, 3).map((f) => f.kills)).toEqual(kills);
     expect(r.floors[0].elites).toBeGreaterThanOrEqual(1);
     expect(r.floors[0].chests).toBeGreaterThanOrEqual(1);
