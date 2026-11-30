@@ -30,8 +30,9 @@ import { angleDiff } from '../../src/core/math';
 import { Rng } from '../../src/core/rng';
 import { isStaggered } from '../../src/sim/damage';
 import { interactables } from '../../src/sim/dungeon/director';
+import { routeWaypoint } from '../../src/sim/enemies/route';
 import { lootView } from '../../src/sim/loot/runtime';
-import { steerToward } from '../../src/sim/physics';
+import { circleBlocked, steerToward } from '../../src/sim/physics';
 import { riposteArmed } from '../../src/sim/player/riposte';
 import { isStunned } from '../../src/sim/status';
 import { emptyIntent } from '../../src/sim/types';
@@ -512,6 +513,119 @@ export function withRoomNav(bot: Bot, opts: RoomNavOptions = {}): Bot {
       if (goal) {
         i.move = steer(w, p, goal);
         i.attackHeld = false;
+      }
+      return i;
+    },
+  };
+}
+
+// ───────────────────────────── Ossuary navigation (M2 Inc 2) ─────────────────────────────
+
+/**
+ * A prop-aware waypoint toward `goal` (Inc 2 nav): a BFS over tiles (8-connected, no corner cutting) where a tile is
+ * blocked by a wall or by a solid prop whose circle (+ the hero's radius) covers its centre; the waypoint is the farthest
+ * path tile reachable in a straight, unblocked line. Null when the goal tile is unreachable or the hero sees the goal.
+ */
+function navWaypoint(w: World, p: Entity, goal: Vec2): Vec2 | null {
+  const m = w.map;
+  const W = m.width, H = m.height;
+  const blocked = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) blocked[i] = m.solid[i] === 1 ? 1 : 0;
+  const margin = p.radius + 0.1;
+  for (const pr of m.props) {
+    if (!pr.solid) continue;
+    const r = pr.radius + margin;
+    for (let y = Math.floor(pr.pos.y - r); y <= Math.floor(pr.pos.y + r); y++) {
+      for (let x = Math.floor(pr.pos.x - r); x <= Math.floor(pr.pos.x + r); x++) {
+        if (x < 0 || y < 0 || x >= W || y >= H) continue;
+        if (Math.hypot(x + 0.5 - pr.pos.x, y + 0.5 - pr.pos.y) < r) blocked[y * W + x] = 1;
+      }
+    }
+  }
+  const sx = Math.floor(p.pos.x), sy = Math.floor(p.pos.y), gx = Math.floor(goal.x), gy = Math.floor(goal.y);
+  if (gx < 0 || gy < 0 || gx >= W || gy >= H) return null;
+  // A straight walk is clear when the hero's circle fits at every 0.2 u sample (walls and solid props).
+  const clearLine = (a: Vec2, b: Vec2): boolean => {
+    const n = Math.ceil(dist(a, b) / 0.2);
+    for (let k = 1; k <= n; k++) {
+      if (circleBlocked(w, a.x + ((b.x - a.x) * k) / n, a.y + ((b.y - a.y) * k) / n, p.radius)) return false;
+    }
+    return true;
+  };
+  if (clearLine(p.pos, goal)) return goal;
+  const prev = new Int32Array(W * H).fill(-1);
+  const start = sy * W + sx, end = gy * W + gx;
+  prev[start] = start;
+  const q = [start];
+  const DX = [1, -1, 0, 0, 1, 1, -1, -1], DY = [0, 0, 1, -1, 1, -1, 1, -1];
+  while (q.length > 0) {
+    const c = q.shift() as number;
+    if (c === end) break;
+    const cx = c % W, cy = (c - cx) / W;
+    for (let k = 0; k < 8; k++) {
+      const nx = cx + DX[k], ny = cy + DY[k];
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+      const ni = ny * W + nx;
+      if (prev[ni] !== -1 || (blocked[ni] && ni !== end)) continue;
+      if (k >= 4 && (blocked[cy * W + nx] || blocked[ny * W + cx])) continue;
+      prev[ni] = c;
+      q.push(ni);
+    }
+  }
+  if (prev[end] === -1) return null;
+  const path: number[] = [];
+  for (let c = end; c !== start; c = prev[c]) path.push(c);
+  path.reverse();
+  let best: Vec2 | null = null;
+  for (const c of path) {
+    const pt = { x: (c % W) + 0.5, y: Math.floor(c / W) + 0.5 };
+    if (!clearLine(p.pos, pt)) break;
+    best = pt;
+  }
+  return best ?? (path.length > 0 ? { x: (path[0] % W) + 0.5, y: Math.floor(path[0] / W) + 0.5 } : null);
+}
+
+/** Where the dungeon runner wants the hero to go once its room is calm (the next door, stairs, trapdoor, ladder). */
+export interface DungeonNavGoal {
+  /** The point to walk to (map frame). Doors: a point beyond the door, so the hero crosses it moving outward. */
+  pos: Vec2;
+  /** Stop within this distance (0 = walk onto it). */
+  reach: number;
+}
+
+/**
+ * Ossuary room navigation (Inc 2, B; dungeon.sim): wraps a bot. While foes live, the wrapped bot fights. Once the room is
+ * calm (no foe alive and `calm(w)`), the hero opens an idle chest (within 1.2 u), drinks from an idle Ichor Font when a
+ * flask is missing, then walks to `next(w)` — routed around inner walls with the enemies' route fields
+ * (`routeWaypoint`). Reads only what the screen shows (interactables, the HUD).
+ */
+export function withDungeonNav(bot: Bot, next: (w: World) => DungeonNavGoal | null, calm: (w: World) => boolean): Bot {
+  const way = { x: 0, y: 0 };
+  return {
+    name: bot.name,
+    intent(w: World): InputIntent {
+      const i = bot.intent(w);
+      const p = w.player();
+      if (!p || !p.alive || livingEnemies(w).length > 0 || !calm(w)) return i;
+      let goal: Vec2 | null = null;
+      let reach = 0.6;
+      for (const it of interactables(w)) {
+        if (it.kind === 'chest' && it.state === 'idle') { goal = it.pos; break; }
+        if (it.kind === 'font' && it.state === 'idle' && p.player && p.player.potionCharges < p.player.potionMax) { goal = it.pos; reach = 0.5; break; }
+      }
+      if (!goal) {
+        const g = next(w);
+        if (g) { goal = g.pos; reach = g.reach; }
+      }
+      if (goal && dist(p.pos, goal) > reach) {
+        const via = navWaypoint(w, p, goal) ?? routeWaypoint(w, p.pos, goal, way);
+        i.move = via ? unitTo(p.pos, via) : steer(w, p, goal);
+        i.attackHeld = false;
+        i.attackPressed = false;
+        i.abilityPressed = [false, false, false];
+        i.abilityHeld = [false, false, false];
+      } else if (goal) {
+        i.move = { x: 0, y: 0 };
       }
       return i;
     },
