@@ -21,3 +21,41 @@ export const OSSUARY_GRID = {
   /** Rock ring around the whole floor (floor frame) and around a chamber map (beyond its footprint), in tiles. */
   border: 1,
 } as const;
+
+/**
+ * The floor recipe of the generator (SPEC §6.2, §6.5; GEN_VERSION 1). Every number here changes layouts, so the whole
+ * object feeds `contentHash` (SPEC §6.6). Encounter tables are NOT here (content/dungeons/ossuary/encounters.ts,
+ * ENCOUNTER_VERSION).
+ */
+export const OSSUARY_RECIPE = {
+  /** Main path: a self-avoiding walk of L = int(min, max) rooms from an edge cell (SPEC §6.5 step 2). */
+  mainPath: { min: 7, max: 9, straightChance: 0.4, attempts: 64, maxExpansions: 4000 },
+  /** Regular rooms R = int(min, max) (SPEC §6.2: the secret and the Vigil are extra). */
+  regularRooms: { min: 12, max: 13 },
+  /** Branches from main-path indices 1..L−2, the middle third weighted ×2, of 1–3 rooms (SPEC §6.5 step 3). */
+  branch: { middleWeight: 2, otherWeight: 1, lengthMin: 1, lengthMax: 3, attempts: 200 },
+  /** A non-critical room takes 2 cells as it is placed with p 0.3, at most 2 per floor (SPEC §6.5 step 3). */
+  merge: { chance: 0.3, maxPerFloor: 2 },
+  /** One extra edge with p 0.3 between adjacent rooms ≥ 3 apart in the graph, never touching entry or exit (step 5). */
+  loop: { chance: 0.3, minGraphDistance: 3 },
+  /** Role allocation (SPEC §6.2), in this fixed order; one draw per optional role. */
+  roles: {
+    /** entry + exit + elite E + treasure + transit + combat (5 − E) = 9 on every floor. */
+    fixedRooms: 9,
+    sealedEncounters: 5,
+    secondEliteChance: 0.5,
+    fontChance: 0.6,
+    secondTreasureChance: 0.4,
+    transitMax: 3,
+    /** Main-path depth bands (index / (L − 1)): floor 1's elite, floors 2–3's main elite, the font. */
+    eliteDepthFloor1: [0.6, 1] as const,
+    eliteDepthLater: [0.55, 0.8] as const,
+    fontDepth: [0.4, 0.6] as const,
+  },
+  /** Secret host: a combat / transit / treasure room off main-path indices 0–1, a branch room with p 0.7 (step 7). */
+  secret: { branchChance: 0.7, minMainIndex: 2 },
+  /** A template is used at most this often per floor, never by a graph neighbour (step 8). */
+  templateMaxUses: 2,
+  /** Validation retries before the authored fallback (step 10). */
+  retries: 20,
+} as const;

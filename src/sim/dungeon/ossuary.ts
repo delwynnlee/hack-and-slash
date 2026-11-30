@@ -1,0 +1,665 @@
+/**
+ * Ossuary room runtime (SPEC §6.8, §6.9, §5.6; M2_INC2_HANDOFF R1–R13). Owner: stream B. Called by director.ts
+ * (`startDungeonRoom`, step 7a `updateDungeon`, `roomProgress`, `cancelExit`, `takeInWorldExit`).
+ *
+ * One runtime per world, one `RoomRt` per room it holds (chamber: the room; floor view: every room, the hero's room is
+ * `current`). Per room:
+ *   idle ─(chamber: arrival + 0.6 s; floor: hero ≥ 1.5 tiles past the doorway)→ roomEntered →
+ *     sealed encounter: waitClear (door tiles clear of bodies) → sealing 0.4 s (FX interact/seal, door_seal; then
+ *       `solid = 1` on the room's door tiles and `invalidateRoutes`) → rising 0.6 s → fighting (pack 1; phase 'fighting',
+ *       HUD sealed) → clear;
+ *     transit stragglers: fighting at once (unsealed) → clear;
+ *     no encounter (or every spawn killed before): clear at once;
+ *   clear → (first sealed clear of the expedition: the opening urn breaks) → roomCleared → doors open (FX interact/open,
+ *     door_open; `invalidateRoutes`) → chests unlock → `checkpointSeq++` → phase 'intermission' → calm.
+ * A cleared room re-entered starts calm. Every 'interact' FX and `interacted` event carries `roomId` (R2).
+ *
+ * Interactables (`views`, map frame, updated in place): doors 'open' / 'locked'; chests 'locked' → 'idle' → 'open'
+ * (opens within 1.2 u once calm: `dropFrom` chest / secret); the urn 'idle' → 'open'; the font 'idle' → 'used' (within
+ * 1.0 u with a flask missing: `refillPotions`); stairs / the sealed gate (stepping onto the 2 × 2); the trapdoor 'hidden'
+ * (tell) → 'idle' (a `strikeResolved` with 'slam' within 1.6 u) → 'used'; the ladder 'idle'.
+ * Exits (chamber): an open door (0.6 u past its inner face, moving outward), stairs, gate (runEnd 'cleared'), trapdoor
+ * and ladder set `dungeon.exit`. Floor view: doors move `current` (roomEntered); trapdoor / ladder set the exit and F
+ * calls `takeInWorldExit`. Every trigger re-arms only after the hero has left its area (arrival, `cancelExit`).
+ *
+ * Death (R7): phase 'defeat', exit null, the world intact (queued arrivals dropped); `roomProgress` reports the kills.
+ * No live foe outside the active room: in a floor world, foes of a room the hero leaves are removed (not killed; they
+ * re-arm on return). Never draws world.rng outside spawning (as the lab's arrivals); planning is the layout's.
+ */
+import type { Vec2 } from '../../core/math';
+import { OSSUARY_FLOORS } from '../../content/dungeons/ossuary/descents';
+import { OSSUARY_BANNERS, OSSUARY_ROOM_PACING as P } from '../../content/dungeons/ossuary/encounters';
+import { UNLIT_TAG } from '../../content/dungeons/ossuary/theme';
+import { ENEMIES } from '../../content/enemies';
+import { invalidateRoutes } from '../enemies/route';
+import { dropFrom } from '../loot/runtime';
+import { circleBlocked } from '../physics';
+import { refillPotions } from '../player/potion';
+import { SPAWN_JITTER, crowdSpotNear, freeSpotNear } from '../spawn';
+import type { DungeonHudState, Entity, WorldLike } from '../types';
+import { abortEncounter, beginEncounter, livingHostiles, sealsDoors, stepEncounter, writeEncounterCounts } from './encounters';
+import type { EncounterHost, EncounterRuntime } from './encounters';
+import { ossuaryChestKey, ossuarySecretKey, ossuarySpawnKey, ossuaryUrnKey } from './keys';
+import { mapDungeonInfo, roomFootprint, roomIdAt } from './layout';
+import { nearestFreeTile } from './stamp';
+import type { DungeonLayout, InteractableView, PlacedDoor, RoomArrival, RoomInstance, RoomProgress, RoomStart } from './types';
+
+type Stage = 'idle' | 'waitClear' | 'sealing' | 'rising' | 'fighting' | 'calm';
+
+interface Rect { x0: number; y0: number; x1: number; y1: number }
+
+interface RoomRt {
+  readonly room: RoomInstance;
+  /** Footprint in the map frame. */
+  readonly rect: Rect;
+  readonly seals: boolean;
+  cleared: boolean;
+  readonly killed: Set<number>;
+  stage: Stage;
+  timer: number;
+  enc: EncounterRuntime | null;
+  host: EncounterHost | null;
+  readonly spawned: Map<Entity, number>;
+  readonly doors: { door: PlacedDoor; view: InteractableView; tiles: Vec2[] }[];
+  readonly chests: InteractableView[];
+  urn: InteractableView | null;
+  entered: boolean;
+  /** Entered or changed in this world (floor-view progress). */
+  touched: boolean;
+  /** Seconds since this room became the hero's (chamber intro). */
+  since: number;
+}
+
+interface OssWorld {
+  readonly start: RoomStart;
+  readonly layout: DungeonLayout;
+  readonly floorView: boolean;
+  readonly origin: Vec2;
+  readonly hud: DungeonHudState;
+  readonly rooms: Map<number, RoomRt>;
+  current: RoomRt;
+  arrival: RoomArrival;
+  fromDoor: number | null;
+  readonly views: InteractableView[];
+  readonly chestsOpened: number[];
+  readonly fontsUsed: number[];
+  secretRevealed: boolean;
+  urnPending: boolean;
+  readonly clearedRooms: Set<number>;
+  /** Exit triggers that may fire (re-armed once the hero leaves their area). */
+  readonly armed: Map<InteractableView, boolean>;
+  lastExit: InteractableView | null;
+  hollowAt: number;
+  defeated: boolean;
+  trap: InteractableView | null;
+  pendingEnter: boolean;
+}
+
+const worlds = new WeakMap<WorldLike, OssWorld>();
+
+/** True if `w` runs an Ossuary room (startDungeonRoom ran on it). */
+export function isOssuaryWorld(w: WorldLike): boolean { return worlds.has(w); }
+
+/** Interactable views of an Ossuary world (null for any other world). */
+export function ossuaryViews(w: WorldLike): readonly InteractableView[] | null { return worlds.get(w)?.views ?? null; }
+
+const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
+
+const INWARD: Readonly<Record<PlacedDoor['edge'], Vec2>> = { n: { x: 0, y: 1 }, s: { x: 0, y: -1 }, w: { x: 1, y: 0 }, e: { x: -1, y: 0 } };
+
+/** Door geometry in the map frame: the midpoint of its inner face and the inward unit step. */
+function doorFace(tiles: readonly Vec2[], edge: PlacedDoor['edge']): { face: Vec2; inward: Vec2 } {
+  const inward = INWARD[edge];
+  const mx = (tiles[0].x + tiles[1].x) / 2 + 0.5, my = (tiles[0].y + tiles[1].y) / 2 + 0.5;
+  return { face: { x: mx + inward.x * 0.5, y: my + inward.y * 0.5 }, inward };
+}
+
+/** Where the hero stands entering through `door` (R6: 1.2 u inside the inner face, facing inward). */
+export function doorArrival(tiles: readonly Vec2[], edge: PlacedDoor['edge']): { pos: Vec2; facing: number } {
+  const { face, inward } = doorFace(tiles, edge);
+  return { pos: { x: face.x + inward.x * P.arrivalInset, y: face.y + inward.y * P.arrivalInset }, facing: Math.atan2(inward.y, inward.x) };
+}
+
+// ───────────────────────────── start ─────────────────────────────
+
+export function startOssuaryRoom(w: WorldLike, s: RoomStart): void {
+  const l = s.layout as DungeonLayout;
+  const floorView = s.presentation === 'floor';
+  const origin = mapDungeonInfo(w.map)?.origin ?? { x: 0, y: 0 };
+  const local = (p: Vec2): Vec2 => ({ x: p.x - origin.x, y: p.y - origin.y });
+  const regular = l.rooms.filter((r) => r.role !== 'secret' && r.role !== 'boss');
+  const cleared = new Set(s.clearedRooms);
+  if (s.cleared) cleared.add(s.room.id);
+  const hud: DungeonHudState = {
+    areaId: 'ossuary', descent: l.descent, floor: l.floor, floors: OSSUARY_FLOORS.length, roomId: s.room.id, roomRole: s.room.role,
+    roomsCleared: regular.filter((r) => cleared.has(r.id)).length, roomsTotal: regular.length, sealed: false, remaining: 0,
+    areaLevel: s.areaLevel, checkpointSeq: 0, exit: null,
+  };
+  const d = w.director;
+  d.mode = 'dungeon';
+  d.phase = 'intermission';
+  d.countdown = 0;
+  d.wave = 0;
+  d.totalWaves = 0;
+  d.enemiesAlive = 0;
+  d.enemiesRemainingInWave = 0;
+  d.elapsed = 0;
+  d.dungeon = hud;
+  const views: InteractableView[] = [];
+  const rooms = new Map<number, RoomRt>();
+  const st: OssWorld = {
+    start: s, layout: l, floorView, origin, hud, rooms, current: null as unknown as RoomRt, arrival: s.arrival, fromDoor: s.fromDoor,
+    views, chestsOpened: [...s.chestsOpened], fontsUsed: [...s.fontsUsed], secretRevealed: s.secretRevealed, urnPending: s.urnPending,
+    clearedRooms: cleared, armed: new Map(), lastExit: null, hollowAt: -Infinity, defeated: false, trap: null, pendingEnter: false,
+  };
+  const kills = new Map<number, readonly number[]>((s.roomKills ?? []).map((k) => [k.roomId, k.spawns]));
+  kills.set(s.room.id, s.killedSpawns);
+  for (const room of floorView ? l.rooms : [s.room]) {
+    const fp = roomFootprint(l, room.id);
+    const rect = { x0: fp.x0 - origin.x, y0: fp.y0 - origin.y, x1: fp.x1 - origin.x, y1: fp.y1 - origin.y };
+    const isCleared = cleared.has(room.id);
+    const seals = sealsDoors(room.role, room.encounter);
+    const rt: RoomRt = {
+      room, rect, seals, cleared: isCleared, killed: new Set(kills.get(room.id) ?? []), stage: isCleared ? 'calm' : 'idle', timer: 0,
+      enc: null, host: null, spawned: new Map(), doors: [], chests: [], urn: null, entered: false, touched: false, since: 0,
+    };
+    const calm = isCleared || room.encounter === null;
+    for (const door of room.doors) {
+      const tiles = door.tiles.map(local);
+      const view: InteractableView = {
+        id: door.id, kind: 'door', pos: { x: (tiles[0].x + tiles[1].x) / 2 + 0.5, y: (tiles[0].y + tiles[1].y) / 2 + 0.5 }, state: 'open',
+        roomId: room.id, edge: door.edge, to: door.to,
+      };
+      rt.doors.push({ door, view, tiles });
+      views.push(view);
+    }
+    for (const c of room.chests) {
+      const view: InteractableView = { id: c.id, kind: 'chest', pos: local(c.pos), state: st.chestsOpened.includes(c.id) ? 'open' : calm ? 'idle' : 'locked', roomId: room.id };
+      rt.chests.push(view);
+      views.push(view);
+    }
+    if (seals && !isCleared && st.urnPending) {
+      rt.urn = { id: room.id, kind: 'urn', pos: nearestFreeTile(w.map, { x: (rect.x0 + rect.x1) / 2 + 1.5, y: (rect.y0 + rect.y1) / 2 + 1.5 }), state: 'idle', roomId: room.id };
+      views.push(rt.urn);
+    }
+    if (room.font) views.push({ id: room.id, kind: 'font', pos: local(room.font), state: st.fontsUsed.includes(room.id) ? 'used' : 'idle', roomId: room.id });
+    if (room.stairs) views.push({ id: room.id, kind: 'stairs', pos: local(room.stairs), state: 'idle', roomId: room.id });
+    if (room.gate) views.push({ id: room.id, kind: 'gate', pos: local(room.gate), state: 'locked', roomId: room.id });
+    if (room.id === l.secret.hostId) {
+      st.trap = {
+        id: room.id, kind: 'trapdoor', pos: local(l.secret.trapdoor), state: st.secretRevealed ? 'idle' : 'hidden', roomId: room.id, to: l.secret.roomId,
+        ...(st.secretRevealed ? {} : { tell: true }),
+      };
+      views.push(st.trap);
+    }
+    if (room.id === l.secret.roomId) views.push({ id: room.id, kind: 'ladder', pos: local(l.secret.ladder), state: 'idle', roomId: room.id, to: l.secret.hostId });
+    rooms.set(room.id, rt);
+  }
+  st.current = rooms.get(s.room.id) as RoomRt;
+  worlds.set(w, st);
+  placeHero(w, st);
+  for (const v of views) st.armed.set(v, !inTrigger(w, st, v));
+  w.events.on('killed', (ev) => {
+    for (const rt of st.rooms.values()) {
+      const i = rt.spawned.get(ev.target);
+      if (i !== undefined) { rt.killed.add(i); rt.touched = true; rt.spawned.delete(ev.target); }
+    }
+  });
+  w.events.on('strikeResolved', (ev) => {
+    const t = st.trap;
+    if (!t || t.state !== 'hidden' || !ev.tags.includes('slam') || dist(ev.pos, t.pos) > P.revealRadius + 1e-9) return;
+    reveal(w, st, t);
+  });
+  if (s.arrival === 'entry' && s.visit === 1) {
+    const f = OSSUARY_FLOORS[l.floor - 1];
+    if (f) w.emitFx({ type: 'announce', text: f.name, sub: f.whisper, style: 'floor' });
+  }
+  // roomEntered (and an empty room's first-visit clear) fire on the world's first step, so the session's listeners,
+  // subscribed after startDungeonRoom, see them.
+  st.pendingEnter = true;
+}
+
+/** Place the hero from the RoomStart (R6). */
+function placeHero(w: WorldLike, st: OssWorld): void {
+  const hero = w.player();
+  if (!hero) return;
+  const s = st.start, l = st.layout, o = st.origin;
+  const room = st.current.room;
+  let pos: Vec2 = { x: w.map.playerSpawn.x, y: w.map.playerSpawn.y };
+  let facing = hero.facing;
+  const door = s.arrival === 'door' ? st.current.doors.find((d) => d.door.id === s.fromDoor) : undefined;
+  if (door) ({ pos, facing } = doorArrival(door.tiles, door.door.edge));
+  else if ((s.arrival === 'entry' || s.arrival === 'respawn') && room.entryPoint) pos = { x: room.entryPoint.x - o.x, y: room.entryPoint.y - o.y };
+  else if (s.arrival === 'trapdoor' && room.id === l.secret.roomId) pos = { x: l.secret.arrival.x - o.x, y: l.secret.arrival.y - o.y };
+  else if (s.arrival === 'ladder' && room.id === l.secret.hostId) pos = besideTrapdoor(w, { x: l.secret.trapdoor.x - o.x, y: l.secret.trapdoor.y - o.y }, hero.radius);
+  if (!door && st.current.doors.length > 0) {
+    const t = st.current.doors[0].view.pos;
+    facing = Math.atan2(t.y - pos.y, t.x - pos.x);
+  }
+  hero.pos.x = pos.x; hero.pos.y = pos.y;
+  hero.prevPos.x = pos.x; hero.prevPos.y = pos.y;
+  hero.vel.x = 0; hero.vel.y = 0;
+  hero.facing = facing;
+}
+
+/** A free spot beside the trapdoor (ladder arrival): E, W, S, N at `ladderOffset`, else the nearest free tile. */
+function besideTrapdoor(w: WorldLike, t: Vec2, r: number): Vec2 {
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const p = { x: t.x + dx * P.ladderOffset, y: t.y + dy * P.ladderOffset };
+    if (!circleBlocked(w, p.x, p.y, r + 0.05)) return p;
+  }
+  return nearestFreeTile(w.map, { x: t.x + P.ladderOffset, y: t.y });
+}
+
+// ───────────────────────────── per step ─────────────────────────────
+
+export function updateOssuary(w: WorldLike, dt: number): void {
+  const st = worlds.get(w);
+  if (!st) return;
+  const d = w.director;
+  const hero = w.player();
+  if (!st.defeated && (!hero || !hero.alive)) defeat(w, st);
+  if (!st.defeated && hero) {
+    if (st.pendingEnter) { st.pendingEnter = false; enterRoom(w, st, st.current, false); }
+    if (st.floorView) trackRoom(w, st, hero);
+    stepRoom(w, st, st.current, hero, dt);
+    if (st.hud.exit === null) interact(w, st, hero);
+    for (const [v, armed] of st.armed) if (!armed && !inTrigger(w, st, v)) st.armed.set(v, true);
+  }
+  if (d.phase === 'fighting' || d.phase === 'intermission') d.elapsed += dt;
+  const enc = st.current.stage === 'fighting' ? st.current.enc : null;
+  st.hud.remaining = writeEncounterCounts(w, enc);
+  st.hud.sealed = st.current.stage === 'fighting' && st.current.seals || st.current.stage === 'rising';
+  st.hud.roomId = st.current.room.id;
+  st.hud.roomRole = st.current.room.role;
+  d.dungeon = st.hud;
+}
+
+function defeat(w: WorldLike, st: OssWorld): void {
+  st.defeated = true;
+  for (const rt of st.rooms.values()) if (rt.enc) abortEncounter(rt.enc);
+  w.director.phase = 'defeat';
+  w.director.countdown = 0;
+  w.emitFx({ type: 'sfx', id: 'defeat' });
+}
+
+/** The hero's room enters / activates / fights / clears. */
+function stepRoom(w: WorldLike, st: OssWorld, rt: RoomRt, hero: Entity, dt: number): void {
+  rt.since += dt;
+  switch (rt.stage) {
+    case 'idle':
+      if (!st.floorView ? rt.since >= P.introSec - 1e-9 : pastDoorway(rt, hero)) activate(w, st, rt);
+      break;
+    case 'waitClear':
+      if (doorsClear(w, rt)) {
+        for (const dr of rt.doors) {
+          dr.view.state = 'locked';
+          fx(w, 'door', 'seal', dr.view);
+          w.emitFx({ type: 'sfx', id: 'door_seal', pos: { ...dr.view.pos } });
+        }
+        rt.stage = 'sealing';
+        rt.timer = P.sealSec;
+        w.director.phase = 'fighting';
+      }
+      break;
+    case 'sealing':
+      rt.timer -= dt;
+      if (rt.timer <= 1e-9) {
+        setDoorsSolid(w, rt, 1);
+        rt.stage = 'rising';
+        rt.timer = P.riseDelaySec;
+      }
+      break;
+    case 'rising':
+      rt.timer -= dt;
+      if (rt.timer <= 1e-9) begin(w, st, rt);
+      break;
+    case 'fighting':
+      if (rt.enc && rt.host && stepEncounter(w, rt.enc, rt.host)) clear(w, st, rt);
+      break;
+    default:
+      break;
+  }
+}
+
+/** Floor view: the hero inside the footprint and ≥ 1.5 tiles past the inner face of the nearest doorway. */
+function pastDoorway(rt: RoomRt, hero: Entity): boolean {
+  const r = rt.rect, p = hero.pos;
+  if (p.x < r.x0 || p.y < r.y0 || p.x >= r.x1 || p.y >= r.y1) return false;
+  let near: RoomRt['doors'][number] | null = null, bd = Infinity;
+  for (const dr of rt.doors) { const dd = dist(dr.view.pos, p); if (dd < bd) { bd = dd; near = dr; } }
+  return !near || doorDepth(near.tiles, near.door.edge, p) <= -P.activationDepth + 1e-9;
+}
+
+function activate(w: WorldLike, st: OssWorld, rt: RoomRt): void {
+  const plan = rt.room.encounter;
+  if (rt.cleared) { rt.stage = 'calm'; return; }
+  if (!plan || planSpawns(plan) <= rt.killed.size && allKilled(plan, rt.killed)) { clear(w, st, rt); return; }
+  if (rt.seals) { rt.stage = 'waitClear'; return; }
+  begin(w, st, rt);
+}
+
+const planSpawns = (plan: NonNullable<RoomInstance['encounter']>): number => plan.packs.reduce((k, p) => k + p.defs.length, 0);
+function allKilled(plan: NonNullable<RoomInstance['encounter']>, killed: ReadonlySet<number>): boolean {
+  for (let i = 0; i < planSpawns(plan); i++) if (!killed.has(i)) return false;
+  return true;
+}
+
+/** Start the room's encounter (pack 1 rises; transit stragglers at once). */
+function begin(w: WorldLike, st: OssWorld, rt: RoomRt): void {
+  const l = st.layout, run = st.start.run, room = rt.room;
+  const host: EncounterHost = {
+    areaLevel: st.start.areaLevel, roomId: room.id, sockets: room.spawns, cursor: { cursor: 0 },
+    dropKey: (spawn) => ossuarySpawnKey(run, l.descent, l.floor, room.id, spawn),
+    skip: rt.killed,
+    place: (world, def) => placeArrival(world, st, rt, def.socket, def.defId),
+    onSpawn: (e, i) => { rt.spawned.set(e, i); },
+  };
+  rt.host = host;
+  rt.enc = beginEncounter(w, room.encounter as NonNullable<RoomInstance['encounter']>, host);
+  rt.stage = 'fighting';
+  rt.touched = true;
+  w.director.phase = 'fighting';
+  w.emitFx({ type: 'sfx', id: 'wave_start' });
+}
+
+/** An arrival ≥ 4 u from the hero and every door of the room (SPEC §6.7): the planned socket first, then the others. */
+function placeArrival(w: WorldLike, st: OssWorld, rt: RoomRt, socket: number, defId: string): Vec2 {
+  const o = st.origin;
+  const hero = w.player();
+  const from = hero ? hero.pos : w.map.playerSpawn;
+  const r = ENEMIES[defId]?.radius ?? 0.5;
+  const sockets = rt.room.spawns.slice().sort((a, b) => (a.id === socket ? -1 : b.id === socket ? 1 : a.id - b.id)).map((s) => ({ x: s.pos.x - o.x, y: s.pos.y - o.y }));
+  const doorPts = rt.doors.flatMap((dr) => dr.tiles.map((t) => ({ x: t.x + 0.5, y: t.y + 0.5 })));
+  const farFromDoors = (p: Vec2): boolean => doorPts.every((q) => dist(p, q) >= P.spawnFromDoor - 1e-9);
+  for (const jitter of [SPAWN_JITTER, SPAWN_JITTER * 2]) {
+    for (const c of sockets) {
+      if (dist(c, from) < P.spawnFromHero) continue;
+      const spot = freeSpotNear(w, c, r, jitter, from, P.spawnFromHero);
+      if (spot && farFromDoors(spot)) return spot;
+    }
+  }
+  const byFar = sockets.slice().sort((a, b) => dist(b, from) - dist(a, from));
+  for (const c of byFar) {
+    const spot = crowdSpotNear(w, c, r, from, P.spawnFromHero);
+    if (spot && farFromDoors(spot)) return spot;
+  }
+  return { x: byFar[0]?.x ?? from.x, y: byFar[0]?.y ?? from.y - P.spawnFromHero };
+}
+
+/** A room's encounter cleared (or a room without one visited): SPEC §6.8 "Clear". */
+function clear(w: WorldLike, st: OssWorld, rt: RoomRt): void {
+  const wasSealed = rt.stage === 'fighting' && rt.seals;
+  const encounter = rt.room.encounter !== null;
+  rt.cleared = true;
+  rt.touched = true;
+  rt.enc = null;
+  rt.host = null;
+  rt.stage = 'calm';
+  if (!st.clearedRooms.has(rt.room.id)) {
+    st.clearedRooms.add(rt.room.id);
+    if (rt.room.role !== 'secret' && rt.room.role !== 'boss') st.hud.roomsCleared++;
+  }
+  if (rt.urn && st.urnPending && rt.seals) {
+    st.urnPending = false;
+    rt.urn.state = 'open';
+    fx(w, 'urn', 'open', rt.urn);
+    w.emitFx({ type: 'sfx', id: 'urn_break', pos: { ...rt.urn.pos } });
+    dropFrom(w, { kind: 'urn', key: ossuaryUrnKey(st.start.run, st.layout.descent), pos: { ...rt.urn.pos }, roomId: rt.room.id });
+  }
+  if (!st.urnPending) for (const other of st.rooms.values()) if (other.urn && other.urn.state === 'idle') removeView(st, other);
+  w.events.emit('roomCleared', { roomId: rt.room.id });
+  if (wasSealed) {
+    setDoorsSolid(w, rt, 0);
+    for (const dr of rt.doors) {
+      dr.view.state = 'open';
+      fx(w, 'door', 'open', dr.view);
+      w.emitFx({ type: 'sfx', id: 'door_open', pos: { ...dr.view.pos } });
+    }
+  }
+  if (encounter) w.emitFx({ type: 'sfx', id: 'wave_clear' });
+  for (const c of rt.chests) if (c.state === 'locked') c.state = 'idle';
+  st.hud.checkpointSeq++;
+  w.director.phase = 'intermission';
+}
+
+function removeView(st: OssWorld, rt: RoomRt): void {
+  const u = rt.urn;
+  if (!u) return;
+  const i = st.views.indexOf(u);
+  if (i >= 0) st.views.splice(i, 1);
+  rt.urn = null;
+}
+
+function setDoorsSolid(w: WorldLike, rt: RoomRt, v: 0 | 1): void {
+  const m = w.map;
+  for (const dr of rt.doors) for (const t of dr.tiles) if (t.x >= 0 && t.y >= 0 && t.x < m.width && t.y < m.height) m.solid[t.y * m.width + t.x] = v;
+  invalidateRoutes(m);
+}
+
+/** No living body (hero, foe) overlaps a door tile of the room. */
+function doorsClear(w: WorldLike, rt: RoomRt): boolean {
+  for (const e of w.entities) {
+    if (!e.alive || e.remove || e.kind === 'projectile' || e.kind === 'prop') continue;
+    for (const dr of rt.doors) {
+      for (const t of dr.tiles) {
+        const cx = Math.max(t.x, Math.min(e.pos.x, t.x + 1)), cy = Math.max(t.y, Math.min(e.pos.y, t.y + 1));
+        if (Math.hypot(e.pos.x - cx, e.pos.y - cy) < e.radius) return false;
+      }
+    }
+  }
+  return true;
+}
+
+function fx(w: WorldLike, kind: InteractableView['kind'], phase: 'seal' | 'open' | 'reveal' | 'use', v: InteractableView): void {
+  w.emitFx({ type: 'interact', kind, phase, id: v.id, pos: { x: v.pos.x, y: v.pos.y }, roomId: v.roomId });
+}
+
+function reveal(w: WorldLike, st: OssWorld, t: InteractableView): void {
+  t.state = 'idle';
+  delete t.tell;
+  st.secretRevealed = true;
+  const rt = st.rooms.get(t.roomId);
+  if (rt) rt.touched = true;
+  fx(w, 'trapdoor', 'reveal', t);
+  w.emitFx({ type: 'sfx', id: 'trapdoor_reveal', pos: { ...t.pos } });
+  w.emitFx({ type: 'announce', text: OSSUARY_BANNERS.reveal, style: 'secret' });
+}
+
+/** Floor view: the room under the hero; crossing into another room moves `current` (R8). */
+function trackRoom(w: WorldLike, st: OssWorld, hero: Entity): void {
+  const id = roomIdAt(w.map, hero.pos.x, hero.pos.y);
+  if (id < 0 || id === st.current.room.id) return;
+  const next = st.rooms.get(id);
+  if (!next) return;
+  const prev = st.current;
+  // No live foe outside the active room: an unsealed room's foes left behind are removed (they re-arm on return).
+  if (prev.stage === 'fighting' && prev.enc) {
+    for (const [e] of prev.spawned) if (e.alive && !e.remove) e.remove = true;
+    abortEncounter(prev.enc);
+    prev.spawned.clear();
+    prev.enc = null;
+    prev.host = null;
+    prev.stage = 'idle';
+    w.director.phase = 'intermission';
+  }
+  let best: PlacedDoor | null = null, bd = Infinity;
+  for (const dr of next.doors) {
+    const dd = dist(dr.view.pos, hero.pos);
+    if (dd < bd) { bd = dd; best = dr.door; }
+  }
+  st.current = next;
+  st.arrival = 'door';
+  st.fromDoor = best ? best.id : null;
+  next.since = 0;
+  enterRoom(w, st, next, true);
+}
+
+/** First entry of a room in this world: roomEntered (+ the bell of an unlit room). */
+function enterRoom(w: WorldLike, st: OssWorld, rt: RoomRt, crossing: boolean): void {
+  void crossing;
+  rt.touched = true;
+  if (rt.entered) return;
+  rt.entered = true;
+  const hero = w.player();
+  if (hero) w.events.emit('roomEntered', { entity: hero, roomId: rt.room.id });
+  if (rt.room.tags.includes(UNLIT_TAG) && !rt.cleared) w.emitFx({ type: 'sfx', id: 'room_bell' });
+  // A room without an encounter counts as cleared on its first visit (R12).
+  if (!rt.cleared && rt.room.encounter === null) clear(w, st, rt);
+}
+
+/** True while the hero stands in an exit trigger's area. */
+function inTrigger(w: WorldLike, st: OssWorld, v: InteractableView): boolean {
+  const hero = w.player();
+  if (!hero) return false;
+  const p = hero.pos;
+  switch (v.kind) {
+    case 'stairs': case 'gate': return Math.abs(p.x - v.pos.x) < 1 && Math.abs(p.y - v.pos.y) < 1;
+    case 'trapdoor': case 'ladder': return dist(p, v.pos) <= P.hatchRadius + 1e-9;
+    case 'door': {
+      const rt = st.rooms.get(v.roomId);
+      const dr = rt?.doors.find((x) => x.view === v);
+      return !!dr && doorDepth(dr.tiles, dr.door.edge, p) >= P.exitDepth - 1e-9 && inDoorSpan(dr.tiles, dr.door.edge, p);
+    }
+    default: return false;
+  }
+}
+
+/** How far `p` is past the door's inner face, outward (negative = inside the room). */
+function doorDepth(tiles: readonly Vec2[], edge: PlacedDoor['edge'], p: Vec2): number {
+  const { face, inward } = doorFace(tiles, edge);
+  return -((p.x - face.x) * inward.x + (p.y - face.y) * inward.y);
+}
+
+function inDoorSpan(tiles: readonly Vec2[], edge: PlacedDoor['edge'], p: Vec2): boolean {
+  if (edge === 'n' || edge === 's') return p.x >= Math.min(tiles[0].x, tiles[1].x) && p.x <= Math.max(tiles[0].x, tiles[1].x) + 1;
+  return p.y >= Math.min(tiles[0].y, tiles[1].y) && p.y <= Math.max(tiles[0].y, tiles[1].y) + 1;
+}
+
+/** Chests, the font, and the exits of the hero's room. */
+function interact(w: WorldLike, st: OssWorld, hero: Entity): void {
+  const rt = st.current;
+  const calm = rt.stage === 'calm' || (rt.room.encounter === null && rt.stage !== 'fighting');
+  for (const c of rt.chests) {
+    if (c.state !== 'idle' || !calm || dist(hero.pos, c.pos) > P.chestRadius + 1e-9 || livingHostiles(w) > 0) continue;
+    c.state = 'open';
+    st.chestsOpened.push(c.id);
+    rt.touched = true;
+    fx(w, 'chest', 'open', c);
+    w.emitFx({ type: 'sfx', id: 'chest_open', pos: { ...c.pos } });
+    w.events.emit('interacted', { entity: hero, kind: 'chest', id: c.id, roomId: rt.room.id });
+    const l = st.layout;
+    const secret = rt.room.role === 'secret';
+    dropFrom(w, {
+      kind: secret ? 'secret' : 'chest', pos: { ...c.pos }, roomId: rt.room.id,
+      key: secret ? ossuarySecretKey(st.start.run, l.descent, l.floor) : ossuaryChestKey(st.start.run, l.descent, l.floor, rt.room.id, c.id),
+    });
+  }
+  for (const v of st.views) {
+    if (v.roomId !== rt.room.id) continue;
+    if (v.kind === 'font' && v.state === 'idle' && calm && dist(hero.pos, v.pos) <= P.fontRadius + 1e-9) {
+      const ps = hero.player;
+      if (!ps || ps.potionCharges >= ps.potionMax) continue;
+      refillPotions(w, hero, 'full');
+      v.state = 'used';
+      st.fontsUsed.push(rt.room.id);
+      rt.touched = true;
+      fx(w, 'font', 'use', v);
+      w.emitFx({ type: 'sfx', id: 'font_drink', pos: { ...v.pos } });
+      w.events.emit('interacted', { entity: hero, kind: 'font', id: v.id, roomId: rt.room.id });
+      continue;
+    }
+    if (v.kind === 'trapdoor' && v.state === 'hidden' && dist(hero.pos, v.pos) <= P.hollowRadius + 1e-9 && w.time - st.hollowAt >= P.hollowEverySec - 1e-9) {
+      st.hollowAt = w.time;
+      w.emitFx({ type: 'sfx', id: 'trapdoor_hollow', pos: { ...v.pos } });
+    }
+    if (!st.armed.get(v) || !inTrigger(w, st, v)) continue;
+    switch (v.kind) {
+      case 'stairs': exit(w, st, v, hero, { kind: 'stairs' }); return;
+      case 'gate': exit(w, st, v, hero, { kind: 'runEnd', result: 'cleared' }); return;
+      case 'trapdoor':
+        if (v.state !== 'idle' || !calm) break;
+        v.state = 'used';
+        exit(w, st, v, hero, { kind: 'trapdoor', to: st.layout.secret.roomId });
+        return;
+      case 'ladder': exit(w, st, v, hero, { kind: 'ladder', to: st.layout.secret.hostId }); return;
+      case 'door': {
+        if (st.floorView || v.state !== 'open') break;
+        const dr = rt.doors.find((x) => x.view === v);
+        if (!dr) break;
+        const out = INWARD[dr.door.edge];
+        if (hero.vel.x * -out.x + hero.vel.y * -out.y <= 0) break;
+        exit(w, st, v, hero, { kind: 'door', doorId: dr.door.id, to: dr.door.to });
+        return;
+      }
+      default: break;
+    }
+  }
+}
+
+function exit(w: WorldLike, st: OssWorld, v: InteractableView, hero: Entity, e: NonNullable<DungeonHudState['exit']>): void {
+  st.hud.exit = e;
+  st.lastExit = v;
+  if (v.kind !== 'door') {
+    fx(w, v.kind, 'use', v);
+    w.events.emit('interacted', { entity: hero, kind: v.kind, id: v.id, roomId: v.roomId });
+  }
+}
+
+// ───────────────────────────── read-back and shell hooks ─────────────────────────────
+
+export function ossuaryProgress(w: WorldLike): RoomProgress | null {
+  const st = worlds.get(w);
+  if (!st || w.director.mode !== 'dungeon') return null;
+  const cur = st.current;
+  const sorted = (s: ReadonlySet<number>): number[] => [...s].sort((a, b) => a - b);
+  const out: RoomProgress = {
+    roomId: cur.room.id, arrival: st.arrival, fromDoor: st.arrival === 'door' ? st.fromDoor : null, cleared: cur.cleared,
+    killedSpawns: sorted(cur.killed), chestsOpened: [...st.chestsOpened], fontsUsed: [...st.fontsUsed], secretRevealed: st.secretRevealed,
+    visit: st.start.visit, ...(st.start.bossPhase !== undefined ? { bossPhase: st.start.bossPhase } : {}),
+  };
+  if (st.floorView) {
+    out.presentation = 'floor';
+    out.rooms = [...st.rooms.values()].filter((r) => r.touched || r === cur).map((r) => ({ roomId: r.room.id, cleared: r.cleared, killedSpawns: sorted(r.killed) }));
+  }
+  return out;
+}
+
+export function ossuaryCancelExit(w: WorldLike): boolean {
+  const st = worlds.get(w);
+  if (!st) return false;
+  st.hud.exit = null;
+  if (st.lastExit) {
+    if (st.lastExit.kind === 'trapdoor' && st.lastExit.state === 'used') st.lastExit.state = 'idle';
+    st.armed.set(st.lastExit, false);
+  }
+  st.lastExit = null;
+  return true;
+}
+
+/** Floor view: perform a trapdoor / ladder exit inside the world (R8). */
+export function ossuaryInWorldExit(w: WorldLike): boolean {
+  const st = worlds.get(w);
+  const e = st?.hud.exit;
+  const hero = w.player();
+  if (!st || !st.floorView || !e || !hero || (e.kind !== 'trapdoor' && e.kind !== 'ladder')) return false;
+  const l = st.layout, o = st.origin;
+  const pos = e.kind === 'trapdoor'
+    ? { x: l.secret.arrival.x - o.x, y: l.secret.arrival.y - o.y }
+    : besideTrapdoor(w, { x: l.secret.trapdoor.x - o.x, y: l.secret.trapdoor.y - o.y }, hero.radius);
+  hero.pos.x = pos.x; hero.pos.y = pos.y; hero.prevPos.x = pos.x; hero.prevPos.y = pos.y; hero.vel.x = 0; hero.vel.y = 0;
+  if (st.lastExit) st.armed.set(st.lastExit, false);
+  if (e.kind === 'trapdoor' && st.trap) st.trap.state = 'idle';
+  st.hud.exit = null;
+  st.lastExit = null;
+  const next = st.rooms.get(e.to);
+  if (next) {
+    st.current = next;
+    st.arrival = e.kind;
+    st.fromDoor = null;
+    next.since = 0;
+    enterRoom(w, st, next, false);
+    for (const v of st.views) if (v.kind === 'ladder' || v.kind === 'trapdoor') st.armed.set(v, !inTrigger(w, st, v));
+  }
+  return true;
+}

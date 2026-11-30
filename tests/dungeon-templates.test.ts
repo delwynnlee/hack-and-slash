@@ -4,11 +4,12 @@
  * Inc 2 the same file lints every template in src/content/dungeons/ossuary/rooms/ and runs the coverage check.
  */
 import { describe, expect, it } from 'vitest';
+import { OSSUARY_ROOMS, ossuaryRoom } from '../src/content/dungeons/ossuary/rooms';
 import {
-  DOOR_EDGES, TILE_FLOOR, TILE_OUTSIDE, TILE_WALL, doorEdges, doorShape, laneTiles, lintTemplate, mirrorRows, parseTemplate,
-  rotateRows, templateVariants, transformEdge, transformRows,
+  DOOR_EDGES, TILE_FLOOR, TILE_OUTSIDE, TILE_WALL, doorEdges, doorShape, edgeSetsOf, eligibleOrientations, laneTiles, lintOssuaryTemplate,
+  lintRoleMarks, lintTemplate, mirrorRows, parseTemplate, parsedVariant, rotateRows, templateVariants, transformEdge, transformRows,
 } from '../src/sim/dungeon/template';
-import type { DoorEdge, Rot } from '../src/sim/dungeon/template';
+import type { DoorEdge, DoorShape, Rot } from '../src/sim/dungeon/template';
 import type { RoomTemplateSrc } from '../src/sim/dungeon/types';
 
 /** A clean 12 × 12 combat room: doors north and south, four spawn groups, an elite anchor, a trapdoor, braziers. */
@@ -160,5 +161,80 @@ describe('dungeon template lint (SPEC §6.4)', () => {
     const bad = lintTemplate({ ...SAMPLE, rows: put(ROWS, 6, 10, 'C') });
     expect(bad).toHaveLength(8);
     expect(bad.some((p) => p.startsWith('[rot 3, mirror 1]'))).toBe(true);
+  });
+});
+
+// ───────────────────────────── Inc 2: the 30 Ossuary templates (SPEC §6.3, §6.4) ─────────────────────────────
+
+describe('the Ossuary template registry (Inc 2, SPEC §6.3)', () => {
+  it('ships 30 templates: entry 2, combat 1 x 1 x 9, combat 2 x 1 x 3, elite 3, treasure 3, transit 3, font 1, exit 2 + gate 1, secret 3', () => {
+    expect(OSSUARY_ROOMS).toHaveLength(30);
+    const count = (role: string, w = 0): number => OSSUARY_ROOMS.filter((t) => t.roles.includes(role as never) && (w === 0 || t.cells.w === w)).length;
+    expect([count('entry'), count('combat', 1), count('combat', 2), count('elite'), count('treasure'), count('transit'), count('font'), count('secret')])
+      .toEqual([2, 9, 3, 3, 3, 3, 1, 3]);
+    const exits = OSSUARY_ROOMS.filter((t) => t.roles.includes('exit'));
+    expect(exits.filter((t) => !t.gate)).toHaveLength(2);
+    expect(exits.filter((t) => t.gate)).toEqual([expect.objectContaining({ minFloor: 3 })]);
+    expect(new Set(OSSUARY_ROOMS.map((t) => t.id)).size).toBe(30);
+    for (const t of OSSUARY_ROOMS) expect(t.id).toMatch(/^oss\.[a-z]+\.[a-z0-9_]+$/);
+    expect(ossuaryRoom('oss.combat.crypt_a')).toBe(OSSUARY_ROOMS.find((t) => t.id === 'oss.combat.crypt_a'));
+    expect(ossuaryRoom('oss.fixture.combat')).toBeUndefined();
+  });
+
+  it('1 x 1 sizes 12, 14 or 16 tiles (interiors 10, 12, 14); 2 x 1 templates 30 x 14', () => {
+    for (const t of OSSUARY_ROOMS) {
+      const w = t.rows[0].length, h = t.rows.length;
+      if (t.cells.w === 1) { expect([12, 14, 16], t.id).toContain(w); expect(h, t.id).toBe(w); }
+      else expect([w, h], t.id).toEqual([30, 14]);
+    }
+  });
+
+  for (const t of OSSUARY_ROOMS) {
+    it(`${t.id}: SPEC §6.4 lint and the Ossuary role rules in every orientation`, () => {
+      expect(lintOssuaryTemplate(t)).toEqual([]);
+    });
+  }
+
+  it('2 x 1 templates: six door slots per orientation, two per long edge (one per cell)', () => {
+    for (const t of OSSUARY_ROOMS.filter((x) => x.cells.w === 2)) {
+      for (const v of templateVariants(t)) {
+        const p = parsedVariant(t, v.rot, v.mirror);
+        expect(p.slots, `${t.id} ${v.rot}${v.mirror}`).toHaveLength(6);
+        const long = p.cells.w === 2 ? ['n', 's'] : ['e', 'w'];
+        for (const e of long) expect(p.slots.filter((s) => s.edge === e).map((s) => s.k)).toEqual([0, 1]);
+      }
+    }
+  });
+
+  it('coverage: every role x door-shape class the generator can request has >= 2 eligible (template, orientation) choices', () => {
+    const request: Record<string, DoorShape[]> = {
+      entry: ['deadEnd'], exit: ['deadEnd'], treasure: ['deadEnd'],
+      combat: ['deadEnd', 'straight', 'corner', 'T', 'cross'], elite: ['deadEnd', 'straight', 'corner', 'T', 'cross'],
+      transit: ['deadEnd', 'straight', 'corner', 'T', 'cross'], font: ['straight', 'corner', 'T', 'cross'],
+    };
+    for (const [role, shapes] of Object.entries(request)) {
+      for (const floor of [1, 2, 3]) {
+        const pool = OSSUARY_ROOMS.filter((t) => t.roles.includes(role as never) && t.cells.w === 1 && t.minFloor <= floor
+          && (role !== 'exit' || !!t.gate === (floor === 3)));
+        for (const shape of shapes) {
+          for (const set of edgeSetsOf(shape)) {
+            const n = pool.reduce((k, t) => k + eligibleOrientations(t, set).length, 0);
+            expect(n, `${role} floor ${floor} ${set.join('')}`).toBeGreaterThanOrEqual(2);
+          }
+        }
+      }
+    }
+  });
+
+  it('lintRoleMarks reports a missing socket per role', () => {
+    const one = (over: Partial<RoomTemplateSrc>): string[] => lintRoleMarks(parseTemplate({ ...SAMPLE, rotate: false, mirror: false, ...over }));
+    expect(one({ roles: ['entry'] })).toContain('an entry template needs exactly one @');
+    expect(one({ roles: ['treasure'] }).join('\n')).toMatch(/exactly one C/);
+    expect(one({ roles: ['font'] })).toContain('a font template needs exactly one F');
+    // The sample has doors on n and s only: a multi-door template must be door-capable on every slot.
+    expect(one({ roles: ['elite'] })).toEqual(['a multi-door template must be door-capable on every slot (2 of 4)']);
+    expect(one({ roles: ['exit'] }).join('\n')).toMatch(/2 x 2 block of S/);
+    expect(one({ roles: ['secret'] }).join('\n')).toMatch(/no doors/);
+    expect(one({ roles: ['combat'], rows: ROWS.map((r, y) => (y === 5 || y === 6 ? `D${r.slice(1, 11)}D` : r)) })).toEqual([]);
   });
 });

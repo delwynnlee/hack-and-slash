@@ -29,6 +29,8 @@
 import type { Vec2 } from '../core/math';
 import { angleDiff } from '../core/math';
 import { inCombatLull } from './arena/state';
+import { mapDungeonInfo, roomIdAt } from './dungeon/layout';
+import { hasLineOfSight } from './physics';
 import type { AnimName, Entity, InputIntent, WorldLike } from './types';
 
 /** Seconds an explicit (tapped) selection overrides auto-targeting. */
@@ -57,6 +59,18 @@ const MOVE_REFERENCE_DEADZONE = 0.1;
 const WINDUP_ANIMS: ReadonlySet<AnimName> = new Set<AnimName>(['windup', 'charge', 'cast', 'summon']);
 /** Player actions that count as attacking (auto-targeting stays on during a lull). */
 const ATTACK_ANIMS: ReadonlySet<AnimName> = new Set<AnimName>(['attack1', 'attack2', 'attack3', 'slam', 'leap', 'spin']);
+
+/**
+ * Dungeon maps (SPEC §6.10): `e` is in the hero's room (floor view; a corridor position, -1, matches any room) and in
+ * line of sight. Chamber maps pass `heroRoom` -1 (one room).
+ */
+export function inRoomAndSight(w: WorldLike, hero: Entity, e: Entity, heroRoom: number): boolean {
+  if (heroRoom >= 0) {
+    const r = roomIdAt(w.map, e.pos.x, e.pos.y);
+    if (r >= 0 && r !== heroRoom) return false;
+  }
+  return hasLineOfSight(w, hero.pos, e.pos);
+}
 
 /** Living, hittable entity hostile to the player team. */
 function isValidTarget(e: Entity | undefined, team: Entity['team']): e is Entity {
@@ -153,6 +167,10 @@ export function selectTarget(w: WorldLike, player: Entity, intent: InputIntent, 
     if (dx * dx + dy * dy <= dummyReach * dummyReach) { realNear = true; break; }
   }
 
+  // M2 Inc 2 (SPEC §6.10): in an Ossuary map only foes in the hero's room and in line of sight are auto-targeted (a
+  // chamber holds one room, so there it is the LOS filter alone). Maps without dungeon info (the lab) skip it.
+  const dungeon = mapDungeonInfo(w.map);
+  const heroRoom = dungeon && dungeon.presentation === 'floor' ? roomIdAt(w.map, px, py) : -1;
   let best: Entity | null = null;
   let bestScore = Infinity;
   for (let i = 0; i < ents.length; i++) {
@@ -164,6 +182,7 @@ export function selectTarget(w: WorldLike, player: Entity, intent: InputIntent, 
     if (e.kind === 'dummy' && d > DUMMY_AUTO_RANGE) continue;
     const isCurrent = e === current;
     if (d > range + (isCurrent ? STICKY_RANGE : 0)) continue;
+    if (dungeon && !inRoomAndSight(w, player, e, heroRoom)) continue;
     let score = d;
     if (d > 1e-6) score += ANGLE_WEIGHT * Math.abs(angleDiff(ref, Math.atan2(dy, dx)));
     if (isWindingUp(w, e)) score -= THREAT_BONUS;

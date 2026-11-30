@@ -1,0 +1,43 @@
+/**
+ * The dungeon.sim floor runner in `npm test` (fast guard; the sweep and the P50 / P90 bounds are dungeon.sim): a bot
+ * walks a generated floor's full-clear tour through chamber worlds — doors, the reliquary detour, the stairs / the
+ * sealed gate — and the RoomStart / RoomProgress / exitTarget round trip keeps every room cleared once.
+ */
+import { describe, expect, it } from 'vitest';
+import { generateFloor } from '../src/sim/dungeon/generate';
+import { DUNGEON_PACE } from './balance/dungeonPace';
+import { floorTour, runFloor } from './balance/dungeonRun';
+
+describe('dungeon floor runner (B; dungeon.sim)', () => {
+  it('the tour starts at the entry, visits every regular room through adjacent doors and ends at the exit', () => {
+    for (const s of [1, 2, 3]) {
+      const l = generateFloor(s, 1, 1 + (s % 3));
+      const t = floorTour(l, true);
+      expect(t[0]).toBe(l.entry);
+      expect(t.at(-1)).toBe(l.exit);
+      for (const r of l.rooms) expect(t).toContain(r.id);
+      for (let i = 1; i < t.length; i++) {
+        const a = t[i - 1], b = t[i];
+        expect(l.edges.some((e) => (e.a === a && e.b === b) || (e.a === b && e.b === a)), `${a} -> ${b}`).toBe(true);
+      }
+    }
+  });
+
+  it('a reactive bot clears Descent I and V floors (incl. the reliquary) and takes the exit', () => {
+    for (const [d, s] of [[1, 3], [5, 7]] as const) {
+      const l = generateFloor(2000 + s, d, 1 + (s % 3));
+      const r = runFloor('reactive', l, s, { secret: true, immortal: true });
+      expect(r.done, r.note).toBe(true);
+      expect(r.roomsCleared).toBe(r.regularRooms);
+      expect(r.visits.some((v) => v.role === 'secret')).toBe(true);
+      expect(r.kills).toBeGreaterThan(15);
+      expect(r.seconds).toBeLessThan(300);
+    }
+  });
+
+  it('tests/balance/dungeonPace.ts is the committed dungeon.sim output (A imports it)', () => {
+    expect(DUNGEON_PACE.floors).toBe(128);
+    expect(DUNGEON_PACE.roles.combat.firstSec).toBeGreaterThan(0);
+    expect(DUNGEON_PACE.botFloorSecP50 * DUNGEON_PACE.humanPace).toBeLessThanOrEqual(300);
+  });
+});

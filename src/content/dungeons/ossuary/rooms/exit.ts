@@ -1,0 +1,60 @@
+/** Ossuary exit room templates (SPEC §6.3; legend in sim/dungeon/template.ts). Owner: stream B. Pure data. */
+import type { RoomTemplateSrc } from '../../../../sim/dungeon/types';
+
+export const EXIT_ROOMS: readonly RoomTemplateSrc[] = [
+  {
+    id: 'oss.exit.charnel_stair', roles: ['exit'], cells: { w: 1, h: 1 }, weight: 1, minFloor: 1, rotate: true, mirror: true,
+    rows: [
+      '##############',
+      '#............#',
+      '#..B......B..#',
+      '#.....SS.....#',
+      '#.....SS.....#',
+      '#............#',
+      '#..G......G..#',
+      '#............#',
+      '#.u..........#',
+      '#..........k.#',
+      '#............#',
+      '#............#',
+      '#............#',
+      '######DD######',
+    ],
+  },
+  {
+    id: 'oss.exit.bone_descent', roles: ['exit'], cells: { w: 1, h: 1 }, weight: 1, minFloor: 1, rotate: true, mirror: true,
+    rows: [
+      '############',
+      '#..........#',
+      '#.*..SS..*.#',
+      '#....SS....#',
+      '#..........#',
+      '#..........#',
+      '#.R........#',
+      '#........u.#',
+      '#..........#',
+      '#..........#',
+      '#..........#',
+      '#####DD#####',
+    ],
+  },
+  {
+    id: 'oss.exit.vigil_gate', roles: ['exit'], cells: { w: 1, h: 1 }, weight: 1, minFloor: 3, rotate: true, mirror: true, gate: true,
+    rows: [
+      '##############',
+      '#n..........n#',
+      '#..Y..SS..Y..#',
+      '#.....SS.....#',
+      '#............#',
+      '#...,,,,,,...#',
+      '#..B......B..#',
+      '#............#',
+      '#............#',
+      '#............#',
+      '#............#',
+      '#............#',
+      '#............#',
+      '######DD######',
+    ],
+  },
+];

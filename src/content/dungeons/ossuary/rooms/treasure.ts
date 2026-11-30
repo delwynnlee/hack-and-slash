@@ -1,0 +1,60 @@
+/** Ossuary treasure room templates (SPEC §6.3; legend in sim/dungeon/template.ts). Owner: stream B. Pure data. */
+import type { RoomTemplateSrc } from '../../../../sim/dungeon/types';
+
+export const TREASURE_ROOMS: readonly RoomTemplateSrc[] = [
+  {
+    id: 'oss.treasure.reliquary_niche', roles: ['treasure'], cells: { w: 1, h: 1 }, weight: 1, minFloor: 1, rotate: true, mirror: true,
+    rows: [
+      '############',
+      '#a........b#',
+      '#..........#',
+      '#i.B.C..B.i#',
+      '#..........#',
+      '#.....H....#',
+      '#.c......d.#',
+      '#..........#',
+      '#..........#',
+      '#..........#',
+      '#..........#',
+      '#####DD#####',
+    ],
+  },
+  {
+    id: 'oss.treasure.coffer_vault', roles: ['treasure'], cells: { w: 1, h: 1 }, weight: 1, minFloor: 1, rotate: true, mirror: true,
+    rows: [
+      '##############',
+      '#............#',
+      '#.a.*....*.b.#',
+      '#.....C......#',
+      '#............#',
+      '#...X....X...#',
+      '#......H.....#',
+      '#.c........d.#',
+      '#............#',
+      '#............#',
+      '#............#',
+      '#............#',
+      '#............#',
+      '######DD######',
+    ],
+  },
+  {
+    id: 'oss.treasure.gilded_ossuary', roles: ['treasure'], cells: { w: 1, h: 1 }, weight: 1, minFloor: 1, rotate: true, mirror: true,
+    rows: [
+      '  ##########  ',
+      ' #..........# ',
+      '#....B..B....#',
+      '#..a......b..#',
+      '#......C.....#',
+      '#............#',
+      '#.u........u.#',
+      '#.....H......#',
+      '#..c......d..#',
+      '#............#',
+      '#............#',
+      '#............#',
+      ' #..........# ',
+      '  ####DD####  ',
+    ],
+  },
+];

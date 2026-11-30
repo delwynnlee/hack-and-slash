@@ -41,6 +41,11 @@ export interface RoomTemplateSrc {
   rows: readonly string[];
   weight: number; minFloor: 1 | 2 | 3; rotate: boolean; mirror: boolean;
   tags?: readonly ('unlit' | 'ritual')[]; encounters?: readonly string[];
+  /**
+   * Inc 2 (B): an exit template whose `S` block is the SEALED VIGIL GATE (floor 3 under GEN_VERSION 1, SPEC §6.1) rather
+   * than stairs. The generator uses gate templates for floor 3's exit and stairs templates (absent / false) for floors 1–2.
+   */
+  gate?: boolean;
 }
 
 /** A pack spawn point of a room (template chars a–d, E, gate / rise points of the courtyard). */
@@ -72,6 +77,11 @@ export interface RoomInstance {
   doors: PlacedDoor[]; spawns: SpawnSocket[]; elite?: Vec2;
   chests: { id: number; pos: Vec2 }[];
   font?: Vec2; stairs?: Vec2; tablet?: Vec2;
+  /**
+   * Inc 2 (B, additive): the entry room's `@` (arrival 'entry' / 'respawn' places the hero there, SPEC §6.8). Absent on the
+   * other rooms and on the authored fallback floors (the director then uses the room centre).
+   */
+  entryPoint?: Vec2;
   /**
    * Inc 2 W0: the sealed Vigil gate of floor 3's exit room (GEN_VERSION 1, SPEC §6.1): an interactable (kind 'gate',
    * state 'locked') whose use sets the exit `{ kind: 'runEnd', result: 'cleared' }`. Absent elsewhere.
