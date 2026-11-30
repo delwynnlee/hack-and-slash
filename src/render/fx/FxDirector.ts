@@ -16,6 +16,7 @@
  *     none); 'spent' → a gold slash accent across the riposte's crit hit(s); 'expired' → the gold
  *     simply fades.
  */
+import { BASES } from '../../content/items/bases';
 import type { DamageType, Entity, FxEvent, RigId, StatusId } from '../../sim/types';
 import type { World } from '../../sim/world';
 import { COL } from '../art/palette';
@@ -68,6 +69,18 @@ const STATUS_COLOR: Partial<Record<StatusId, number>> = {
   burn: COL.ember, bleed: 0xb0141a, poison: COL.poison, chill: COL.frost, shock: COL.shock, stun: 0xfff0b0,
   vulnerable: 0xff6050, fortify: 0xffd080, enrage: 0xff4a2a, weaken: 0x9a9090, slow: 0xa0b0c8,
 };
+
+/**
+ * Chest visuals that ring like metal when struck (armored sparks): the M1 tier plates and every chest base of grain
+ * 'iron' (`BaseDef.visual.equip`). Cloth and hide chests (pilgrim_robe, burial_shroud, studded_jack, hunters_leathers)
+ * and the Hollow rags spark like flesh. Keyed on the base's material, not on "any chest worn" (Inc 2 integration: since
+ * C's heroEquipmentVisuals became real, a cloth robe threw metal sparks).
+ */
+export const METAL_CHESTS: ReadonlySet<string> = new Set([
+  'risen_plate', 'ascendant_plate',
+  ...BASES.filter((b) => b.slot === 'chest' && b.grain === 'iron').map((b) => b.visual.equip),
+]);
+export const isMetalChest = (chest: string | undefined): boolean => chest !== undefined && METAL_CHESTS.has(chest);
 
 export class FxDirector {
   private tlights: TLight[] = [];
@@ -295,7 +308,7 @@ export class FxDirector {
       case 'poison': em.bubbles(x, y, z, COL.poison); em.motes(x, y, z - 0.3, n * 0.5, COL.poison, 0.35, 0.5); break;
       default: {
         const flesh = target ? FLESH.has(target.vis.rig) : true;
-        const armored = target?.vis.rig === 'grave_knight' || (target?.vis.rig === 'revenant' && target.vis.equipment.chest !== undefined && target.vis.equipment.chest !== 'rags');
+        const armored = target?.vis.rig === 'grave_knight' || (target?.vis.rig === 'revenant' && isMetalChest(target.vis.equipment.chest));
         if (target?.vis.rig === 'dummy') { em.debris(x, y, n * 0.5, 'dirt', 3, z - 0.2); em.dust(x, y, 3, 0.2, 0xb09a6a); }
         else if (armored) em.sparks(x, y, z, dx, dy, n + 4, 0xffe0a8, 8);
         else em.sparks(x, y, z, dx, dy, n * 0.6, col, 6);

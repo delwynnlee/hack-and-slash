@@ -1183,7 +1183,7 @@
       "id": "audio.sfx.m2",
       "family": "audio",
       "status": "procedural-placeholder",
-      "description": "Milestone 2 Inc 1 procedural WebAudio SFX (stream F): loot drops by rarity, pickup, gather cascade, reveal, currency, bag full, equip, level up, urn break, chest open, Forge salvage; baked after every M1 sound. The ten Inc 2-4 ids stay ~10 ms stub ticks (src/audio/synth/recipes/m2stubs.ts M2_STUB_IDS) until their recipes land; the Inc 2 W0 delta added two more stub ids (trapdoor_hollow, room_bell).",
+      "description": "Milestone 2 procedural WebAudio SFX (stream F): Inc 1 loot drops by rarity, pickup, gather cascade, reveal, currency, bag full, equip, level up, urn break, chest open, Forge salvage; Inc 2 door seal, door open, trapdoor reveal, hollow trapdoor knock, stairs descend, font drink, unlit-room bell, Forge enhance. Baked after every M1 sound. The four Inc 3-4 ids (boss_bell, boss_phase, forge_socket, forge_seal) stay ~10 ms stub ticks (src/audio/synth/recipes/m2stubs.ts M2_STUB_IDS) until their recipes land. Inc 2 boot bake 431 280 of 431 760 samples (0.2497 of the 0.25 budget).",
       "source": [
         "src/audio/synth/recipes/loot.ts",
         "src/audio/synth/recipes/dungeon.ts",
@@ -1205,21 +1205,21 @@
         "level_up",
         "chest_open",
         "urn_break",
-        "forge_salvage"
-      ],
-      "stubKeys": [
+        "forge_salvage",
         "door_seal",
         "door_open",
         "trapdoor_reveal",
+        "trapdoor_hollow",
         "stairs_descend",
         "font_drink",
+        "room_bell",
+        "forge_enhance"
+      ],
+      "stubKeys": [
         "boss_bell",
         "boss_phase",
-        "forge_enhance",
         "forge_socket",
-        "forge_seal",
-        "trapdoor_hollow",
-        "room_bell"
+        "forge_seal"
       ],
       "license": "original procedural code, project-owned",
       "targetSpec": "docs/M2_SPEC.md §11.3"

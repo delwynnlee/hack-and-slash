@@ -202,6 +202,126 @@
         "bone_rite"
       ]
     },
+    "content/dungeons/ossuary/encounters.ts#OSSUARY_MOTIFS": {
+      "ordered": false,
+      "ids": [
+        "husk_choir",
+        "knights_watch",
+        "pyre_cell",
+        "hound_run",
+        "bone_rite"
+      ]
+    },
+    "content/dungeons/ossuary/rooms/combat.ts#COMBAT_ROOMS": {
+      "ordered": false,
+      "ids": [
+        "oss.combat.crypt_a",
+        "oss.combat.crypt_b",
+        "oss.combat.pillared_hall",
+        "oss.combat.bone_court",
+        "oss.combat.niche_gallery",
+        "oss.combat.ember_pit",
+        "oss.combat.cross_vault",
+        "oss.combat.charnel_ring",
+        "oss.combat.deep_crypt"
+      ]
+    },
+    "content/dungeons/ossuary/rooms/combatWide.ts#COMBAT_2X1_ROOMS": {
+      "ordered": false,
+      "ids": [
+        "oss.combat.long_nave",
+        "oss.combat.ossuary_hall",
+        "oss.combat.twin_crypt"
+      ]
+    },
+    "content/dungeons/ossuary/rooms/elite.ts#ELITE_ROOMS": {
+      "ordered": false,
+      "ids": [
+        "oss.elite.knight_chapel",
+        "oss.elite.altar_court",
+        "oss.elite.bone_throne"
+      ]
+    },
+    "content/dungeons/ossuary/rooms/entry.ts#ENTRY_ROOMS": {
+      "ordered": false,
+      "ids": [
+        "oss.entry.vestibule",
+        "oss.entry.stair_foot"
+      ]
+    },
+    "content/dungeons/ossuary/rooms/exit.ts#EXIT_ROOMS": {
+      "ordered": false,
+      "ids": [
+        "oss.exit.charnel_stair",
+        "oss.exit.bone_descent",
+        "oss.exit.vigil_gate"
+      ]
+    },
+    "content/dungeons/ossuary/rooms/font.ts#FONT_ROOMS": {
+      "ordered": false,
+      "ids": [
+        "oss.font.ichor_font"
+      ]
+    },
+    "content/dungeons/ossuary/rooms/index.ts#OSSUARY_ROOMS": {
+      "ordered": false,
+      "ids": [
+        "oss.entry.vestibule",
+        "oss.entry.stair_foot",
+        "oss.combat.crypt_a",
+        "oss.combat.crypt_b",
+        "oss.combat.pillared_hall",
+        "oss.combat.bone_court",
+        "oss.combat.niche_gallery",
+        "oss.combat.ember_pit",
+        "oss.combat.cross_vault",
+        "oss.combat.charnel_ring",
+        "oss.combat.deep_crypt",
+        "oss.combat.long_nave",
+        "oss.combat.ossuary_hall",
+        "oss.combat.twin_crypt",
+        "oss.elite.knight_chapel",
+        "oss.elite.altar_court",
+        "oss.elite.bone_throne",
+        "oss.treasure.reliquary_niche",
+        "oss.treasure.coffer_vault",
+        "oss.treasure.gilded_ossuary",
+        "oss.transit.passage",
+        "oss.transit.collapsed_hall",
+        "oss.transit.crossing",
+        "oss.font.ichor_font",
+        "oss.exit.charnel_stair",
+        "oss.exit.bone_descent",
+        "oss.exit.vigil_gate",
+        "oss.secret.reliquary_a",
+        "oss.secret.reliquary_b",
+        "oss.secret.hidden_shrine"
+      ]
+    },
+    "content/dungeons/ossuary/rooms/secret.ts#SECRET_ROOMS": {
+      "ordered": false,
+      "ids": [
+        "oss.secret.reliquary_a",
+        "oss.secret.reliquary_b",
+        "oss.secret.hidden_shrine"
+      ]
+    },
+    "content/dungeons/ossuary/rooms/transit.ts#TRANSIT_ROOMS": {
+      "ordered": false,
+      "ids": [
+        "oss.transit.passage",
+        "oss.transit.collapsed_hall",
+        "oss.transit.crossing"
+      ]
+    },
+    "content/dungeons/ossuary/rooms/treasure.ts#TREASURE_ROOMS": {
+      "ordered": false,
+      "ids": [
+        "oss.treasure.reliquary_niche",
+        "oss.treasure.coffer_vault",
+        "oss.treasure.gilded_ossuary"
+      ]
+    },
     "content/items/affixes.ts#AFFIXES": {
       "ordered": false,
       "ids": [
