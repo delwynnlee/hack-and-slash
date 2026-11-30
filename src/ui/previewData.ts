@@ -12,7 +12,8 @@
 import type { ItemIconProvider, ItemIconRequest } from '../app/contracts';
 import { ITEM_ICON_FILES } from '../content/items/iconManifest';
 import { Rng, hash32, hashString64 } from '../core/rng';
-import type { CellMarkers, CompareModel, ProfileView, SaveHealth } from '../meta/types';
+import type { CellMarkers, CompareModel, EnhanceQuote, ExpeditionResumeView, LastExpeditionView, ProfileView, SalvageQuote, SaveHealth } from '../meta/types';
+import { ENHANCE_COSTS, ENHANCE_MAX } from '../content/items/rules';
 import { BAG_SIZE } from '../meta/types';
 import { baseDef } from '../sim/items/catalog';
 import { itemTitle } from '../sim/items/describe';
@@ -36,6 +37,11 @@ export interface PreviewProfileOptions {
    * fit check, fix round 2 UI-2: `fill=rare` puts 4-affix two-hander Rares next to the worn Magic weapon).
    */
   fill?: Rarity;
+  /**
+   * Inc 2 Chapel / Forge members (stand-ins for C's buildProfileView): Descents unlocked (default 2), a saved expedition
+   * (default on; `expedition: null` = none, 'entry' = rested at the stairs), the last expedition (default on), Ash.
+   */
+  ossuary?: { descentsUnlocked?: number; expedition?: 'mid' | 'entry' | 'shifted' | null; last?: boolean; ash?: number; embers?: number };
 }
 
 export interface PreviewProfile {
@@ -78,7 +84,7 @@ export function previewProfile(o: PreviewProfileOptions): PreviewProfile {
   if (o.bag > 0 && !o.fill) bag[o.bag > 1 ? 1 : 0] = { ...starterWeapon(hashString64(`preview:start:${seed}`)), flags: { favourite: false, junk: false, seen: true } };
   let recovered: ItemInstance[] = [];
   for (let k = 0; k < (o.recovered ?? 0); k++) recovered.push(roll(seed, 500 + k, 'magic', 5, bases[k % bases.length].id, t0));
-  const wallet = { ash: 47, embers: 2, tears: 0 };
+  const wallet = { ash: o.ossuary?.ash ?? 47, embers: o.ossuary?.embers ?? 2, tears: 0 };
   let version = 1;
   let saveHealth: SaveHealth = o.saveHealth ?? 'ok';
   const area = (): number => Math.max(2, Math.min(4, level - 1));
@@ -124,6 +130,55 @@ export function previewProfile(o: PreviewProfileOptions): PreviewProfile {
       heroId: 'hero-preview', hero: { level, xp: 120, xpToNext: 390, strike: s.strike, toughness: s.toughness, life: s.life, armour: s.armour },
       equipped: { ...equipped }, bag: bag.slice(), recovered: recovered.slice(), wallet: { ...wallet }, glyphs: {}, stash: null, journal: null,
       saveHealth, loadoutVersion: version, isDebug: false, compare: cachedCompare, markers,
+      ...(o.ossuary ? ossuaryMembers() : {}),
+    };
+  };
+
+  // ── Inc 2 stand-ins (C's buildProfileView fills these in the game) ──
+  const findItem = (uid: string): ItemInstance | null =>
+    bag.find((c) => c?.uid === uid) ?? Object.values(equipped).find((c) => c?.uid === uid) ?? null;
+  const salvageGain = (it: ItemInstance): { ash: number; embers: number } =>
+    it.rarity === 'rare' ? { ash: 8, embers: 1 } : it.rarity === 'magic' ? { ash: 3, embers: 0 } : { ash: 1, embers: 0 };
+  const enhanceQuote = (uid: string): EnhanceQuote | null => {
+    const it = findItem(uid);
+    if (!it) return null;
+    const from = it.enhance ?? 0;
+    if (from >= ENHANCE_MAX) return { uid, from, to: from, cost: { ash: 0, embers: 0 }, affordable: false, blocked: `Already +${ENHANCE_MAX}`, after: null };
+    const to = from + 1;
+    const cost = { ...ENHANCE_COSTS[to - 1] };
+    const affordable = wallet.ash >= cost.ash && wallet.embers >= cost.embers;
+    const blocked = saveHealth === 'failing' ? 'Saving is failing — Enhance is disabled until it works again'
+      : wallet.ash < cost.ash ? `Need ${cost.ash} Grave Ash` : wallet.embers < cost.embers ? `Need ${cost.embers} Oath Embers` : null;
+    return { uid, from, to, cost, affordable, blocked, after: { ...it, enhance: to } };
+  };
+  const salvageQuote = (uids: readonly string[]): SalvageQuote => {
+    const ok: string[] = [];
+    const refused: { uid: string; reason: string }[] = [];
+    const gain = { ash: 0, embers: 0 };
+    for (const uid of uids) {
+      const it = bag.find((c) => c?.uid === uid) ?? null;
+      if (!it) refused.push({ uid, reason: findItem(uid) ? 'Unequip it first' : 'Not in the bag' });
+      else if (it.flags.favourite) refused.push({ uid, reason: 'Favourite' });
+      else { ok.push(uid); const g = salvageGain(it); gain.ash += g.ash; gain.embers += g.embers; }
+    }
+    const blocked = saveHealth === 'failing' ? 'Saving is failing — salvage is disabled until it works again' : ok.length === 0 ? 'Nothing to salvage' : null;
+    return { uids: ok, refused, gain, glyphs: {}, blocked };
+  };
+  const ossuaryMembers = (): Partial<ProfileView> => {
+    const os = o.ossuary ?? {};
+    const e = os.expedition === undefined ? 'mid' : os.expedition;
+    const expedition: ExpeditionResumeView | null = e === null ? null : {
+      descent: 1, floor: 2, floors: 3, chamber: e === 'mid' ? 6 : 1, roomsCleared: e === 'mid' ? 5 : 0, roomsTotal: 12, areaLevel: 2,
+      atFloorEntry: e === 'entry', shifted: e === 'shifted', presentation: 'chamber',
+    };
+    const last: LastExpeditionView | null = os.last === false ? null : {
+      descent: 1, floorReached: 3, roomsCleared: 37, timeSec: 912, deaths: 1, itemsByRarity: { common: 9, magic: 5, rare: 1 },
+      bestFind: { name: 'Gravesteel Arming Sword of the Keen Eye', rarity: 'rare' }, end: 'gate', endedAt: t0,
+    };
+    const forgeAvailable = bag.some((c) => c && !c.flags.favourite) || [...bag, ...Object.values(equipped)].some((c) => c && enhanceQuote(c.uid)?.affordable);
+    return {
+      progress: { descentsUnlocked: os.descentsUnlocked ?? 2, floorsCleared: 4, runs: 9, deaths: 2 },
+      expedition, lastExpedition: last, forgeAvailable, enhanceQuote, salvageQuote,
     };
   };
 
@@ -165,7 +220,9 @@ export function previewProfile(o: PreviewProfileOptions): PreviewProfile {
       bag = bag.map((c) => {
         if (!c || !uids.includes(c.uid) || c.flags.favourite) return c;
         n++;
-        wallet.ash += c.rarity === 'rare' ? 8 : c.rarity === 'magic' ? 3 : 1;
+        const g = salvageGain(c);
+        wallet.ash += g.ash;
+        wallet.embers += g.embers;
         return null;
       });
       return n > 0 ? ok : fail('Nothing to salvage');
@@ -192,7 +249,16 @@ export function previewProfile(o: PreviewProfileOptions): PreviewProfile {
       bag = bag.slice();
       return ok;
     },
-    enhance: () => fail('The Forge arrives in a later build'),
+    enhance(uid) {
+      const q = enhanceQuote(uid);
+      if (!q || !o.ossuary) return fail('The Forge arrives in a later build');
+      if (q.blocked) return fail(q.blocked);
+      wallet.ash -= q.cost.ash;
+      wallet.embers -= q.cost.embers;
+      bag = bag.map((c) => (c && c.uid === uid ? { ...c, enhance: q.to } : c));
+      for (const k of Object.keys(equipped) as EquipSlot[]) if (equipped[k]?.uid === uid) { equipped[k] = { ...equipped[k]!, enhance: q.to }; version++; }
+      return ok;
+    },
     socket: () => fail('Glyphs arrive in a later build'),
     unsocket: () => fail('Glyphs arrive in a later build'),
     seal: () => fail('Verses arrive in a later build'),

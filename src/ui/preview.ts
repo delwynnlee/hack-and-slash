@@ -29,6 +29,10 @@
  *            best-find title the content can roll, 5-digit numbers, three currencies, levels gained (`worstSpoils`)
  *   owner=1  (cydefeat) the owner's Inc 1 iPhone run: area 2, fallen in encounter 4 of 6, one Magic best find
  *            "Mauling Watch Halberd of the Breaker" (`ownerRunSpoils`)
+ * Inc 2 (stream E; the `ossuary` and `forge` preview rows are opted in unless ossuary=0 / forge=0):
+ *   screen   chapel (hl=1 Forge highlighted after a Rest; notice=… an arrival line)
+ *   exp=none|entry|shifted  the saved expedition (default mid-floor);  descents=N unlocked (default 2);  last=0 no footer
+ *   ash=N embers=N  the wallet (default 260 / 3)
  *   serif=…  override the serif family (e.g. serif=DejaVu%20Serif, wider than the iPhone's Iowan Old Style)
  * `window.__hcUi` exposes the manager, the world and a log of callbacks for automated checks, and `fitCheck()`
  * (inventory screen): selects every bag item in turn and reports where its last affix row ends against the tooltip's
@@ -190,11 +194,20 @@ if (flag('install')) {
 const profile = previewProfile({
   level: num('lv', 6), bag: num('bag', 34), saveHealth: flag('failing') ? 'failing' : 'ok', recovered: num('recovered', 0),
   fill: (q.get('fill') as Rarity | null) ?? undefined,
+  ossuary: q.get('ossuary') === '0' ? undefined : {
+    descentsUnlocked: num('descents', 2),
+    expedition: q.get('exp') === 'none' ? null : (q.get('exp') as 'mid' | 'entry' | 'shifted' | null) ?? 'mid',
+    last: q.get('last') !== '0', ash: num('ash', 260), embers: num('embers', 3),
+  },
 });
 const noHero = flag('nohero');
 let courtyardOptIn = q.get('courtyard') !== '0';
+let ossuaryOptIn = q.get('ossuary') !== '0';
+let forgeOptIn = q.get('forge') !== '0';
 const featureRows = (): PreviewFeatureRow[] => [
   { id: 'courtyard', label: 'Courtyard Spoils', state: 'preview', optedIn: courtyardOptIn, enabled: courtyardOptIn },
+  { id: 'ossuary', label: 'The Ossuary', state: 'preview', optedIn: ossuaryOptIn, enabled: ossuaryOptIn },
+  { id: 'forge', label: 'The Forge', state: 'preview', optedIn: forgeOptIn, enabled: forgeOptIn },
   { id: 'manifestIcons', label: 'Generated item icons', state: 'on', optedIn: false, enabled: true },
 ];
 
@@ -203,7 +216,17 @@ const ui = new UiManager(document.getElementById('ui') as HTMLElement, document.
   getProfileView: () => (noHero ? null : profile.view()),
   inventory: profile.actions,
   getPreviewFeatures: featureRows,
-  setPreviewFeature: (id, on) => { push('preview', { id, on }); if (id === 'courtyard') courtyardOptIn = on; },
+  setPreviewFeature: (id, on) => {
+    push('preview', { id, on });
+    if (id === 'courtyard') courtyardOptIn = on;
+    if (id === 'ossuary') ossuaryOptIn = on;
+    if (id === 'forge') forgeOptIn = on;
+  },
+  onEnterChapel: () => push('enterChapel'),
+  onDescend: (d) => push('descend', d),
+  onContinueExpedition: () => push('continue'),
+  onRest: () => push('rest'),
+  onLeaveChapel: () => push('leaveChapel'),
   onEnterCourtyard: () => push('enterCourtyard'),
   onOpenInventory: () => push('openInventory'),
   onCloseInventory: () => push('closeInventory'),
@@ -292,6 +315,7 @@ switch (screen) {
     break;
   }
   case 'cytitle': ui.showTitle(); break;
+  case 'chapel': ui.showChapel({ highlightForge: flag('hl'), notice: q.get('notice') }); break;
   case 'cyresults': ui.showResults(courtyardSummary('victory')); break;
   case 'cydefeat': ui.showResults(courtyardSummary('defeat')); break;
   case 'cypause': ui.showPause(); break;

@@ -565,3 +565,63 @@
   .has-spoils .hc-title__sigil { width: 38px; height: 38px; }
   .has-spoils .hc-logo__a { font-size: 34px; }
 }
+
+/* ───────── Inc 2: Descend into the Ossuary card + Continue (SPEC §1.1, §7.2; flag `ossuary`) ───────── */
+
+.hc-title__modes { display: flex; flex-direction: column; gap: inherit; }
+
+.hc-title__descend {
+  width: 100%;
+  min-height: 60px;
+  padding: 7px 18px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  white-space: normal;
+}
+
+.hc-title__descend-name { font-size: 18px; letter-spacing: 0.12em; }
+
+.hc-title__descend-sub,
+.hc-title__continue-sub {
+  font: italic 400 12px/1.2 var(--hc-serif);
+  font-variant-caps: normal;
+  letter-spacing: 0.02em;
+  color: #f3dcc4;
+  opacity: 0.92;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.hc-title__continue { width: 100%; min-height: 44px; padding: 0 12px; }
+.hc-title__continue-sub { font-style: normal; font-weight: 600; opacity: 1; color: #fbefdc; }
+
+.has-ossuary .hc-title__descend.is-last {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 210, 180, 0.22),
+    0 0 0 1px rgba(0, 0, 0, 0.85),
+    0 0 0 3px rgba(227, 196, 124, 0.35),
+    0 0 24px rgba(194, 58, 46, 0.45);
+}
+
+/* With the Ossuary on, the courtyard and the laboratory step back to one row of secondary cards. */
+.has-ossuary .hc-title__modes { flex-direction: row; gap: 8px; }
+.has-ossuary .hc-title__modes > .hc-btn { flex: 1 1 0; min-width: 0; min-height: 46px; padding: 4px 6px; font-size: 13px; letter-spacing: 0.05em; white-space: normal; }
+.has-ossuary .hc-title__spoils { gap: 1px; }
+.has-ossuary .hc-title__spoils-name { font-size: 13px; letter-spacing: 0.05em; }
+.has-ossuary .hc-title__spoils-sub,
+.has-ossuary .hc-title__spoils .hc-herochip { display: none; }
+.has-ossuary .hc-title__spoils.hc-btn--armed .hc-title__spoils-sub { display: block; font-size: 11px; }
+.has-ossuary .hc-title__spoils.is-last { box-shadow: none; }
+.has-ossuary .hc-title__enter.hc-btn--primary { min-height: 46px; font-size: 13px; }
+.has-ossuary .hc-title__subtitle { display: none; }
+.has-ossuary .hc-title__sigil { width: 40px; height: 40px; }
+.has-ossuary .hc-logo__a { font-size: 36px; }
+.has-ossuary .hc-logo__rule { margin: 6px 0 5px; }
+.has-ossuary .hc-title__actions { margin-top: 10px; gap: 8px; }
+
+@media (max-height: 370px) {
+  .has-ossuary.has-continue .hc-title__sigil { display: none; }
+}

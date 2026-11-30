@@ -140,7 +140,7 @@ export function heroCardLines(view: ProfileView): { title: string; stats: string
     title: `Revenant · Level ${c.level}`,
     stats: `Strike ${(Math.round(c.strike * 10) / 10).toFixed(1)} · Toughness ${Math.round(c.toughness)} · Life ${Math.round(c.life)} · Armour ${Math.round(c.armour)}`,
     wallet: wallet.join(' · '),
-    progress: `Descents ${unlocked > 1 ? `I${DASH}${roman(unlocked)}` : 'I'} open · ${plural(p.floorsCleared, 'floor')} cleared · ${plural(p.runs, 'run')}`,
+    progress: `${unlocked > 1 ? `Descents I${DASH}${roman(unlocked)}` : 'Descent I'} open · ${plural(p.floorsCleared, 'floor')} cleared · ${plural(p.runs, 'run')}`,
   };
 }
 

@@ -43,7 +43,7 @@
  * results prompt calls onResultsPrompt once per results screen; inventory taps / decisions go to onUiMetric.
  */
 import { buildLabel } from '../app/buildInfo';
-import type { FeatureView, ItemIconProvider, Settings } from '../app/contracts';
+import type { FeatureId, FeatureView, ItemIconProvider, Settings } from '../app/contracts';
 import type { ProfileView, SaveHealth } from '../meta/types';
 import { BAG_SIZE } from '../meta/types';
 import { itemTitle } from '../sim/items/describe';
@@ -69,6 +69,8 @@ import { InstallHint } from './overlays/InstallHint';
 import { RotateOverlay } from './overlays/RotateOverlay';
 import { SoakOverlay } from './overlays/SoakOverlay';
 import { HowToScreen } from './screens/HowToScreen';
+import { ChapelScreen } from './screens/ChapelScreen';
+import { continueLine, savedExpedition } from './expedition/chapel';
 import { InventoryScreen, type InventoryVia } from './screens/InventoryScreen';
 import { PauseScreen } from './screens/PauseScreen';
 import { ReportScreen, type ReportView } from './screens/ReportScreen';
@@ -124,6 +126,7 @@ export class UiManager {
   /** Paints every UI icon canvas from the provider in frame slices (never inside an open). */
   readonly iconHub: IconHub;
   private readonly inventory: InventoryScreen;
+  private readonly chapel: ChapelScreen;
   /** What the running (or last) run is: decides the pause menu's mode. */
   private runKind: 'lab' | 'courtyard' | 'expedition' = 'lab';
   /** Where the inventory returns to on close. */
@@ -155,6 +158,8 @@ export class UiManager {
       howTo: () => this.openHowTo('title'),
       tierChanged: (tier) => this.change({ lastTier: tier }, true),
       courtyard: () => this.enterCourtyard(),
+      descend: () => this.openChapelFromTitle(),
+      cont: () => this.continueExpedition(),
     }, this.value.lastTier);
     this.pause = new PauseScreen({
       resume: () => this.resume(),
@@ -211,6 +216,19 @@ export class UiManager {
       icons: this.iconHub,
       leftHanded: () => this.value.leftHanded,
     }, this.win);
+    this.chapel = new ChapelScreen({
+      view: () => this.profileView(),
+      lastDescent: () => this.value.lastDescent,
+      leftHanded: () => this.value.leftHanded,
+      forgeEnabled: () => this.featureEnabled('forge'),
+      pick: (d) => this.change({ lastDescent: d }, true),
+      descend: (d) => this.descend(d),
+      cont: () => this.continueExpedition(),
+      inventory: () => this.openInventoryFromChapel(),
+      forge: () => this.openForge(),
+      leave: () => this.leaveChapel(),
+      metric: (ev) => this.callbacks.onUiMetric(ev),
+    }, this.win);
     this.report = new ReportScreen({ back: () => this.reportBack() }, this.win);
     this.soak = new SoakOverlay({
       stop: () => this.callbacks.onStopSoak?.(),
@@ -218,7 +236,7 @@ export class UiManager {
     });
     this.screens = {
       title: this.title, pause: this.pause, settings: this.settingsScreen, howto: this.howTo, results: this.results, report: this.report,
-      inventory: this.inventory,
+      inventory: this.inventory, chapel: this.chapel,
     };
 
     this.installHint = new InstallHint(this.win);
@@ -226,7 +244,8 @@ export class UiManager {
     this.rotate = new RotateOverlay(this.win, (visible) => this.callbacks.onRotateOverlay?.(visible));
 
     this.el = h('div', { class: 'hc-ui' }, [
-      this.soak.el, this.title.el, this.pause.el, this.settingsScreen.el, this.howTo.el, this.results.el, this.report.el, this.inventory.el, this.rotate.el,
+      this.soak.el, this.title.el, this.pause.el, this.settingsScreen.el, this.howTo.el, this.results.el, this.report.el, this.inventory.el, this.chapel.el,
+      this.rotate.el,
     ]);
     root.appendChild(this.el);
 
@@ -276,12 +295,21 @@ export class UiManager {
   /**
    * Inc 2 (SPEC §7.2): open the Chapel — Descend / Continue with the Descent picker, Inventory, Forge — after a Rest,
    * a failed Continue (`opts.notice`) or the expedition's end; `opts.highlightForge` when a Forge action is available.
-   * W0 STUB (E builds ChapelScreen): shows the title, so nothing half-built is reachable.
+   * Without the `ossuary` feature it shows the title (nothing of the Ossuary is reachable then). Safe to call again
+   * while the Chapel is open (it re-reads the ProfileView).
    */
   showChapel(opts: ChapelOpenOpts = {}): void {
-    void opts;
-    this.showTitle();
+    if (!this.featureEnabled('ossuary')) {
+      this.showTitle();
+      return;
+    }
+    this.hud.setVisible(false);
+    this.soak.hide();
+    this.chapel.show(opts);
+    this.open(this.chapel);
   }
+
+  get chapelOpen(): boolean { return this.current === this.chapel; }
 
   /**
    * Inc 2 (SPEC §1.4, §7.2): the hero reached the stairs (the shell has suspended the sim). E's 'stairs' screen shows
@@ -296,6 +324,7 @@ export class UiManager {
   setSaveHealth(h: SaveHealth): void {
     this.hud.setSaveHealth(h);
     if (this.current === this.inventory) this.inventory.refresh();
+    if (this.current === this.chapel) this.chapel.refresh();
   }
 
   /**
@@ -543,11 +572,68 @@ export class UiManager {
     this.callbacks.onEnterCourtyard();
   }
 
-  /** Pause → Abandon (armed): the shell ends the run; back to the title. */
+  /** Pause → Abandon (armed): the shell ends the run; back to the title (an expedition: the Chapel, R21). */
   private abandon(): void {
+    const expedition = this.runKind === 'expedition';
     this.callbacks.onAbandonExpedition();
     this.hud.reset();
+    if (expedition) this.showChapel({});
+    else this.showTitle();
+  }
+
+  // ───────── Inc 2: the Ossuary flows (SPEC §1.1, §7.2) ─────────
+
+  /**
+   * Title → Descend into the Ossuary: the shell first loads (and on first entry creates) the hero (onEnterChapel), then
+   * the Chapel reads the ProfileView. A shell that opens the Chapel itself from onEnterChapel is harmless (showChapel
+   * re-reads).
+   */
+  private openChapelFromTitle(): void {
+    this.requestPersist();
+    this.callbacks.onEnterChapel();
+    this.showChapel({});
+  }
+
+  /** Chapel → Descend (a new expedition into Descent `d`; an armed two-press when one is saved, R21). */
+  private descend(d: number): void {
+    this.change({ lastDescent: d, lastMode: 'ossuary' }, true);
+    this.requestPersist();
+    this.runKind = 'expedition';
+    this.hud.reset();
+    this.hideMenus();
+    this.callbacks.onDescend(d);
+  }
+
+  /** Title / Chapel → Continue the saved expedition. */
+  private continueExpedition(): void {
+    if (this.value.lastMode !== 'ossuary') this.change({ lastMode: 'ossuary' }, true);
+    this.requestPersist();
+    this.runKind = 'expedition';
+    this.hud.reset();
+    this.hideMenus();
+    this.callbacks.onContinueExpedition();
+  }
+
+  private openInventoryFromChapel(): void {
+    this.showInventory('chapel');
+    this.callbacks.onOpenInventory();
+  }
+
+  /** Chapel → Forge (E2). */
+  private openForge(): void {
+    /* E2 */
+  }
+
+  /** Chapel → Title. */
+  private leaveChapel(): void {
+    this.callbacks.onLeaveChapel?.();
     this.showTitle();
+  }
+
+  private requestPersist(): void {
+    if (this.persistRequested) return;
+    this.persistRequested = true;
+    void requestPersistentStorage();
   }
 
   private openInventoryFromPause(): void {
@@ -568,7 +654,10 @@ export class UiManager {
   /** Title card state from the features and the profile (no hero: the card invites a first run). */
   private refreshTitle(): void {
     const enabled = this.courtyardEnabled();
-    const v = enabled ? this.profileView() : null;
+    const ossuary = this.featureEnabled('ossuary');
+    const v = enabled || ossuary ? this.profileView() : null;
+    const exp = ossuary ? savedExpedition(v) : null;
+    this.title.setOssuary({ enabled: ossuary, cont: exp ? continueLine(exp) : null, highlight: this.value.lastMode === 'ossuary' });
     this.title.setCourtyard({
       enabled,
       hero: v ? { level: v.hero.level, xp: v.hero.xp, xpToNext: v.hero.xpToNext, bag: bagCount(v), bagSize: BAG_SIZE } : null,
@@ -577,9 +666,14 @@ export class UiManager {
   }
 
   private courtyardEnabled(): boolean {
-    if (this.features) return this.features.enabled('courtyard');
+    return this.featureEnabled('courtyard');
+  }
+
+  /** A feature's state on this device (the FeatureView, else the Device tests rows). */
+  private featureEnabled(id: FeatureId): boolean {
+    if (this.features) return this.features.enabled(id);
     try {
-      return this.callbacks.getPreviewFeatures().some((r) => r.id === 'courtyard' && r.enabled);
+      return this.callbacks.getPreviewFeatures().some((r) => r.id === id && r.enabled);
     } catch {
       return false;
     }

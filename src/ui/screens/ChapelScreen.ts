@@ -147,7 +147,7 @@ export class ChapelScreen extends Screen {
 
   destroy(): void { this.win?.removeEventListener('resize', this.onResize); }
 
-  protected override onOpen(): void { this.applyLayout(false); }
+  protected override onOpen(): void { this.applyLayout(false); this.refresh(); }
 
   protected override onClose(): void { this.descendPress.disarm(); }
 

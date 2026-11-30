@@ -7,6 +7,13 @@
  * M2 (SPEC §1.1, §7.2): the **Courtyard Spoils** card (`.hc-title__spoils`) above the laboratory button, shown only
  * while the `courtyard` feature is enabled on this device (SPEC §2.6), with a hero chip (Lv, XP bar, bag n/40) once
  * a hero exists. The laboratory card (`.hc-title__enter`, `.hc-tier[data-tier]`) is unchanged.
+ *
+ * Inc 2 (SPEC §1.1, §7.2; flag `ossuary`): the **Descend into the Ossuary** card (`.hc-title__descend`, opens the Chapel)
+ * becomes the primary and, with a saved expedition, a one-tap **Continue** line under it (`.hc-title__continue`,
+ * "Continue · Descent I · Floor 2 · Chamber 6"). Courtyard Spoils and the laboratory then share one row as secondary
+ * cards (same selectors, same actions). R18: while an expedition is saved, the courtyard card's first press arms it
+ * ("Abandon expedition?"); the second press within 3 s starts the courtyard (the shell abandons the expedition first).
+ * Without `ossuary` nothing of this exists in the DOM flow (the buttons are `hidden`).
  */
 import type { LabRecords } from '../../persist/records';
 import type { PowerTierId } from '../../sim/types';
@@ -15,6 +22,7 @@ import { buildLabel } from '../../app/buildInfo';
 import { formatDuration } from '../format';
 import { TIERS } from '../tiers';
 import { sigilSvg } from '../widgets/sigil';
+import { ArmedPress } from '../expedition/dom';
 import { Screen } from './Screen';
 import '../styles/title.css';
 
@@ -58,6 +66,13 @@ export class TitleScreen extends Screen {
   readonly footer: HTMLElement;
   private readonly enterBtn: HTMLButtonElement;
   private readonly spoilsBtn: HTMLButtonElement;
+  private readonly spoilsName: HTMLElement;
+  private readonly spoilsSub: HTMLElement;
+  private readonly spoilsPress: ArmedPress;
+  private readonly descendBtn: HTMLButtonElement;
+  private readonly descendSub: HTMLElement;
+  private readonly contBtn: HTMLButtonElement;
+  private readonly contSub: HTMLElement;
   private readonly chip: HTMLElement;
   private readonly chipLv: HTMLElement;
   private readonly chipXp: HTMLElement;
@@ -65,6 +80,7 @@ export class TitleScreen extends Screen {
   private readonly cards: TierCard[] = [];
   private tier: PowerTierId;
   private courtyard: CourtyardCardState = { enabled: false, hero: null, highlight: false };
+  private ossuary: OssuaryCardState = { enabled: false, cont: null, highlight: false };
 
   constructor(private readonly actions: TitleActions, initialTier: PowerTierId) {
     super('title', 'Hollow Covenant');
@@ -89,15 +105,24 @@ export class TitleScreen extends Screen {
       h('span', { class: 'hc-herochip__xp', 'aria-hidden': 'true' }, [this.chipXp]),
       this.chipBag,
     ]);
-    this.spoilsBtn = button('hc-btn hc-btn--primary hc-title__spoils', '', () => this.actions.courtyard?.(), { hidden: true });
-    this.spoilsBtn.replaceChildren(
-      h('span', { class: 'hc-title__spoils-name', text: 'Courtyard Spoils' }),
-      h('span', { class: 'hc-title__spoils-sub', text: 'A short loot run in the courtyard' }),
-      this.chip,
-    );
+    this.spoilsName = h('span', { class: 'hc-title__spoils-name', text: 'Courtyard Spoils' });
+    this.spoilsSub = h('span', { class: 'hc-title__spoils-sub', text: 'A short loot run in the courtyard' });
+    this.spoilsBtn = h('button', { type: 'button', class: 'hc-btn hc-btn--primary hc-title__spoils', hidden: true }, [this.spoilsName, this.spoilsSub, this.chip]);
+    this.spoilsPress = new ArmedPress(this.spoilsBtn, () => this.ossuary.enabled && this.ossuary.cont !== null, (on) => this.renderSpoilsArmed(on), () => this.actions.courtyard?.());
+
+    this.descendSub = h('span', { class: 'hc-title__descend-sub', text: 'The Chapel · Descents and the Forge' });
+    this.descendBtn = h('button', { type: 'button', class: 'hc-btn hc-btn--primary hc-title__descend', hidden: true }, [
+      h('span', { class: 'hc-title__descend-name', text: 'Descend into the Ossuary' }), this.descendSub,
+    ]);
+    this.descendBtn.addEventListener('click', () => this.actions.descend?.());
+    this.contSub = h('span', { class: 'hc-title__continue-sub' });
+    this.contBtn = h('button', { type: 'button', class: 'hc-btn hc-title__continue', hidden: true }, [this.contSub]);
+    this.contBtn.addEventListener('click', () => this.actions.cont?.());
+
     const actionsEl = h('div', { class: 'hc-title__actions' }, [
-      this.spoilsBtn,
-      this.enterBtn,
+      this.descendBtn,
+      this.contBtn,
+      h('div', { class: 'hc-title__modes' }, [this.spoilsBtn, this.enterBtn]),
       h('div', { class: 'hc-title__row' }, [
         button('hc-btn', 'Settings', () => this.actions.settings()),
         button('hc-btn', 'How to Play', () => this.actions.howTo()),
@@ -192,6 +217,31 @@ export class TitleScreen extends Screen {
 
   get courtyardShown(): boolean { return this.courtyard.enabled; }
 
+  /** Inc 2: show / hide and fill the "Descend into the Ossuary" card and its Continue line (R18 arms the courtyard). */
+  setOssuary(state: OssuaryCardState): void {
+    this.ossuary = state;
+    this.descendBtn.hidden = !state.enabled;
+    this.contBtn.hidden = !state.enabled || state.cont === null;
+    this.contSub.textContent = state.cont ?? '';
+    if (state.cont) this.contBtn.setAttribute('aria-label', state.cont);
+    else this.contBtn.removeAttribute('aria-label');
+    this.el.classList.toggle('has-ossuary', state.enabled);
+    this.el.classList.toggle('has-continue', state.enabled && state.cont !== null);
+    this.descendBtn.classList.toggle('is-last', state.enabled && state.highlight);
+    this.spoilsPress.disarm();
+  }
+
+  get ossuaryShown(): boolean { return this.ossuary.enabled; }
+
+  /** R18: the courtyard card is armed ("Abandon expedition?"). */
+  get courtyardArmed(): boolean { return this.spoilsPress.isArmed; }
+
+  private renderSpoilsArmed(on: boolean): void {
+    this.spoilsName.textContent = on ? COURTYARD_ARMED.label : 'Courtyard Spoils';
+    this.spoilsSub.textContent = on ? COURTYARD_ARMED.sub : 'A short loot run in the courtyard';
+    this.chip.hidden = on;
+  }
+
   /** Focus the selected tier card (after "Change tier" on the results screen). */
   focusTiers(): void {
     const card = this.cards.find((c) => c.id === this.tier);
@@ -199,8 +249,11 @@ export class TitleScreen extends Screen {
   }
 
   initialFocus(): HTMLElement | null {
+    if (this.ossuary.enabled && this.ossuary.highlight) return this.ossuary.cont !== null ? this.contBtn : this.descendBtn;
     return this.courtyard.enabled && this.courtyard.highlight ? this.spoilsBtn : this.enterBtn;
   }
+
+  protected override onClose(): void { this.spoilsPress.disarm(); }
 
   back(): void {
     /* The title is the root screen: Escape does nothing here. */

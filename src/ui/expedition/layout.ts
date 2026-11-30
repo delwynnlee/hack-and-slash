@@ -110,7 +110,7 @@ function handed<T extends MenuFrame>(input: MenuLayoutInput, build: (width: numb
   const { width, height, safe, leftHanded } = input;
   if (!leftHanded) return build(width, height, safe);
   const r = build(width, height, { top: safe.top, bottom: safe.bottom, left: safe.right, right: safe.left });
-  const out: Record<string, unknown> = { ...r, leftHanded: true };
+  const out: Record<string, unknown> = { ...(r as object), leftHanded: true };
   for (const key of Object.keys(r) as (keyof T & string)[]) {
     const v = r[key] as unknown;
     if (rows.includes(key) && Array.isArray(v)) out[key] = mirrorRow(v as Rect[], width);
