@@ -157,6 +157,20 @@ describe('report v3 Render: the floor view\'s stream and door bursts ("doors max
   });
 });
 
+describe('report v3 Saves: the run document\'s size comes from C (ProfileSaveStats.runChars)', () => {
+  it('an expedition on C\'s real service prints "run <n> K", never "run n/a", once the first checkpoint is written', () => {
+    const { h, host, recorder } = reportHost('chamber');
+    const p = profile();
+    const s = new ExpeditionSession({ profile: p, settings: { ...DEFAULT_SETTINGS }, start: { kind: 'new', descent: 1 }, presentation: 'chamber', runSeed: 7, debugDrops: false });
+    s.start(host);
+    for (let i = 0; i < 8; i++) frame(s, h);
+    expect(p.saveStats().runChars).toBeGreaterThan(1000);
+    const text = formatReport(recorder().report());
+    expect(text).toMatch(/· run \d+\.\d K ·/);
+    expect(text).not.toContain('run n/a');
+  });
+});
+
 describe('report v3 C7: E\'s Forge salvage decision counts (otherUid null), also from the Chapel after the expedition', () => {
   it('one decision per Rare+ item salvaged reaches "floors with a decision" and the Decisions line', () => {
     const { h, host, recorder } = reportHost();
