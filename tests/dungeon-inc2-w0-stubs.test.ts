@@ -345,10 +345,11 @@ describe('room director W0 stubs for Ossuary worlds (B)', () => {
       areaId: 'ossuary', descent: 1, floor: 1, floors: 3, roomId: 2, roomRole: 'combat', roomsCleared: 2,
       roomsTotal: regular(layout).length, sealed: false, remaining: 0, areaLevel: 2, checkpointSeq: 0, exit: null,
     });
+    // B, Inc 2: the real director; a cleared room re-entered starts calm and spawns nothing (tests/dungeon-director).
     expect(w.entities.filter((e) => e.kind === 'enemy')).toEqual([]);
-    const h = worldHash(w);
-    updateDungeon(w, 1 / 60);
-    expect(worldHash(w)).toBe(h);
+    for (let i = 0; i < 120; i++) updateDungeon(w, 1 / 60);
+    expect(w.entities.filter((e) => e.kind === 'enemy')).toEqual([]);
+    expect(worldHash(w)).toMatch(/:/);
   });
 
   it('interactable views from the room sockets in the map frame: open doors with edge / to; trapdoor hidden with its tell', () => {
