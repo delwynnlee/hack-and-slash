@@ -81,6 +81,7 @@ import { M2Telemetry } from '../telemetry/m2';
 import type { RunTelemetry } from '../telemetry/RunTelemetry';
 import { bagViewOf, bestFind, type BagView } from './CourtyardSession';
 import { expeditionOps, type ExpeditionOps } from './expeditionOps';
+import { worldKillCounts } from './killCounts';
 import { RESULTS_DELAY_MS } from './LabSession';
 import type { GameSession, SessionEnd, SessionHost } from './types';
 
@@ -622,16 +623,14 @@ export class ExpeditionSession implements GameSession {
     return w;
   }
 
-  /** Attach the profile to `w` (every hero write snapshots its ledger and level; every run write pulls the live doc). */
+  /**
+   * Attach the profile to `w` (every hero write snapshots its ledger and level; every run write pulls the live doc). Called
+   * once per world, before it steps (start, every launch): the bestiary counts (`kills`) are that world's cumulative
+   * counts (killCounts.ts). A world of death is detached at the defeat and never re-attached: a kill during the fall is
+   * not folded.
+   */
   private attach(w: World): void {
-    const kills: Record<string, number> = {};
-    w.events.on('killed', (e) => {
-      const t = e.target;
-      if (t.kind !== 'enemy') return;
-      if (t.rank === 'elite') this.acc.elites++;
-      const id = t.ai?.defId ?? 'unknown';
-      kills[id] = (kills[id] ?? 0) + 1;
-    });
+    const kills = worldKillCounts(w, (t) => { if (t.rank === 'elite') this.acc.elites++; });
     const src: ProfileWorldSource = {
       ledger: () => lootLedger(w),
       hero: () => {
