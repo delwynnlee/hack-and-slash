@@ -8,7 +8,9 @@
 import { describe, expect, it } from 'vitest';
 import { fallbackLayout } from '../src/content/dungeons/ossuary/fallback';
 import { Rng } from '../src/core/rng';
-import { fixedLayouts, generatorLayouts, percentile, renderReport, simulatePlayer, summarize, tfOf, walkOrder } from './balance/lootHarness';
+import {
+  fixedLayouts, generatorLayouts, parityDescent, percentile, provisionalTags, renderReport, simulatePlayer, summarize, tfOf, walkOrder,
+} from './balance/lootHarness';
 import type { LayoutSource } from './balance/lootHarness';
 import type { DungeonLayout } from '../src/sim/dungeon/types';
 import {
@@ -76,6 +78,40 @@ describe('loot harness v1', () => {
     expect(text).toContain('report v1');
     expect(text).toContain('| firstInterestingRare |');
     expect(text).toContain('C7 decision candidate');
+  });
+
+  it('verdicts are tagged provisional on the W0 stub floors or the fallback pace (never presented as final evidence)', () => {
+    expect(provisionalTags('w0', false)).toEqual(['stub floors', 'fallback pace']);
+    expect(provisionalTags('a1b2c3', true)).toEqual([]);
+    const s = summarize([1, 2].map((k) => simulatePlayer(k, { hours: 0.5, profile: 'ossuary', c7: false })), { hours: 0.5, profile: 'ossuary' });
+    const tagged = renderReport([s], { date: 'd', wallSec: 0, paceSource: 'p', layoutSource: 'l', provisional: provisionalTags('w0', false) });
+    const verdicts = tagged.split('\n').filter((l) => l.startsWith('- '));
+    expect(verdicts.length).toBeGreaterThanOrEqual(8);
+    for (const l of verdicts) expect(l.startsWith('- [stub floors, fallback pace] ')).toBe(true);
+    expect(tagged).toContain('**PROVISIONAL:**');
+    const final = renderReport([s], { date: 'd', wallSec: 0, paceSource: 'p', layoutSource: 'l', provisional: [] });
+    expect(final).not.toContain('PROVISIONAL');
+    expect(final.split('\n').filter((l) => l.startsWith('- [')).length).toBe(0);
+  });
+
+  it('sensitivities: the Descent held at hero-level parity, and a bag that offers above-level items again on level-up', () => {
+    // parity: floor-3 elite / chest items (area + 1) must be equippable (required = ilvl − 3).
+    expect(parityDescent({ unlocked: 5, level: 1 })).toBe(1);
+    expect(parityDescent({ unlocked: 5, level: 5 })).toBe(2); // area(2, 3) = 7 → required 5
+    expect(parityDescent({ unlocked: 1, level: 20 })).toBe(1); // never past the unlocked Descent
+    expect(parityDescent({ unlocked: 5, level: 14 })).toBe(5);
+    const base = simulatePlayer(11, { hours: 1, profile: 'ossuary' });
+    const par = simulatePlayer(11, { hours: 1, profile: 'ossuary', descentPolicy: 'parity' });
+    expect(par.floors.map((f) => f.descent).every((d, i) => d <= Math.max(1, base.floors[i]?.descent ?? 5))).toBe(true);
+    expect(par.aboveLevel / par.items).toBeLessThan(base.aboveLevel / base.items);
+    const bag = simulatePlayer(11, { hours: 1, profile: 'ossuary', bag: true });
+    expect(bag.bagKept).toBeGreaterThan(0);
+    expect(bag.bagOffered).toBeGreaterThan(0);
+    expect(bag.bagOffered).toBeLessThanOrEqual(bag.bagKept);
+    expect(base.bagKept + base.bagOffered).toBe(0); // the default model discards them
+    const s = summarize([bag], { hours: 1, profile: 'ossuary', bag: true });
+    expect([s.bag, s.descentPolicy]).toEqual([true, 'highest']);
+    expect(s.descent30).not.toBeNull();
   });
 
   it('the M2 end-state preview (pool inc4, anchors and the Vigil on) still runs', () => {

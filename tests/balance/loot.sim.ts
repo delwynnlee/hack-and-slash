@@ -13,8 +13,8 @@ import { it } from 'vitest';
 import { GEN_VERSION, dungeonVersions } from '../../src/sim/dungeon/generate';
 import type { LootPoolId } from '../../src/sim/items/types';
 import { env, writeTextFile } from './env';
-import { LAYOUT_CACHE_SEEDS, renderReport, simulatePlayer, summarize } from './lootHarness';
-import type { HarnessOpts, HarnessProfile } from './lootHarness';
+import { LAYOUT_CACHE_SEEDS, provisionalTags, renderReport, simulatePlayer, summarize } from './lootHarness';
+import type { HarnessOpts } from './lootHarness';
 import { roleSeconds } from './lootPace';
 
 const players = Math.max(1, Number(env.LOOT_PLAYERS ?? 1000) | 0);
@@ -26,19 +26,24 @@ const out = env.LOOT_OUT ?? 'docs/LOOT_REPORT.md';
 
 it('loot harness v1: ossuary and courtyard-first profiles on generator floors', async () => {
   const t0 = performance.now();
-  // The gating profile and the courtyard-first sensitivity (SPEC §4.13), then the same Ossuary profile with the anchors
-  // flipped (sensitivity: the interesting-Rare anchor is live in rollDrops as written; M2_PLAN puts anchors in Inc 3).
-  const runs: { profile: HarnessProfile; anchors: boolean }[] = [
+  // The gating profile and the courtyard-first sensitivity (SPEC §4.13); the same Ossuary profile with the anchors
+  // flipped (Inc 3: ANCHORS_LIVE is false in the Inc 2 game); then the model sensitivities of the C7 / 30-minute miss:
+  // the Descent held at hero-level parity, a bag for above-level items, and both.
+  const runs: Pick<HarnessOpts, 'profile' | 'anchors' | 'descentPolicy' | 'bag'>[] = [
     { profile: 'ossuary', anchors }, { profile: 'courtyardFirst', anchors }, { profile: 'ossuary', anchors: !anchors },
+    { profile: 'ossuary', anchors, descentPolicy: 'parity' }, { profile: 'ossuary', anchors, bag: true },
+    { profile: 'ossuary', anchors, descentPolicy: 'parity', bag: true },
   ];
-  const summaries = runs.map(({ profile, anchors: a }) => {
-    const opts: HarnessOpts = { hours, profile, pool, anchors: a, vigil };
+  const summaries = runs.map((r) => {
+    const opts: HarnessOpts = { hours, pool, vigil, ...r };
     const results = Array.from({ length: players }, (_, k) => simulatePlayer(1 + k, opts));
     return summarize(results, opts);
   });
   const v = dungeonVersions();
+  const pace = roleSeconds();
   const report = renderReport(summaries, {
-    date: new Date().toISOString().slice(0, 10), wallSec: (performance.now() - t0) / 1000, paceSource: roleSeconds().source,
+    date: new Date().toISOString().slice(0, 10), wallSec: (performance.now() - t0) / 1000, paceSource: pace.source,
+    provisional: provisionalTags(v.contentHash, pace.measured),
     layoutSource: `generateFloor (GEN_VERSION ${GEN_VERSION}, contentHash '${v.contentHash}'${v.contentHash === 'w0' ? ' = the W0 stub: the three authored fallback floors' : ''}; ${LAYOUT_CACHE_SEEDS} cached run seeds × 3 floors × 5 Descents)`,
   });
   console.log(report);
