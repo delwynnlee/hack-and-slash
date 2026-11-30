@@ -144,6 +144,9 @@ export class UiManager {
   private inventoryReturn: Screen | null = null;
   private features: FeatureView | null = null;
   private playSecSource: (() => number) | null = null;
+  /** Results screens opened so far (`showResults`), and its value when the running pause → Abandon began (else null). */
+  private resultsOpened = 0;
+  private abandonMark: number | null = null;
 
   private readonly onPointerDown = (): void => {
     this.keyboardMode = false;
@@ -165,7 +168,9 @@ export class UiManager {
       hideMenus: () => this.hideMenus(),
       resetHud: () => this.hud.reset(),
       showTitle: () => this.showTitle(),
-      showChapel: (opts) => this.showChapel(opts),
+      // Pause → Abandon of an expedition opens the Chapel after the shell ended it, unless the shell showed the results
+      // instead (the floor-3 gate had already ended it: `abandonRun`); every other flow opens it as asked.
+      showChapel: (opts) => { if (this.abandonMark === null || this.abandonMark === this.resultsOpened) this.showChapel(opts); },
       writeSettings: (patch) => this.change(patch, true),
       lastMode: () => this.value.lastMode,
       lastDescent: () => this.value.lastDescent,
@@ -193,7 +198,7 @@ export class UiManager {
       spawn: (id, elite) => this.callbacks.onSpawn(id, elite),
       copyReport: (btn) => this.copyReport(btn, 'pause'),
       inventory: () => this.openInventoryFromPause(),
-      abandon: () => this.flows.abandon(),
+      abandon: () => this.abandonRun(),
       floorMap: () => this.openFloorMap(),
     });
     this.devTests = new DeviceTestsPanel({
@@ -419,6 +424,7 @@ export class UiManager {
   }
 
   showResults(summary: RunSummary): void {
+    this.resultsOpened++;
     this.flows.resultsShown(summary);
     this.hud.setVisible(false);
     this.results.show(summary, this.records);
@@ -610,6 +616,21 @@ export class UiManager {
 
   private quit(): void {
     this.flows.leaveRun();
+  }
+
+  /**
+   * Pause → Abandon (armed; MenuFlows.abandon: onAbandonExpedition, then the Chapel for an expedition, R21). When the
+   * expedition had already ended at the floor-3 gate (the pause opened during its results banner), the shell answers by
+   * showing those results at once (`ExpeditionSession.abandon()` → 'results'): the Chapel must not then cover them — the
+   * player would lose the expedition's results and the 3-tap prompt (F × E integration).
+   */
+  private abandonRun(): void {
+    this.abandonMark = this.resultsOpened;
+    try {
+      this.flows.abandon();
+    } finally {
+      this.abandonMark = null;
+    }
   }
 
   // ───────── M2 / Inc 2 flows (routing in `expedition/flows.ts` MenuFlows; the screens' own steps here) ─────────
