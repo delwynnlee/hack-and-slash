@@ -155,8 +155,8 @@ export interface BakeStats {
   liveChunks: number;
   /**
    * Every floor bake performed so far — whole-map and floor-view entry (a context-loss rebake included), never a reuse
-   * from the LRU. A report row's "bake ms" is its bake only when `seq` advanced since the previous row (QA Q13). Optional
-   * (added after W0) so older stubs still type-check.
+   * from the LRU. A report row's "bake ms" is its launch's bake only when `seq` advanced during that launch (QA Q13; a
+   * row opened in place, a floor-view door crossing, has none). Optional (added after W0) so older stubs still type-check.
    */
   seq?: number;
 }

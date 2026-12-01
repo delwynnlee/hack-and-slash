@@ -375,7 +375,7 @@ export class ExpeditionSession implements GameSession {
       if (!saved) this.commit(this.foldLive(), 'roomClear');
       saved = true;
       this.noteBranch(before, from, hud.roomId);
-      this.noteRoom(w, 0);
+      this.noteRoom(w, 0, undefined, true);
     }
     if (!saved) this.profile.pump?.();
 
@@ -723,7 +723,7 @@ export class ExpeditionSession implements GameSession {
         const to = this.docValue.current.roomId;
         if (to !== from) {
           this.noteBranch(before, from, to);
-          this.noteRoom(old, 0, to);
+          this.noteRoom(old, 0, to, true);
         }
       } else {
         // Defensive (B's director takes every floor-view trapdoor / ladder in place; this runs only if it refuses one):
@@ -1004,17 +1004,22 @@ export class ExpeditionSession implements GameSession {
     return null;
   }
 
-  /** Report v3: a room row opens at every world launch (chamber) or room change (floor view). */
-  private noteRoom(w: World, swapMs: number, at?: number): void {
+  /**
+   * Report v3: a room row opens at every world launch (chamber) or room change (floor view). `inPlace`: the row opens
+   * without a launch (a floor-view door crossing or an in-world exit), so it has no bake of its own.
+   */
+  private noteRoom(w: World, swapMs: number, at?: number, inPlace = false): void {
     const roomId = at ?? dungeonHud(w)?.roomId ?? this.docValue.current.roomId;
     this.lastRoomId = roomId;
     const room = this.layoutValue.rooms.find((r) => r.id === roomId);
     const bake = this.host?.renderer?.bakeStats?.();
     this.m2?.noteRender(bake);
-    // The row's bake: one performed since the previous row or the launch (BakeStats.seq advanced; QA Q13), else none — a
-    // floor-view door crossing bakes nothing. A floor-view bake is its entry bake (lastMs holds chamber bakes only).
+    // The row's bake: the one its launch performed (BakeStats.seq advanced since the launch began; QA Q13), else none. A
+    // row opened in place bakes nothing, even when the floor was re-baked in the room before it (a context-loss restore
+    // or a resolution change: that bake is not this room's; the "Floor view" line counts it). A floor-view bake is its
+    // entry bake (lastMs holds chamber bakes only).
     const seq = bake?.seq;
-    const baked = !!bake && (seq !== undefined && this.bakeSeq >= 0 ? seq > this.bakeSeq : !bake.lastCached);
+    const baked = !inPlace && !!bake && (seq !== undefined && this.bakeSeq >= 0 ? seq > this.bakeSeq : !bake.lastCached);
     if (seq !== undefined) this.bakeSeq = seq;
     const bakeMs = !bake || !baked ? 0 : bake.presentation === 'floor' ? bake.entryBakeMs ?? bake.lastMs : bake.lastMs;
     this.m2?.enterRoom(w, {
