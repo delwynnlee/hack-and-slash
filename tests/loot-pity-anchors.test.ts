@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/rng';
 import { LEGENDARY_ANCHOR_WINDOW_SEC, RARE_ANCHOR_WINDOW_SEC, USEFUL_FAMILIES } from '../src/content/loot/rules';
 import { isInterestingRare } from '../src/sim/items/interesting';
+import { starterWeapon } from '../src/sim/items/roll';
 import { legendaryAnchorDue, pickAnchorLegendary } from '../src/sim/loot/anchors';
 import { pityMultiplier } from '../src/sim/loot/cascade';
 import { emptyRollReport, rollDrops } from '../src/sim/loot/drops';
@@ -194,5 +195,30 @@ describe('first-interesting-Rare anchor', () => {
     l2.rareAnchorAtSec = 0; l2.legendaryAnchorAtSec = 1e9;
     rollDrops(ref('elite', { key: 'cy:1:p4:e1' }), ctx({ areaId: 'courtyard', descent: 0, floor: 1, playSec: 900, areaLevel: 2 }), l2, [], { report, anchors: true });
     expect(report.anchorRare).toBe(0);
+  });
+});
+
+describe('the interesting-Rare anchor construction (Inc 3 A-lead: anchors live; harness v2 target 0 fallbacks)', () => {
+  it('a source of a Descent above the hero (item level ≫ hero level): the anchor is wearable and interesting, no fallback, across 60 heroes', () => {
+    let fallbacks = 0, interesting = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const l = createLedger(seed);
+      l.rareAnchorAtSec = 0;
+      l.legendaryAnchorAtSec = 1e9;
+      const heroLevel = 3 + (seed % 5);
+      const equipped = { weapon: starterWeapon(`s${seed}`) };
+      const c = ctx({ areaLevel: 10, descent: 3, floor: 2, heroLevel, playSec: 1800, equipped });
+      const report = emptyRollReport();
+      const out: Drop[] = [];
+      rollDrops(ref('elite'), c, l, out, { pool: 'inc3', report, anchors: true });
+      expect(report.anchorRare, `seed ${seed}`).toBe(1);
+      fallbacks += report.anchorFallbacks;
+      const anchor = items(out)[0];
+      expect(anchor.rarity).toBe('rare');
+      expect(anchor.requiredLevel, `seed ${seed}`).toBeLessThanOrEqual(heroLevel);
+      if (isInterestingRare(anchor, { level: heroLevel, equipped, areaLevel: 10 })) interesting++;
+    }
+    expect(fallbacks).toBe(0);
+    expect(interesting).toBe(60);
   });
 });

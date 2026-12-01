@@ -16,6 +16,12 @@
  * 2026-11-30 (Inc 2 integration, A+B merge): re-baselined on B's 20 committed dumps (`layouts: 'dump'`, generator after
  *   the B review fix: hash and stamp free of encounter data). Every metric was already within ± 25 % of the w0-stub
  *   baseline (largest move: embers/h −11.6 %, first interesting Rare −8.3 %); this records the real-layout numbers.
+ * 2026-12-01 (M2 Inc 3 A-lead, harness v2): RE-BASELINED ON PURPOSE. Reason: the guard now runs the C2 settings (pool
+ *   'inc3' explicitly per R2, the played-time anchors live — ANCHORS_LIVE true —, the Ashen Vigil modelled after floor 3)
+ *   and the Inc 3 tuning knobs (the Ossuary's rareMinArea 4 → 5, legendaryMinPlaySec 20 → 25 min; GAME_BALANCE §8.2),
+ *   and it guards one more number, the first Legendary P50. Same 20 dumps (layoutsHash unchanged), same SPEC pace.
+ *   Moves against the Inc 2 baseline: first Rare +21.6 % (the Ossuary Rare gate), Embers/h +79 % (Vigil kills), Rare/h
+ *   +39 % and item rolls/h +7 % (the Vigil's 4–5 rolls at Rare × 2.5), level 10 −10 % (Vigil XP).
  */
 import { hashString64 } from '../../src/core/rng';
 import type { DungeonLayout } from '../../src/sim/dungeon/types';
@@ -25,7 +31,8 @@ import type { HarnessSummary } from './lootHarness';
 export const ciLayoutsHash = (layouts: readonly DungeonLayout[]): string => hashString64(JSON.stringify(layouts));
 
 export const LOOT_CI_KEYS = [
-  'floorP50', 'firstRareP50', 'firstInterestingRareP50', 'level10P50', 'itemRollsPerHour', 'rarePerHour', 'ashPerHour', 'embersPerHour',
+  'floorP50', 'firstRareP50', 'firstInterestingRareP50', 'firstLegendaryP50', 'level10P50', 'itemRollsPerHour', 'rarePerHour', 'ashPerHour',
+  'embersPerHour',
 ] as const;
 export type LootCiKey = (typeof LOOT_CI_KEYS)[number];
 
@@ -33,6 +40,7 @@ export type LootCiKey = (typeof LOOT_CI_KEYS)[number];
 export function lootCiMetrics(s: HarnessSummary): Record<LootCiKey, number | null> {
   return {
     floorP50: s.pct.floor[1], firstRareP50: s.pct.firstRare[1], firstInterestingRareP50: s.pct.firstInterestingRare[1],
+    firstLegendaryP50: s.pct.firstLegendary[1],
     level10P50: s.pct.level10[1], itemRollsPerHour: s.itemRollsPerHour, rarePerHour: s.rarePerHour, ashPerHour: s.ashPerHour,
     embersPerHour: s.embersPerHour,
   };
@@ -41,9 +49,9 @@ export function lootCiMetrics(s: HarnessSummary): Record<LootCiKey, number | nul
 export const LOOT_CI_BASELINE: { layouts: 'w0-stub' | 'dump'; layoutsHash: string; date: string; metrics: Record<LootCiKey, number> } = {
   layouts: 'dump',
   layoutsHash: '1quci0x0356isr', // ciLayoutsHash(ciLayouts()) of B's 20 committed dumps (tests/fixtures/layouts/ci)
-  date: '2026-11-30',
+  date: '2026-12-01',
   metrics: {
-    floorP50: 4.93, firstRareP50: 15.82, firstInterestingRareP50: 25.23, level10P50: 59.01,
-    itemRollsPerHour: 96.33, rarePerHour: 7.16, ashPerHour: 466.2, embersPerHour: 9.67,
+    floorP50: 4.92, firstRareP50: 19.23, firstInterestingRareP50: 27.15, firstLegendaryP50: 52.23, level10P50: 53.05,
+    itemRollsPerHour: 103.11, rarePerHour: 9.98, ashPerHour: 524.8, embersPerHour: 17.35,
   },
 };

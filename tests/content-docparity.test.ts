@@ -18,6 +18,9 @@
  * multipliers, gates, the area-40 per-item table, Treasure Find constants and table). The M2 overrides of the original
  * tables are listed in `M2_OVERRIDES` with their doc sections and asserted as overrides. ITEM_DESIGN §6 socket removal /
  * Seal and §7 (glyphs, Verses) stay todo until Inc 4, §8 (named items) until Inc 3.
+ *
+ * Inc 3 (A-lead): §8 named items — the SPEC §3.7 table (tier-I family, tag, M2 minArea by its formula, anchor) and every
+ * ITEM_DESIGN §8.1–8.2 entry (base row, tag, lore, rolled ranges) against src/content/items/named.ts.
  */
 import { describe, expect, it } from 'vitest';
 import { HERO_LEVEL_CAP, LEVEL_GROWTH, XP_CURVE, cumulativeXp } from '../src/content/classes/revenant';
@@ -25,13 +28,14 @@ import { ossuaryArea } from '../src/content/dungeons/ossuary/descents';
 import { ENEMIES } from '../src/content/enemies';
 import { AFFIXES } from '../src/content/items/affixes';
 import { BASES } from '../src/content/items/bases';
+import { NAMED } from '../src/content/items/named';
 import {
   AFFIX_TIER_UNLOCK, ARMOUR_LEVEL_STEP, BASE_TIER_BANDS, ENHANCE_COSTS, ENHANCE_MAX, ENHANCE_STEP, MARKS, WEAPON_BASE_DAMAGE,
   WEAPON_LEVEL_EXP, WEAPON_LEVEL_STEP,
 } from '../src/content/items/rules';
 import {
   CASCADE_BASE, CASCADE_CAP, CASCADE_CAP_MAGIC, DISCOVERY_WEIGHT, LEGENDARY_AREAS, LEGENDARY_MIN_AREA, LEGENDARY_MIN_PLAY_SEC,
-  MYTHIC_MIN_AREA, RARE_MIN_AREA, SET_ENABLED, TF_K, URN_MAGIC_RUNS, VIGIL_BONUS_FLOOR, VIGIL_BONUS_FLOOR_D1, VIGIL_FIRST_KILL_TEARS,
+  MYTHIC_MIN_AREA, RARE_MIN_AREA, RARE_MIN_AREA_BY_AREA, SET_ENABLED, TF_K, URN_MAGIC_RUNS, VIGIL_BONUS_FLOOR, VIGIL_BONUS_FLOOR_D1, VIGIL_FIRST_KILL_TEARS,
 } from '../src/content/loot/rules';
 import { SOURCES } from '../src/content/loot/sources';
 import { ossuaryVigilKey } from '../src/sim/dungeon/keys';
@@ -521,8 +525,10 @@ describe('GAME_BALANCE §8.2 cascade ↔ content/loot/rules.ts', () => {
     expect([SOURCES.boss.mult.magic, SOURCES.boss.mult.rare, SOURCES.boss.mult.legendary, SOURCES.boss.mult.mythic, SOURCES.boss.legendaryMultDescent1]).toEqual([o.magic, o.rare, o.legendary, o.mythic, o.legendaryDescent1]);
   });
 
-  it('M2 gates: Rare area ≥ 4, Legendary area ≥ 4 and 20 min of play in the Ossuary, Mythic area ≥ 16; discovery × 1.5', () => {
-    expect(Number(/rareMinArea` = \*\*(\d+)\*\*/.exec(casc)![1])).toBe(RARE_MIN_AREA);
+  it('M2 gates: Rare area ≥ 5 in the Ossuary and 4 in the courtyard, Legendary area ≥ 4 and 25 min of play in the Ossuary, Mythic area ≥ 16; discovery × 1.5', () => {
+    expect(Number(/in the Ossuary `rareMinArea` = \*\*(\d+)\*\*/.exec(casc)![1])).toBe(RARE_MIN_AREA_BY_AREA.ossuary);
+    expect(Number(/in Courtyard Spoils `rareMinArea` = \*\*(\d+)\*\*/.exec(casc)![1])).toBe(RARE_MIN_AREA);
+    expect(Object.keys(RARE_MIN_AREA_BY_AREA)).toEqual(['ossuary']);
     expect(Number(/legendaryMinArea` = \*\*(\d+)\*\*/.exec(casc)![1])).toBe(LEGENDARY_MIN_AREA);
     expect(Number(/legendaryMinPlaySec` =\s*\*\*(\d+) min\*\*/.exec(casc)![1]) * 60).toBe(LEGENDARY_MIN_PLAY_SEC);
     expect(Number(/\*\*Mythic:\*\* Ossuary only, area ≥ (\d+)/.exec(casc)![1])).toBe(MYTHIC_MIN_AREA);
@@ -583,7 +589,58 @@ describe('GAME_BALANCE §8.3 Treasure Find ↔ TF_K and tfEff', () => {
   });
 });
 
-describe('the rest of the gate (Inc 3–4)', () => {
+describe('named items (ITEM_DESIGN §8 with the SPEC §3.7 overrides) ↔ src/content/items/named.ts (Inc 3, A-lead)', () => {
+  const SPEC = fs.readFileSync(path.join(REPO_ROOT, 'docs/M2_SPEC.md'), 'utf8');
+  const rows = tableRows(section(SPEC, '### 3.7 Named items in M2', '### 3.8'));
+  const byName = new Map(NAMED.map((n) => [n.name, n]));
+
+  it('SPEC §3.7: every named item once; its tier-I family; tag; minArea = clamp(round(0.6 × gate), 1, 15), the Mythic 16; anchor', () => {
+    expect(rows.map((r) => r['Item (M2 name)'].replace(/ \(Mythic\)$/, '')).sort()).toEqual(NAMED.map((n) => n.name).sort());
+    for (const r of rows) {
+      const name = r['Item (M2 name)'].replace(/ \(Mythic\)$/, '');
+      const n = byName.get(name)!;
+      const fam = /#(\d+) (.+)$/.exec(r['Family (tier-I base)'])!;
+      const base = BASES.find((b) => b.id === n.baseId)!;
+      // The row number decides; the SPEC abbreviates one tier-I name ("#25 Bucket helm" = Bucket Greathelm): first word only.
+      expect([base.doc, base.names[0].split(' ')[0]], name).toEqual([Number(fam[1]), fam[2].split(' ')[0]]);
+      expect(n.tag, name).toBe(r.Tag);
+      const [gate, m2] = r['Doc gate → M2 minArea'].split('→').map((x) => Number(x.trim()));
+      expect(n.minArea, name).toBe(m2);
+      expect(m2, `${name}: the SPEC's own formula`).toBe(n.rarity === 'mythic' ? MYTHIC_MIN_AREA : Math.min(15, Math.max(1, Math.round(0.6 * gate))));
+      expect(n.anchorEligible, name).toBe(r.Anchor.startsWith('yes'));
+      expect(n.pool, name).toBe('inc3');
+    }
+    expect(NAMED.filter((n) => n.rarity === 'legendary')).toHaveLength(14);
+    expect(NAMED.filter((n) => n.rarity === 'mythic').map((n) => n.id)).toEqual(['last_martyr']);
+  });
+
+  it('ITEM_DESIGN §8.1–8.2: each entry (by M2 name) gives the same base row, tag, lore line and every rolled range', () => {
+    const block = section(DOC, '### 8.1 Legendaries (14)', '**Crown of the Forgotten God**');
+    const entries = block.split(/\n(?=\*\*[^*]+\*\*\n)/).filter((e) => /^\*\*[^*]+\*\*\n/.test(e));
+    expect(entries.map((e) => /^\*\*([^*]+)\*\*/.exec(e)![1]).sort()).toEqual(NAMED.map((n) => n.name).sort());
+    for (const e of entries) {
+      const name = /^\*\*([^*]+)\*\*/.exec(e)![1];
+      const n = byName.get(name)!;
+      expect(Number(/\*\*Base:\*\* [^(]*\(#(\d+)\)/.exec(e)![1]), name).toBe(BASES.find((b) => b.id === n.baseId)!.doc);
+      expect(/\*\*Tag:\*\* ([a-z-]+)/.exec(e)![1], name).toBe(n.tag);
+      expect(/\*\*Lore:\*\* \*"(.+)"\*/.exec(e)![1], name).toBe(n.lore);
+      const docRanges = [...e.matchAll(/\[(\d*\.?\d+)–(\d*\.?\d+)\]/g)].map((m) => [Number(m[1]), Number(m[2])].sort((a, b) => a - b)).sort((a, b) => a[0] - b[0]);
+      const codeRanges = Object.values(n.power.rolls).map((x) => [...x.range].sort((a, b) => a - b)).sort((a, b) => a[0] - b[0]);
+      expect(codeRanges, name).toEqual(docRanges);
+    }
+  });
+
+  it('M2 overrides: tier-I bases, 2 random affixes and 0 sockets (the Locket 1), the Mythic 4 fixed families and 1 socket', () => {
+    for (const n of NAMED) {
+      if (n.rarity === 'legendary') {
+        expect([n.randomAffixes, n.fixedAffixes.length, n.sockets], n.id).toEqual([2, 0, n.baseId === 'locket' ? 1 : 0]);
+      } else {
+        expect([n.randomAffixes, n.fixedAffixes.map((f) => f.family), n.sockets]).toEqual([0, ['hale', 'iron_bound', 'of_the_undying', 'unbowed'], 1]);
+      }
+    }
+  });
+});
+
+describe('the rest of the gate (Inc 4)', () => {
   it.todo('glyphs and Verses (ITEM_DESIGN §7) match content data (Inc 4)');
-  it.todo('named items (ITEM_DESIGN §8 with the SPEC §3.7 overrides) match src/content/items/named.ts (Inc 3)');
 });

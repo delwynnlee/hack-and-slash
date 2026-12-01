@@ -4,14 +4,32 @@
  *
  * Inc 3 W0 delta (lead): FINAL signatures. Bodies: `PerTargetCooldown`, `dealPowerDamage`, `fortify`, `addBarrier`,
  * `isBehind` and `weaponAverage` are implemented as SPEC §3.8 states them (small, deterministic, no RNG of their own —
- * `dealPowerDamage` goes through combat's `dealDamage`, which rolls crit / block on world.rng as every hit does);
- * `tempMore` is a W0 STUB (no effect: the A-lead implements its expiry). Nothing here is called by the lab.
+ * `dealPowerDamage` goes through combat's `dealDamage`, which rolls crit / block on world.rng as every hit does).
+ * Nothing here is called by the lab.
+ *
+ * Inc 3 A-lead (replaces the W0 stub of `tempMore`, adds two helpers):
+ *  - `tempMore(w, e, value, seconds, source)`: × (1 + value) on `e`'s DIRECT hits (scaled, not 'dot', not 'proc') until
+ *    `w.time + seconds` or the handle's removal — one outgoing hook (order HOOK_ORDER.more, id 'kit.tempMore') per entity,
+ *    registered while any entry lives; expired entries are ignored at once and dropped by the hook's commit (no per-step
+ *    tick). Several entries multiply. Pass `powerSource(ctx.uid)` as `source`: uninstalling the power removes its entries.
+ *  - `addPowerModifier(ctx, stat, kind, value)`: a conditional / temporary stat modifier of a power (the Bastion's
+ *    blockChance while ready, the Treads' moveSpeed): source `pw:<uid>#<n>`, removed by its handle or when the power is
+ *    uninstalled; a player owner's derived pools are refreshed (sim/hero/derive.ts). A power's STATIC stats are item data
+ *    (`PowerSpec.stats`, applied by `itemModifiers`), never added here.
+ *  - `after(ctx, seconds, fn)` / `every(ctx, seconds, fn)`: a power's sim-time timers (sim/fields.ts `addSimTimer`, run in
+ *    step 6), source `pw:<uid>`, cancelled by their handle or when the power is uninstalled.
+ *  - `clearPowerState(owner, uid, w?)`: what `installPowers` runs on uninstall (the power's temp-mores, modifiers and, with
+ *    `w`, timers).
  */
 import { angleDiff } from '../../../core/math';
 import { dealDamage } from '../../combat';
+import { refreshDerived } from '../../hero/derive';
 import { applyStatus } from '../../status';
-import type { DamageResult, DamageSpec, DamageType, Entity, EntityId, Tag, Vec2, WorldLike } from '../../types';
+import type { DamageResult, DamageSpec, DamageType, Entity, EntityId, ModifierKind, StatId, Tag, Vec2, WorldLike } from '../../types';
+import { HOOK_ORDER, addHitHook } from '../../hitHooks';
 import type { Handle } from '../../hitHooks';
+import { addSimTimer, clearSimTimers } from '../../fields';
+import type { PowerInstallCtx } from './index';
 
 /** Prune dead targets from a PerTargetCooldown once it holds more than this many. */
 const PRUNE_AT = 32;
@@ -74,14 +92,117 @@ export function dealPowerDamage(
   return dealDamage(w, owner, target, spec, dir);
 }
 
+interface TempMoreEntry { value: number; until: number; source: string }
+interface TempMoreState { list: TempMoreEntry[]; hook: Handle | null }
+const tempMores = new WeakMap<Entity, TempMoreState>();
+
+function dropTempMore(e: Entity, st: TempMoreState, keep: (x: TempMoreEntry) => boolean): void {
+  st.list = st.list.filter(keep);
+  if (st.list.length === 0 && st.hook) { st.hook.remove(); st.hook = null; tempMores.delete(e); }
+}
+
 /**
- * A temporary `more` damage multiplier on `e` (+`value`, a fraction) for `seconds`, named `source`.
- * W0 STUB: no effect (returns a handle whose removal does nothing). The A-lead implements it (expiry without a per-step
- * tick, e.g. checked by the outgoing hook that reads it).
+ * A temporary `more` damage multiplier on `e` (× (1 + `value`)) for `seconds`, named `source` (see the module doc: direct
+ * hits only; ends at `w.time + seconds` or on the handle's removal, whichever comes first).
  */
 export function tempMore(w: WorldLike, e: Entity, value: number, seconds: number, source: string): Handle {
-  void w; void e; void value; void seconds; void source;
-  return { remove(): void { /* W0 stub */ } };
+  if (!(seconds > 0) || !Number.isFinite(value) || value === 0) return { remove(): void { /* nothing armed */ } };
+  let st = tempMores.get(e);
+  if (!st) { st = { list: [], hook: null }; tempMores.set(e, st); }
+  const entry: TempMoreEntry = { value, until: w.time + seconds, source };
+  st.list.push(entry);
+  if (!st.hook) {
+    const state = st;
+    st.hook = addHitHook(w, e, {
+      id: 'kit.tempMore', order: HOOK_ORDER.more,
+      outgoing(ww, _owner, c): void {
+        const spec = c.spec;
+        if (spec.unscaled || spec.tags.includes('dot') || spec.tags.includes('proc')) return;
+        for (const x of state.list) if (ww.time < x.until - 1e-9) c.more *= 1 + x.value;
+      },
+      commit(ww, owner): void {
+        if (state.list.some((x) => ww.time >= x.until - 1e-9)) dropTempMore(owner, state, (x) => ww.time < x.until - 1e-9);
+      },
+    });
+  }
+  const state = st;
+  let live = true;
+  return {
+    remove(): void {
+      if (!live) return;
+      live = false;
+      dropTempMore(e, state, (x) => x !== entry);
+    },
+  };
+}
+
+/** The live temp-more multiplier of `e` at `w.time` (Π (1 + value) over unexpired entries; 1 without any). Tests, HUD. */
+export function tempMoreOf(w: WorldLike, e: Entity): number {
+  const st = tempMores.get(e);
+  let m = 1;
+  if (st) for (const x of st.list) if (w.time < x.until - 1e-9) m *= 1 + x.value;
+  return m;
+}
+
+/** Per owner, per power uid: the modifier sources a power added through `addPowerModifier`. */
+const powerMods = new WeakMap<Entity, Map<string, Set<string>>>();
+let modSeq = 0;
+
+/**
+ * A conditional / temporary stat modifier of the power installed through `ctx` (see the module doc). Returns its handle
+ * (idempotent removal).
+ */
+export function addPowerModifier(ctx: Pick<PowerInstallCtx, 'owner' | 'uid'>, stat: StatId, kind: ModifierKind, value: number): Handle {
+  const e = ctx.owner;
+  const stats = e.stats;
+  if (!stats || !Number.isFinite(value)) return { remove(): void { /* nothing added */ } };
+  const source = `pw:${ctx.uid}#${++modSeq}`;
+  stats.addModifier({ stat, kind, value, source });
+  let byUid = powerMods.get(e);
+  if (!byUid) { byUid = new Map(); powerMods.set(e, byUid); }
+  let set = byUid.get(ctx.uid);
+  if (!set) { set = new Set(); byUid.set(ctx.uid, set); }
+  set.add(source);
+  if (e.player) refreshDerived(e);
+  const mine = set;
+  let live = true;
+  return {
+    remove(): void {
+      if (!live) return;
+      live = false;
+      mine.delete(source);
+      stats.removeBySource(source);
+      if (e.player) refreshDerived(e);
+    },
+  };
+}
+
+/** Run `fn` once, `seconds` of sim time from now (a power's timer; see the module doc). */
+export function after(ctx: Pick<PowerInstallCtx, 'w' | 'uid'>, seconds: number, fn: (w: WorldLike) => void): Handle {
+  return addSimTimer(ctx.w, seconds, fn, { source: `pw:${ctx.uid}` });
+}
+
+/** Run `fn` every `seconds` of sim time, the first time `seconds` from now (a power's ticker; see the module doc). */
+export function every(ctx: Pick<PowerInstallCtx, 'w' | 'uid'>, seconds: number, fn: (w: WorldLike) => void): Handle {
+  return addSimTimer(ctx.w, seconds, fn, { source: `pw:${ctx.uid}`, every: Math.max(1e-3, seconds) });
+}
+
+/**
+ * Remove everything power `uid` left on `owner` outside its registrar: its temp-mores, its modifiers and (given the world)
+ * its timers (uninstall).
+ */
+export function clearPowerState(owner: Entity, uid: string, w?: WorldLike): void {
+  const src = `pw:${uid}`;
+  if (w) clearSimTimers(w, src);
+  const st = tempMores.get(owner);
+  if (st) dropTempMore(owner, st, (x) => x.source !== src);
+  const set = powerMods.get(owner)?.get(uid);
+  if (set && set.size > 0 && owner.stats) {
+    for (const s of set) owner.stats.removeBySource(s);
+    set.clear();
+    if (owner.player) refreshDerived(owner);
+  }
+  powerMods.get(owner)?.delete(uid);
 }
 
 /** Fortify `e` for `seconds` (the 'fortify' status: −magnitude damage taken; default 0.2, status.ts). */

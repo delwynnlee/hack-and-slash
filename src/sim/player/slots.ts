@@ -1,6 +1,7 @@
 /**
  * Ability slots: cooldowns (divided by 1 + cooldownRecovery), costs (× (1 − resourceCostReduction), M2: the
- * activation cost only, abilities/cost.ts) and casting.
+ * activation cost only, abilities/cost.ts; M2 Inc 3: then the owner's cost hooks, sim/hitHooks.ts — the Sanguine Pact
+ * pays it in Life) and casting.
  *
  * castSlot is the single entry point for slot abilities: cooldown → cost → action-cancel window →
  * AbilityContext → AbilityDef.activate → pay cost, start cooldown, emit 'abilityCast' (and
@@ -9,7 +10,8 @@
  */
 import type { Vec2 } from '../../core/math';
 import { canStartAction } from '../actions';
-import { effectiveCost } from '../abilities/cost';
+import { abilityCost } from '../abilities/cost';
+import type { CostKind } from '../hitHooks';
 import { REVENANT_ABILITIES } from '../abilities/revenant';
 import { spendResource } from '../combat';
 import type { AbilityDef, AbilitySlotState, Entity, PlayerState, StatSheet, WorldLike } from '../types';
@@ -38,23 +40,31 @@ export function abilityInSlot(e: Entity, slot: number): AbilityDef | null {
   return s ? REVENANT_ABILITIES[s.abilityId] ?? null : null;
 }
 
-/** Can the entity pay the ability's cost right now (after its resourceCostReduction, SPEC §3.6)? */
+export { abilityCost };
+
+/** Can `e` pay `cost` now? Life: it must stay above 0 (a payment never drops it below 1). */
+function affordable(e: Entity, cost: { kind: CostKind; amount: number }): boolean {
+  if (cost.kind === 'none' || !(cost.amount > 0)) return true;
+  if (cost.kind === 'life') return !!e.health && e.health.hp > cost.amount;
+  const r = e.resource;
+  return !!r && r.kind === cost.kind && r.current + 1e-9 >= cost.amount;
+}
+
+/** Can the entity pay the ability's cost right now (after its resourceCostReduction, SPEC §3.6, and its cost hooks)? */
 export function canAfford(e: Entity, def: AbilityDef): boolean {
   if (!(def.cost > 0) || def.costKind === 'none') return true;
-  const cost = effectiveCost(e, def);
-  if (def.costKind === 'life') return !!e.health && e.health.hp > cost;
-  const r = e.resource;
-  return !!r && r.kind === def.costKind && r.current + 1e-9 >= cost;
+  return affordable(e, abilityCost(e, def));
 }
 
 function payCost(w: WorldLike, e: Entity, def: AbilityDef): void {
   if (!(def.cost > 0) || def.costKind === 'none') return;
-  const cost = effectiveCost(e, def);
-  if (def.costKind === 'life') {
-    if (e.health) e.health.hp = Math.max(1, e.health.hp - cost);
+  const cost = abilityCost(e, def);
+  if (cost.kind === 'none' || !(cost.amount > 0)) return;
+  if (cost.kind === 'life') {
+    if (e.health) e.health.hp = Math.max(1, e.health.hp - cost.amount);
     return;
   }
-  spendResource(w, e, cost);
+  spendResource(w, e, cost.amount);
 }
 
 /** Off cooldown and affordable (the HUD's "usable" state for slot 0..2). */
