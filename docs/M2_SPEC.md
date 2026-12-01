@@ -1659,7 +1659,10 @@ for floor 3's sealed gate. `roomMap` / `floorMap` live in `sim/dungeon/stamp.ts`
   footstep sound within 1.2 u. Any hit carrying the `slam` tag (Sundering Slam, Ruinous Leap, Earthsplitter) whose
   centre is within **1.6 u** reveals it (`trapdoor_reveal`, FX `interact/reveal`, announce style `secret` "A
   hollow beneath the ash"). Stepping on it → `exit: trapdoor` → the reliquary (chamber swap; floor view: 0.3 s fade
-  and camera snap). The ladder returns beside the trapdoor.
+  and camera snap). The ladder returns beside the trapdoor. [r2.7, Inc 2 QA] After a ladder arrival (both
+  presentations) the trapdoor stays disarmed until the hero has been farther than `hatchRadius` + 1.0 u from it
+  (`OSSUARY_ROOM_PACING.hatchRearmMargin`), and the arrival faces away from the hatch; it opens only once the room is
+  calm. A hero who walks > 1.6 u away and then back across the open hatch drops in again (open owner question).
 - Reliquary: secret chest (§4.1), a tablet socket (Inc 4), no enemies in Inc 2; from Inc 3 a 3-husk "ossuary
   keepers" pack on floors 2–3.
 
@@ -1687,7 +1690,9 @@ for floor 3's sealed gate. `roomMap` / `floorMap` live in `sim/dungeon/stamp.ts`
 - **Floor view render:** sparse chunk set = 512 pt chunks intersecting room rects dilated by 2 tiles, at floor res
   1.25; entry room + neighbours bake behind the floor fade; neighbours of the current room stream at ≤ 1 chunk per
   frame on frames with CPU < 6 ms; LRU of 16 chunks (≤ 26 MB [est]); walls only for wallMask tiles 8-adjacent to
-  walkable, bucketed per room, only the current room and neighbours in `sorted` (≤ 300 sprites); `EntityLayer`
+  walkable, bucketed per room, only the current room and neighbours in `sorted` (≤ 300 sprites) [r2.7 as built: walls,
+  props and interactables by camera view — `MapView.activateView`, `InteractableLayer` — and the 300 is the PHONE budget:
+  874 × 402 measures 252 + rigs ≈ 276; a 4:3 tablet ≈ 347, pinned at 360, iPad not a target device]; `EntityLayer`
   skips rigs outside view + 3 u; camera bounds = current room rect ⊕ 1.5 u, union of both rooms in a door lane
   (the 7.5 u/s spring glides).
 - **Theme:** `theme 'ossuary'`, ambient #2A2224 (unlit rooms −30 %), palette soot #1C1A1B / ash #5C5450 / rust
@@ -2046,6 +2051,12 @@ the screen ships in Inc 4.
 - Rows: time, rooms/encounters cleared, kills, damage dealt/taken, items by rarity (icons), best find, XP and levels gained.
   [r2.4] "Encounters cleared" counts every clear, also when the hero dies between encounters or at the reliquary
   (`RunSummary.encountersCleared`); the defeat sub-line names encounter min(6, cleared + 1), as the sim's defeat banner does.
+  [r2.7, Inc 2 QA] For an EXPEDITION the rows come from `ExpeditionStats` (the whole expedition, across Rest / Continue
+  and app kills): items by rarity (`RunSummary.expedition.itemsByRarity`), currency, chambers = regular rooms (the
+  reliquary excluded), encounters = sealed encounters; the best find is the saved `ExpeditionStats.bestFindUid` (rarity,
+  then item level), the same item on the stairs card, the results and the Chapel footer. The courtyard keeps "highest
+  rarity, then a clear upgrade, then item level". The prompt's item choices stay this session's finds plus the saved best
+  find (earlier finds would need a RunDoc field).
 - **Fit** [r2.5, owner report "End game screen spillover": the stat labels wrapped and the last row was cut by the
   card on the iPhone]: every label is one line; values wrap only between their parts (items by rarity, currency,
   XP); the best find shows its rarity shape and colour and wraps to at most two lines, clamped with an ellipsis only
@@ -2534,3 +2545,4 @@ numeric ones against code.
 | r2.4 | 2026-11-29 | Inc 1 fix round 2 (second adversarial QA, 10 confirmed minor findings): a held fresh drop stays `ground` (labelled, tappable) through `GATHER_HOLD_SEC`, filter-hidden items leave the gather queue, the ground cap skips queued Commons, run-end currency piles emit pickup FX (§4.8, §4.10); the breath heal goes through `heal()` (§6.11); dungeon target frame reserve and room label spacing (§7.3); affixes right after the rarity line, one-row compare line (§7.5); label fade uses the control's touch hit radius (§7.6); encounters cleared on death between encounters (§7.11); the missing-hero-doc two-instance case (§8.3); malformed debug escapes (§8.7) |
 | r2.5 | 2026-11-29 | Owner iPhone report 1 (build 2066288): results card fit rules, labels one line, best find up to two lines (§7.11); doll squares are buttons that select worn items, empty squares filter to their chip (§7.1, §7.4); doll taps in the metrics (§9) |
 | r2.6 | 2026-11-30 | Inc 2 W0 delta rulings (docs/M2_INC2_HANDOFF.md R1–R23): layout positions are floor-frame, door id = edge id, interactables keyed by (kind, id, roomId) — a floor world lists each door once per side, and the `interact` FX / `interacted` event gain an optional `roomId` —, spawns are plan spawn indices (§6.5, §2.9); `RoomStart` final (+ run, arrival, presentation, clearedRooms, urnPending, roomKills) and RunDoc v1 final (+ rooms.killed, rooms.visits, current.arrival / visit, floorStats; ExpeditionStats + encountersCleared, floorsCleared, secretsFound, chestsOpened, tears, floorSec) (§2.9, §8.2); `ENCOUNTER_VERSION` single source in content (§14); a re-plan drops the kills of uncleared rooms (§6.6); `strikeResolved` per resolution step, Earthsplitter per segment (§2.3, §6.9); `resourceCostReduction` on activation costs only in Inc 2 (§3.6); Enhance writes hero then account from the banked wallet (§8.4); docparity's Inc 2 scope (§12.2); SFX `trapdoor_hollow` and `room_bell`; unlit dimming by the renderer from the room tag (§6.10); courtyard start abandons a saved expedition (§8.2); the kill switch never discards a RunDoc at load (§2.6). W0 review fixes: an off-hand under a worn two-hander is never ▲ and the bag preselection puts items Equip accepts first (§7.4); a room left uncleared keeps its kills, a floor-view checkpoint replaces the ground and follows the hero (`RoomProgress.arrival` / `fromDoor` / `presentation`), and the stale-RunDoc bullet no longer says "checked on every load" (§8.2); `src/sim/loot/snapshots.ts` joins meta's allowed imports (§2.1); the authored fallback floors meet the §6.7 budgets and escorts (§6.5 step 10) |
+| r2.7 | 2026-12-01 | Inc 2 integration, QA fix round and final check: the seal starts once bodies clear the doors and the door tiles turn solid at its start; `roomEntered` only at an uncleared encounter room's activation; first-visit clears (R12) never count the reliquary (§6.8); the trapdoor re-arm hysteresis after the ladder (§6.9); the floor-view sorted layer by camera view, 300 = the phone budget (§6.10); expedition results from `ExpeditionStats`, one best-find rule for an expedition (§7.11); `hc.run` budget 32 K (`RUN_DOC_MAX_CHARS`) and the optional `HeroDoc.lastExpedition` (§8.2, §8.x storage table); `encountersCleared` counts sealed encounters only, so the opening urn (§1.3) waits for the first sealed clear |
