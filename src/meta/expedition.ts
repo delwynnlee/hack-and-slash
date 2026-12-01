@@ -363,6 +363,66 @@ export function completeFloorProgress(hero: Readonly<HeroDoc>, descent: number, 
   return { ...hero, progress: { ...p, floorsCleared: p.floorsCleared + 1, descentsUnlocked: Math.max(p.descentsUnlocked, unlock) } };
 }
 
+// ───────────────────────────── Inc 3 W0 delta (lead): the Vigil (SPEC §5.6, §6.12, §8.2) ─────────────────────────────
+// FINAL signatures with simple, rule-following W0 bodies (as the Inc 2 W0 did for this file); C owns and refines them and
+// replaces their pins in tests/meta-inc3-w0-stubs.test.ts. F's Vigil recipe (ExpeditionSession):
+//   arena entry (the antechamber door crossed, `vigil` on): the usual chamber transition (recordRoom → enterRoom →
+//     roomStartOf → startDungeonRoom), then `recordBossPhase(doc, 1, heroCarry(...))` → checkpoint(doc, 'transition');
+//   FxEvent 'boss' 'phase' (the 50 % transition starts): `recordBossPhase(recordRoom(doc, p, g, carry), 2, carry)` →
+//     checkpoint(doc, 'bossPhase') (frame-spread);
+//   a death in the arena: `recordBossDeath(doc, p, g)` → `noteDeath()` → a new arena world from `roomStartOf(doc, …)`
+//     (its `bossPhase`) with the hero built from `doc.current.phaseCarry` → checkpoint(doc, 'transition');
+//   a resume into the arena: the same (`roomStartOf` gives `bossPhase`; the carry is `current.phaseCarry ?? carry`);
+//   the kill: `ProfileService.recordVigilKill(descent, fightSec)` (HeroDoc side: `vigilKillProgress`), then the open gate
+//     → runEnd 'victory' → "Leave it?" (Rare+ left on floor 3) → `endExpedition('victory', stats)`.
+
+/**
+ * The Vigil's phase `phase` starts (the arena entry: 1; the 50 % transition: 2): RunDoc.current.bossPhase = `phase` and
+ * `current.phaseCarry` = the hero's carry at that phase start (SPEC §6.12 "Checkpoint"; separate from `RunDoc.carry`, the
+ * carry at the last room transition, which is left as it is). The doc's current room must be the arena.
+ */
+export function recordBossPhase(doc: Readonly<RunDoc>, phase: 1 | 2, carry: HeroCarry): RunDoc {
+  return { ...doc, current: { ...doc.current, bossPhase: phase, phaseCarry: copyCarry(carry) } };
+}
+
+/**
+ * The hero died in the Vigil's arena (SPEC §5.6 "At the Vigil: resume at the start of the current phase with its phase
+ * carry"): fold the arena (`recordRoom`; its ground stays), then a NEW world of the same room — `enterRoom` into the
+ * arena with the arrival it was entered by (its visit + 1) — at the phase reached (`p.bossPhase`, else the saved one,
+ * else 1) with `phaseCarry` kept; deaths + 1. The hero does NOT rise at the floor entry. The Vigil's single source key
+ * rolls only on the kill, so a retry never re-rolls anything. `ledger.attempt + 1` is the profile's (`noteDeath`).
+ */
+export function recordBossDeath(doc: Readonly<RunDoc>, p: Readonly<RoomProgress>, roomGround: readonly GroundSnapshot[]): RunDoc {
+  const phase: 1 | 2 = p.bossPhase ?? doc.current.bossPhase ?? 1;
+  const phaseCarry = doc.current.phaseCarry ? copyCarry(doc.current.phaseCarry) : copyCarry(doc.carry);
+  const folded = recordRoom(doc, p, roomGround, doc.carry);
+  const moved = enterRoom(folded, doc.current.roomId, doc.current.arrival, doc.current.fromDoor);
+  const current: RunDoc['current'] = { ...moved.current, bossPhase: phase, phaseCarry };
+  return { ...moved, current, stats: addStats(moved.stats, { deaths: 1 }), floorStats: addStats(moved.floorStats, { deaths: 1 }) };
+}
+
+/**
+ * The hero broke the Vigil of Descent `descent` (SPEC §5.5, §6.12 "Rewards"): `progress.vigilKills[descent − 1] + 1`
+ * (index = Descent − 1, zero-filled), floor 3 counts as cleared (`floorsCleared + 1`), the next Descent unlocks (≤ 5).
+ * With the Vigil enabled F never calls `completeFloor(d, 3)` (the kill is floor 3's completion); with it hidden the Inc 2
+ * rule stands (the sealed gate completes floor 3 and unlocks). Pure; the journal's `bosses` entry is the service's.
+ */
+export function vigilKillProgress(hero: Readonly<HeroDoc>, descent: number): HeroDoc {
+  const d = Math.min(DESCENT_COUNT, Math.max(1, Math.floor(descent)));
+  const p = hero.progress;
+  const kills = [...p.vigilKills];
+  while (kills.length < d) kills.push(0);
+  kills[d - 1] = (kills[d - 1] ?? 0) + 1;
+  return {
+    ...hero,
+    progress: { ...p, vigilKills: kills, floorsCleared: p.floorsCleared + 1, descentsUnlocked: Math.max(p.descentsUnlocked, Math.min(DESCENT_COUNT, d + 1)) },
+  };
+}
+
+function copyCarry(c: Readonly<HeroCarry>): HeroCarry {
+  return { ...c, slotCooldowns: [...c.slotCooldowns] as HeroCarry['slotCooldowns'], powerCooldowns: { ...c.powerCooldowns } };
+}
+
 /** The hero died in the Ossuary (SPEC §5.6): `ledger.attempt + 1` (it seeds world.rng only) and `progress.deaths + 1`. */
 export function noteDeathHero(hero: Readonly<HeroDoc>): HeroDoc {
   return { ...hero, ledger: { ...hero.ledger, attempt: hero.ledger.attempt + 1 }, progress: { ...hero.progress, deaths: hero.progress.deaths + 1 } };

@@ -498,6 +498,19 @@ shown by the harness.
 | `src/sim/dungeon/generate.ts` | `GEN_VERSION = 2` (5 × 5 floor 3 reservation; the generator change itself is B's) | B |
 | `src/content/loot/rules.ts` | `LEGENDARY_ANCHOR_MODE` set from Q2 (default `'playedTime'`) | A |
 
+[r2.6, as done 2026-12-01 (docs/M2_INC3_HANDOFF.md)] Two rows were taken differently: `GEN_VERSION` stays 1 at the tag and
+B bumps it in the commit that lands the 5 × 5 generator (R1: the bump alone re-seeds every floor and moves the golden
+hashes while the Inc 2 generator still runs; it shifts every saved floor, not only floor 3), and `ACTIVE_POOL` stays
+'inc2' (R2: 'inc3' would drop named items whose powers are W0 stubs; named drops are gated per world by
+`LootContext.pool` from the `named` flag; the lead flips the pool at integration). `LEGENDARY_ANCHOR_MODE` already held
+'playedTime' (Q2's default under the owner ruling): record only. The delta also added what the streams need on day 2:
+`DungeonHudState.boss`, FxEvents 'boss' / 'power', `bossPhase`, `RoomStart.vigil`, `RoomInstance.vigil`, the boss content
+constants, the authored 5 × 5 Vigil floor, `recordBossPhase` / `recordBossDeath` / `vigilKillProgress`,
+`ProfileService.recordVigilKill?`, `UiCallbacks.onTryReveal`, `StairsSummary.runEnd`, two stub SFX, the step-6 fields hook,
+the PowerClock carry seam, `tests/fixtures/items/sampleNamed.ts`, a frozen Inc 2 floor-3 save and per-stream
+`*-inc3-w0-stubs` tests (A1–A3: `tests/powers/<file>.test.ts`). The floor-view default switch (PLAN §4.9 cut 1) is taken:
+`floorView` stays `preview` under the owner ruling.
+
 ### 4.5 Workstream file ownership (Inc 3; changes in bold)
 
 | Stream | Owns |
@@ -728,3 +741,4 @@ the Inc 3 integration, 12-16). **Inc 3:** Q3 (named items on tier-I bases with s
 | r2.2 | 2026-11-28 | Inc 1 integration: `courtyard` on after the spoils smoke pass; renamed F stub tests recorded (§2.4); `loot-urn-upgrade` added and the content-docparity Inc 1 scope noted (§2.8) |
 | r2.5 | 2026-12-01 | Owner ruling: no further playtests and no dates; increments run back to back; owner playtest steps (§4.8, §5.8, §6.1 tester round) are dropped; Q2 / Q3 take their defaults; `ossuary` / `forge` `on`, `floorView` `preview`; C5 / C9 recorded as not verifiable (STATUS) |
 | r2.4 | 2026-11-30 | Inc 2 W0 delta (started before 12-03 on the owner's request): §3.4 locations as built (`ENCOUNTER_VERSION` in content, `roomMap` / `floorMap` in stamp.ts, side tables in layout.ts, `weaponFeelOf` already in hero/feel.ts) and the scout-driven additions listed under the §3.4 table; floor-view go/no-go deferred to the Inc 2 sparse-floor probe (§3.6); rulings in docs/M2_INC2_HANDOFF.md |
+| r2.6 | 2026-12-01 | Inc 3 W0 delta: §4.4 as done (GEN_VERSION and the 'inc3' pool deferred to B's generator commit and to the integration; the day-2 additions listed under the table); owner-ruling decisions assigned (floor-3 "Leave it?" → F / E, trapdoor re-arm → B, floor view stays preview → cut 1 taken); rulings in docs/M2_INC3_HANDOFF.md |

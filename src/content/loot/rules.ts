@@ -66,7 +66,14 @@ export const LEGENDARY_ANCHOR_WINDOW_SEC: readonly [number, number] = [45 * 60, 
 export const ANCHOR_DRAW_SALT = 0xa7c4;
 /** Seed salt of the anchor-item construction stream: hash32(seed, run, hashString(key), rollIndex, 0xA2C1 + k). */
 export const ANCHOR_BUILD_SALT = 0xa2c1;
-/** 'playedTime' (default) or 'firstKill' (GAME_BALANCE §8.4 #2 literally; the tested fallback until Q2). */
+/**
+ * 'playedTime' (default) or 'firstKill' (GAME_BALANCE §8.4 #2 literally; kept as a tested one-line fallback).
+ * Inc 3 W0 (lead; SPEC §4.6, §13 Q2): SET FROM Q2 — the owner ruling of 2026-12-01 (no further playtests; owner questions
+ * take their SPEC defaults) gives Q2 its default, so the build ships 'playedTime'. The Inc 3 W0 brief asked for this
+ * constant here; it already existed since Inc 1 with the same value, so only this record changed. The anchors are still
+ * OFF in play (`ANCHORS_LIVE` false, above) until the A-lead turns them on in Inc 3 with the harness v2 (M2_PLAN §4.2,
+ * §4.6): that flip is a data change here, written back to GAME_BALANCE §8.4 in the same integration.
+ */
 export type LegendaryAnchorMode = 'playedTime' | 'firstKill';
 export const LEGENDARY_ANCHOR_MODE: LegendaryAnchorMode = 'playedTime';
 /** Sources that can carry the first-Legendary anchor (Ossuary only). */

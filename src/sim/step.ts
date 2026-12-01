@@ -6,6 +6,7 @@ import { updateActions } from './actions';
 import { updateProjectiles } from './projectiles';
 import { updatePhysics } from './physics';
 import { updateStatuses } from './status';
+import { updateFields } from './fields';
 import { updateVitals } from './combat';
 import { updateDirector } from './arena';
 import { updateLoot } from './loot/runtime';
@@ -19,6 +20,8 @@ export const SIM_DT = 1 / 60;
  *  1. player controller (intent → actions/abilities)     5. physics (movement, knockback, collision, separation)
  *  2. enemy AI (decisions → actions/velocity)            6. statuses (DoT ticks) and vitals (regen, decay, flashes)
  *  3. actions (timers, markers → combat)
+ *  6 also runs the ground fields (M2 Inc 3 W0, sim/fields.ts: ember lanes, rifts, motes) right after the statuses —
+ *     a no-op for worlds without fields (the lab)
  *  6a. loot (M2): the dead-source sweep (every registered source that is dead and not yet rolled), then
  *      pickup, gather, magnet, landing — a no-op for worlds without installLoot (the lab)
  *  7. lab director (waves, victory/defeat) — a no-op outside the lab
@@ -35,6 +38,7 @@ export function stepWorld(world: World, intent: InputIntent, dt: number = SIM_DT
   updateProjectiles(world, dt);
   updatePhysics(world, dt);
   updateStatuses(world, dt);
+  updateFields(world, dt);
   updateVitals(world, dt);
   updateLoot(world, intent);
   updateDirector(world, dt);

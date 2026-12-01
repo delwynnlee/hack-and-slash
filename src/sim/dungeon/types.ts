@@ -26,6 +26,23 @@
  *  - Spawn identity: a "spawn" is a PLAN SPAWN INDEX, the 0-based index over the room's EncounterPlan defs in pack
  *    order (`s<n>` of the drop key 'o:<run>:d<d>:f<f>:r<room>:s<n>', sim/dungeon/keys.ts) — never a socket id (one
  *    socket can host defs of several packs). RoomStart / RoomProgress / RunDoc killed-spawn lists hold these indices.
+ *
+ * Inc 3 W0 conventions (lead rulings, docs/M2_INC3_HANDOFF.md; B builds them with GEN_VERSION 2, SPEC §6.1, §6.2, §6.12):
+ *  - Floor 3 is a 5 × 5 grid (content/dungeons/ossuary/recipe.ts OSSUARY_VIGIL_GRID). The main path ends at the
+ *    ANTECHAMBER: role 'antechamber', `layout.exit === layout.antechamber` (it is floor 3's exit and a REGULAR room —
+ *    unsealed, with an Ichor Font, marker 'font'). The Vigil ARENA is a 2 × 2 room,
+ *    role 'boss', `layout.boss`, marker 'boss', joined to the antechamber by one 'door' edge; like the secret it is NOT a
+ *    regular room (R, the HUD's roomsTotal, ExpeditionStats.roomsCleared and the stairs summary leave it out). Floors 1–2
+ *    keep `antechamber` / `boss` null; floor 3 under GEN_VERSION 1 (Inc 2) also has them null and ends at the sealed gate.
+ *  - The arena template's `K` (boss start) and three `Q` (choir alcoves) become `RoomInstance.vigil`; its six rim braziers
+ *    are ordinary `B` props (map props + lights; D animates them from FxEvent 'boss').
+ *  - `RoomStart.vigil` (F sets it from the `vigil` flag) decides what the antechamber's arena door is: open → a door into
+ *    the arena (it seals behind the hero, SPEC §6.12); not set → the SEALED VIGIL GATE (interactable 'gate', 'locked';
+ *    its use sets `runEnd 'cleared'`, SEALED_GATE_TEXT) exactly as Inc 2's floor-3 exit, so a hidden Vigil (kill switch)
+ *    still ends the expedition cleanly.
+ *  - After the Vigil's defeat presentation B lists an OPEN 'gate' interactable in the arena (its far side); using it sets
+ *    `{ kind: 'runEnd', result: 'victory' }`. Rare+ items left on floor 3 at either run end ask "Leave it?" first
+ *    (lead decision, owner ruling 2026-12-01 item 5: the same rule as the stairs; F's flow, E's screen).
  */
 import type { EliteModifierId } from '../enemies/elites';
 import type { InteractKind, RoomRole, Vec2 } from '../types';
@@ -87,6 +104,12 @@ export interface RoomInstance {
    * state 'locked') whose use sets the exit `{ kind: 'runEnd', result: 'cleared' }`. Absent elsewhere.
    */
   gate?: Vec2;
+  /**
+   * Inc 3 W0 (lead; FINAL shape; B fills it from the arena template): the Vigil arena's boss start `K` and its three choir
+   * alcoves `Q` (FLOOR frame, SPEC §6.3, §6.12). Present only on the role-'boss' room. B's script spawns the Vigil at
+   * `start` and each choir pack at the alcoves (each alcove glows 1.0 s before: a Telegraph at the alcove, D draws it).
+   */
+  vigil?: { start: Vec2; choir: readonly Vec2[] };
   encounter: EncounterPlan | null;
   /**
    * Door marker shown from neighbouring rooms (SPEC §7.2): elite skull, treasure chest, stairs, font flame, '?'
@@ -167,9 +190,20 @@ export interface RoomStart {
   urnPending: boolean;
   /** Inc 2 W0, floor view only: killed spawns of the OTHER uncleared rooms of the floor (RunDoc.rooms.killed). */
   roomKills?: readonly { roomId: number; spawns: readonly number[] }[];
+  /**
+   * The Vigil arena only (Inc 3; SPEC §6.12 "Checkpoint"): the phase to start in — 1 = a fresh fight at 100 % life, 2 = at
+   * 50 % life with phase 2 running (a resume or a death retry at the phase start; the hero's carry is RunDoc.current
+   * .phaseCarry). Absent = 1. Set by C's `roomStartOf` from RunDoc.current.bossPhase.
+   */
   bossPhase?: 1 | 2;
   /** Visit counter of this room (part of the world.rng seed, SPEC §2.7; `chamberSeed` in sim/dungeon/flow.ts). */
   visit: number;
+  /**
+   * Inc 3 W0 (lead; FINAL): the Vigil is enabled on this device (the `vigil` flag, SPEC §2.6). F sets it on every
+   * floor-3 RoomStart (`features.enabled('vigil')`; C's `roomStartOf` never does — it is not save state). Absent / false =
+   * the antechamber's arena door is the sealed Vigil gate (see the header). Ignored on floors 1–2 and in the courtyard.
+   */
+  vigil?: boolean;
 }
 
 /**

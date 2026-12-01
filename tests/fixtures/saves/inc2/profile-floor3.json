@@ -1,0 +1,425 @@
+{
+  "key": "inc2-profile-floor3",
+  "producedBy": "tests/meta-inc3-w0-stubs.test.ts floor3Profile() (M2 Inc 2 build at the Inc 3 W0 delta, GEN_VERSION 1)",
+  "note": "Real SaveStore slot strings of hc.account, hc.hero.<id> and hc.run.<id>: an expedition saved mid floor 3 of Descent I on the real GEN_VERSION 1 dungeon, a Rare left on the ground. Frozen: it resumes exact under GEN_VERSION 1 and shifted (ground to recovered, nothing else lost) under GEN_VERSION 2.",
+  "heroId": "h0nt4dn50mi",
+  "versions": {
+    "genVersion": 1,
+    "contentHash": "1510ouu15z5up8",
+    "encounterVersion": 1
+  },
+  "slots": {
+    "hc.account.a": "HC|1|1|ae2cc307|{\"heroes\":[{\"id\":\"h0nt4dn50mi\",\"classId\":\"revenant\",\"level\":4}],\"activeHero\":\"h0nt4dn50mi\",\"wallet\":{\"ash\":0,\"embers\":0,\"tears\":0},\"glyphs\":{},\"forgeRng\":795581745,\"journal\":{\"bases\":{},\"affixBest\":{},\"glyphs\":{},\"verses\":{},\"named\":{},\"bestiary\":{},\"bosses\":{}},\"removedUids\":[],\"stashTabs\":6,\"records\":{\"courtyardRuns\":0,\"expeditions\":1,\"fastestExpeditionSec\":null,\"deepestDescent\":0},\"banked\":{}}",
+    "hc.account.b": "HC|2|1|157ae04b|{\"heroes\":[{\"id\":\"h0nt4dn50mi\",\"classId\":\"revenant\",\"level\":4}],\"activeHero\":\"h0nt4dn50mi\",\"wallet\":{\"ash\":55,\"embers\":0,\"tears\":0},\"glyphs\":{},\"forgeRng\":795581745,\"journal\":{\"bases\":{\"girdle\":1},\"affixBest\":{\"unbowed\":5},\"glyphs\":{},\"verses\":{},\"named\":{},\"bestiary\":{},\"bosses\":{}},\"removedUids\":[],\"stashTabs\":6,\"records\":{\"courtyardRuns\":0,\"expeditions\":1,\"fastestExpeditionSec\":null,\"deepestDescent\":0},\"banked\":{\"h0nt4dn50mi\":1}}",
+    "hc.hero.h0nt4dn50mi.a": "HC|1|1|5543a3c8|{\"heroId\":\"h0nt4dn50mi\",\"classId\":\"revenant\",\"createdAt\":1765300000000,\"level\":4,\"xp\":120,\"playSec\":0,\"equipped\":{\"weapon\":{\"uid\":\"1i8hr581etwkua\",\"defVersion\":1,\"baseId\":\"greatsword\",\"baseTier\":1,\"rarity\":\"common\",\"itemLevel\":1,\"requiredLevel\":1,\"affixes\":[],\"sockets\":{\"max\":0,\"glyphs\":[],\"bored\":false},\"enhance\":0,\"marks\":{\"left\":0,\"max\":0},\"condition\":\"sound\",\"veiled\":false,\"acquired\":{\"at\":1765300000000,\"playSec\":0,\"source\":\"start\",\"areaId\":\"courtyard\",\"areaLevel\":1,\"heroLevel\":1},\"flags\":{\"favourite\":false,\"junk\":false,\"seen\":true}}},\"bag\":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null],\"recovered\":[],\"loadout\":{\"primary\":\"grave_cleave\",\"slots\":[\"ruinous_leap\",\"reaping_gale\",\"earthsplitter\"]},\"ledger\":{\"seed\":20261210,\"run\":1,\"attempt\":0,\"rollsSinceLegendary\":0,\"legendaries\":0,\"mythics\":0,\"pityForced\":0,\"rareAnchorAtSec\":1851,\"legendaryAnchorAtSec\":4442,\"anchors\":{\"interestingRare\":false,\"firstLegendary\":false,\"essential2h\":false},\"anchorFired\":{\"rare\":false,\"legendary\":false},\"vigilFirstKills\":[],\"namedFound\":[],\"mythicEligibleSec\":0,\"rolledKeys\":[]},\"progress\":{\"descentsUnlocked\":1,\"vigilKills\":[],\"floorsCleared\":0,\"runs\":1,\"deaths\":0},\"firsts\":{},\"unbanked\":[]}",
+    "hc.hero.h0nt4dn50mi.b": "HC|2|1|34b26032|{\"heroId\":\"h0nt4dn50mi\",\"classId\":\"revenant\",\"createdAt\":1765300000000,\"level\":4,\"xp\":120,\"playSec\":0,\"equipped\":{\"weapon\":{\"uid\":\"1i8hr581etwkua\",\"defVersion\":1,\"baseId\":\"greatsword\",\"baseTier\":1,\"rarity\":\"common\",\"itemLevel\":1,\"requiredLevel\":1,\"affixes\":[],\"sockets\":{\"max\":0,\"glyphs\":[],\"bored\":false},\"enhance\":0,\"marks\":{\"left\":0,\"max\":0},\"condition\":\"sound\",\"veiled\":false,\"acquired\":{\"at\":1765300000000,\"playSec\":0,\"source\":\"start\",\"areaId\":\"courtyard\",\"areaLevel\":1,\"heroLevel\":1},\"flags\":{\"favourite\":false,\"junk\":false,\"seen\":true}}},\"bag\":[{\"uid\":\"inc2floor3b001\",\"defVersion\":1,\"baseId\":\"girdle\",\"baseTier\":1,\"rarity\":\"magic\",\"itemLevel\":5,\"requiredLevel\":2,\"affixes\":[{\"family\":\"unbowed\",\"tier\":5,\"value\":9}],\"sockets\":{\"max\":0,\"glyphs\":[],\"bored\":false},\"enhance\":0,\"marks\":{\"left\":6,\"max\":6},\"condition\":\"sound\",\"veiled\":false,\"acquired\":{\"at\":1765300000000,\"playSec\":1400,\"source\":\"kill\",\"areaId\":\"ossuary\",\"areaLevel\":4,\"heroLevel\":4,\"descent\":1,\"floor\":3},\"flags\":{\"favourite\":false,\"junk\":false,\"seen\":false}},null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null],\"recovered\":[],\"loadout\":{\"primary\":\"grave_cleave\",\"slots\":[\"ruinous_leap\",\"reaping_gale\",\"earthsplitter\"]},\"ledger\":{\"seed\":20261210,\"run\":1,\"attempt\":0,\"rollsSinceLegendary\":0,\"legendaries\":0,\"mythics\":0,\"pityForced\":0,\"rareAnchorAtSec\":1851,\"legendaryAnchorAtSec\":4442,\"anchors\":{\"interestingRare\":false,\"firstLegendary\":false,\"essential2h\":false},\"anchorFired\":{\"rare\":false,\"legendary\":false},\"vigilFirstKills\":[],\"namedFound\":[],\"mythicEligibleSec\":0,\"rolledKeys\":[\"o:1:d1:f3:r1:s0\"]},\"progress\":{\"descentsUnlocked\":1,\"vigilKills\":[],\"floorsCleared\":0,\"runs\":1,\"deaths\":0},\"firsts\":{\"magic\":{\"sec\":0,\"mode\":\"ossuary\"}},\"unbanked\":[{\"seq\":1,\"currency\":{\"ash\":55},\"glyphs\":{}}]}",
+    "hc.run.h0nt4dn50mi.a": "HC|3|1|df7bb7c4|{\"dungeonId\":\"ossuary\",\"genVersion\":1,\"contentHash\":\"1510ouu15z5up8\",\"encounterVersion\":1,\"presentation\":\"chamber\",\"runSeed\":1409951552,\"run\":1,\"descent\":1,\"floor\":3,\"areaLevels\":[2,3,4],\"rooms\":{\"cleared\":[0],\"visited\":[0,1],\"chestsOpened\":[],\"fontsUsed\":[],\"secretRevealed\":false,\"killed\":[],\"visits\":[1,1]},\"current\":{\"roomId\":1,\"fromDoor\":0,\"arrival\":\"door\",\"visit\":1,\"killedSpawns\":[0]},\"ground\":[{\"item\":{\"uid\":\"inc2floor3g001\",\"defVersion\":1,\"baseId\":\"kettle_hat\",\"baseTier\":1,\"rarity\":\"rare\",\"itemLevel\":5,\"requiredLevel\":2,\"affixes\":[{\"family\":\"of_fervour\",\"tier\":5,\"value\":6},{\"family\":\"of_turning_hours\",\"tier\":5,\"value\":3},{\"family\":\"sweeping\",\"tier\":5,\"value\":9},{\"family\":\"thorned\",\"tier\":5,\"value\":5}],\"sockets\":{\"max\":0,\"glyphs\":[],\"bored\":false},\"enhance\":0,\"marks\":{\"left\":3,\"max\":3},\"condition\":\"sound\",\"veiled\":false,\"acquired\":{\"at\":0,\"playSec\":1450,\"source\":\"kill\",\"areaId\":\"ossuary\",\"areaLevel\":4,\"heroLevel\":4,\"descent\":1,\"floor\":3},\"flags\":{\"favourite\":false,\"junk\":false,\"seen\":false}},\"x\":21.5,\"y\":5.5,\"roomId\":1}],\"carry\":{\"lifeFrac\":0.6,\"rage\":30,\"potions\":2,\"potionFill\":0.25,\"dodgeCharges\":1,\"dodgeRecharge\":0.4,\"slotCooldowns\":[0,2,0],\"powerCooldowns\":{}},\"stats\":{\"kills\":0,\"elites\":0,\"roomsCleared\":0,\"encountersCleared\":0,\"floorsCleared\":0,\"secretsFound\":0,\"chestsOpened\":0,\"deaths\":0,\"damageDealt\":0,\"damageTaken\":0,\"itemsByRarity\":{\"common\":0,\"magic\":0,\"rare\":0,\"legendary\":0,\"set\":0,\"mythic\":0},\"ash\":0,\"embers\":0,\"tears\":0,\"xp\":0,\"levels\":0,\"bestFindUid\":null,\"floorSec\":[]},\"floorStats\":{\"kills\":0,\"elites\":0,\"roomsCleared\":0,\"encountersCleared\":0,\"floorsCleared\":0,\"secretsFound\":0,\"chestsOpened\":0,\"deaths\":0,\"damageDealt\":0,\"damageTaken\":0,\"itemsByRarity\":{\"common\":0,\"magic\":0,\"rare\":0,\"legendary\":0,\"set\":0,\"mythic\":0},\"ash\":0,\"embers\":0,\"tears\":0,\"xp\":0,\"levels\":0,\"bestFindUid\":null,\"floorSec\":[]},\"playSec\":0,\"startedAt\":1765300000000}",
+    "hc.run.h0nt4dn50mi.b": "HC|2|1|4a5ac4a3|{\"dungeonId\":\"ossuary\",\"genVersion\":1,\"contentHash\":\"1510ouu15z5up8\",\"encounterVersion\":1,\"presentation\":\"chamber\",\"runSeed\":1409951552,\"run\":1,\"descent\":1,\"floor\":3,\"areaLevels\":[2,3,4],\"rooms\":{\"cleared\":[0],\"visited\":[0,1],\"chestsOpened\":[],\"fontsUsed\":[],\"secretRevealed\":false,\"killed\":[],\"visits\":[1,1]},\"current\":{\"roomId\":1,\"fromDoor\":0,\"arrival\":\"door\",\"visit\":1,\"killedSpawns\":[0]},\"ground\":[{\"item\":{\"uid\":\"inc2floor3g001\",\"defVersion\":1,\"baseId\":\"kettle_hat\",\"baseTier\":1,\"rarity\":\"rare\",\"itemLevel\":5,\"requiredLevel\":2,\"affixes\":[{\"family\":\"of_fervour\",\"tier\":5,\"value\":6},{\"family\":\"of_turning_hours\",\"tier\":5,\"value\":3},{\"family\":\"sweeping\",\"tier\":5,\"value\":9},{\"family\":\"thorned\",\"tier\":5,\"value\":5}],\"sockets\":{\"max\":0,\"glyphs\":[],\"bored\":false},\"enhance\":0,\"marks\":{\"left\":3,\"max\":3},\"condition\":\"sound\",\"veiled\":false,\"acquired\":{\"at\":0,\"playSec\":1450,\"source\":\"kill\",\"areaId\":\"ossuary\",\"areaLevel\":4,\"heroLevel\":4,\"descent\":1,\"floor\":3},\"flags\":{\"favourite\":false,\"junk\":false,\"seen\":false}},\"x\":21.5,\"y\":5.5,\"roomId\":1}],\"carry\":{\"lifeFrac\":0.6,\"rage\":30,\"potions\":2,\"potionFill\":0.25,\"dodgeCharges\":1,\"dodgeRecharge\":0.4,\"slotCooldowns\":[0,2,0],\"powerCooldowns\":{}},\"stats\":{\"kills\":0,\"elites\":0,\"roomsCleared\":0,\"encountersCleared\":0,\"floorsCleared\":0,\"secretsFound\":0,\"chestsOpened\":0,\"deaths\":0,\"damageDealt\":0,\"damageTaken\":0,\"itemsByRarity\":{\"common\":0,\"magic\":0,\"rare\":0,\"legendary\":0,\"set\":0,\"mythic\":0},\"ash\":0,\"embers\":0,\"tears\":0,\"xp\":0,\"levels\":0,\"bestFindUid\":null,\"floorSec\":[]},\"floorStats\":{\"kills\":0,\"elites\":0,\"roomsCleared\":0,\"encountersCleared\":0,\"floorsCleared\":0,\"secretsFound\":0,\"chestsOpened\":0,\"deaths\":0,\"damageDealt\":0,\"damageTaken\":0,\"itemsByRarity\":{\"common\":0,\"magic\":0,\"rare\":0,\"legendary\":0,\"set\":0,\"mythic\":0},\"ash\":0,\"embers\":0,\"tears\":0,\"xp\":0,\"levels\":0,\"bestFindUid\":null,\"floorSec\":[]},\"playSec\":0,\"startedAt\":1765300000000}"
+  },
+  "values": {
+    "account": {
+      "heroes": [
+        {
+          "id": "h0nt4dn50mi",
+          "classId": "revenant",
+          "level": 4
+        }
+      ],
+      "activeHero": "h0nt4dn50mi",
+      "wallet": {
+        "ash": 55,
+        "embers": 0,
+        "tears": 0
+      },
+      "glyphs": {},
+      "forgeRng": 795581745,
+      "journal": {
+        "bases": {
+          "girdle": 1
+        },
+        "affixBest": {
+          "unbowed": 5
+        },
+        "glyphs": {},
+        "verses": {},
+        "named": {},
+        "bestiary": {},
+        "bosses": {}
+      },
+      "removedUids": [],
+      "stashTabs": 6,
+      "records": {
+        "courtyardRuns": 0,
+        "expeditions": 1,
+        "fastestExpeditionSec": null,
+        "deepestDescent": 0
+      },
+      "banked": {
+        "h0nt4dn50mi": 1
+      }
+    },
+    "hero": {
+      "heroId": "h0nt4dn50mi",
+      "classId": "revenant",
+      "createdAt": 1765300000000,
+      "level": 4,
+      "xp": 120,
+      "playSec": 0,
+      "equipped": {
+        "weapon": {
+          "uid": "1i8hr581etwkua",
+          "defVersion": 1,
+          "baseId": "greatsword",
+          "baseTier": 1,
+          "rarity": "common",
+          "itemLevel": 1,
+          "requiredLevel": 1,
+          "affixes": [],
+          "sockets": {
+            "max": 0,
+            "glyphs": [],
+            "bored": false
+          },
+          "enhance": 0,
+          "marks": {
+            "left": 0,
+            "max": 0
+          },
+          "condition": "sound",
+          "veiled": false,
+          "acquired": {
+            "at": 1765300000000,
+            "playSec": 0,
+            "source": "start",
+            "areaId": "courtyard",
+            "areaLevel": 1,
+            "heroLevel": 1
+          },
+          "flags": {
+            "favourite": false,
+            "junk": false,
+            "seen": true
+          }
+        }
+      },
+      "bag": [
+        {
+          "uid": "inc2floor3b001",
+          "defVersion": 1,
+          "baseId": "girdle",
+          "baseTier": 1,
+          "rarity": "magic",
+          "itemLevel": 5,
+          "requiredLevel": 2,
+          "affixes": [
+            {
+              "family": "unbowed",
+              "tier": 5,
+              "value": 9
+            }
+          ],
+          "sockets": {
+            "max": 0,
+            "glyphs": [],
+            "bored": false
+          },
+          "enhance": 0,
+          "marks": {
+            "left": 6,
+            "max": 6
+          },
+          "condition": "sound",
+          "veiled": false,
+          "acquired": {
+            "at": 1765300000000,
+            "playSec": 1400,
+            "source": "kill",
+            "areaId": "ossuary",
+            "areaLevel": 4,
+            "heroLevel": 4,
+            "descent": 1,
+            "floor": 3
+          },
+          "flags": {
+            "favourite": false,
+            "junk": false,
+            "seen": false
+          }
+        },
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "recovered": [],
+      "loadout": {
+        "primary": "grave_cleave",
+        "slots": [
+          "ruinous_leap",
+          "reaping_gale",
+          "earthsplitter"
+        ]
+      },
+      "ledger": {
+        "seed": 20261210,
+        "run": 1,
+        "attempt": 0,
+        "rollsSinceLegendary": 0,
+        "legendaries": 0,
+        "mythics": 0,
+        "pityForced": 0,
+        "rareAnchorAtSec": 1851,
+        "legendaryAnchorAtSec": 4442,
+        "anchors": {
+          "interestingRare": false,
+          "firstLegendary": false,
+          "essential2h": false
+        },
+        "anchorFired": {
+          "rare": false,
+          "legendary": false
+        },
+        "vigilFirstKills": [],
+        "namedFound": [],
+        "mythicEligibleSec": 0,
+        "rolledKeys": [
+          "o:1:d1:f3:r1:s0"
+        ]
+      },
+      "progress": {
+        "descentsUnlocked": 1,
+        "vigilKills": [],
+        "floorsCleared": 0,
+        "runs": 1,
+        "deaths": 0
+      },
+      "firsts": {
+        "magic": {
+          "sec": 0,
+          "mode": "ossuary"
+        }
+      },
+      "unbanked": [
+        {
+          "seq": 1,
+          "currency": {
+            "ash": 55
+          },
+          "glyphs": {}
+        }
+      ]
+    },
+    "run": {
+      "dungeonId": "ossuary",
+      "genVersion": 1,
+      "contentHash": "1510ouu15z5up8",
+      "encounterVersion": 1,
+      "presentation": "chamber",
+      "runSeed": 1409951552,
+      "run": 1,
+      "descent": 1,
+      "floor": 3,
+      "areaLevels": [
+        2,
+        3,
+        4
+      ],
+      "rooms": {
+        "cleared": [
+          0
+        ],
+        "visited": [
+          0,
+          1
+        ],
+        "chestsOpened": [],
+        "fontsUsed": [],
+        "secretRevealed": false,
+        "killed": [],
+        "visits": [
+          1,
+          1
+        ]
+      },
+      "current": {
+        "roomId": 1,
+        "fromDoor": 0,
+        "arrival": "door",
+        "visit": 1,
+        "killedSpawns": [
+          0
+        ]
+      },
+      "ground": [
+        {
+          "item": {
+            "uid": "inc2floor3g001",
+            "defVersion": 1,
+            "baseId": "kettle_hat",
+            "baseTier": 1,
+            "rarity": "rare",
+            "itemLevel": 5,
+            "requiredLevel": 2,
+            "affixes": [
+              {
+                "family": "of_fervour",
+                "tier": 5,
+                "value": 6
+              },
+              {
+                "family": "of_turning_hours",
+                "tier": 5,
+                "value": 3
+              },
+              {
+                "family": "sweeping",
+                "tier": 5,
+                "value": 9
+              },
+              {
+                "family": "thorned",
+                "tier": 5,
+                "value": 5
+              }
+            ],
+            "sockets": {
+              "max": 0,
+              "glyphs": [],
+              "bored": false
+            },
+            "enhance": 0,
+            "marks": {
+              "left": 3,
+              "max": 3
+            },
+            "condition": "sound",
+            "veiled": false,
+            "acquired": {
+              "at": 0,
+              "playSec": 1450,
+              "source": "kill",
+              "areaId": "ossuary",
+              "areaLevel": 4,
+              "heroLevel": 4,
+              "descent": 1,
+              "floor": 3
+            },
+            "flags": {
+              "favourite": false,
+              "junk": false,
+              "seen": false
+            }
+          },
+          "x": 21.5,
+          "y": 5.5,
+          "roomId": 1
+        }
+      ],
+      "carry": {
+        "lifeFrac": 0.6,
+        "rage": 30,
+        "potions": 2,
+        "potionFill": 0.25,
+        "dodgeCharges": 1,
+        "dodgeRecharge": 0.4,
+        "slotCooldowns": [
+          0,
+          2,
+          0
+        ],
+        "powerCooldowns": {}
+      },
+      "stats": {
+        "itemsByRarity": {
+          "common": 0,
+          "magic": 0,
+          "rare": 0,
+          "legendary": 0,
+          "set": 0,
+          "mythic": 0
+        },
+        "bestFindUid": null,
+        "floorSec": [],
+        "kills": 0,
+        "elites": 0,
+        "roomsCleared": 0,
+        "encountersCleared": 0,
+        "floorsCleared": 0,
+        "secretsFound": 0,
+        "chestsOpened": 0,
+        "deaths": 0,
+        "damageDealt": 0,
+        "damageTaken": 0,
+        "ash": 0,
+        "embers": 0,
+        "tears": 0,
+        "xp": 0,
+        "levels": 0
+      },
+      "floorStats": {
+        "itemsByRarity": {
+          "common": 0,
+          "magic": 0,
+          "rare": 0,
+          "legendary": 0,
+          "set": 0,
+          "mythic": 0
+        },
+        "bestFindUid": null,
+        "floorSec": [],
+        "kills": 0,
+        "elites": 0,
+        "roomsCleared": 0,
+        "encountersCleared": 0,
+        "floorsCleared": 0,
+        "secretsFound": 0,
+        "chestsOpened": 0,
+        "deaths": 0,
+        "damageDealt": 0,
+        "damageTaken": 0,
+        "ash": 0,
+        "embers": 0,
+        "tears": 0,
+        "xp": 0,
+        "levels": 0
+      },
+      "playSec": 0,
+      "startedAt": 1765300000000
+    }
+  }
+}

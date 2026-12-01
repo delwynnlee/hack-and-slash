@@ -42,6 +42,7 @@ const ROLE_NAMES: Readonly<Record<EnemyBehaviour, string>> = {
   charger: 'Charger',
   summoner: 'Summoner',
   dummy: 'Target practice',
+  boss_vigil: 'Boss', // Inc 3 W0 (compile-driven; E may rename it)
 };
 
 function prettyId(id: string): string {

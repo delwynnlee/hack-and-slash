@@ -24,6 +24,15 @@
  * device chamber-probe data exists before the owner's 2026-12-02 playtest, so the Inc 2 sparse-floor probe and a
  * preview session decide). None of them loads side files, so the single-file build follows the same values (only
  * `SIDE_FILE_FEATURES` are forced off there).
+ *
+ * Inc 3 W0 delta (lead, M2_PLAN §4.4 row 6; docs/M2_INC3_HANDOFF.md): `vigil` and `named` stay 'off' at the contract tag
+ * (nothing of Inc 3 is reachable anywhere, opted in or not, while the streams merge). What each one gates:
+ *  - `vigil`: F sets `RoomStart.vigil` from it on floor 3; off → the antechamber's arena door is the sealed Vigil gate
+ *    (runEnd 'cleared', the Inc 2 ending), so hiding the Vigil never strands a saved floor 3;
+ *  - `named`: F sets `LootContext.pool = worldLootPool(enabled('named'))`; off → no named item drops in that world
+ *    (`?forceDrop` and Device tests → "Try a reveal" still show one: they are debug drops on an in-memory hero).
+ * Owner ruling 2026-12-01: features land 'on' once their increment is green, so both go 'on' at the Inc 3 integration
+ * (with ACTIVE_POOL 'inc3'); tests that need them enabled before then pass their own flag map to `new Features(…)`.
  */
 import { defaultStorage, safeGet, safeSet, type KeyValueStorage } from '../persist/storage';
 import type { FeatureId, FeatureState, FeatureView, PreviewFeatureRow } from './contracts';
@@ -38,8 +47,8 @@ export const FEATURES: Readonly<Record<FeatureId, FeatureState>> = {
   courtyard: 'on', // Inc 1: Courtyard Spoils (title card .hc-title__spoils); 'on' since the Inc 1 integration
   ossuary: 'on', // Inc 2: Descend into the Ossuary + Chapel; 'on' after the Inc 2 integration (owner ruling 2026-12-01: no device playtests)
   floorView: 'preview', // Inc 2 preview: floor presentation; its SPEC §6.1 device gate cannot be measured (no device playtests), so it stays opt-in
-  vigil: 'off', // Inc 3: The Ashen Vigil
-  named: 'off', // Inc 3: Legendaries and the Mythic
+  vigil: 'off', // Inc 3: The Ashen Vigil ('off' at the Inc 3 W0 tag; 'on' at the Inc 3 integration if green)
+  named: 'off', // Inc 3: Legendaries and the Mythic ('off' at the Inc 3 W0 tag; 'on' with ACTIVE_POOL 'inc3' at integration)
   forge: 'on', // Inc 2: Forge Salvage + Enhance (Socket + Seal in Inc 4); 'on' with the Ossuary after the Inc 2 integration
   stash: 'off', // Inc 4
   glyphs: 'off', // Inc 4

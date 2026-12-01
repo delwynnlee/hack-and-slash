@@ -70,6 +70,8 @@ const PARTICIPANT: { [K in keyof GameEvents]: (ev: GameEvents[K]) => Entity | nu
   roomEntered: (ev) => ev.entity,
   roomCleared: () => null,
   interacted: (ev) => ev.entity,
+  // Inc 3 W0 (SPEC §2.3): the boss owns its phase changes.
+  bossPhase: (ev) => ev.boss,
 };
 
 interface Budget { time: number; count: number }

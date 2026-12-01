@@ -4,6 +4,54 @@ All notable changes to Hollow Covenant. Dates are build dates; "headless" means 
 Chromium with software WebGL, not on an iPhone. Nothing listed here has been tested on a physical
 iPhone yet unless it says so.
 
+## [m2-inc3 contract step W0] — 2026-12-01 — M2 Increment 3 "The Ashen Vigil", W0 delta
+
+Contracts, documented stubs and fixtures for Increment 3 (docs/M2_PLAN.md §4.4; hand-off docs/M2_INC3_HANDOFF.md, rulings
+R1–R18), on top of Inc 2 as merged and the lead's owner-ruling edits of 2026-12-01 (`ossuary` and `forge` on, the floor
+view preview). **Nothing of Inc 3 is reachable:** `vigil` and `named` stay `off`, the loot pool stays `'inc2'` and
+`GEN_VERSION` stays 1, so the game plays exactly as the Inc 2 build. The lab is unchanged (lab golden hashes). Not on the
+phone.
+
+### Added
+- Sim contract (SPEC §2.3 Inc 3 delta): enemy behaviour `boss_vigil` (a stub that holds its ground), `DamageSpec.fromStatus`,
+  the boss bar's `DungeonHudState.boss`, FxEvents `boss` (enter / phase / defeated) and `power` (thunder, mote burst,
+  eruption, rift), the `bossPhase` game event, two stub sounds (`boss_choir`, `ember_lane`).
+- Legendary power infrastructure (SPEC §3.8): `sim/hitHooks.ts` (hit / cost hooks, ability parameters, the per-power
+  registrar — registered but not yet consulted by the damage pipeline), `sim/items/powers/` (the install contract, the
+  per-hero PowerClock carried across worlds through `HeroCarry.powerCooldowns`, the helper kit, the registry wired to 15
+  power files that install nothing yet), `sim/fields.ts` (ground fields for ember lanes, rifts and motes; listed and
+  expired, no damage yet; a no-op step-6 hook) and `sim/stealth.ts` ("unseen"; bosses ignore it).
+- Loot: `LootContext.pool` and `worldLootPool` gate named drops per world on the `named` flag; the
+  `LEGENDARY_ANCHOR_MODE` record (`'playedTime'`, owner Q2's default).
+- The Vigil (B): boss ids, texts and presentation timings (`content/dungeons/ossuary/boss.ts`), the 5 × 5 floor-3 grid
+  constant and `VIGIL_GEN_VERSION`, `RoomStart.vigil` (the flag; unset = the sealed gate), `RoomInstance.vigil` (boss
+  start, choir alcoves), an authored 5 × 5 Vigil floor with the antechamber and the 2 × 2 arena (B's floor-3 fallback).
+- Flow (C, E, F): `recordBossPhase`, `recordBossDeath` (a death in the arena retries at the phase start), `vigilKillProgress`,
+  the optional `ProfileService.recordVigilKill`; `UiCallbacks.onTryReveal` (Device tests → "Try a reveal", stubbed);
+  `StairsSummary.runEnd` (floor 3's end asks "Leave it?" like the stairs — lead decision, owner ruling item 5).
+- Fixtures and helpers: 15 named items (one per named def), Vigil HUD states, the Vigil floor JSON, a frozen real Inc 2
+  floor-3 save (`tests/fixtures/saves/inc2/profile-floor3.json`), `tests/helpers/powers.ts`. One `*-inc3-w0-stubs` test per
+  stream and one `tests/powers/<file>.test.ts` per power pin every documented default.
+
+### Decisions recorded
+- `GEN_VERSION` 2 lands with B's 5 × 5 generator, not at W0. **When it lands, a saved expedition from the previous build
+  restarts at its floor's entry (any floor, not only floor 3): items left on that floor's ground move to Recovered;
+  nothing you carry is lost** (pinned now against the frozen floor-3 save).
+- The trapdoor re-arms only after the hero leaves the room (owner ruling item 6; B, Inc 3). The floor view stays preview
+  (owner ruling item 7), so the floor-view default switch is cut. ROADMAP C8 gains the played-time *M2 note* (Q2 default).
+
+### Tests changed
+- `audio-w0-stubs` (29 M2 sound ids, 6 stubs) and `audio-synth` (the exhaustive SfxId list) for the two new ids;
+  `w0-contracts` gains the Inc 3 lead block. No frozen fixture, snapshot or golden hash changed.
+
+### Constants (SPEC §14)
+- None bumped: `ACTIVE_POOL` 'inc2', `GEN_VERSION` 1, `ENCOUNTER_VERSION` 1, `FEATURES.vigil` / `named` 'off' (all
+  unchanged; `VIGIL_GEN_VERSION` 2 and `NAMED_POOL` 'inc3' introduced as the values they will take).
+
+### Verification
+- `tsc` clean; Vitest 231 files, 2 997 tests (6 skipped, 5 todo) on 2 consecutive runs; `npm run build` passes. Lab
+  golden and arch-boundaries unedited and green. Not run (not required at W0): `build:single`, `npm run sim`, smoke.
+
 ## [m2-inc2 integrated] — 2026-12-01 — M2 Increment 2 "The Ossuary", streams A–F integrated, QA and fix round
 
 The six Inc 2 streams (A items and loot, B dungeon generator and director, C hero / meta / persistence, D render,

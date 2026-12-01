@@ -22,6 +22,8 @@ const ALL_SFX: Record<SfxId, true> = {
   level_up: true, boss_bell: true, boss_phase: true, forge_salvage: true, forge_enhance: true, forge_socket: true, forge_seal: true,
   // M2 Inc 2 W0 delta (stub recipes): the trapdoor tell's hollow footstep and the unlit room's bell (SPEC §6.9, §6.2)
   trapdoor_hollow: true, room_bell: true,
+  // M2 Inc 3 W0 delta (stub recipes): the Vigil's choir rising and an ember lane igniting (SPEC §6.12)
+  boss_choir: true, ember_lane: true,
 };
 const SFX_IDS = Object.keys(ALL_SFX) as SfxId[];
 

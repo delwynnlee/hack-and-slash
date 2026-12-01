@@ -103,6 +103,16 @@ export interface UiCallbacks {
   getFloorMap(): FloorMapInput | null;
   /** Optional: Chapel → back to the title (the shell may flush a 'chapel' safe point). */
   onLeaveChapel?(): void;
+
+  // ───────── Inc 3 W0 delta (SPEC §7.7, §7.12; M2_PLAN §4.2). Required; stubbed by m2CallbackStubs() until F wires it. ─────────
+  /**
+   * Settings → Device tests → "Try a reveal (not saved)" (E's button, inside the tap): the player picked `rarity`. F starts
+   * a throwaway world on an IN-MEMORY hero (nothing is ever written; SPEC §8.7) with one veiled drop of that rarity next to
+   * the hero (`LootContext.debugForce`, which picks from the whole named catalogue whatever the pool), so the beam, the
+   * reveal ceremony and the Mythic's halo can be seen; the report flags "debug drops: yes". Leaving it returns to the
+   * title. Works whatever the `named` flag says (it is a device test). Stub: no-op.
+   */
+  onTryReveal(rarity: 'legendary' | 'mythic'): void;
 }
 
 /** Result of every InventoryActions call. `reason` is shown to the player ("Bag full", "Requires Lv 6", "Could not save …"). */
@@ -225,6 +235,15 @@ export interface StairsSummary {
   spoils: SpoilsSummary;
   /** Rare+ items still on the ground anywhere on the floor; non-empty → "Leave it?" first. */
   leftBehind: readonly { uid: string; rarity: Rarity; name: string; roomId: number }[];
+  /**
+   * Inc 3 W0 (lead decision, owner ruling 2026-12-01 item 5: floor 3's end asks "Leave it?" like the stairs): set when
+   * the expedition ENDS on floor 3 — 'gate' (the sealed Vigil gate, `vigil` hidden) or 'victory' (the Vigil's open gate).
+   * F calls `showStairsSummary` for a run end only when `leftBehind` is non-empty (otherwise straight to the results).
+   * E then shows ONLY "Leave it?": Leave → `onLeaveIt('leave')` and F shows the expedition results (E shows no summary,
+   * no Descend / Rest); Go back → `onLeaveIt('goBack')` as for the stairs (F cancels the exit and resumes). Absent = the
+   * floors 1–2 stairs (Inc 2 behaviour).
+   */
+  runEnd?: 'gate' | 'victory';
 }
 
 /** Inc 2 W0 delta: expedition rows of the results screen (SPEC §7.11, §6.1), in `RunSummary.expedition`. */

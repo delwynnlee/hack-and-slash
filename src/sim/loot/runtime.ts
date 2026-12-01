@@ -84,7 +84,8 @@ function rollCtx(st: LootState): LootRollCtx {
 function roll(st: LootState, ref: DropRef, origin: { x: number; y: number }): boolean {
   if (st.ledger.rolledKeys.includes(ref.key)) { st.stats.skippedKeys++; return false; }
   const out: Drop[] = [];
-  rollDrops(ref, rollCtx(st), st.ledger, out, { report: st.stats.roll });
+  // Inc 3 W0: the world's pool (LootContext.pool, F sets it from the `named` flag via worldLootPool); absent = ACTIVE_POOL.
+  rollDrops(ref, rollCtx(st), st.ledger, out, st.ctx.pool ? { report: st.stats.roll, pool: st.ctx.pool } : { report: st.stats.roll });
   spawnDrops(st, out, origin, ref.roomId, ref.key, ref.kind);
   return true;
 }

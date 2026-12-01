@@ -23,6 +23,19 @@ export const OSSUARY_GRID = {
 } as const;
 
 /**
+ * Inc 3 W0 (lead; FINAL shape, used by B's GEN_VERSION 2 generator, SPEC §6.1, §6.5 step 1): floor 3 is 5 × 5 cells
+ * with a 2 × 2 Vigil block reserved in a random corner and the antechamber's cell beside it. Kept apart from OSSUARY_GRID
+ * so floors 1–2 (5 × 4) and today's contentHash are untouched; B folds it into `layoutContentHash` with the bump.
+ */
+export const OSSUARY_VIGIL_GRID = {
+  floor: 3,
+  cellsW: 5,
+  cellsH: 5,
+  /** The arena's footprint in cells (SPEC §6.1: 2 × 2; template interior 26 × 26, SPEC §6.12). */
+  vigil: { w: 2, h: 2 },
+} as const;
+
+/**
  * The floor recipe of the generator (SPEC §6.2, §6.5; GEN_VERSION 1). Every number here changes layouts, so the whole
  * object feeds `contentHash` (SPEC §6.6). Encounter tables are NOT here (content/dungeons/ossuary/encounters.ts,
  * ENCOUNTER_VERSION).

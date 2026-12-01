@@ -11,6 +11,7 @@
  */
 import { ENEMIES } from '../../content/enemies';
 import type { EnemyBehaviour, Entity, EnemyDef, WorldLike } from '../types';
+import { tickBossVigil, initBossVigil } from './behaviours/bossVigil';
 import { tickCaster, initCaster } from './behaviours/caster';
 import { tickCharger, initCharger } from './behaviours/charger';
 import { tickDummy } from './behaviours/dummy';
@@ -31,6 +32,8 @@ const BEHAVIOURS: Readonly<Record<Exclude<EnemyBehaviour, 'dummy'>, BehaviourImp
   caster: { tick: tickCaster, init: initCaster },
   charger: { tick: tickCharger, init: initCharger },
   summoner: { tick: tickSummoner, init: initSummoner },
+  // Inc 3 W0: The Ashen Vigil (SPEC §6.12); a stub that holds its ground until B's behaviour lands.
+  boss_vigil: { tick: tickBossVigil, init: initBossVigil },
 };
 
 /** ai.mem flag: behaviour init has run. */
