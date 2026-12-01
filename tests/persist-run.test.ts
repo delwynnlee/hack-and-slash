@@ -556,6 +556,40 @@ describe('two tabs: only the stale tab turns read only, the live tab keeps check
     q.load();
     expect(q.resumeExpedition(V)).toMatchObject({ kind: 'exact', doc: { current: { roomId: 3 } } });
   });
+
+  it('stale on the run only (A wrote nothing but a checkpoint after B loaded): the run store is checked too, B writes nothing', () => {
+    const s = new FaultyStorage();
+    const a = storedHero(s, 0);
+    const info = a.beginExpedition(1, V);
+    for (let i = 0; i < 4; i++) a.pump();
+    expect(a.flushNow('hidden')).toBe(true);
+    // Tab B opens at the title and loads.
+    const b = makeProfile(s);
+    b.load();
+    // Back in tab A: a run-only write (a checkpoint; the hero and the account unchanged).
+    a.onVisible();
+    let from = s.log.length;
+    expect(a.checkpoint(enterRoom(info.doc, 1, 'door', 0), 'menu')).toBe(true);
+    expect(setsSince(s, from).map((k) => k.split('.')[1])).toEqual(['run']);
+    // Tab B: its hero and account stores are current, its run store is not. A safe point with the hero and the account
+    // dirty is refused before its first write (without the run-store check B wrote both, and A's next write then turned
+    // A read only too).
+    b.onVisible();
+    from = s.log.length;
+    b.addPlaySec(5);
+    b.enterFloor(2, 1, 5);
+    expect(b.savePoint('menu')).toBe(false);
+    expect(b.saveHealth).toBe('readOnly');
+    expect(setsSince(s, from)).toEqual([]);
+    // A plays on: hero, run and account written, A stays ok.
+    a.onVisible();
+    from = s.log.length;
+    a.addPlaySec(3);
+    a.enterFloor(3, 1, 7);
+    expect(a.checkpoint(enterRoom(a.expedition()!, 2, 'door', 1), 'menu')).toBe(true);
+    expect(a.saveHealth).toBe('ok');
+    expect(setsSince(s, from).map((k) => k.split('.')[1])).toEqual(['hero', 'run', 'account']);
+  });
 });
 
 describe('ProfileService: judging a stored checkpoint (kill switch, R18, R19; SPEC §8.5)', () => {
