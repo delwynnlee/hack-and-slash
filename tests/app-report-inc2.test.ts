@@ -14,7 +14,7 @@ import { DEFAULT_SETTINGS } from '../src/app/contracts';
 import { createProfileService } from '../src/app/profile/ProfileService';
 import { ExpeditionSession, RISE_DELAY_MS } from '../src/app/session/ExpeditionSession';
 import type { SessionHost, TelemetryMeta } from '../src/app/session/types';
-import { floorViewLine, formatReport, probeLine, probeReportText } from '../src/app/telemetry/report';
+import { FLOOR_GATE_NOT_MEASURED, floorViewLine, formatReport, probeLine, probeReportText } from '../src/app/telemetry/report';
 import { RunTelemetry } from '../src/app/telemetry/RunTelemetry';
 import { MemoryStorage } from '../src/persist/storage';
 import type { TextureBank } from '../src/render/paint/bank';
@@ -26,6 +26,7 @@ import { SIM_DT, stepWorld } from '../src/sim/step';
 import { emptyIntent } from '../src/sim/types';
 import { salvageDecisions } from '../src/ui/expedition/forge';
 import { sampleItems } from './fixtures/items/sample';
+import { fs, path, REPO_ROOT } from './helpers/node';
 
 vi.mock('../src/render/map/outerZone', async (importOriginal) => {
   const m = await importOriginal<typeof import('../src/render/map/outerZone')>();
@@ -72,6 +73,15 @@ describe('the bake probe report describes D\'s real sparse-floor probe', () => {
     // A probe without a gate (an Inc 1 result kept in a report) prints none.
     expect(probeLine({ ...p, floorGate: null })).not.toContain('floor gate');
   }, 60_000);
+
+  it('the preview page\'s probe HUD uses the same probe-part wording (source pin: render/preview/main.ts runs only in a browser)', () => {
+    // QA Q14 asked for the same wording in render/preview/main.ts. Its HUD is built in a browser-only entry point, so
+    // this pins its source text (render may not import app/telemetry, hence the duplicated string).
+    const src = fs.readFileSync(path.join(REPO_ROOT, 'src/render/preview/main.ts'), 'utf8');
+    expect(src).toContain('SPEC §6.1 floor gate, probe part (entry / chunk / RT / live; ${g.source}): ');
+    expect(src).toContain(FLOOR_GATE_NOT_MEASURED);
+    expect(src).not.toMatch(/`\\nfloor gate \(\$\{g\.source\}\)/);
+  });
 });
 
 // ───────────── an expedition's report ─────────────
