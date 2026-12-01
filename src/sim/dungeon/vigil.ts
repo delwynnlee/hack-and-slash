@@ -298,7 +298,14 @@ function onKill(w: WorldLike, vs: VigilScript, hud: DungeonHudState): void {
   clearLanes(w, vs);
   // The Vigil's embers die with it: its Burn on the hero ends.
   const hero = w.player();
-  if (hero) hero.statuses = hero.statuses.filter((s) => s.sourceId !== boss.id);
+  if (hero) {
+    // In place (the statuses array is shared by reference with the HUD and the status runtime).
+    const gone = hero.statuses.filter((s) => s.sourceId === boss.id);
+    let n = 0;
+    for (const s of hero.statuses) if (s.sourceId !== boss.id) hero.statuses[n++] = s;
+    hero.statuses.length = n;
+    for (const s of gone) w.emitFx({ type: 'status', entityId: hero.id, status: s.id, applied: false });
+  }
   w.emitFx({ type: 'boss', event: 'defeated', phase: vs.phase, entityId: boss.id });
   w.emitFx({ type: 'sfx', id: 'boss_bell', pos: { ...vs.deathPos }, pitch: 0.6 });
   if (hud.boss) hud.boss.phase = vs.phase;
