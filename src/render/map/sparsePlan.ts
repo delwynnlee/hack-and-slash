@@ -203,8 +203,11 @@ export const LANE_REACH = 3;
  * (SPEC §6.10 "≤ 300 sprites"). The Inc 2 first cut activated the current room and its door neighbours instead; on
  * generated floors that reached 344 walls (above the budget) while the rooms the corners of the screen show — whose
  * floor chunks `wantedChunks` does bake — had no walls at all (review D-fix 1, 2). The view rule is bounded by the
- * screen's area, whatever the rooms around: ≤ 209 walls on the phone and ≤ 282 on a 4:3 tablet over B's generator
- * (render-sparse-plan).
+ * screen's area, whatever the rooms around: ≤ 209 walls on the phone and ≤ 285 on a 4:3 tablet over B's generator
+ * (render-sparse-plan; the tablet figure from a denser 60-seed sweep with the real Camera, QA Q15). The whole sorted
+ * layer — walls, props, the interactables the view meets (InteractableLayer, the same rule) and the entity rigs — is the
+ * §6.10 "≤ 300" budget on the PHONE (≈ 252 + rigs); a 4:3 tablet's taller view holds ≈ 350 before rigs, pinned in
+ * render-sparse-plan (SPEC §10 targets iPhone).
  *
  * Hysteresis: the layer is re-activated for the view `act` (the camera view with its 90-point margin, MapView.update's
  * rect) and kept until the view, shrunk by ACTIVE_SLACK, leaves `act`, so every block the camera can show is in the

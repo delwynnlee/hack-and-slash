@@ -11,12 +11,16 @@
  *  - every walkable tile of the floor lies in a sparse chunk (nothing walkable is left unbaked).
  * Wall budget: the depth-sorted layer holds the wall blocks the camera view meets (MapView.activateView, sparsePlan
  * "sorted-layer activation"), ≤ 300 at every room centre, door gap and interior spot on the phone and on a 4:3 tablet.
- * The first cut (current room + its door neighbours) reached 344 on generated floors (review D-fix 1).
+ * The first cut (current room + its door neighbours) reached 344 on generated floors (review D-fix 1). The whole sorted
+ * layer (walls + props + the interactables the view meets + a nominal rig count) is ≤ 300 on the phone — the SPEC §6.10
+ * budget is the phone budget; the 4:3 tablet's whole layer is pinned at its measured ceiling (QA Q15).
  * Camera bounds: the current room ⊕ 1.5 u; in a door lane the union with the room across it.
  */
-import { Container, type Renderer as PixiRenderer } from 'pixi.js';
+import { Container, Texture, TextureSource, type Renderer as PixiRenderer } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/app/contracts';
+import { INTERACT_BOX, InteractableLayer, sortedSprites } from '../src/render/dungeon/InteractableLayer';
+import { LightBuffer } from '../src/render/lighting/Lighting';
 import { MapView } from '../src/render/map/MapView';
 import type { TextureBank } from '../src/render/paint/bank';
 import { Renderer } from '../src/render/Renderer';
@@ -34,10 +38,15 @@ import { planWalls } from '../src/render/map/walls';
 import { generateFloor } from '../src/sim/dungeon/generate';
 import { mapDungeonInfo } from '../src/sim/dungeon/layout';
 import { floorMap } from '../src/sim/dungeon/stamp';
+import { interactables } from '../src/sim/dungeon/director';
+import type { DungeonLayout } from '../src/sim/dungeon/types';
 import type { MapData } from '../src/sim/types';
 
 /** The phone viewport in iso points at the default zoom (852 × 393 pt at zoom ≈ 0.83), the feet at 0.47 of the height. */
 const VIEW = { w: 852 / 0.83, h: 393 / 0.83, anchorY: 0.47, margin: 90 };
+
+/** The reference phone 874 × 402 pt: fitZoom keeps 16 tiles across the long axis (1024 points), so 1024 × 471. */
+const PHONE = { w: 1024, h: 402 * (1024 / 874), anchorY: 0.47, margin: 90 };
 
 /** A 4:3 tablet: fitZoom keeps 16 tiles across (1024 pt), so the view is taller (768 pt). */
 const TABLET = { w: 1024, h: 768, anchorY: 0.47, margin: 90 };
@@ -58,8 +67,11 @@ function viewChunks(plan: ReturnType<typeof sparsePlan>, hero: { x: number; y: n
 }
 
 const SEEDS = Array.from({ length: 50 }, (_, i) => i * 7919 + 13);
-const floors: { seed: number; floor: number; map: MapData }[] = [];
-for (const seed of SEEDS) for (const floor of [1, 2, 3]) floors.push({ seed, floor, map: floorMap(generateFloor(seed, 1 + (seed % 5), floor)) });
+const floors: { seed: number; floor: number; layout: DungeonLayout; map: MapData }[] = [];
+for (const seed of SEEDS) for (const floor of [1, 2, 3]) {
+  const layout = generateFloor(seed, 1 + (seed % 5), floor);
+  floors.push({ seed, floor, layout, map: floorMap(layout) });
+}
 
 /** Settle the residency toward `wanted` (one bake per frame), checking the cap on every step. */
 function settle(res: SparseResidency, wanted: string[]): number {
@@ -152,13 +164,50 @@ describe('sparse chunk plan', () => {
   });
 });
 
-describe('floor-view sorted layer (walls by view, SPEC §6.10 ≤ 300)', () => {
-  it('every room centre, door gap and interior spot: the wall blocks the view meets stay ≤ 300 (phone, 4:3 tablet)', () => {
-    let maxPhone = 0, maxTablet = 0, maxPhoneAll = 0, spots = 0;
-    for (const { map } of floors) {
+/**
+ * A nominal entity-rig count for the budget: the hero, a full combat room's foes and summons, their projectiles and the
+ * pickups on the ground (EntityLayer puts one rig root per entity in the sorted layer).
+ */
+const NOMINAL_RIGS = 24;
+
+/** Texture bank stub for the InteractableLayer (one empty texture per key). */
+function stubBank(): TextureBank {
+  const cache = new Map<string, Texture>();
+  const tex = (k: string): Texture => {
+    let t = cache.get(k);
+    if (!t) { t = new Texture({ source: new TextureSource({ width: 64, height: 64 }) }); cache.set(k, t); }
+    return t;
+  };
+  return { tex, entry: () => null } as unknown as TextureBank;
+}
+/**
+ * The 4:3 tablet's ceiling for the whole sorted layer (walls + props + interactables, rigs not counted). Measured: 348
+ * over this sweep; 347 over a denser one (60 seeds × Descents I and V × floors 1–3, the real Camera, hero on every
+ * walkable tile of a 2-tile grid; walls + props alone 308 there, QA Q15). The tablet's view is ≈ 1.6 × the phone's, so
+ * the SPEC §6.10 "≤ 300 sprites" budget is the PHONE budget (SPEC §10 targets iPhone; the phone measured 276 with the
+ * nominal rigs on that denser sweep); the tablet ceiling is pinned so that a regression still shows. Re-pin only with a
+ * measured reason.
+ */
+const TABLET_SORTED_CEILING = 360;
+
+describe('floor-view sorted layer (by view; SPEC §6.10 ≤ 300 is the phone budget)', () => {
+  it('every room centre, door gap and interior spot: walls + props + interactables + rigs ≤ 300 on the phone; the 4:3 tablet pinned', () => {
+    let maxPhone = 0, maxTablet = 0, maxPhoneAll = 0, maxTabletAll = 0, maxInter = 0, spots = 0, checked = 0;
+    for (const [fi, { layout, map }] of floors.entries()) {
       const info = mapDungeonInfo(map)!;
       const walls = planWalls(map).map((w) => wallAnchor(w.x, w.y));
       const props = map.props.filter((p) => p.kind !== 'bones').map((p) => ({ ix: (p.pos.x - p.pos.y) * ISO_X, iy: (p.pos.x + p.pos.y) * ISO_Y }));
+      // Every interactable of the floor at its start (both sides of every door, chests, the urn, fonts, stairs ...).
+      const { w } = makeChamberWorld({ layout, presentation: 'floor', hero: false });
+      const list = interactables(w);
+      const inter = list.map((it) => ({ n: sortedSprites(it), ix: (it.pos.x - it.pos.y) * ISO_X, iy: (it.pos.x + it.pos.y) * ISO_Y })).filter((q) => q.n > 0);
+      // The real InteractableLayer on a few floors: what it keeps in the sorted layer is exactly this count.
+      const layer = fi < 6 ? new InteractableLayer(stubBank(), new Container(), null) : null;
+      const count = (r: IsoRect): { walls: number; props: number; inter: number } => ({
+        walls: walls.filter((q) => boxMeets(q.ix, q.iy, WALL_BOX, r)).length,
+        props: props.filter((q) => boxMeets(q.ix, q.iy, PROP_BOX, r)).length,
+        inter: inter.reduce((a, q) => a + (boxMeets(q.ix, q.iy, INTERACT_BOX, r) ? q.n : 0), 0),
+      });
       for (const r of info.rooms) {
         const room = info.layout.rooms.find((q) => q.id === r.roomId)!;
         const here = [{ x: r.x + r.w / 2, y: r.y + r.h / 2 }, ...room.doors.map((d) => ({
@@ -166,22 +215,37 @@ describe('floor-view sorted layer (walls by view, SPEC §6.10 ≤ 300)', () => {
         }))];
         for (let a = 0; a < 4; a++) here.push({ x: r.x + 2 + (r.w - 4) * ((a * 0.37) % 1), y: r.y + 2 + (r.h - 4) * ((a * 0.61) % 1) });
         for (const h of here) {
-          const phone = viewRect(h), tablet = viewRect(h, TABLET);
-          const nPhone = walls.filter((w) => boxMeets(w.ix, w.iy, WALL_BOX, phone)).length;
-          maxPhone = Math.max(maxPhone, nPhone);
-          maxPhoneAll = Math.max(maxPhoneAll, nPhone + props.filter((p) => boxMeets(p.ix, p.iy, PROP_BOX, phone)).length);
-          maxTablet = Math.max(maxTablet, walls.filter((w) => boxMeets(w.ix, w.iy, WALL_BOX, tablet)).length);
+          for (const v of [VIEW, PHONE]) {
+            const phone = count(viewRect(h, v));
+            maxPhone = Math.max(maxPhone, phone.walls);
+            maxPhoneAll = Math.max(maxPhoneAll, phone.walls + phone.props + phone.inter + NOMINAL_RIGS);
+            maxInter = Math.max(maxInter, phone.inter);
+            if (layer) {
+              layer.update(list, 0, 1 / 60, new LightBuffer(), false, viewRect(h, v));
+              expect(layer.sortedCount).toBe(phone.inter);
+              checked++;
+            }
+          }
+          const tablet = count(viewRect(h, TABLET));
+          maxTablet = Math.max(maxTablet, tablet.walls);
+          maxTabletAll = Math.max(maxTabletAll, tablet.walls + tablet.props + tablet.inter);
           spots++;
         }
       }
     }
     expect(maxPhone).toBeLessThanOrEqual(300);
     expect(maxTablet).toBeLessThanOrEqual(300);
-    // Walls and props together on the phone (the sorted layer's static sprites).
+    // The whole sorted layer on the phone: walls, props, the interactables the view meets (QA Q15) and NOMINAL_RIGS.
     expect(maxPhoneAll).toBeLessThanOrEqual(300);
+    // Interactables outside the view are out of the sort: a few dozen at most, not the floor's ≈ 60 (both door sides).
+    expect(maxInter).toBeGreaterThan(0);
+    expect(maxInter).toBeLessThanOrEqual(45);
+    expect(checked).toBeGreaterThan(100);
+    // The 4:3 tablet: the whole layer (rigs not counted) stays under its measured ceiling.
+    expect(maxTabletAll).toBeLessThanOrEqual(TABLET_SORTED_CEILING);
     expect(maxPhone).toBeGreaterThan(50);
     expect(spots).toBeGreaterThan(150 * 12 * 6);
-  }, 30_000);
+  }, 60_000);
 });
 
 describe('floor-view camera bounds', () => {

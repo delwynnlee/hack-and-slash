@@ -37,6 +37,7 @@ import { runChamberProbe } from '../src/render/probe/bakeProbe';
 import { probeTour, TOUR_VIEW, tourView } from '../src/render/probe/sparseProbe';
 import { Renderer } from '../src/render/Renderer';
 import { DEFAULT_SETTINGS } from '../src/app/contracts';
+import { ISO_X, ISO_Y } from '../src/render/constants';
 import { createArenaMap } from '../src/sim/arena';
 import { interactables } from '../src/sim/dungeon/director';
 import { generateFloor } from '../src/sim/dungeon/generate';
@@ -408,6 +409,41 @@ describe('InteractableLayer on a floor world (D-fix 5, R2)', () => {
     layer.update([font], 0, 1 / 60, lights, false, null);
     expect(layer.viewOf('font', 3, 3)!.visible).toBe(true);
     expect(lights.n).toBeGreaterThan(0);
+  });
+
+  it('floor view rect: items outside it leave the depth-sorted layer and re-enter it when the view meets them (QA Q15)', () => {
+    const { w } = makeChamberWorld({ presentation: 'floor' });
+    const list = interactables(w);
+    const sorted = new Container();
+    const layer = new InteractableLayer(stubBank(), sorted, null);
+    const lights = new LightBuffer();
+    const all = { x0: -1e6, y0: -1e6, x1: 1e6, y1: 1e6 };
+    layer.update(list, 0, 1 / 60, lights, false, all);
+    const everything = sorted.children.length;
+    expect(layer.sortedCount).toBe(everything);
+    expect(everything).toBeGreaterThan(20);
+    // A small view around one door: only the items whose box it meets are sorted; the rest are hidden AND out of the sort.
+    const d = list.find((it) => it.kind === 'door')!;
+    const ix = (d.pos.x - d.pos.y) * ISO_X, iy = (d.pos.x + d.pos.y) * ISO_Y;
+    const small = { x0: ix - 10, y0: iy - 10, x1: ix + 10, y1: iy + 10 };
+    layer.update(list, 0, 1 / 60, lights, false, small);
+    const inSort = sorted.children.length;
+    expect(inSort).toBe(layer.sortedCount);
+    expect(inSort).toBeGreaterThan(0);
+    expect(inSort).toBeLessThan(everything / 4);
+    expect(layer.viewOf('door', d.id, d.roomId)!.visible).toBe(true);
+    // Back to the whole view: every one re-enters, nothing twice.
+    layer.update(list, 0, 1 / 60, lights, false, all);
+    expect(sorted.children.length).toBe(everything);
+    expect(new Set(sorted.children).size).toBe(everything);
+    // Chamber presentation (no view rect): everything is sorted; kinds without an extra sprite never put one there.
+    const chamber = new Container();
+    const l2 = new InteractableLayer(stubBank(), chamber, null);
+    l2.update(list, 0, 1 / 60, lights, false, null);
+    const drawn = list.filter((it) => it.kind !== 'tablet' && (it.state !== 'hidden' || it.kind === 'trapdoor'));
+    const flat = drawn.filter((it) => it.kind === 'trapdoor' || it.kind === 'stairs').length;
+    const extras = drawn.filter((it) => it.kind === 'chest' || it.kind === 'door').length;
+    expect(chamber.children.length).toBe(drawn.length - flat + extras);
   });
 });
 

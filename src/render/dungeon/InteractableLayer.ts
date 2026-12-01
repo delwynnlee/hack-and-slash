@@ -17,7 +17,10 @@
  *  - font: 'idle' = glowing crimson ichor (light, slow motes), 'used' = dry (FX use: a crimson burst);
  *  - gate: the sealed Vigil gate with a pulsing ember seal; tablet: not drawn until Inc 4.
  * Flat views (trapdoor, stairs) sit in `ground` (under every body); the rest in the depth-sorted layer (zIndex x + y like
- * props); glows are additive. With a view rect (floor view) items outside it are hidden and skip their lights.
+ * props); glows are additive. With a view rect (floor view) items outside it are hidden, skip their lights and leave the
+ * depth-sorted layer (QA Q15: the sort holds only what the camera view meets, as MapView.activateView does for walls and
+ * props; a floor lists ≈ 60 such sprites, both sides of every door); they re-enter it when the view meets their box. The
+ * `extra` sprite (chest chains, door marker) is in the sorted layer only for the kinds that draw one.
  */
 import { Container, Sprite, Texture } from 'pixi.js';
 import type { InteractableView } from '../../sim/dungeon/types';
@@ -26,6 +29,7 @@ import { ISO_X, ISO_Y, ISO_Z } from '../constants';
 import type { Emitters } from '../fx/Emitters';
 import type { LightBuffer } from '../lighting/Lighting';
 import type { ViewRect } from '../map/MapView';
+import { boxMeets } from '../map/sparsePlan';
 import type { TextureBank } from '../paint/bank';
 import { DOOR_FULL_H, DOOR_SHORT_H } from './ossuaryInteractables';
 
@@ -38,6 +42,24 @@ const EMBER = 0xff7a2a;
 const URN_SCALE = 1.3;
 /** The hidden trapdoor's tell: ember motes every 2 s (SPEC §6.9). */
 export const TELL_MOTE_SEC = 2;
+
+/** An interactable's sprite box around its feet (iso points): the floor view draws and sorts it while the view meets it. */
+export const INTERACT_BOX = { half: 120, up: 160, down: 60 } as const;
+
+/** The view is drawn (`update`): no tablet before Inc 4, a hidden item only as the trapdoor's ash drift. */
+function drawn(it: Pick<InteractableView, 'kind' | 'state'>): boolean {
+  return it.kind !== 'tablet' && (it.state !== 'hidden' || it.kind === 'trapdoor');
+}
+const isFlat = (kind: InteractKind): boolean => kind === 'trapdoor' || kind === 'stairs';
+const hasExtra = (kind: InteractKind): boolean => kind === 'chest' || kind === 'door';
+
+/**
+ * Sprites a view puts in the depth-sorted layer while the view rect meets its INTERACT_BOX (SPEC §6.10 sorted-layer
+ * budget): its body unless flat (trapdoor, stairs: `ground`) and its extra (chest chains, door marker). 0: not drawn.
+ */
+export function sortedSprites(it: Pick<InteractableView, 'kind' | 'state'>): number {
+  return drawn(it) ? (isFlat(it.kind) ? 0 : 1) + (hasExtra(it.kind) ? 1 : 0) : 0;
+}
 
 const KINDS: readonly InteractKind[] = ['door', 'chest', 'urn', 'trapdoor', 'ladder', 'stairs', 'font', 'tablet', 'gate'];
 
@@ -89,14 +111,13 @@ export class InteractableLayer {
   update(list: readonly InteractableView[], clock: number, dt: number, lights: LightBuffer, reducedFlashes: boolean, view: ViewRect | null = null): void {
     const s = ++this.stamp;
     for (const it of list) {
-      if (it.kind === 'tablet') continue;
-      if (it.state === 'hidden' && it.kind !== 'trapdoor') continue;
+      if (!drawn(it)) continue;
       const key = viewKey(it.kind, it.id, it.roomId);
       let v = this.views.get(key);
       if (!v) v = this.acquire(it, key);
       v.stamp = s;
       const ix = (it.pos.x - it.pos.y) * ISO_X, iy = (it.pos.x + it.pos.y) * ISO_Y;
-      const vis = !view || (ix + 120 > view.x0 && ix - 120 < view.x1 && iy + 60 > view.y0 && iy - 160 < view.y1);
+      const vis = !view || boxMeets(ix, iy, INTERACT_BOX, view);
       this.setVisible(v, vis);
       if (vis) this.apply(v, it, ix, iy, clock, dt, lights, reducedFlashes);
     }
@@ -116,6 +137,22 @@ export class InteractableLayer {
   private setVisible(v: View, vis: boolean): void {
     v.body.visible = vis;
     if (!vis) { v.extra.visible = false; v.seam.visible = false; v.ring.visible = false; }
+    // In the sorted layer only while the view meets the item (Q15); flat bodies stay in `ground` (not sorted).
+    if (!v.flat) this.place(v.body, vis);
+    this.place(v.extra, vis && hasExtra(v.kind));
+  }
+
+  /** Put `s` in / take it out of the depth-sorted layer (only on a change: no per-frame re-sort). */
+  private place(s: Sprite, on: boolean): void {
+    if (on && s.parent !== this.sorted) this.sorted.addChild(s);
+    else if (!on && s.parent === this.sorted) this.sorted.removeChild(s);
+  }
+
+  /** Sprites this layer has in the depth-sorted layer now (SPEC §6.10 sorted-layer budget; tests, diagnostics). */
+  get sortedCount(): number {
+    let n = 0;
+    for (const v of this.views.values()) n += (v.body.parent === this.sorted ? 1 : 0) + (v.extra.parent === this.sorted ? 1 : 0);
+    return n;
   }
 
   private texture(it: InteractableView): string {
@@ -289,15 +326,15 @@ export class InteractableLayer {
       seam: new Sprite(this.bank.tex('fx.glow')), ring: new Sprite(this.bank.tex('fx.ring')), openedAt: 0, moteT: 0, stamp: 0, flat: false,
     };
     v.key = key; v.kind = it.kind; v.state = ''; v.openedAt = -Infinity; v.moteT = it.kind === 'trapdoor' ? 0.4 : 0;
-    v.flat = it.kind === 'trapdoor' || it.kind === 'stairs';
+    v.flat = isFlat(it.kind);
     if (it.kind === 'chest') { v.extra.texture = this.bank.tex('prop.chest.chains'); v.extra.anchor.copyFrom(v.extra.texture.defaultAnchor ?? { x: 0.5, y: 1 }); }
     else v.extra.texture = Texture.EMPTY;
     v.seam.anchor.set(0.5); v.seam.blendMode = 'add'; v.seam.tint = 0xffa040;
     v.ring.anchor.set(0.5); v.ring.blendMode = 'add'; v.ring.tint = GOLD;
     v.extra.visible = v.seam.visible = v.ring.visible = false;
     v.body.visible = true;
-    (v.flat ? this.ground : this.sorted).addChild(v.body);
-    this.sorted.addChild(v.extra);
+    // The sorted layer: `update` places body and extra right after (setVisible, by the view rect).
+    if (v.flat) this.ground.addChild(v.body);
     this.glow.addChild(v.seam, v.ring);
     this.views.set(key, v);
     return v;
