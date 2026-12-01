@@ -16,7 +16,10 @@
  *    blockChance while ready, the Treads' moveSpeed): source `pw:<uid>#<n>`, removed by its handle or when the power is
  *    uninstalled; a player owner's derived pools are refreshed (sim/hero/derive.ts). A power's STATIC stats are item data
  *    (`PowerSpec.stats`, applied by `itemModifiers`), never added here.
- *  - `clearPowerState(owner, uid)`: what `installPowers` runs on uninstall (the power's temp-mores and modifiers).
+ *  - `after(ctx, seconds, fn)` / `every(ctx, seconds, fn)`: a power's sim-time timers (sim/fields.ts `addSimTimer`, run in
+ *    step 6), source `pw:<uid>`, cancelled by their handle or when the power is uninstalled.
+ *  - `clearPowerState(owner, uid, w?)`: what `installPowers` runs on uninstall (the power's temp-mores, modifiers and, with
+ *    `w`, timers).
  */
 import { angleDiff } from '../../../core/math';
 import { dealDamage } from '../../combat';
@@ -25,6 +28,7 @@ import { applyStatus } from '../../status';
 import type { DamageResult, DamageSpec, DamageType, Entity, EntityId, ModifierKind, StatId, Tag, Vec2, WorldLike } from '../../types';
 import { HOOK_ORDER, addHitHook } from '../../hitHooks';
 import type { Handle } from '../../hitHooks';
+import { addSimTimer, clearSimTimers } from '../../fields';
 import type { PowerInstallCtx } from './index';
 
 /** Prune dead targets from a PerTargetCooldown once it holds more than this many. */
@@ -173,9 +177,23 @@ export function addPowerModifier(ctx: Pick<PowerInstallCtx, 'owner' | 'uid'>, st
   };
 }
 
-/** Remove everything power `uid` left on `owner` outside its registrar: its temp-mores and its modifiers (uninstall). */
-export function clearPowerState(owner: Entity, uid: string): void {
+/** Run `fn` once, `seconds` of sim time from now (a power's timer; see the module doc). */
+export function after(ctx: Pick<PowerInstallCtx, 'w' | 'uid'>, seconds: number, fn: (w: WorldLike) => void): Handle {
+  return addSimTimer(ctx.w, seconds, fn, { source: `pw:${ctx.uid}` });
+}
+
+/** Run `fn` every `seconds` of sim time, the first time `seconds` from now (a power's ticker; see the module doc). */
+export function every(ctx: Pick<PowerInstallCtx, 'w' | 'uid'>, seconds: number, fn: (w: WorldLike) => void): Handle {
+  return addSimTimer(ctx.w, seconds, fn, { source: `pw:${ctx.uid}`, every: Math.max(1e-3, seconds) });
+}
+
+/**
+ * Remove everything power `uid` left on `owner` outside its registrar: its temp-mores, its modifiers and (given the world)
+ * its timers (uninstall).
+ */
+export function clearPowerState(owner: Entity, uid: string, w?: WorldLike): void {
   const src = `pw:${uid}`;
+  if (w) clearSimTimers(w, src);
   const st = tempMores.get(owner);
   if (st) dropTempMore(owner, st, (x) => x.source !== src);
   const set = powerMods.get(owner)?.get(uid);

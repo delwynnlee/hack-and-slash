@@ -17,7 +17,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { dealDamage } from '../src/sim/combat';
-import { addField, fieldsView } from '../src/sim/fields';
+import { addField, addSimTimer, fieldsView, simTimerCount } from '../src/sim/fields';
 import { abilityParam, costHooksOf, hitHooksOf, HOOK_ORDER } from '../src/sim/hitHooks';
 import { heroCarry } from '../src/sim/hero/create';
 import { applyLoadout } from '../src/sim/hero/loadout';
@@ -25,7 +25,7 @@ import { itemModifierList } from '../src/sim/items/stats';
 import { POWER_CLOCK_KEY, powerKey } from '../src/sim/items/powers/clock';
 import { installPowers, installedPowers, powerInstallCtx, powerOfItem, powerSource, syncHeroPowers } from '../src/sim/items/powers';
 import type { PowerInstallCtx } from '../src/sim/items/powers';
-import { addPowerModifier, clearPowerState, dealPowerDamage, tempMore, tempMoreOf } from '../src/sim/items/powers/kit';
+import { addPowerModifier, after, clearPowerState, dealPowerDamage, every, tempMore, tempMoreOf } from '../src/sim/items/powers/kit';
 import { PROC_BUDGET_PER_STEP, procFiringsThisStep } from '../src/sim/procs';
 import { SIM_DT, stepWorld } from '../src/sim/step';
 import { emptyIntent } from '../src/sim/types';
@@ -64,8 +64,8 @@ vi.mock('../src/sim/items/powers/gravewalkersTreads', async (orig) => {
 
 // ───────────────────────────── probes ─────────────────────────────
 
-interface ProbeLog { penance: number; thunder: number; dodges: number }
-const log: ProbeLog = { penance: 0, thunder: 0, dodges: 0 };
+interface ProbeLog { penance: number; thunder: number; dodges: number; speedEnded: number }
+const log: ProbeLog = { penance: 0, thunder: 0, dodges: 0, speedEnded: 0 };
 const PENANCE_SEC = 8;
 
 /** Coil-like probe: damageTaken (clock-gated 8 s) → +15 Rage and a power hit back; an incoming reduce hook while ready. */
@@ -91,7 +91,12 @@ function coilProbe(ctx: PowerInstallCtx): void {
 function treadsProbe(ctx: PowerInstallCtx): void {
   ctx.hooks.proc({
     id: 'probe.dodge', event: 'dodged', icd: 0,
-    effect: (w, owner) => { log.dodges++; tempMore(w, owner, 0.6, 1.5, powerSource(ctx.uid)); addPowerModifier(ctx, 'moveSpeed', 'increased', 0.15); },
+    effect: (w, owner) => {
+      log.dodges++;
+      tempMore(w, owner, 0.6, 1.5, powerSource(ctx.uid));
+      const speed = addPowerModifier(ctx, 'moveSpeed', 'increased', 0.15);
+      after(ctx, 2, () => { speed.remove(); log.speedEnded++; });
+    },
   });
   ctx.hooks.proc({
     id: 'probe.thunder', event: 'hitLanded', icd: 0,
@@ -111,7 +116,7 @@ function treadsProbe(ctx: PowerInstallCtx): void {
 function withProbes<T>(fn: () => T): T {
   probes.map.set('penitents_coil', coilProbe as (ctx: unknown) => void);
   probes.map.set('gravewalkers_treads', treadsProbe as (ctx: unknown) => void);
-  log.penance = log.thunder = log.dodges = 0;
+  log.penance = log.thunder = log.dodges = log.speedEnded = 0;
   probes.installs.clear();
   try { return fn(); } finally { probes.map.clear(); }
 }
@@ -162,6 +167,39 @@ describe('installPowers (probe powers): install once, uninstall clean', () => {
     const n = log.dodges;
     w.events.emit('dodged', { entity: hero });
     expect(log.dodges).toBe(n);
+  }));
+
+  it('a power timer (kit after): the dodge buff ends 2 s later; uninstalling inside the window cancels the timer', () => withProbes(() => {
+    const c = makeChamberWorld({ heroLevel: 20 });
+    const { w } = c;
+    const hero = c.hero!;
+    const speed0 = hero.stats!.get('moveSpeed');
+    installPowers(w, hero, { boots: treads() });
+    w.events.emit('dodged', { entity: hero });
+    expect(hero.stats!.get('moveSpeed')).toBeGreaterThan(speed0);
+    expect(simTimerCount(w)).toBe(1);
+    for (let i = 0; i < 119; i++) stepWorld(w, emptyIntent(), SIM_DT);
+    expect(log.speedEnded).toBe(0);
+    for (let i = 0; i < 2; i++) stepWorld(w, emptyIntent(), SIM_DT);
+    expect([log.speedEnded, hero.stats!.get('moveSpeed'), simTimerCount(w)]).toEqual([1, speed0, 0]);
+    // Uninstall inside the window: the modifier goes with the power and the timer never fires.
+    w.events.emit('dodged', { entity: hero });
+    installPowers(w, hero, {});
+    expect([simTimerCount(w), hero.stats!.get('moveSpeed')]).toEqual([0, speed0]);
+    for (let i = 0; i < 180; i++) stepWorld(w, emptyIntent(), SIM_DT);
+    expect(log.speedEnded).toBe(1);
+    // every(): a ticker fires on its period until removed.
+    let ticks = 0;
+    const h = every({ w, uid: 'x' }, 0.5, () => { ticks++; });
+    for (let i = 0; i < 125; i++) stepWorld(w, emptyIntent(), SIM_DT);
+    h.remove();
+    for (let i = 0; i < 60; i++) stepWorld(w, emptyIntent(), SIM_DT);
+    expect(ticks).toBe(4);
+    let once = 0;
+    addSimTimer(w, 0, () => { once++; });
+    stepWorld(w, emptyIntent(), SIM_DT);
+    stepWorld(w, emptyIntent(), SIM_DT);
+    expect(once).toBe(1);
   }));
 
   it('syncHeroPowers follows the equipped map applyLoadout publishes (equip, then unequip mid-run)', () => withProbes(() => {

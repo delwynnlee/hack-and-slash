@@ -28,6 +28,7 @@
  *    `push` to the velocity, resolves walls and decays it), so the pull never moves anything through a wall;
  *  - expiry: removed at `until` (as at W0), then its `onEnd` (if any) runs once — oldest first.
  * Draws no RNG of its own (a tick's dealDamage may roll block / crit / statuses as any hit does).
+ * Also here (Inc 3 A-lead): the SIM TIMERS of the named powers (`addSimTimer`; kit `after` / `every`), run first in step 6.
  */
 import { dealDamage } from './combat';
 import type { Handle } from './hitHooks';
@@ -167,12 +168,58 @@ function pull(w: WorldLike, f: FieldRec): void {
   }
 }
 
+// ───────────────────────────── sim timers (Inc 3 A-lead) ─────────────────────────────
+
+interface TimerRec { at: number; every: number; fn: (w: WorldLike) => void; source: string; live: boolean }
+const timers = new WeakMap<WorldLike, TimerRec[]>();
+
 /**
- * Step hook (step 6, after `updateStatuses`; sim/step.ts): damage ticks, pull and expiry of every field (see the module
- * doc). A no-op for worlds without fields.
+ * Run `fn(w)` once at `w.time + delay` (or every `every` seconds from then, when given) in step 6, before the fields —
+ * the clock of the named powers that need one (the Treads' 2 s of move speed, the Martyrdom drain over 5 s), kit `after` /
+ * `every`. Sim time only (never wall time); never draws RNG itself; a timer added while timers run first fires on a later
+ * step. `source` (convention: powerSource(uid), 'pw:<uid>') lets `clearSimTimers` cancel a power's timers on uninstall.
+ */
+export function addSimTimer(w: WorldLike, delay: number, fn: (w: WorldLike) => void, opts: { every?: number; source?: string } = {}): Handle {
+  let list = timers.get(w);
+  if (!list) { list = []; timers.set(w, list); }
+  const rec: TimerRec = { at: w.time + Math.max(0, delay), every: Math.max(0, opts.every ?? 0), fn, source: opts.source ?? '', live: true };
+  list.push(rec);
+  return { remove(): void { rec.live = false; } };
+}
+
+/** Cancel every timer of `w` added with `source`. */
+export function clearSimTimers(w: WorldLike, source: string): void {
+  const list = timers.get(w);
+  if (list) for (const t of list) if (t.source === source) t.live = false;
+}
+
+/** Live timers of `w` (tests). */
+export function simTimerCount(w: WorldLike): number {
+  const list = timers.get(w);
+  return list ? list.filter((t) => t.live).length : 0;
+}
+
+function runTimers(w: WorldLike): void {
+  const list = timers.get(w);
+  if (!list || list.length === 0) return;
+  const due = list.slice();
+  for (const t of due) {
+    if (!t.live || w.time < t.at - TICK_EPS) continue;
+    if (t.every > 0) t.at += t.every; else t.live = false;
+    t.fn(w);
+  }
+  let n = 0;
+  for (const t of list) if (t.live) list[n++] = t;
+  list.length = n;
+}
+
+/**
+ * Step hook (step 6, after `updateStatuses`; sim/step.ts): the sim timers, then damage ticks, pull and expiry of every
+ * field (see the module doc). A no-op for worlds without timers or fields.
  */
 export function updateFields(w: WorldLike, dt: number): void {
   void dt;
+  runTimers(w);
   const st = states.get(w);
   if (!st || st.list.length === 0) return;
   const now = w.time;

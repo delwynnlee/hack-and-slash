@@ -10,8 +10,8 @@
  *    item uid. The clock is the hero's (`heroPowerClock`), so cooldowns survive unequip / re-equip and swaps.
  *  - A veiled item never reaches the hero (pickup reveals it), so no veil check is needed here.
  *  - State: `hero.data['powers.installed']` (uid → the power's registrar), per world (a new world's hero is a new entity).
- *    Uninstall = the registrar's `removeAll()` (procs, hit / cost hooks, params) + kit's `clearPowerState` (temp-mores and
- *    `addPowerModifier` modifiers). Installing the same map twice registers nothing new (keyed by uid).
+ *    Uninstall = the registrar's `removeAll()` (procs, hit / cost hooks, params) + kit's `clearPowerState` (temp-mores,
+ *    `addPowerModifier` modifiers and `after` / `every` timers). Installing the same map twice registers nothing new (keyed by uid).
  *  - It always creates the hero's PowerClock (`heroPowerClock`), so carried cooldowns import at world start (time 0) and
  *    keep decaying in every world it runs in, worn named item or not (R9).
  *  - `syncHeroPowers(w, hero)` = `installPowers(w, hero, <the hero's published equipped map>)` (C's `applyLoadout` publishes
@@ -122,7 +122,7 @@ function installedMap(hero: Entity, create: boolean): Map<string, InstalledPower
 
 function uninstall(hero: Entity, rec: InstalledPower): void {
   rec.hooks.removeAll();
-  clearPowerState(hero, rec.uid);
+  clearPowerState(hero, rec.uid, rec.w);
 }
 
 /**
