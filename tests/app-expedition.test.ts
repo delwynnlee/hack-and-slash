@@ -42,6 +42,7 @@ import { emptyIntent, type FxEvent } from '../src/sim/types';
 import type { World } from '../src/sim/world';
 import type { ChapelOpenOpts, NavigationLog, RunSummary, StairsSummary } from '../src/ui/types';
 import { sampleItems } from './fixtures/items/sample';
+import { worldLootSink } from './helpers/worldLootSink';
 
 interface Host extends SessionHost {
   launches: { opts: LaunchOpts; world: World }[];
@@ -644,7 +645,8 @@ describe('ExpeditionSession: stairs, Rest and Continue (SPEC §1.4, §6.1, §8.5
     s.start(h);
     frame(s, h);
     const pickup = (it: ItemInstance): void => {
-      expect(profile.lootSink().tryTakeItem(it)).toBe(true);
+      // Through the world's loot sink, as a real pickup: the session tallies what reaches the profile there.
+      expect(worldLootSink(s.world).tryTakeItem(it)).toBe(true);
       const fx: FxEvent[] = [{ type: 'loot', phase: 'pickup', gid: 1, uid: it.uid, rarity: it.rarity, veiled: false, pos: { x: 0, y: 0 }, method: 'walk' }];
       s.afterFrame((h.clock += 16), 16, fx);
     };

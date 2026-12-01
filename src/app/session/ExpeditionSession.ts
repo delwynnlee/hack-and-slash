@@ -81,7 +81,7 @@ import { itemTitle } from '../../sim/items/describe';
 import type { ItemInstance } from '../../sim/items/types';
 import { groundSnapshots, installLoot, lootLedger, lootStats, lootView, setLootFilter, setLootOptions, settleLoot } from '../../sim/loot/runtime';
 import { isRarePlus } from '../../sim/loot/snapshots';
-import type { GroundSnapshot, LootLedger } from '../../sim/loot/types';
+import type { GroundSnapshot, LootLedger, LootSink } from '../../sim/loot/types';
 import type { DungeonExit, Entity, FxEvent, Rarity } from '../../sim/types';
 import { World } from '../../sim/world';
 import type { FloorMapInput, NavigationLog, RunSummary, SpoilsSummary, StairsSummary, StorageUsage } from '../../ui/types';
@@ -146,7 +146,10 @@ type Pending =
 
 const RARITY_RANK: Readonly<Record<Rarity, number>> = { common: 0, magic: 1, rare: 2, set: 3, legendary: 4, mythic: 5 };
 
-/** Statistics gathered between two checkpoints (FX of the frames; world counters are read at the fold). */
+/**
+ * Statistics gathered between two checkpoints: items, the best find and currency as they reach the profile (`tallied`, the
+ * worlds' loot sink), level-ups from the frames' FX; world counters are read at the fold.
+ */
 interface StatsAcc { items: ExpeditionStats['itemsByRarity']; ash: number; embers: number; tears: number; levels: number; elites: number; best: ItemInstance | null }
 
 const emptyAcc = (): StatsAcc => ({ items: { common: 0, magic: 0, rare: 0, legendary: 0, set: 0, mythic: 0 }, ash: 0, embers: 0, tears: 0, levels: 0, elites: 0, best: null });
@@ -644,7 +647,7 @@ export class ExpeditionSession implements GameSession {
         playSecAtWorldStart: this.profile.playSec(), knownVerses: [], firstRuns: this.firstRuns,
         ...(this.debugForce ? { debugForce: this.debugForce } : {}),
       },
-      sink: this.profile.lootSink(),
+      sink: this.tallied(this.profile.lootSink()),
       filter: { commonBelow: s.lootHideCommonBelow, magicBelow: s.lootHideMagicBelow },
       gather: s.lootGather,
       autoPickup: s.autoPickup,
@@ -1017,23 +1020,40 @@ export class ExpeditionSession implements GameSession {
     this.navigate('branch', `entered ${to.role} branch after seeing the exit (floor ${before.floor})`);
   }
 
-  /** FX tallies of one frame (pickups by rarity, currency, level-ups, elite kills). */
+  /**
+   * The profile's loot sink as this session's worlds use it: what reaches the profile is tallied into the checkpoint
+   * window (items by rarity, the best find, Ash / Embers / Tears). Counting deliveries rather than pickup FX also counts
+   * what A's `settleLoot` banks when a world is left (a chamber swap, the gate, the end): those FX go to a world that is
+   * discarded or no longer tallied, so about 40 % of an expedition's Ash and some items were missing from ExpeditionStats
+   * (the stairs, results and Chapel rows; QA fix round, F1 verifier). A dead hero picks nothing up and the rise resets
+   * the window; once the expedition has ended nothing is folded any more.
+   */
+  private tallied(sink: LootSink): LootSink {
+    return {
+      bagFree: () => sink.bagFree(),
+      tryTakeItem: (item) => {
+        if (!sink.tryTakeItem(item)) return false;
+        const a = this.acc;
+        a.items[item.rarity]++;
+        if (!a.best || beats(item, a.best)) a.best = item;
+        return true;
+      },
+      addCurrency: (id, n) => {
+        sink.addCurrency(id, n);
+        this.acc[id] += n;
+      },
+      addGlyph: (id) => sink.addGlyph(id),
+      knownUid: (uid) => sink.knownUid(uid),
+    };
+  }
+
+  /** FX of one frame: level-ups, the bag control's refresh (items and currency are tallied at the sink, `tallied`). */
   private noteFx(fx: readonly FxEvent[], playerId: number): void {
-    const a = this.acc;
     for (let i = 0; i < fx.length; i++) {
       const e = fx[i];
       if (e.type === 'loot') {
         if (e.phase === 'pickup' || e.phase === 'bagFull') this.bagDirty = true;
-        if (e.phase === 'pickup') {
-          a.items[e.rarity]++;
-          const it = this.itemOf(e.uid);
-          if (it && (!a.best || beats(it, a.best))) a.best = it;
-        }
-      } else if (e.type === 'currency' && e.phase === 'pickup') {
-        if (e.id === 'ash') a.ash += e.amount;
-        else if (e.id === 'embers') a.embers += e.amount;
-        else if (e.id === 'tears') a.tears += e.amount;
-      } else if (e.type === 'level' && e.entityId === playerId) a.levels++;
+      } else if (e.type === 'level' && e.entityId === playerId) this.acc.levels++;
     }
   }
 
