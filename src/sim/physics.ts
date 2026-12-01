@@ -4,7 +4,7 @@
  *  - Locomotion: vel × (action ? spec.moveMult : 1) × status moveSpeedFactor; zero while dead,
  *    staggered or stunned. External `push` (knockback, corpse fling) is added and decays at 10/s.
  *    The player's locomotion slides around solid round props it drives into (≥ 80 % speed kept),
- *    on the room side of a prop that stands against a wall.
+ *    on the room side of a prop that stands against a wall (a prop in a corner is a dead end).
  *  - Collision: circle vs solid tiles (closest point on each tile AABB) and vs solid prop circles,
  *    sub-stepped whenever a step's displacement exceeds half the radius, so fast bodies (charges,
  *    knockback, 30 u/s) cannot tunnel through one-tile walls.
@@ -165,6 +165,19 @@ const SLIDE_SIDE_KEY = 'physics.slideSide';
  * keeps that side even where the plain tangent would turn back toward the wall.
  */
 const SLIDE_LOCK_KEY = 'physics.slideLock';
+/**
+ * Extra contact tolerance for the prop a lock is rounding (QA Q4 verifier): each tangent step drifts off a round
+ * surface, and a rounding that let go there before it came round left the stick pushing the hero straight back into the
+ * corner between the wall and the prop, where it rounded again: a hero pushing diagonally into the wall shuttled ~1 u
+ * back and forth at full speed.
+ */
+const SLIDE_LOCK_SLACK = 0.1;
+/**
+ * 1 + the index of the prop the player last rounded on a wall-forced side, until the player is no longer near it
+ * (gap > reach + SLIDE_LOCK_SLACK), else 0. At most one wall-forced side per approach (QA Q4 verifier): a prop wedged
+ * in a room corner has a wall on both ways round, and flipping at each wall sent the hero round and round it.
+ */
+const SLIDE_FLIP_KEY = 'physics.slideFlip';
 const slide: Vec2 = { x: 0, y: 0 };
 
 /**
@@ -173,7 +186,8 @@ const slide: Vec2 = { x: 0, y: 0 };
  * PROP_SLIDE_MIN_SPEED of the speed, so pushing into a pillar off-centre (or even head-on) rounds it
  * instead of stopping dead. A prop against a wall (QA Q4): when the tangent step would run into the wall
  * and the other way round is open, the player rounds the room side, and keeps that side while in contact
- * with the prop. Writes the new velocity to `slide`; false when nothing applies.
+ * with the prop; at most once per approach, so a prop wedged in a corner is a dead end the player rests
+ * against. Writes the new velocity to `slide`; false when nothing applies.
  */
 function slideAroundProps(map: MapData, e: Entity, vx: number, vy: number, dt: number): boolean {
   const speed = Math.hypot(vx, vy);
@@ -181,18 +195,23 @@ function slideAroundProps(map: MapData, e: Entity, vx: number, vy: number, dt: n
   const r = Math.max(0.05, e.radius);
   const reach = speed * dt + SLIDE_CONTACT;
   const props = map.props;
+  const lockWas = e.data[SLIDE_LOCK_KEY] ?? 0;
   let best = -1, bestGap = Infinity;
   for (let i = 0; i < props.length; i++) {
     const p = props[i];
     if (!p.solid) continue;
     const dx = e.pos.x - p.pos.x, dy = e.pos.y - p.pos.y;
     const gap = Math.hypot(dx, dy) - r - p.radius;
-    if (gap > reach || gap >= bestGap) continue;
+    if (gap > (lockWas === i + 1 ? reach + SLIDE_LOCK_SLACK : reach) || gap >= bestGap) continue;
     // Only props the move drives into.
     if (dx * vx + dy * vy >= 0) continue;
     best = i; bestGap = gap;
   }
-  const lockWas = e.data[SLIDE_LOCK_KEY] ?? 0;
+  let flipWas = (e.data[SLIDE_FLIP_KEY] as number | undefined) ?? 0;
+  if (flipWas !== 0) {
+    const q = props[flipWas - 1];
+    if (!q || Math.hypot(e.pos.x - q.pos.x, e.pos.y - q.pos.y) - r - q.radius > reach + SLIDE_LOCK_SLACK) { flipWas = 0; e.data[SLIDE_FLIP_KEY] = 0; }
+  }
   if (best < 0) {
     if (lockWas !== 0) e.data[SLIDE_LOCK_KEY] = 0;
     return false;
@@ -215,10 +234,12 @@ function slideAroundProps(map: MapData, e: Entity, vx: number, vy: number, dt: n
   let side: number = lock ? stored as number : headOn ? (hasStored ? stored as number : e.id % 2 === 0 ? 1 : -1) : natural;
   // QA Q4: the step along that side runs into a wall (a prop flush to a wall, approached along it) and the other way
   // round is open: round the other side, and hold it while this prop is in contact.
-  if (circleHitsTiles(map, e.pos.x - ny * side * reach, e.pos.y + nx * side * reach, r)
+  // Once per approach: a second wall on the way round (a prop in a corner) is a dead end, not a reason to turn back.
+  if (flipWas !== best + 1 && circleHitsTiles(map, e.pos.x - ny * side * reach, e.pos.y + nx * side * reach, r)
     && !circleHitsTiles(map, e.pos.x + ny * side * reach, e.pos.y - nx * side * reach, r)) {
     side = -side;
     lock = true;
+    e.data[SLIDE_FLIP_KEY] = best + 1;
   }
   const lockNow = lock ? best + 1 : 0;
   if (lockNow !== lockWas) e.data[SLIDE_LOCK_KEY] = lockNow;
