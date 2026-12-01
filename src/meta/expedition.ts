@@ -446,7 +446,7 @@ export function withoutVigil(doc: Readonly<RunDoc>, layout: Readonly<DungeonLayo
   const edge = layout.edges.find((e) => e.kind === 'door' && (e.a === arena || e.b === arena));
   const to = edge ? (edge.a === arena ? edge.b : edge.a) : (layout.antechamber ?? layout.entry);
   const carry = startCarryOf(doc);
-  const moved = enterRoom({ ...doc, current: { ...doc.current } }, to, edge ? 'door' : 'entry', edge ? edge.id : null);
+  const moved = enterRoom(doc, to, edge ? 'door' : 'entry', edge ? edge.id : null);
   return { ...moved, carry };
 }
 
