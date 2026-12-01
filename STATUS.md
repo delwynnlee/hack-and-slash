@@ -1,6 +1,9 @@
 # Hollow Covenant: Status
 
-**Updated:** 2026-12-01, M2 Increment 2 ("The Ossuary") **integrated**: streams A–F merged and wired by the lead, then an
+**Updated:** 2026-12-01, **M2 Increment 3 ("The Ashen Vigil") W0 delta** on its branch (docs/M2_INC3_HANDOFF.md): contracts,
+documented stubs, fixtures and per-stream stub tests for the boss, the 15 named powers, pity / anchors and the reveal —
+nothing of Inc 3 is reachable (`vigil` / `named` off, pool 'inc2', GEN_VERSION 1); see "M2 progress". Before it, the
+same day: M2 Increment 2 ("The Ossuary") **integrated**: streams A–F merged and wired by the lead, then an
 integrated adversarial QA round, a verified fix round and a final whole-tree check (see "M2 progress"). Everything new
 except a few courtyard changes is behind the `ossuary` / `forge` / `floorView` preview flags. **Merged to `main` and
 deployed to Pages on the owner's request (2026-12-01), ahead of the planned order, for an iPhone playtest; nothing of
@@ -36,12 +39,23 @@ Each line below says how it was checked. Nothing is marked done unless it was ch
 | Label | Meaning |
 |---|---|
 | **Implemented** | The code exists and runs. |
-| **Auto-tested** | Covered by Vitest unit or integration tests (209 files, 2 888 tests after the M2 Inc 2 integration, QA fix round and final check; 156 / 1 933 after the M2 Inc 2 W0 delta and its review fixes; 150 / 1 847 at Inc 1's end; 143 / 1 781 after the M2 Inc 1 fix pass; 138 / 1 753 after the integration; 91 / 1 038 after W0; M1 ended at 76 files, 960 tests). |
+| **Auto-tested** | Covered by Vitest unit or integration tests (231 files, 2 997 tests after the M2 Inc 3 W0 delta; 209 files, 2 888 tests after the M2 Inc 2 integration, QA fix round and final check; 156 / 1 933 after the M2 Inc 2 W0 delta and its review fixes; 150 / 1 847 at Inc 1's end; 143 / 1 781 after the M2 Inc 1 fix pass; 138 / 1 753 after the integration; 91 / 1 038 after W0; M1 ended at 76 files, 960 tests). |
 | **Simulated** | Measured by the headless balance harness (`npm run sim`: 64 seeds × 3 tiers × 3 bots). |
 | **Headless browser** | Exercised by `npm run smoke` (Playwright, headless Chromium, software WebGL) or by an automated critic. This is not a frame-rate or feel measurement. |
 | **Manually tested** | A person played it: the owner, 4 Hollow sessions of 50–95 s each, waves 1–5. No feel scores yet. |
 | **iPhone** | On the owner's physical iPhone (402×874 pt screen, DPR 3; model and iOS not stated), Home Screen app, build c5c35d2. The 0.1.0-m1.3 fixes have **not** been re-checked there yet. |
 | **Planned** | Not built. |
+
+## Pipeline (M2 Inc 3 W0 delta, lead, 2026-12-01)
+
+- `npx tsc --noEmit`: clean.
+- `CI=true npx vitest run` ×2 (4 shared CPUs): 231 files, 2 997 tests passed, 6 skipped, 5 todo, on each run (22 new
+  files: 15 `tests/powers/*`, 7 `*-inc3-w0-stubs`; the 6th skip is the env-gated writer of the frozen floor-3 save, the
+  two new todos are B's open Inc 3 cases).
+- `npm run build`: pass. `npm run build:single`, `npm run sim`, `npm run smoke`: **not run** (not required at W0; the
+  delta changes no gameplay reachable in the build — the lab golden hashes and the lab are unchanged).
+- `tests/lab-golden.test.ts` and `tests/arch-boundaries.test.ts`: unedited, green. No frozen save fixture, snapshot or
+  golden hash changed; one frozen save was ADDED (`tests/fixtures/saves/inc2/profile-floor3.json`).
 
 ## Pipeline (M2 Inc 2 integration, QA fix round and final check, lead, 2026-12-01)
 
@@ -217,6 +231,29 @@ and logs them in PLAYTEST_LOG.md.
 
 ## M2 progress
 
+### Increment 3 "The Ashen Vigil" — W0 delta (2026-12-01, lead; docs/M2_INC3_HANDOFF.md)
+
+Contracts for the six Inc 3 streams (A-lead, A1, A2, A3, B, C, D, E, F), built on Inc 2 as merged plus the owner ruling.
+**Nothing of Inc 3 is reachable in this build** (`vigil` and `named` 'off', `ACTIVE_POOL` 'inc2', `GEN_VERSION` 1).
+
+| Area | Status |
+|---|---|
+| Sim contract (SPEC §2.3 Inc 3): `boss_vigil`, `DamageSpec.fromStatus`, `DungeonHudState.boss`, FxEvents `boss` / `power`, `bossPhase`, SFX `boss_choir` / `ember_lane` | Implemented (types; the two SFX are ≈ 10 ms stubs) · auto-tested (`w0-contracts`, `dungeon-inc3-w0-stubs`, `audio-w0-stubs`) |
+| Hit hooks, registrar, ability params (`sim/hitHooks.ts`), PowerClock + its carry seam, power registry, kit, stealth | Implemented as FINAL helpers · auto-tested (`powers-inc3-w0-stubs`) · **not yet consulted by the damage pipeline** (A-lead wires it in Inc 3) |
+| The 15 named powers (`sim/items/powers/<file>.ts`), `installPowers`, `tempMore`, field damage | **W0 stubs** (no effect) · each pinned in its stream's test (`tests/powers/<file>.test.ts`, `powers-inc3-w0-stubs`) |
+| Ground fields (`sim/fields.ts`; step-6 hook) | Listing and expiry implemented · auto-tested · damage ticks and pull **planned** (A-lead) |
+| Named drops gated per world (`LootContext.pool`, `worldLootPool`; R2) | Implemented (wired in the loot runtime) · auto-tested (`loot-inc3-w0-stubs`: a hard-pity elite roll is a Legendary only in an 'inc3' world) · not used yet (F sets it) |
+| `GEN_VERSION` decision (R1): stays 1 until B's 5 × 5 generator; the bump shifts every saved floor | Pinned against a frozen real Inc 2 floor-3 save (`meta-inc3-w0-stubs`: 'exact' now; 'shifted' to the Vigil floor's entry under a simulated GEN_VERSION 2, ground to Recovered, nothing else lost) |
+| The Vigil content, floor-3 conventions, `RoomStart.vigil` / `RoomInstance.vigil`, an authored 5 × 5 Vigil floor (antechamber + 2 × 2 arena) | Implemented as content / fixtures · auto-tested (`dungeon-inc3-w0-stubs`: quotas, budgets, stamps, flood fill, drift) · the boss itself, its script and the generator change are **planned** (B) |
+| Vigil RunDoc ops (`recordBossPhase`, `recordBossDeath`, `vigilKillProgress`), `ProfileService.recordVigilKill?` | W0 bodies follow the SPEC rules · auto-tested (`meta-inc3-w0-stubs`) · the service member is **planned** (C) |
+| UI seams: `onTryReveal`, `StairsSummary.runEnd` | Types + no-op stub · auto-tested (`ui-inc3-w0-stubs`); the BossBar, reveal button and "Leave it?" for a run end are **planned** (E / F) |
+| Fixtures: 15 named items, Vigil HUD states, the Vigil floor JSON, `tests/helpers/powers.ts` | Implemented · legality and drift auto-tested |
+| Lab | Unchanged: `lab-golden` unedited and green |
+
+**Lead decisions assigned at the W0** (owner ruling 2026-12-01): item 5 (floor-3 "Leave it?") → F's flow + E's screen via
+`StairsSummary.runEnd` (R5); item 6 (trapdoor re-arm only after leaving the room) → B (R16, SPEC §6.9 r2.8); item 7 (floor
+view stays preview) → PLAN §4.9 cut 1 taken (R17); Q2 / Q3 defaults → ROADMAP C8 *M2 note* (R18).
+
 ### Increment 2 "The Ossuary" — streams A–F integrated, QA and fix round (2026-12-01, lead)
 
 Built by six streams against the W0 contracts (docs/M2_INC2_HANDOFF.md), each reviewed and fixed on its branch, merged and
@@ -263,8 +300,10 @@ critic) whose findings were fixed and verified the same way. **Everything below 
 3. **Floor length** (bot × 1.3 P50 2:34 vs the 5-minute target): decided in the Inc 5 calibration with `dungeon.sim`;
    unchanged until then.
 4. **P(interesting Rare by 30 min)** 77.2 %: re-measured with the anchors live (Inc 3).
-5. **Floor-3 gate "Leave it?"**: yes, the same rule as the stairs (Inc 3, where the gate leads to the Vigil).
+5. **Floor-3 gate "Leave it?"**: yes, the same rule as the stairs (Inc 3, where the gate leads to the Vigil). Assigned at the
+   Inc 3 W0: F + E (`StairsSummary.runEnd`, hand-off R5).
 6. **Trapdoor re-arm:** a trapdoor the hero has climbed out of re-arms only after the hero leaves the room (Inc 3, B).
+   Assigned at the Inc 3 W0: B (hand-off R16; SPEC §6.9 r2.8).
 7. **Ossuary and Forge flags:** `on` from 2026-12-01; the floor view stays `preview` (its SPEC §6.1 device gate cannot
    be measured).
 8. **Newer build's expedition lock:** kept as built.
@@ -403,24 +442,22 @@ The W0 record, kept as written: every "W0 stub" below has since been replaced by
   reveal" (Inc 3) shows its beam and reveal.
 - **Journal banners and Forge visuals are deferred to M3**; the 7th stash tab at 50 % journal completion ships in Inc 4.
 - **The shield is not drawn on the Revenant rig in M2** (shields block passively).
-- **ROADMAP C8's wording is pending the owner's answer to Q2** (played-time first-Legendary anchor); the build ships
-  `'playedTime'` with `'firstKill'` as a one-line fallback.
+- **ROADMAP C8:** Q2 took its default under the owner ruling (2026-12-01), so C8 carries the played-time *M2 note* (Inc 3
+  W0); the build ships `'playedTime'` with `'firstKill'` as a one-line fallback; C8's playtest half is "not verifiable —
+  waived by the owner".
 - Project-level vocabulary outside the M2 name list ("Hollow", "Covenant", "Poise", "Riposte", flask) is flagged here
   for a later naming review (SPEC §3.10).
 - The lab's old names "The Ashen Vigil" / "Vigil Captain" now belong to the M2 boss.
 
 ## Next objective
 
-1. **Owner's iPhone playtest of Inc 2** (deployed 2026-12-01 with `ossuary` / `forge` / `floorView` still `preview`; the
-   owner turns them on in Device tests): kill / reboot / update resume (C6), floor times, a preview session's report v3
-   for the SPEC §6.1 floor-view gate, and how the Chapel, Forge and stairs read. The Inc 1 checks (M2_PLAN §2.9, the
-   chamber bake probe) run on the same build.
-2. **Fix what the phone finds** before any flag leaves `preview`.
-3. **Owner decisions** (Inc 2 section above): the C7 proxy, the Grave Ash rate, floor length, P(interesting Rare by 30 min),
-   the floor-3 "Leave it?", the trapdoor re-arm, the expedition lock under a newer build, and when `ossuary` leaves preview.
-4. **Increment 3 "The Ashen Vigil"** (docs/M2_PLAN.md §4; plan: phone 2026-12-16; Inc 2's planned phone date is
-   12-09): the boss behind the floor-3 gate (`GEN_VERSION 2`), the first Legendaries with their reveal, pity and the
-   played-time anchors live.
-Still open from before: Q2 (played-time Legendary anchor), Q4 (testers' phones), Q5 (testers, dates, a 6.1" iPhone);
+1. **Increment 3 "The Ashen Vigil"** (docs/M2_PLAN.md §4, no dates under the owner ruling): the six streams build against
+   the `m2-inc3-contracts` tag (docs/M2_INC3_HANDOFF.md) — the A-lead's hook wiring first (critical path: hooks → powers →
+   harness tuning), B's boss and the 5 × 5 floor 3 with the `GEN_VERSION` bump, C's persistence of the kill, D / E / F's
+   presentation, BossBar, reveal and boss flow.
+2. **Inc 3 integration** (lead): merge A-lead → A1–A3 → B → C → D → E → F, `ACTIVE_POOL` 'inc3', `vigil` / `named` 'on' if
+   green, the full headless gate (tests ×3, builds, sim incl. harness v2 for C2, smoke with the "vigil" pass), the
+   `inc3` save fixtures, then merge to `main`.
+Still open from before (Q2 / Q3 took their defaults and Q4 / Q5 lapsed under the owner ruling):
 the courtyard breath (SPEC §6.11); the manual tooltip checklist (TEST_PLAN §3.4); M1 feel scores and a re-test of the
 0.1.0-m1.4 build on the phone.

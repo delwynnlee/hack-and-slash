@@ -47,7 +47,8 @@ Allowed cross-layer imports of pure (DOM-free) modules:
   (`createLedger` for a new HeroDoc; the test keeps ledger.ts to core, content and sim `types.ts` imports, so it never
   pulls in a World), `src/sim/loot/snapshots.ts` (Inc 2 W0, lead: the floor ground merge of RunDoc.ground — same purity
   rule, checked by the test), `src/sim/hero/types.ts`, `src/sim/dungeon/types.ts` and `src/content/**`; never `sim/world`, render,
-  ui, input, audio, app or persist. So C's pure `meta/profile` creates HeroDocs itself. The hero sheet in `ProfileView`
+  ui, input, audio, app or persist. So C's pure `meta/profile` creates HeroDocs itself. (Inc 3 W0: `src/sim/items/powers/**`
+  reaches `sim/combat`, so meta never imports it — a documented rule, not yet an arch-test case.) The hero sheet in `ProfileView`
   comes from `heroSheet(level, equipped, areaLevel)` in `src/sim/items/estimate.ts` (pure, a sim → sim import), so meta
   never imports `sim/hero/derive` or `sim/player`.
 - `src/persist` may import `src/app/contracts.ts` (Settings) and `src/meta/types.ts` (its types and its two constants
@@ -140,7 +141,8 @@ the iPhone 17 Pro reference insets; HUD: its measured safe-area insets).
 3. `updateActions` (action timers; markers fire hits)
 4. `updateProjectiles`
 5. `updatePhysics` (locomotion × modifiers, knockback decay, collision, separation)
-6. `updateStatuses` (DoT ticks) and `updateVitals` (regen, rage decay, poise recovery, flashes)
+6. `updateStatuses` (DoT ticks), **M2 Inc 3** `updateFields` (`src/sim/fields.ts`: ground fields — ember lanes, rifts,
+   motes; a no-op for worlds without fields, the lab) and `updateVitals` (regen, rage decay, poise recovery, flashes)
 6a. **M2** `updateLoot(w, intent)` (`src/sim/loot/runtime.ts`): the dead-source sweep (every registered loot source that is
    dead and not yet rolled), then pickup, gather, magnet, landing — a no-op for worlds without `installLoot` (the lab)
 7. `updateDirector` (waves, victory/defeat) — the lab director; a no-op outside the lab
@@ -618,3 +620,65 @@ section is now built unless stated otherwise here. `ossuary`, `forge` and `floor
 - `SaveStore.save` writes `max(maxSeq read, knownSeq) + 1`: after `remove()` + `invalidate()` the next record still lands
   above every seq this instance has seen, so a stale instance that loaded the removed record conflicts instead of
   overwriting it.
+
+## Milestone 2 Increment 3 — W0 delta (2026-12-01; docs/M2_INC3_HANDOFF.md)
+
+Contracts for "The Ashen Vigil", additive only. Behaviour marked **planned** is built during Inc 3 by the stream named;
+the rest exists at the `m2-inc3-contracts` tag. Nothing of Inc 3 is reachable: `vigil` and `named` are `'off'`,
+`ACTIVE_POOL` is `'inc2'`, `GEN_VERSION` is 1. Rulings R1–R18 of the hand-off are summarised here.
+
+### Sim contract (`src/sim/types.ts`, lead; SPEC §2.3 Inc 3 delta)
+- `EnemyBehaviour 'boss_vigil'` (B's `enemies/behaviours/bossVigil.ts`, a W0 stub that holds its ground, wired in ai.ts);
+  `DamageSpec.fromStatus?` (a DoT-tick origin, data for hooks); `DungeonHudState.boss?: BossHudState` (entityId, name,
+  phase, phases: set by B's Vigil script, read by E's BossBar with the boss entity's life / poise); FxEvent `'boss'`
+  (`'enter'` / `'phase'` / `'defeated'`) and FxEvent `'power'` (`PowerFxKind`: thunder, moteBurst, eruption, rift — one-shot
+  power bursts); GameEvent `bossPhase` (procs participant: the boss); SfxIds `boss_choir`, `ember_lane` (≈ 10 ms stubs).
+
+### Hit hooks and powers (A-lead; SPEC §3.8, §2.9)
+- `sim/hitHooks.ts`: `Handle`, `HitCtx`, `HitHook` (`outgoing` / `incoming` pure, `commit`, `lethal`), `HOOK_ORDER`
+  (conversion 100 → more 200 → crit 300; reduce 100 → defer 200), `CostHook`, `HookRegistrar`; per-entity hook lists
+  sorted by (order, registration) in WeakMaps (`hitHooksOf` answers a shared empty list: the fast path);
+  `abilityParam(e, id, key, base)` = (base + Σ add) × Π mul over live `setAbilityParam` ops; `createHookRegistrar(w, owner,
+  source)` removes everything it registered with `removeAll()`. **Planned (A-lead):** damage.ts `computeHitImpl` /
+  `previewHitTotal` (preview purity), combat.ts `dealDamage` (`lethal`, `commit`), `player/slots.ts` cost hooks and the
+  three ability files' params consult them; at the tag nothing does, so a registered hook changes no hit.
+- `sim/items/powers/`: `index.ts` (`PowerInstallCtx`, `PowerImpl`, `POWER_IMPLS` — all 15 power files wired by
+  `NamedItemDef.powerId` — `powerInstallCtx(w, hero, item)`, `powerOfItem`; `installPowers` **planned**), `kit.ts`
+  (`PerTargetCooldown` with lazy pruning of dead targets, `dealPowerDamage` — always 'proc' and `procDepth = depth` —,
+  `fortify`, `addBarrier`, `isBehind`, `weaponAverage`; `tempMore` **planned**), `clock.ts` (`PowerClock` keyed
+  `uid + ':' + name`; the hero's clock in `hero.data['powers.clock']`, importing the carried map at world start; C's
+  `heroCarry` takes `exportHeroPowerCooldowns(w, hero)`), and 15 `<file>.ts` stubs (A1 / A2 / A3) that install nothing.
+- `sim/fields.ts`: ground fields for ember lanes (B), rifts and motes (A3): `addField`, `fieldsView` (render reads it:
+  state, never FX), `inField`; the step-6 hook `updateFields` expires fields — damage ticks and pull are **planned**
+  (A-lead). `sim/stealth.ts`: `setUnseen` / `isUnseen(w, e, viewer?)` (a boss viewer never loses sight), final.
+
+### Loot (A-lead; SPEC §4.3, §4.6)
+- `ACTIVE_POOL` stays `'inc2'` (flipping it would drop named items whose powers are W0 stubs, build-wide); named drops are
+  gated per world: `LootContext.pool?` (set by F from the `named` flag through `worldLootPool(enabled)`; absent =
+  ACTIVE_POOL), passed by the runtime to `rollDrops` as `opts.pool`. The lead flips ACTIVE_POOL to 'inc3' at the Inc 3
+  integration. `LEGENDARY_ANCHOR_MODE` 'playedTime' (Q2's default by the owner ruling); `ANCHORS_LIVE` false until the
+  A-lead's harness v2.
+
+### Dungeon and the Vigil (B; SPEC §6.1, §6.2, §6.12)
+- `GEN_VERSION` stays 1; B sets it to `VIGIL_GEN_VERSION` (2) in the commit that lands the 5 × 5 floor 3
+  (`OSSUARY_VIGIL_GRID`). A genVersion-1 RunDoc (any floor) then resumes 'shifted' at its floor's entry with its ground
+  rescued (pinned with a frozen Inc 2 floor-3 save).
+- Floor 3 (GEN_VERSION 2): the main path ends at the antechamber (role 'antechamber', `layout.exit === layout.antechamber`,
+  regular, a font); the 2 × 2 arena is role 'boss' (not regular, marker 'boss', one door, sealable on its side), with
+  `RoomInstance.vigil = { start, choir }` from the template's `K` / `Q`. `RoomStart.vigil` (F, from the `vigil` flag):
+  unset → the antechamber's arena door is the sealed Vigil gate (runEnd 'cleared'). After the defeat an open arena 'gate'
+  sets runEnd 'victory'; a floor-3 run end with Rare+ left asks "Leave it?" (`StairsSummary.runEnd`).
+- `content/dungeons/ossuary/boss.ts`: the Vigil's ids (`'ashen_vigil'` def, `'vigil'` boss id), texts, phases, the
+  presentation timings D animates from FxEvent 'boss', the rig look (`VIGIL_EQUIPMENT`, scale 1.6), XP 150. The authored
+  Vigil floor `OSSUARY_VIGIL_FALLBACK_FLOOR` (= `tests/fixtures/layouts/floor3-vigil.json`) is B's floor-3 fallback once
+  GEN_VERSION is 2. **Planned (B):** the boss def and behaviour, the director script, the generator change, the trapdoor
+  re-arm "only after leaving the room" (SPEC §6.9 r2.8).
+
+### Persistence and flow (C, F; SPEC §5.6, §8.2)
+- No save schema change: every Inc 3 field exists in HeroDoc / AccountDoc / RunDoc v1 (pity, anchors, firsts, vigil kills,
+  Tears, journal bosses, bossPhase, phaseCarry, power cooldowns). `meta/expedition.ts` gains `recordBossPhase`,
+  `recordBossDeath` (a death in the arena retries there at the phase start with `phaseCarry`, never the floor entry) and
+  `vigilKillProgress`; `ProfileService.recordVigilKill?` (optional, **planned**, C) books the kill (floor 3 cleared, next
+  Descent unlocked, journal bosses); with the Vigil on F never calls `completeFloor(d, 3)`.
+- UI: `UiCallbacks.onTryReveal(rarity)` (required, stubbed; F builds the in-memory reveal world, E the Device-tests button).
+
