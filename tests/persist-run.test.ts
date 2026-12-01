@@ -14,7 +14,7 @@
  * `recordRoom`, kill counts); the real loot runtime is exercised by tests/persist-crash.test.ts.
  */
 import { describe, expect, it } from 'vitest';
-import { createProfileService, type RealProfileService } from '../src/app/profile/ProfileService';
+import { READ_ONLY_NEWER_TEXT, READ_ONLY_OTHER_TAB_TEXT, createProfileService, type RealProfileService } from '../src/app/profile/ProfileService';
 import type { ProfileWorldSource } from '../src/app/profile/types';
 import { SHIFTED_NOTICE } from '../src/content/dungeons/ossuary/descents';
 import { emptyExpeditionStats, enterRoom, expeditionSeed, fullCarry, newRunDoc, nextFloor, recordDeath, recordRoom, rescueNotice, roomStartOf } from '../src/meta/expedition';
@@ -477,12 +477,29 @@ describe('ProfileService: removing the checkpoint keeps the store protections (S
     expect(q.flushNow('pagehide')).toBe(true);
     expect(q.saveHealth).toBe('ok');
     expect(slots()).toEqual([a, b]);
-    // An expedition started here cannot be checkpointed: its first run write is refused, the profile turns read only.
-    q.beginExpedition(1, V);
+    // An expedition started here cannot be checkpointed: its first run write is refused and locks the expedition
+    // (saveHealth 'readOnly', the seal, until a reload). ONLY the checkpoint: the run advance is in the stored hero.
+    const info = q.beginExpedition(1, V);
     for (let i = 0; i < 4; i++) q.pump();
     expect(q.saveHealth).toBe('readOnly');
+    expect(createHeroStore(heroId, { storage: s }).load()!.ledger.run).toBe(info.doc.run);
     q.endExpedition('abandoned', emptyExpeditionStats());
     expect(slots()).toEqual([a, b]);
+    // After it (final verify P1: read only used to refuse EVERY document here, so nothing at all was saved until a reload):
+    // a courtyard run banks Ash, and its run-end / pagehide safe points still write the hero and the account.
+    q.beginRun('courtyard');
+    q.lootSink().addCurrency('ash', 50);
+    const from = s.log.length;
+    expect(q.savePoint('runEnd')).toBe(true);
+    expect(q.flushNow('pagehide')).toBe(true);
+    expect(s.log.slice(from).filter((o) => o.op === 'set').map((o) => o.key.split('.')[1])).toEqual(['hero', 'account']);
+    expect(slots()).toEqual([a, b]);
+    const back = makeProfile(s);
+    expect(back.load().saveHealth).toBe('ok');
+    expect([q.view().wallet.ash, back.view().wallet.ash]).toEqual([50, 50]);
+    expect(back.view().lastExpedition?.end).toBe('abandoned');
+    // While the seal shows, the Forge says why with the newer-build reason (not "Saving is failing").
+    expect(q.actions.enhance(q.view().equipped.weapon!.uid)).toEqual({ ok: false, reason: READ_ONLY_NEWER_TEXT });
   });
 });
 
@@ -589,6 +606,37 @@ describe('two tabs: only the stale tab turns read only, the live tab keeps check
     expect(a.checkpoint(enterRoom(a.expedition()!, 2, 'door', 1), 'menu')).toBe(true);
     expect(a.saveHealth).toBe('ok');
     expect(setsSince(s, from).map((k) => k.split('.')[1])).toEqual(['hero', 'run', 'account']);
+  });
+
+  it('a checkpoint refused on another tab\'s newer one (mid-spread, past the stale check) still refuses EVERY document', () => {
+    const s = new FaultyStorage();
+    const a = storedHero(s, 0);
+    const info = a.beginExpedition(1, V);
+    for (let i = 0; i < 4; i++) a.pump();
+    // Tab A: a floor completed (hero) and a deeper Descent (account), checkpointed as a transition: queued hero → run →
+    // account. Its first write (after the safe point's own frame) checks the stores (nothing yet) and writes the hero.
+    a.completeFloor(1, 1);
+    a.enterFloor(2, 1, 5);
+    expect(a.checkpoint(enterRoom(info.doc, 1, 'door', 0), 'transition')).toBe(true);
+    let from = s.log.length;
+    a.pump();
+    a.pump();
+    expect(setsSince(s, from).map((k) => k.split('.')[1])).toEqual(['hero']);
+    // Tab B loads and writes a checkpoint (the run store only) before A's run turn.
+    const b = makeProfile(s);
+    b.load();
+    from = s.log.length;
+    expect(b.checkpoint({ ...info.doc }, 'menu')).toBe(true);
+    expect(setsSince(s, from).map((k) => k.split('.')[1])).toEqual(['run']);
+    // A's run write is refused on B's newer record: A turns read only (not the newer-build run lock), so its queued
+    // account write is refused too, and nothing later is written.
+    from = s.log.length;
+    for (let i = 0; i < 4; i++) a.pump();
+    expect(a.saveHealth).toBe('readOnly');
+    a.lootSink().addCurrency('ash', 5);
+    expect(a.flushNow('pagehide')).toBe(false);
+    expect(setsSince(s, from)).toEqual([]);
+    expect(a.actions.enhance(a.view().equipped.weapon!.uid)).toEqual({ ok: false, reason: READ_ONLY_OTHER_TAB_TEXT });
   });
 });
 

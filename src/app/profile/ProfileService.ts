@@ -15,11 +15,13 @@
  * + removedUids) first, then the hero. Currency is banked exactly once (meta/wallet.ts). A failed destination
  * write rolls the operation back in memory and returns "Could not save — storage is full or blocked. Nothing
  * was changed." (SPEC §7.13); `saveHealth` is 'failing' until a write succeeds again (a failed document stays
- * dirty, so every safe point retries it); salvage is refused while failing. 'readOnly' = a newer build owns both
- * slots of a document, or another app instance (a second tab) wrote the profile since this one loaded it (the
- * stores refuse to overwrite it: persist/save.ts `refuseExternalWrites`; reload to continue). Read only refuses EVERY
- * document, and each safe-point or inventory write first checks all three stores for another instance's newer record
- * (`staleCheck`, QA Q5): an instance stale on one store never writes another, so only the stale instance turns read only.
+ * dirty, so every safe point retries it); salvage is refused while failing. Read only = a newer build owns both
+ * slots of the account or the hero, or another app instance (a second tab) wrote the profile since this one loaded it
+ * (the stores refuse to overwrite it: persist/save.ts `refuseExternalWrites`; reload to continue). Read only refuses
+ * EVERY document, and each safe-point or inventory write first checks all three stores for another instance's newer
+ * record (`staleCheck`, QA Q5): an instance stale on one store never writes another, so only the stale instance turns
+ * read only. A refused action then says why (READ_ONLY_OTHER_TAB_TEXT / READ_ONLY_NEWER_TEXT), not "storage is full".
+ * saveHealth 'readOnly' also covers the newer-build run lock (below), which refuses only the checkpoint.
  *
  * While a world runs, `attachWorld` makes every hero write (and the view) use the loot runtime's ledger copy
  * and the hero entity's level / XP, so nothing the world did is written half.
@@ -41,10 +43,11 @@
  * `SaveStore.remove()` (refused on another instance's newer write — this instance turns read only — and never deleting a
  * newer build's slot). A run slot pair written by a newer build (a rollback) locks only the expedition: those slots are
  * never written or removed, the courtyard and inventory stay usable (a courtyard run makes that checkpoint stale for the
- * newer build, which rescues its ground, as with `ossuary` hidden, R18), and an expedition started here turns the
- * profile read only at its first refused run write. Enhance (R17): hero first, then the account's debit of the banked
- * wallet. Journal data (SPEC §7.10) is recorded into AccountDoc.journal at pickups and from the world's kill counts
- * (marks kept across attaches).
+ * newer build, which rescues its ground, as with `ossuary` hidden, R18), and an expedition started here is locked at its
+ * first refused run write (`runLocked`: saveHealth 'readOnly' until a reload, but the hero and the account keep saving —
+ * its pickups and the courtyard after it are kept; only the checkpoint is never written, so it cannot be continued).
+ * Enhance (R17): hero first, then the account's debit of the banked wallet. Journal data (SPEC §7.10) is recorded into
+ * AccountDoc.journal at pickups and from the world's kill counts (marks kept across attaches).
  */
 import { hash32 } from '../../core/rng';
 import { SHIFTED_NOTICE } from '../../content/dungeons/ossuary/descents';
@@ -87,6 +90,10 @@ import type {
 export const SAVE_FAILED_TEXT = 'Could not save — storage is full or blocked. Nothing was changed.';
 /** Why salvage is disabled while saves fail. */
 export const SALVAGE_DISABLED_TEXT = 'Saving is failing — salvage is disabled until it works again';
+/** Why an action is refused once another instance (a second tab) wrote the save since this one loaded it (SPEC §8.3). */
+export const READ_ONLY_OTHER_TAB_TEXT = 'Read only — this save was changed in another tab. Reload to continue.';
+/** Why an action is refused while a newer build owns slots of the save (the Forge's FORGE_READ_ONLY wording). */
+export const READ_ONLY_NEWER_TEXT = 'Read only — a newer version of the game owns this save';
 /** Inventory actions of later increments. */
 export const NOT_YET_TEXT = 'Not in this build';
 
@@ -211,7 +218,15 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
    * progress): a run write must write it first (module doc).
    */
   let heroCore = false;
+  /** Read only: EVERY document is refused (QA Q5) until a reload. `readOnlyBy` says why (the refused actions' text). */
   let readOnly = false;
+  let readOnlyBy: 'newerBuild' | 'otherInstance' = 'newerBuild';
+  /**
+   * Both `hc.run` slots were written by a newer build and a checkpoint write was refused: only the expedition is locked
+   * (the store refuses every checkpoint and never removes those slots; the hero and the account keep saving). saveHealth
+   * reads 'readOnly' from then on (the Chapel and inventory seal), until a reload.
+   */
+  let runLocked = false;
   const queue = new WriteQueue();
   let world: ProfileWorldSource | null = null;
   /**
@@ -242,13 +257,30 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     return layout;
   };
 
-  const health = (): SaveHealth => (readOnly ? 'readOnly' : failing.size > 0 ? 'failing' : 'ok');
-  /** A refused write: retried at every later safe point (the doc stays dirty); read-only when it can never work. */
+  const health = (): SaveHealth => (readOnly || runLocked ? 'readOnly' : failing.size > 0 ? 'failing' : 'ok');
+  /** Turn read only (every document refused); the first cause names it. */
+  const lockAll = (by: 'newerBuild' | 'otherInstance'): void => {
+    if (readOnly) return;
+    readOnly = true;
+    readOnlyBy = by;
+  };
+  /** Why an action is refused on a read-only profile (null = writable). */
+  const readOnlyText = (): string | null =>
+    readOnly ? (readOnlyBy === 'otherInstance' ? READ_ONLY_OTHER_TAB_TEXT : READ_ONLY_NEWER_TEXT) : runLocked ? READ_ONLY_NEWER_TEXT : null;
+  /**
+   * A refused write: retried at every later safe point (the doc stays dirty); read only when it can never work — another
+   * instance's newer record (`conflict`) or a newer build's hero / account slots lock everything, a newer build's run
+   * slots lock only the expedition (`runLocked`).
+   */
   const writeFailed = (id: DocId, store: SaveStore<unknown>): void => {
     stats.failures++;
     failing.add(id);
     dirty.add(id);
-    if (store.lastLoad.newerSlots === 2 || store.conflict) readOnly = true;
+    if (store.conflict) lockAll('otherInstance');
+    else if (store.lastLoad.newerSlots === 2) {
+      if (id === 'run') runLocked = true;
+      else lockAll('newerBuild');
+    }
   };
   /** Played seconds not yet folded into the hero doc (addPlaySec runs every frame: no doc copy per frame). */
   let pendingPlaySec = 0;
@@ -322,7 +354,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
    * write (`writeAllDirty`, the first pump of a queued spread) and of each inventory write.
    */
   const staleCheck = (): boolean => {
-    if (!readOnly && (accountStore.hasExternalWrite() || !!heroStore?.hasExternalWrite() || !!runStore?.hasExternalWrite())) readOnly = true;
+    if (!readOnly && (accountStore.hasExternalWrite() || !!heroStore?.hasExternalWrite() || !!runStore?.hasExternalWrite())) lockAll('otherInstance');
     return readOnly;
   };
   /** The first pump of a queued spread runs `staleCheck` before its first document. */
@@ -331,6 +363,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
   // ── writes ──
   const writeDoc = (id: DocId): boolean => {
     // Read only refuses EVERY document (QA Q5), kept dirty: nothing this instance holds is written again until a reload.
+    // (`runLocked` is not read only: the run store itself refuses each checkpoint, the hero and the account are written.)
     if (readOnly) { dirty.add(id); return false; }
     if (id === 'hero') {
       if (needsRegistration && !writeDoc('account')) return false;
@@ -445,6 +478,11 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
 
   // ── operations with rollback ──
   const SAVE_FAIL: OpResult = { ok: false, reason: SAVE_FAILED_TEXT };
+  /** A refused write's result: the read-only reason when read only (reload, not storage, is the way out), else SAVE_FAIL. */
+  const writeRefused = (): OpResult => {
+    const ro = readOnly ? readOnlyText() : null;
+    return ro ? { ok: false, reason: ro } : SAVE_FAIL;
+  };
   /** Apply a hero-only inventory change and write the hero (rolled back if the write fails). */
   const commitHero = (r: InvResult, loadout: boolean): OpResult => {
     if (!r.ok) return { ok: false, reason: r.reason };
@@ -459,7 +497,15 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     hero = prevHero;
     lastLedgerSig = '';
     touch(loadout);
-    return SAVE_FAIL;
+    return writeRefused();
+  };
+  /** Salvage / Enhance (both write the account): refused while read only (its reason) or while saves fail (`failing`). */
+  const forgeRefusal = (failingText: string): OpResult | null => {
+    if (isDebug) return null;
+    staleCheck();
+    const ro = readOnlyText();
+    if (ro) return { ok: false, reason: ro };
+    return health() !== 'ok' ? { ok: false, reason: failingText } : null;
   };
 
   /** The account with every sealed batch banked (in memory): what Enhance may spend (meta/forge.ts). */
@@ -473,7 +519,8 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     unequip: (slot: EquipSlot) => { ensure(); return commitHero(unequipSlot(hero, slot), true); },
     salvage: (uids) => {
       ensure();
-      if (!isDebug && (staleCheck() || health() !== 'ok')) return { ok: false, reason: SALVAGE_DISABLED_TEXT };
+      const refused = forgeRefusal(SALVAGE_DISABLED_TEXT);
+      if (refused) return refused;
       const r = salvageItems(hero, account, uids);
       if (!r.ok) return { ok: false, reason: r.reason };
       if (isDebug) { account = r.account; setHero(r.hero); dirty.delete('hero'); touch(); return { ok: true }; }
@@ -489,7 +536,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
         writeFailed('account', accountStore);
         account = prevAccount;
         touch();
-        return SAVE_FAIL;
+        return writeRefused();
       }
       failing.delete('account');
       account = accDoc;
@@ -515,7 +562,8 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     takeRecovered: (uid) => { ensure(); return commitHero(takeRecovered(hero, uid), false); },
     enhance: (uid) => {
       ensure();
-      if (!isDebug && (staleCheck() || health() !== 'ok')) return { ok: false, reason: ENHANCE_DISABLED_TEXT };
+      const refused = forgeRefusal(ENHANCE_DISABLED_TEXT);
+      if (refused) return refused;
       snapshotWorld();
       // R17: only the banked wallet is spent (every sealed batch banked first); hero first, then the account.
       const r = enhanceItem(hero, bankedAccount(), uid);
@@ -607,7 +655,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       let source: ProfileLoadReport['source'] = 'stored';
       const storedAccount = accountStore.load();
       if (accountStore.lastLoad.source === 'fallback') notes.push(`${accountStore.key}: slot ${accountStore.lastLoad.slot} (fallback)`);
-      if (accountStore.lastLoad.newerSlots === 2) readOnly = true;
+      if (accountStore.lastLoad.newerSlots === 2) lockAll('newerBuild');
       let acc = storedAccount ?? newAccountDoc();
       let h: HeroDoc | null = null;
       const heroId = isDebug ? null : acc.activeHero;
@@ -615,7 +663,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
         heroStore = createHeroStore(heroId, { storage, prefix });
         h = heroStore.load();
         if (heroStore.lastLoad.source === 'fallback') notes.push(`${heroStore.key}: slot ${heroStore.lastLoad.slot} (fallback)`);
-        if (heroStore.lastLoad.newerSlots === 2) readOnly = true;
+        if (heroStore.lastLoad.newerSlots === 2) lockAll('newerBuild');
         if (!h) notes.push(`${heroKey(heroId, prefix)}: no usable document`);
       }
       if (!h) {
@@ -643,7 +691,9 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       if (runStore.lastLoad.source === 'fallback') notes.push(`${runStore.key}: slot ${runStore.lastLoad.slot} (fallback)`);
       // Both run slots written by a newer build (review fix, narrowed): only the expedition is locked. The slots are never
       // written or removed by this build (persist/save.ts); the courtyard and the inventory stay usable. An expedition
-      // started here cannot be checkpointed: its first run write is refused and the profile turns read only then.
+      // started here cannot be checkpointed: its first run write is refused and sets `runLocked` (saveHealth 'readOnly',
+      // the seal, until a reload) — not read only: the hero and the account (its pickups, the courtyard after it) keep
+      // saving; only the run store refuses (final verify P1).
       if (runStore.lastLoad.newerSlots === 2) notes.push(`${runStore.key}: both slots written by a newer build, kept untouched`);
       // Item data migrations (none at ITEM_DATA_VERSION 1); unknown content stays raw.
       const migrated = migrateHeroItems(h);

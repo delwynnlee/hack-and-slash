@@ -17,8 +17,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/rng';
-import { SALVAGE_DISABLED_TEXT, SAVE_FAILED_TEXT, createProfileService, type RealProfileService } from '../src/app/profile/ProfileService';
-import { ENHANCE_DISABLED_TEXT } from '../src/meta/forge';
+import { READ_ONLY_OTHER_TAB_TEXT, createProfileService, type RealProfileService } from '../src/app/profile/ProfileService';
 import { createAccountStore } from '../src/persist/account';
 import { createHeroStore } from '../src/persist/hero';
 import { docChars } from '../src/persist/quota';
@@ -167,8 +166,9 @@ describe('a read-only (stale) instance writes nothing, so the live instance stay
   const accountStalePaths: [string, (b: RealProfileService) => void][] = [
     ['a synchronous safe point (menu)', (b) => { b.lootSink().addCurrency('ash', 1); expect(b.savePoint('menu')).toBe(false); }],
     ['a queued room clear (one document per frame)', (b) => { b.lootSink().addCurrency('ash', 1); b.savePoint('roomClear'); for (let i = 0; i < 5; i++) b.pump(); }],
-    ['an inventory action (hero only)', (b) => { expect(b.actions.favourite(b.view().equipped.weapon!.uid, true)).toEqual({ ok: false, reason: SAVE_FAILED_TEXT }); }],
-    ['Enhance (hero, then the account)', (b) => { expect(b.actions.enhance(b.view().equipped.weapon!.uid)).toEqual({ ok: false, reason: ENHANCE_DISABLED_TEXT }); }],
+    // The refused action says another tab changed the save (reload), not that storage is full or failing (final verify P2).
+    ['an inventory action (hero only)', (b) => { expect(b.actions.favourite(b.view().equipped.weapon!.uid, true)).toEqual({ ok: false, reason: READ_ONLY_OTHER_TAB_TEXT }); }],
+    ['Enhance (hero, then the account)', (b) => { expect(b.actions.enhance(b.view().equipped.weapon!.uid)).toEqual({ ok: false, reason: READ_ONLY_OTHER_TAB_TEXT }); }],
   ];
   for (const [name, act] of accountStalePaths) {
     it(`stale on the account only: ${name} checks every store first and writes nothing`, () => {
@@ -184,7 +184,7 @@ describe('a read-only (stale) instance writes nothing, so the live instance stay
     const { s, a, b } = twoTabs();
     aWritesHeroOnly(s, a);
     const from = s.log.length;
-    expect(b.actions.salvage(['q5rare0000001'])).toEqual({ ok: false, reason: SALVAGE_DISABLED_TEXT });
+    expect(b.actions.salvage(['q5rare0000001'])).toEqual({ ok: false, reason: READ_ONLY_OTHER_TAB_TEXT });
     liveStaysOk(s, a, b, from);
   });
 });

@@ -64,7 +64,13 @@ export const RUN_GROUND_MAX = 40;
  */
 export const FULL_CHARGES = 99;
 
-/** Health of the profile's last writes (SPEC §7.13). 'readOnly' = a newer build owns the slots. */
+/**
+ * Health of the profile's last writes (SPEC §7.13). 'failing' = a write was refused (storage full or blocked; retried at
+ * every safe point). 'readOnly' = until a reload, this instance writes no document because another instance (a second
+ * tab) wrote the save since this one loaded it (SPEC §8.3 r2.3) or a newer build owns both slots of the account or the
+ * hero; or it cannot write the expedition checkpoint because a newer build owns both of its slots (only the checkpoint is
+ * refused then: the hero and the account keep saving; app/profile/ProfileService.ts `runLocked`).
+ */
 export type SaveHealth = 'ok' | 'failing' | 'readOnly';
 
 /**

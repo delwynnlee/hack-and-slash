@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/rng';
-import { SALVAGE_DISABLED_TEXT, SAVE_FAILED_TEXT, createProfileService } from '../src/app/profile/ProfileService';
+import { READ_ONLY_NEWER_TEXT, SALVAGE_DISABLED_TEXT, SAVE_FAILED_TEXT, createProfileService } from '../src/app/profile/ProfileService';
 import { newHeroDoc } from '../src/meta/profile';
 import { createAccountStore } from '../src/persist/account';
 import { createHeroStore } from '../src/persist/hero';
@@ -289,6 +289,11 @@ describe('ProfileService: health and reconcile on load', () => {
     expect(p2.savePoint('transition')).toBe(false);
     expect(p2.view().saveHealth).toBe('readOnly');
     // Read only refuses EVERY document (Inc 2 QA Q5): the account (its hero summary) is not rewritten from the stand-in.
+    expect(s.log.slice(n).filter((o) => o.op !== 'get')).toEqual([]);
+    // A refused action names the newer build (final verify P2), not "storage is full" or "saving is failing".
+    expect(p2.actions.favourite(p2.view().equipped.weapon!.uid, true)).toEqual({ ok: false, reason: READ_ONLY_NEWER_TEXT });
+    expect(p2.actions.salvage([p2.view().bag.find(Boolean)!.uid])).toEqual({ ok: false, reason: READ_ONLY_NEWER_TEXT });
+    expect(p2.actions.enhance(p2.view().equipped.weapon!.uid)).toEqual({ ok: false, reason: READ_ONLY_NEWER_TEXT });
     expect(s.log.slice(n).filter((o) => o.op !== 'get')).toEqual([]);
   });
 
