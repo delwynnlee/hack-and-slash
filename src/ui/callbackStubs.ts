@@ -7,6 +7,7 @@
  * `getProfileView` → null (no hero); `getPreviewFeatures` → []; `onBakeProbe` → an empty, uncapped result;
  * `getStorageUsage` → no keys and no estimate; `deleteOldReports` → 0; metrics and prompt answers are dropped.
  * Inc 2 W0 delta: `onStairsDescend` and `onLeaveIt` do nothing; `getFloorMap` → null (no expedition).
+ * Inc 3 W0 delta: `onTryReveal` does nothing (F wires the in-memory reveal world).
  */
 import type { InventoryActions, OpResult, UiCallbacks } from './types';
 
@@ -16,7 +17,9 @@ export type M2CallbackKeys =
   | 'onCloseInventory' | 'onAbandonExpedition' | 'inventory' | 'getProfileView' | 'onResultsPrompt'
   | 'setPreviewFeature' | 'getPreviewFeatures' | 'onBakeProbe' | 'getStorageUsage' | 'deleteOldReports' | 'onUiMetric'
   // Inc 2 W0 delta
-  | 'onStairsDescend' | 'onLeaveIt' | 'getFloorMap';
+  | 'onStairsDescend' | 'onLeaveIt' | 'getFloorMap'
+  // Inc 3 W0 delta
+  | 'onTryReveal';
 
 /** Reason returned by every stubbed inventory action. */
 export const STUB_REASON = 'Not available in this build';
@@ -50,5 +53,6 @@ export function m2CallbackStubs(): Pick<UiCallbacks, M2CallbackKeys> {
     onStairsDescend: noop,
     onLeaveIt: noop,
     getFloorMap: () => null,
+    onTryReveal: noop,
   };
 }

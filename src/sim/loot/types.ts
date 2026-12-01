@@ -20,7 +20,7 @@
  * Loot never draws `world.rng`.
  */
 import type { AreaId, Rarity, Vec2 } from '../types';
-import type { BaseCategory, ClassId, CurrencyId, DropSourceKind, EquipSlot, GlyphId, ItemInstance, VerseId } from '../items/types';
+import type { BaseCategory, ClassId, CurrencyId, DropSourceKind, EquipSlot, GlyphId, ItemInstance, LootPoolId, VerseId } from '../items/types';
 
 /** Per hero, persisted in HeroDoc.ledger: the ONLY source of `run` and `attempt` (SPEC §8.2). */
 export interface LootLedger {
@@ -61,6 +61,13 @@ export interface LootContext {
   firstRuns: boolean;
   /** `?forceDrop=<rarity>` (SPEC §8.7): the next registered source's FIRST item roll is this rarity (gates ignored), then cleared. */
   debugForce?: Rarity;
+  /**
+   * Inc 3 W0 (lead; FINAL): the loot pool of THIS world's drops. Absent = `ACTIVE_POOL` (content/items/pools.ts; every
+   * world before Inc 3). F sets it from the `named` flag with `worldLootPool(features.enabled('named'))`, so the flag is a
+   * real kill switch for named drops (SPEC §2.6) independent of ACTIVE_POOL; the runtime passes it to `rollDrops` as
+   * `opts.pool`. The harness and the χ² tests keep passing `opts.pool` explicitly.
+   */
+  pool?: LootPoolId;
 }
 
 /**

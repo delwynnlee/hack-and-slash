@@ -54,6 +54,13 @@ export interface DamageSpec {
   ignoreGuard?: boolean;
   /** Skip attacker stat scaling (used by DoT ticks and environmental damage). */
   unscaled?: boolean;
+  /**
+   * Inc 3 W0 (SPEC §2.3 Inc 3 delta; FINAL): the status whose damage-over-time tick this hit is (Psalm of the Vein, the
+   * Last Martyr's Martyrdom drain, Ninefold Hunger's consumed Bleed). Absent = not a DoT-tick origin. Read-only data for
+   * hooks and procs (e.g. a power that must not react to its own drain); `status.ts` ticks may set it from Inc 3 (A-lead).
+   * No lab spec sets it, so lab hashes do not move.
+   */
+  fromStatus?: StatusId;
 }
 
 export interface DamageResult {
@@ -259,7 +266,22 @@ export type SfxId =
   // ── Inc 2 W0 delta (SPEC §6.9 trapdoor tell, §6.2 unlit rooms): B's director emits them (`trapdoor_hollow` for the
   // hero's step within 1.2 u of a hidden trapdoor, ≤ once per 1.2 s; `room_bell` on entering an unlit room); F's
   // ≈ 10 ms stub recipes until the real ones (audio/synth/recipes/m2stubs.ts), baked after every M1 sound.
-  | 'trapdoor_hollow' | 'room_bell';
+  | 'trapdoor_hollow' | 'room_bell'
+  // ── Inc 3 W0 delta (SPEC §6.12, §11.3; M2_PLAN §4.3 F "boss audio (bell, phase, choir)"): B's Vigil script emits
+  // `boss_choir` when a choir pack rises from its alcoves and `ember_lane` when an ember lane ignites (beside the field,
+  // sim/fields.ts); `boss_bell` / `boss_phase` already exist. F's ≈ 10 ms stub recipes until the real ones
+  // (audio/synth/recipes/m2stubs.ts), baked after every M1 sound.
+  | 'boss_choir' | 'ember_lane';
+
+/**
+ * Inc 3 W0 (SPEC §3.8 power FX; M2_PLAN §4.3 D "power FX (thunder, motes, rift, eruption)"): one-shot power bursts the
+ * powers emit (FxEvent 'power') and D draws. Lasting ground effects (an open rift, a live void mote, a burning ember
+ * lane) are FIELDS read from `fieldsView(w)` (sim/fields.ts), never FX: 'thunder' = Storm-Sworn's strike at the impact
+ * point (r 2.2); 'moteBurst' = a Listening Heart void mote exploding (r 2); 'eruption' = Pyre-Penitent's burning kill
+ * (r 1.8); 'rift' = Faultline's rift tearing open along the fissure (`dir`, `length`). A new kind is a written request
+ * to the lead (additive).
+ */
+export type PowerFxKind = 'thunder' | 'moteBurst' | 'eruption' | 'rift';
 
 export type FxEvent =
   | { type: 'hit'; pos: Vec2; targetId: EntityId; sourceId: EntityId | null; amount: number; damageType: DamageType; crit: boolean; blocked: boolean; killed: boolean; heavy: boolean; dir: Vec2 }
@@ -308,7 +330,22 @@ export type FxEvent =
    */
   | { type: 'interact'; kind: InteractKind; phase: 'seal' | 'open' | 'reveal' | 'use'; id: number; pos: Vec2; roomId?: number }
   /** The hero reached `level` (SPEC §5.3): banner, sound, FX. */
-  | { type: 'level'; entityId: EntityId; level: number };
+  | { type: 'level'; entityId: EntityId; level: number }
+  /**
+   * Inc 3 W0 (SPEC §2.3, §6.12; FINAL shape), emitted by B's Vigil script: 'enter' = the arena sealed and the fight began
+   * (phase 1); 'phase' = the 50 % transition STARTED (`phase` = the phase it leads into, 2: the 1.5 s kneel, three
+   * `boss_bell` tolls, the braziers igniting one by one — D animates the rekindle from this event and the
+   * content/dungeons/ossuary/boss.ts timings; also the checkpoint moment, SPEC §8.4 'bossPhase'); 'defeated' = the kill
+   * (the 2 s defeat presentation starts: braziers gutter out VIGIL_GUTTER_STEP_SEC apart). `entityId` = the boss.
+   * Consumers: D (presentation), F (audio, haptics, telemetry boss timings), E (banner via the 'announce' FX B emits).
+   */
+  | { type: 'boss'; event: 'enter' | 'phase' | 'defeated'; phase: number; entityId: EntityId }
+  /**
+   * Inc 3 W0 (SPEC §3.8; FINAL shape): a one-shot power burst (see PowerFxKind), emitted by the power that caused it.
+   * `pos` = its centre (world frame), `radius` its size; 'rift' adds the fissure direction (rad) and length. D draws it,
+   * F may play a sound for it; nothing in the sim reads it.
+   */
+  | { type: 'power'; fx: PowerFxKind; pos: Vec2; radius: number; ownerId: EntityId; dir?: number; length?: number };
 
 // ───────────────────────────── Gameplay events (effect / proc system) ─────────────────────────────
 export interface GameEvents {
@@ -353,6 +390,12 @@ export interface GameEvents {
   roomCleared: { roomId: number };
   /** The hero used an interactable. Inc 2 W0: `roomId` as on the 'interact' FxEvent (set by B's Ossuary director; absent in the courtyard). */
   interacted: { entity: Entity; kind: InteractKind; id: number; roomId?: number };
+  /**
+   * Inc 3 W0 (SPEC §2.3, §6.12; FINAL): the boss entered `phase` (1 at the fight's start, 2 when the 50 % transition
+   * starts), emitted by B's Vigil script together with FxEvent 'boss'. Participant: the boss (procs.ts); item powers never
+   * key on it (no power reacts to boss phases in M2).
+   */
+  bossPhase: { boss: Entity; phase: number };
 }
 
 // ───────────────────────────── Entity ─────────────────────────────
@@ -564,7 +607,11 @@ export interface AbilityDef {
   activate(world: WorldLike, caster: Entity, ctx: AbilityContext): boolean;
 }
 
-export type EnemyBehaviour = 'swarmer' | 'guardian' | 'caster' | 'charger' | 'summoner' | 'dummy';
+/**
+ * Inc 3 W0 (SPEC §2.3): 'boss_vigil' = The Ashen Vigil (SPEC §6.12), B's `enemies/behaviours/bossVigil.ts` (a W0 stub
+ * that holds its ground until B's behaviour lands; the phase script itself is the room director's, sim/dungeon).
+ */
+export type EnemyBehaviour = 'swarmer' | 'guardian' | 'caster' | 'charger' | 'summoner' | 'dummy' | 'boss_vigil';
 export interface EnemyDef {
   id: string;
   name: string;
@@ -625,6 +672,24 @@ export interface DungeonHudState {
   checkpointSeq: number;
   /** Set by the director when the hero leaves; null while in the room. */
   exit: DungeonExit | null;
+  /**
+   * Inc 3 W0 (SPEC §2.3, §6.12, §7.3; FINAL shape): present while a boss fight is live in this world (B's Vigil script
+   * sets it when the arena seals and clears it after the defeat presentation). E's BossBar replaces the room label while it
+   * is set and reads life, poise ("BROKEN" while `poise.staggeredUntil > w.time`) and the invulnerable kneel from the
+   * entity `w.get(boss.entityId)`; absent everywhere else (lab, courtyard, every other room).
+   */
+  boss?: BossHudState;
+}
+
+/** Inc 3 W0 (SPEC §2.3, §6.12): the boss bar's state (`DungeonHudState.boss`). */
+export interface BossHudState {
+  entityId: EntityId;
+  /** Display name, 'The Ashen Vigil' (content/dungeons/ossuary/boss.ts VIGIL_NAME). */
+  name: string;
+  /** 1-based current phase (the bar's 50 % marker separates phases 1 and 2). */
+  phase: number;
+  /** Phases in the fight (the Vigil: 2). */
+  phases: number;
 }
 
 /**

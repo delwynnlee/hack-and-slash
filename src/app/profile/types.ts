@@ -267,4 +267,25 @@ export interface ProfileService {
    * for the floor reached and the time), the fastest 'gate' / 'victory' time; detaches the world; writes at once.
    */
   endExpedition?(result: 'gate' | 'victory' | 'abandoned', stats: ExpeditionStats): void;
+
+  // ── Inc 3 W0 delta (C implements it in createProfileService; OPTIONAL so older fakes compile; F feature-detects it
+  // until C lands, as in Inc 2) ──
+  /**
+   * The hero broke the Vigil of Descent `descent` after `fightSec` seconds of play in the arena (SPEC §6.12 "Rewards"):
+   * HeroDoc `vigilKillProgress` (vigilKills[d − 1] + 1, floor 3 cleared, Descent + 1 unlocked), AccountDoc.journal.bosses
+   * ['vigil'] (kills + 1, firstAtSec = the hero's playSec at the first kill, bestSec = the fastest fight) — the drops,
+   * Tears and the first-kill bonus roll are the loot runtime's (`ledger.vigilFirstKills`), not this. Marks hero and account
+   * dirty; F follows it with a safe point. With the Vigil hidden F calls `completeFloor(d, 3)` at the sealed gate instead.
+   */
+  recordVigilKill?(descent: number, fightSec: number): VigilKillInfo;
+}
+
+/** Inc 3 W0: what `recordVigilKill` reports (results "Descent II unlocked", report v3 boss lines). */
+export interface VigilKillInfo {
+  /** HeroDoc.progress.descentsUnlocked after the kill. */
+  descentsUnlocked: number;
+  /** This was the hero's first Vigil kill on this Descent (ExpeditionResultView.unlockedDescent when it unlocked one). */
+  firstOnDescent: boolean;
+  /** The hero's first Vigil kill at all (AccountDoc.journal.bosses entry created). */
+  firstEver: boolean;
 }

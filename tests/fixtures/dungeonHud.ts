@@ -65,3 +65,44 @@ export const ossuaryHudStairs = (): DungeonHudState =>
 /** Floor 3 done at the sealed Vigil gate (GEN_VERSION 1): exit runEnd 'cleared' (expedition results follow). */
 export const ossuaryHudGate = (): DungeonHudState =>
   ossuaryHud({ floor: 3, roomId: 8, roomRole: 'exit', cleared: 12, total: 12, exit: { kind: 'runEnd', result: 'cleared' } });
+
+// ───────────────────────────── The Ashen Vigil (Inc 3 W0, lead; owner after W0: stream B) ─────────────────────────────
+//
+// For E's BossBar (it replaces the room label while `boss` is set; life / poise / the kneel come from the boss ENTITY,
+// `w.get(boss.entityId)`), D's boss presentation and F's boss flow, before B's script lands (M2_PLAN §4.6 days 2–3).
+// Floor 3 under GEN_VERSION 2 (sim/dungeon/types.ts header): the antechamber is a regular room (role 'antechamber', the
+// main path's end); the arena (role 'boss') is not counted in roomsTotal / roomsCleared. The arena's area is
+// vigilArea(descent): 5 on Descent I, 16 on Descent V (content/dungeons/ossuary/descents.ts). Room ids follow the
+// authored Vigil floor (tests/fixtures/layouts/floor3-vigil.json: antechamber 7, arena 13).
+
+/** The fixture boss's entity id (a test world spawning a stand-in gives it this id or reads `boss.entityId`). */
+export const VIGIL_FIXTURE_ENTITY_ID = 900;
+
+/** The Vigil arena HUD state (defaults: Descent I, phase 1 of 2, the arena room 13, 12/12 regular rooms cleared, sealed). */
+export function vigilHud(o: { descent?: number; phase?: 1 | 2; sealed?: boolean; remaining?: number; roomId?: number; entityId?: number; exit?: DungeonExit | null } = {}): DungeonHudState {
+  const descent = o.descent ?? 1;
+  const sealed = o.sealed ?? true;
+  const hud = ossuaryHud({
+    descent, floor: 3, roomId: o.roomId ?? 13, roomRole: 'boss', cleared: 12, total: 12, sealed, remaining: sealed ? (o.remaining ?? 1) : 0,
+    areaLevel: Math.min(16, 3 * (descent - 1) + 5), checkpointSeq: 12, exit: o.exit ?? null,
+  });
+  hud.boss = { entityId: o.entityId ?? VIGIL_FIXTURE_ENTITY_ID, name: 'The Ashen Vigil', phase: o.phase ?? 1, phases: 2 };
+  return hud;
+}
+
+/** Phase 1: the Vigil and 3 choir husks (remaining 4), Descent I, area 5. */
+export const vigilHudPhase1 = (): DungeonHudState => vigilHud({ phase: 1, remaining: 4 });
+
+/** Phase 2 on Descent V (area 16): the Vigil alone (remaining 1). */
+export const vigilHudPhase2 = (): DungeonHudState => vigilHud({ descent: 5, phase: 2, remaining: 1 });
+
+/** The antechamber before the arena (Descent I, floor 3, area 4): a regular room, no boss bar, nothing sealed. */
+export const antechamberHud = (): DungeonHudState =>
+  ossuaryHud({ floor: 3, roomId: 7, roomRole: 'antechamber', cleared: 12, total: 12 });
+
+/** After the kill and the defeat presentation: no boss bar; the hero used the arena's open gate (results follow). */
+export function vigilHudVictory(): DungeonHudState {
+  const hud = vigilHud({ sealed: false, exit: { kind: 'runEnd', result: 'victory' } });
+  delete hud.boss;
+  return hud;
+}

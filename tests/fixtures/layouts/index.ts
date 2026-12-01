@@ -11,11 +11,16 @@
  * (sim/dungeon/types.ts header).
  *
  * `fixtureLayout(n)` returns a fresh, mutable copy (tests may edit it); `FIXTURE_LAYOUTS` is frozen.
+ *
+ * Inc 3 W0 delta (lead): `floor3-vigil.json` = `OSSUARY_VIGIL_FALLBACK_FLOOR` (the authored GEN_VERSION 2 floor 3:
+ * 5 × 5, main path ending at the antechamber 7, the 2 × 2 Vigil arena 13; drift-pinned in
+ * tests/dungeon-inc3-w0-stubs.test.ts). `vigilFixtureLayout()` returns a fresh copy.
  */
 import type { DungeonLayout } from '../../../src/sim/dungeon/types';
 import floor1 from './floor1.json';
 import floor2 from './floor2.json';
 import floor3 from './floor3.json';
+import floor3Vigil from './floor3-vigil.json';
 
 export type FixtureFloor = 1 | 2 | 3;
 
@@ -27,4 +32,12 @@ export const FIXTURE_LAYOUTS: readonly DungeonLayout[] = Object.freeze(RAW.map((
 /** A fresh copy of authored floor `floor` (Descent I, runSeed 0). */
 export function fixtureLayout(floor: FixtureFloor): DungeonLayout {
   return JSON.parse(JSON.stringify(RAW[floor - 1])) as DungeonLayout;
+}
+
+/** Inc 3 W0: the authored GEN_VERSION 2 floor 3 with the antechamber and the Vigil arena (Descent I, runSeed 0), frozen. */
+export const VIGIL_FIXTURE_LAYOUT: DungeonLayout = Object.freeze(floor3Vigil as unknown as DungeonLayout);
+
+/** Inc 3 W0: a fresh copy of the authored Vigil floor (antechamber 7, arena 13, secret 12 under room 8). */
+export function vigilFixtureLayout(): DungeonLayout {
+  return JSON.parse(JSON.stringify(floor3Vigil)) as DungeonLayout;
 }

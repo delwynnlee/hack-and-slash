@@ -11,21 +11,26 @@
  * (tests/hero-parity.test.ts).
  *
  * `heroCarry(w, e)` reads what a world swap keeps (SPEC §5.1): vitals, Rage, flasks and flask fill, dodge
- * charges and recharge, slot cooldowns, power cooldowns (the PowerClock export in
- * `e.data['hero.powerCooldowns']`, Inc 3). Dropped at a swap: statuses, barrier, riposte window.
+ * charges and recharge, slot cooldowns, power cooldowns (Inc 3 W0 seam: `exportHeroPowerCooldowns(w, e)`,
+ * sim/items/powers/clock.ts — the hero's PowerClock export at `w.time`, or the carried map `e.data['hero.powerCooldowns']`
+ * unchanged when no clock was made in this world). Dropped at a swap: statuses, barrier, riposte window.
  * `applyCarry` is its inverse (clamped to the new world's maxima).
  */
 import type { Vec2 } from '../../core/math';
 import { createPlayer } from '../player/create';
 import { syncWrath } from '../player/rage';
+import { HERO_POWER_COOLDOWNS_KEY, exportHeroPowerCooldowns } from '../items/powers/clock';
 import type { Entity, WorldLike } from '../types';
 import { clampHeroLevel } from './growth';
 import { applyLoadout } from './loadout';
 import type { HeroCarry, HeroSpec } from './types';
 import { clampHeroXp, xpToNext } from './xp';
 
-/** `Entity.data` key of the PowerClock export (key → remaining seconds; A's powers write it from Inc 3). */
-export const HERO_POWER_COOLDOWNS_KEY = 'hero.powerCooldowns';
+/**
+ * `Entity.data` key of the carried power cooldowns (key → remaining seconds at world start). Inc 3 W0: declared in
+ * sim/items/powers/clock.ts (the clock imports it; one source) and re-exported here unchanged.
+ */
+export { HERO_POWER_COOLDOWNS_KEY };
 
 const clamp = (v: number, lo: number, hi: number): number => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo);
 
@@ -76,15 +81,10 @@ export function applyCarry(e: Entity, c: HeroCarry): void {
 
 /** What the hero carries into the next world (see module doc). */
 export function heroCarry(w: WorldLike, e: Entity): HeroCarry {
-  void w;
   const st = e.player;
   const life = e.health;
   const cd = (i: number): number => st?.slots[i]?.cooldown ?? 0;
-  const powers: Record<string, number> = {};
-  const raw = e.data[HERO_POWER_COOLDOWNS_KEY];
-  if (raw && typeof raw === 'object') {
-    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (typeof v === 'number' && Number.isFinite(v) && v > 0) powers[k] = v;
-  }
+  const powers = exportHeroPowerCooldowns(w, e);
   return {
     lifeFrac: life && life.max > 0 ? Math.max(0, Math.min(1, life.hp / life.max)) : 1,
     rage: e.resource?.current ?? 0,

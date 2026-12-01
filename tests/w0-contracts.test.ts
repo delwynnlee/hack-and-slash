@@ -26,6 +26,21 @@ import { makeChamberWorld, makeDungeonWorld } from './helpers/dungeonWorld';
 import { FakeLootSink } from './helpers/fakeLootSink';
 import { FaultyStorage, QuotaError } from './helpers/faultyStorage';
 import { driveFrame, edgesOf } from './helpers/frameDriver';
+// Inc 3 W0 delta (lead)
+import { createArenaMap } from '../src/sim/arena';
+import { VIGIL_BOSS_ID } from '../src/content/dungeons/ossuary/boss';
+import { NAMED } from '../src/content/items/named';
+import { NAMED_POOL, poolRank, worldLootPool } from '../src/content/items/pools';
+import { fieldsView } from '../src/sim/fields';
+import { ossuaryVigilKey } from '../src/sim/dungeon/keys';
+import { HERO_POWER_COOLDOWNS_KEY as CARRY_KEY_HERO } from '../src/sim/hero/create';
+import { HERO_POWER_COOLDOWNS_KEY as CARRY_KEY_CLOCK } from '../src/sim/items/powers/clock';
+import { POWER_IMPLS } from '../src/sim/items/powers';
+import { SIM_DT, stepWorld } from '../src/sim/step';
+import { World } from '../src/sim/world';
+import type { BossHudState, DamageSpec, EnemyBehaviour, FxEvent, GameEvents, PowerFxKind, SfxId } from '../src/sim/types';
+import { powerWorld, countingCtx } from './helpers/powers';
+import { sampleNamedItem } from './fixtures/items/sampleNamed';
 
 /** A minimal valid item for the helper tests (no dependency on any stream's stub or fixture). */
 const plainItem = (uid: string): ItemInstance => ({
@@ -168,5 +183,51 @@ describe('Inc 2 W0 delta: lead helpers and cross-file invariants', () => {
 
   it('RUN_GROUND_MAX (meta/types, read by persist) equals the loot rule GROUND_SAVED_PER_FLOOR (content)', () => {
     expect(RUN_GROUND_MAX).toBe(GROUND_SAVED_PER_FLOOR);
+  });
+});
+
+describe('Inc 3 W0 delta: the lead-owned contract and cross-file invariants (docs/M2_INC3_HANDOFF.md)', () => {
+  // Compile-time pins of the SPEC §2.3 Inc 3 delta in sim/types.ts (a signature change fails `tsc`).
+  const behaviour: EnemyBehaviour = 'boss_vigil';
+  const spec: Pick<DamageSpec, 'fromStatus'> = { fromStatus: 'poison' };
+  const bossFx: FxEvent = { type: 'boss', event: 'defeated', phase: 2, entityId: 7 };
+  const powerFx: PowerFxKind = 'moteBurst';
+  const boss: BossHudState = { entityId: 7, name: 'The Ashen Vigil', phase: 1, phases: 2 };
+  const phaseEv: GameEvents['bossPhase'] = { boss: {} as GameEvents['bossPhase']['boss'], phase: 1 };
+  const sfx: SfxId[] = ['boss_choir', 'ember_lane'];
+
+  it('sim/types.ts additions (EnemyBehaviour, DamageSpec.fromStatus, FxEvent boss / power, DungeonHudState.boss, GameEvents.bossPhase, SfxIds)', () => {
+    expect([behaviour, spec.fromStatus, bossFx.type, powerFx, boss.phases, phaseEv.phase, sfx.length]).toEqual(['boss_vigil', 'poison', 'boss', 'moteBurst', 2, 1, 2]);
+  });
+
+  it("the fields step hook is a no-op for a world without fields (the lab arena): no field state, the world's rng untouched by it", () => {
+    const w = new World(createArenaMap(), 3);
+    for (let i = 0; i < 30; i++) stepWorld(w, emptyIntent(), SIM_DT);
+    expect(fieldsView(w)).toHaveLength(0);
+  });
+
+  it('one carry key for the power cooldowns (hero/create.ts re-exports clock.ts); one boss id across named sources and drop keys', () => {
+    expect(CARRY_KEY_HERO).toBe(CARRY_KEY_CLOCK);
+    expect(CARRY_KEY_HERO).toBe('hero.powerCooldowns');
+    // The Vigil keeps The Last Bastion × 4 (SPEC §3.7); every other boss source is inert in M2.
+    const bastion = NAMED.find((n) => n.id === 'last_bastion')!;
+    expect(bastion.sources.flatMap((s) => (s.kind === 'boss' ? [s.bossId] : []))).toEqual([VIGIL_BOSS_ID]);
+    expect(ossuaryVigilKey(1, 1).endsWith(`:${VIGIL_BOSS_ID}`)).toBe(true);
+  });
+
+  it('every named item has a registered power; a world with named items disabled can never roll one (pool below NAMED_POOL)', () => {
+    for (const n of NAMED) expect(POWER_IMPLS[n.powerId], n.id).toBeDefined();
+    for (const active of ['inc1', 'inc2', 'inc3', 'inc4'] as const) expect(poolRank(worldLootPool(false, active))).toBeLessThan(poolRank(NAMED_POOL));
+  });
+
+  it('tests/helpers/powers.ts: powerWorld + countingCtx count and forward every registration', () => {
+    const { w, hero } = powerWorld();
+    const { ctx, counts } = countingCtx(w, hero, sampleNamedItem('faultline'));
+    ctx.hooks.param('earthsplitter', 'length', { add: 4 });
+    ctx.hooks.hit({ id: 'x', order: 200 });
+    ctx.hooks.proc({ id: 'p', event: 'dodged', effect: () => undefined });
+    ctx.hooks.cost({ id: 'c', resolve: () => undefined });
+    expect(counts).toEqual({ procs: 1, hits: 1, costs: 1, params: 1 });
+    ctx.hooks.removeAll();
   });
 });

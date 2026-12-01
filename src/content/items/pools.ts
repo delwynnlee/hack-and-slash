@@ -13,8 +13,19 @@
  */
 import type { LootPoolId } from '../../sim/items/types';
 
-/** The pool of the current build's drops. */
+/**
+ * The pool of the current build's drops. Inc 3 W0 (lead): stays 'inc2'. Flipping it to 'inc3' would make the 14
+ * Legendaries and the Mythic drop while their powers are still the W0 no-op stubs (a placeholder presented as finished,
+ * AGENTS.md), and it is the build-wide pool, so it could not be hidden per device. Named drops are instead gated per WORLD
+ * (`LootContext.pool` from `worldLootPool`, below, keyed on the `named` flag); the lead flips ACTIVE_POOL to 'inc3' at the
+ * Inc 3 integration, when every power is implemented and `named` goes 'on'. The harness, the χ² tests and the fixtures
+ * pass `pool: 'inc3'` explicitly; `?forceDrop=legendary|mythic` and Device tests → "Try a reveal" pick from the whole
+ * named catalogue (debugForce), whatever the pool.
+ */
 export const ACTIVE_POOL: LootPoolId = 'inc2';
+
+/** Inc 3 W0: the first pool that holds named items (all 14 Legendaries and the Mythic are pool 'inc3'). */
+export const NAMED_POOL: LootPoolId = 'inc3';
 
 /** Order of the pools (inc1 < inc2 < inc3 < inc4). */
 export const POOL_ORDER: readonly LootPoolId[] = ['inc1', 'inc2', 'inc3', 'inc4'];
@@ -27,4 +38,15 @@ export function poolRank(p: LootPoolId): number {
 /** True when content of pool `p` may drop while `active` is the active pool. */
 export function inPool(p: LootPoolId, active: LootPoolId = ACTIVE_POOL): boolean {
   return poolRank(p) <= poolRank(active);
+}
+
+/**
+ * Inc 3 W0 (lead; FINAL): the pool of one world's drops (`LootContext.pool`). With named items enabled (the `named` flag
+ * is on, or preview and opted in) it is `active`; otherwise it is capped just below NAMED_POOL ('inc2'), so no named item
+ * can drop there whatever ACTIVE_POOL says. (Inc 4 revisits the cap if 'inc4' content must drop without named items.)
+ */
+export function worldLootPool(namedEnabled: boolean, active: LootPoolId = ACTIVE_POOL): LootPoolId {
+  if (namedEnabled) return active;
+  const cap = poolRank(NAMED_POOL) - 1;
+  return poolRank(active) <= cap ? active : POOL_ORDER[cap];
 }

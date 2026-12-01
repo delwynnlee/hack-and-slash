@@ -37,8 +37,21 @@ import { parsedVariant, stairsBlock, templateVariants } from './template';
 import type { DoorEdge, ParsedTemplate, Rot } from './template';
 import type { DungeonLayout, DungeonVersions, Edge, PlacedDoor, RoomInstance, RoomTemplateSrc, SpawnSocket } from './types';
 
-/** Revision-controlled (SPEC §14): 1 = Inc 2 (5 × 4 floors, floor 3 ends at the sealed Vigil gate); 2 in Inc 3. */
+/**
+ * Revision-controlled (SPEC §14): 1 = Inc 2 (5 × 4 floors, floor 3 ends at the sealed Vigil gate); 2 in Inc 3.
+ *
+ * Inc 3 W0 decision (lead, docs/M2_INC3_HANDOFF.md R1): the constant stays 1 at the W0 tag and B bumps it to
+ * `VIGIL_GEN_VERSION` IN THE SAME COMMIT as the 5 × 5 floor-3 generator (the reserved 2 × 2 Vigil block + antechamber,
+ * SPEC §6.5 step 1). Bumping it alone would re-seed EVERY floor (`floorSeed` hashes GEN_VERSION) and change `contentHash`
+ * and the golden layout hashes while the generator still builds the Inc 2 floors — a version label that lies, and a second
+ * re-baseline of dungeon-gen, dungeon-dump and the loot-ci layouts when the real change lands. What the bump does to saves
+ * is already pinned (tests/meta-inc3-w0-stubs.test.ts): a RunDoc stamped genVersion 1 — any floor, the frozen Inc 2
+ * floor-3 save included — resumes 'shifted': regenerated at its floor's entry, ground to `recovered`, hero, items, ledger
+ * and wallet untouched ("restarts at its entry; nothing you carry is lost", SPEC §8.5).
+ */
 export const GEN_VERSION = 1;
+/** Inc 3 W0: the GEN_VERSION of the 5 × 5 floor 3 with the Vigil (SPEC §6.1). B sets GEN_VERSION to it (see above). */
+export const VIGIL_GEN_VERSION = 2;
 
 let contentHashCache: string | null = null;
 

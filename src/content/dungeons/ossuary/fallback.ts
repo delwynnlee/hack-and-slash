@@ -27,6 +27,17 @@
  *
  * Pure; content imports only sim types. `genVersion` 1 and `contentHash` 'w0' are placeholders that `generateFloor`
  * overwrites with `dungeonVersions()`.
+ *
+ * Inc 3 W0 delta (lead): `OSSUARY_VIGIL_FALLBACK_FLOOR` — an authored GEN_VERSION 2 floor 3 (5 × 5, SPEC §6.1, §6.12) for
+ * D (the 34 × 34 arena chamber, the antechamber), E (the floor map's boss marker) and F (the arena transition, the boss
+ * flow) before B's generator change lands, and B's SPEC §6.5 step-10 fallback for floor 3 once GEN_VERSION is 2. R = 12:
+ * main path of 8 ending at the ANTECHAMBER (role 'antechamber', marker 'font', an Ichor Font; `exit === antechamber`),
+ * 1 elite at 71 % depth, 5 combat incl. 1 unlit, 3 transits, 1 treasure leaf; the secret under a branch combat; the
+ * 2 × 2 Vigil ARENA (role 'boss', marker 'boss', not a regular room) south of the antechamber, its door sealable, its
+ * `vigil` sockets (boss start, three choir alcoves) in the rectangle stamp's open 28 × 28 interior. Separate from
+ * OSSUARY_FALLBACK_FLOORS (whose floor 3 stays the Inc 2 sealed-gate floor `generateFloor` falls back to under GEN_VERSION
+ * 1); B wires it as floor 3's fallback with the GEN_VERSION bump. `tests/fixtures/layouts/floor3-vigil.json` is a
+ * byte-equal copy (drift-pinned in tests/dungeon-inc3-w0-stubs.test.ts).
  */
 import type { DungeonLayout, Edge, EliteModifierId, EncounterPlan, PlacedDoor, RoomInstance, SpawnSocket } from '../../../sim/dungeon/types';
 import type { RoomRole, Vec2 } from '../../../sim/types';
@@ -41,6 +52,8 @@ interface RoomDesc {
   id: number; role: RoomRole; cx: number; cy: number;
   /** Cells wide (2 × 1 rooms; default 1). */
   w?: 1 | 2;
+  /** Cells tall (Inc 3 W0: the 2 × 2 Vigil arena; default 1). */
+  h?: 1 | 2;
   unlit?: boolean;
   /** Pack defs in pack order (pack 2 rises when ≤ 2 foes remain or after 12 s, SPEC §6.7). */
   packs?: readonly (readonly Def[])[];
@@ -56,6 +69,9 @@ interface FloorDesc {
   mainPath: readonly number[];
   /** [host room id, secret room id]: the trapdoor link (an Edge of kind 'secretLink'). */
   secretLink: readonly [number, number];
+  /** Inc 3 W0: grid height in cells (default OSSUARY_GRID.cellsH) and the layout's genVersion (default 1). */
+  cellsH?: number;
+  genVersion?: number;
 }
 
 const PACK2: Trigger = { remainingAtMost: 2, orAfterSec: 12 };
@@ -147,6 +163,39 @@ const FLOORS: readonly FloorDesc[] = [
   },
 ];
 
+/**
+ * Inc 3 W0: floor 3 under GEN_VERSION 2 (see the module doc). Ids: main path 0–7 (7 = the antechamber), branches 8–11,
+ * the secret 12, the Vigil arena 13 (cells (3, 3)–(4, 4)).
+ */
+const VIGIL_FLOOR: FloorDesc = {
+  floor: 3, cellsH: 5, genVersion: 2,
+  rooms: [
+    { id: 0, role: 'entry', cx: 0, cy: 0 },
+    { id: 1, role: 'transit', cx: 1, cy: 0 },
+    { id: 2, role: 'combat', cx: 1, cy: 1, motif: 'husk_choir', budget: 5,
+      packs: [[['husk', A], ['husk', B], ['husk', C], ['husk', D], ['husk', B]]] },
+    { id: 3, role: 'combat', cx: 1, cy: 2, unlit: true, motif: 'knights_watch', budget: 7,
+      packs: [[['husk', A], ['husk', B], ['ash_cultist', C], ['grave_knight', E]]] },
+    { id: 4, role: 'transit', cx: 2, cy: 2, motif: 'stragglers', budget: 1, packs: [[['husk', D]]] },
+    { id: 5, role: 'elite', cx: 2, cy: 1, motif: 'bone_rite', budget: 16,
+      packs: [[['husk', A], ['bone_caller', B], ['grave_knight', E, 'frenzied']], [['ash_cultist', C], ['husk', D]]] },
+    { id: 6, role: 'combat', cx: 3, cy: 1, motif: 'hound_run', budget: 5,
+      packs: [[['husk', C], ['gorehound', A], ['gorehound', B]]] },
+    { id: 7, role: 'antechamber', cx: 3, cy: 2 },
+    { id: 8, role: 'combat', cx: 0, cy: 2, motif: 'bone_rite', budget: 5,
+      packs: [[['husk', A], ['husk', D], ['bone_caller', E]]] },
+    { id: 9, role: 'treasure', cx: 0, cy: 3 },
+    { id: 10, role: 'combat', cx: 4, cy: 1, motif: 'pyre_cell', budget: 5,
+      packs: [[['husk', A], ['husk', B], ['husk', C], ['ash_cultist', D]]] },
+    { id: 11, role: 'transit', cx: 2, cy: 0 },
+    { id: 12, role: 'secret', cx: 1, cy: 4 },
+    { id: 13, role: 'boss', cx: 3, cy: 3, w: 2, h: 2 },
+  ],
+  doors: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [3, 8], [8, 9], [6, 10], [1, 11], [7, 13]],
+  mainPath: [0, 1, 2, 3, 4, 5, 6, 7],
+  secretLink: [8, 12],
+};
+
 const T = OSSUARY_GRID.cellTiles;
 const BORDER = OSSUARY_GRID.border;
 const SEALED_ROLES: ReadonlySet<RoomRole> = new Set(['combat', 'elite']);
@@ -155,12 +204,14 @@ const SEALED_ROLES: ReadonlySet<RoomRole> = new Set(['combat', 'elite']);
 const origin = (r: RoomDesc): Vec2 => ({ x: BORDER + T * r.cx, y: BORDER + T * r.cy });
 const at = (r: RoomDesc, ox: number, oy: number): Vec2 => { const o = origin(r); return { x: o.x + ox, y: o.y + oy }; };
 const widthOf = (r: RoomDesc): number => r.w ?? 1;
+const heightOf = (r: RoomDesc): number => r.h ?? 1;
 
 function marker(r: RoomDesc, floor: number): RoomInstance['marker'] {
   switch (r.role) {
     case 'elite': return 'elite';
     case 'treasure': return 'treasure';
-    case 'font': return 'font';
+    case 'font': case 'antechamber': return 'font';
+    case 'boss': return 'boss';
     case 'exit': return floor === FLOORS_PER_DESCENT ? 'gate' : 'stairs';
     default: return 'unknown';
   }
@@ -237,31 +288,35 @@ function buildFloor(f: FloorDesc): DungeonLayout {
   const host = get(hostId), secretRoom = get(secretId);
   const trapdoor = at(host, 5.5, 9.5);
   const rooms: RoomInstance[] = f.rooms.map((r) => {
-    const w = widthOf(r);
-    const sealed = SEALED_ROLES.has(r.role) || (r.role === 'treasure' && !!r.packs);
+    const w = widthOf(r), h = heightOf(r);
+    const sealed = SEALED_ROLES.has(r.role) || r.role === 'boss' || (r.role === 'treasure' && !!r.packs);
     const doors = edges.filter((e) => e.kind === 'door' && (e.a === r.id || e.b === r.id))
       .map((e) => doorBetween(r, get(e.a === r.id ? e.b : e.a), e.id, sealed));
-    const centre = at(r, (T * w) / 2, T / 2);
+    const centre = at(r, (T * w) / 2, (T * h) / 2);
     const room: RoomInstance = {
-      id: r.id, templateId: `oss.fixture.${r.role === 'exit' && f.floor === FLOORS_PER_DESCENT ? 'gate' : r.role}${w === 2 ? '_2x1' : ''}`,
-      role: r.role, cell: { cx: r.cx, cy: r.cy }, cells: { w, h: 1 }, rot: 0, mirror: false,
+      id: r.id, templateId: `oss.fixture.${r.role === 'exit' && f.floor === FLOORS_PER_DESCENT ? 'gate' : r.role}${w === 2 ? (h === 2 ? '_2x2' : '_2x1') : ''}`,
+      role: r.role, cell: { cx: r.cx, cy: r.cy }, cells: { w, h }, rot: 0, mirror: false,
       depth: depth.get(r.id) ?? 0, critical: f.mainPath.includes(r.id), tags: r.unlit ? [UNLIT_TAG] : [],
       doors, spawns: r.packs ? spawnSockets(r) : [], chests: [], encounter: encounterOf(r), marker: marker(r, f.floor),
     };
     if (r.role === 'elite') room.elite = centre;
     if (r.role === 'treasure' || r.role === 'secret') room.chests.push({ id: chestId++, pos: at(r, (T * w) / 2, 10.5) });
-    if (r.role === 'font') room.font = centre;
+    if (r.role === 'font' || r.role === 'antechamber') room.font = centre;
+    // Inc 3 W0: the arena's boss start (south of the centre, facing the door) and its three choir alcoves.
+    if (r.role === 'boss') room.vigil = { start: at(r, (T * w) / 2, (T * h) / 2 + 2), choir: [at(r, 6.5, 8.5), at(r, T * w - 6.5, 8.5), at(r, (T * w) / 2, T * h - 4.5)] };
     if (r.role === 'exit' && f.floor === FLOORS_PER_DESCENT) room.gate = centre;
     else if (r.role === 'exit') room.stairs = centre;
     if (r.role === 'secret') room.tablet = at(r, 11.5, 7.5);
     return room;
   });
   const exit = f.mainPath[f.mainPath.length - 1];
+  const antechamber = f.rooms.find((r) => r.role === 'antechamber')?.id ?? null;
+  const boss = f.rooms.find((r) => r.role === 'boss')?.id ?? null;
   return {
     dungeonId: 'ossuary', runSeed: 0, descent: 1, floor: f.floor, areaLevel: ossuaryArea(1, f.floor),
-    genVersion: 1, contentHash: 'w0', hash: `fallback-f${f.floor}`,
-    cellsW: OSSUARY_GRID.cellsW, cellsH: OSSUARY_GRID.cellsH, rooms, edges,
-    entry: f.mainPath[0], exit, antechamber: null, boss: null, mainPath: [...f.mainPath],
+    genVersion: f.genVersion ?? 1, contentHash: 'w0', hash: `fallback-f${f.floor}${boss !== null ? '-vigil' : ''}`,
+    cellsW: OSSUARY_GRID.cellsW, cellsH: f.cellsH ?? OSSUARY_GRID.cellsH, rooms, edges,
+    entry: f.mainPath[0], exit, antechamber, boss, mainPath: [...f.mainPath],
     secret: { roomId: secretId, hostId, trapdoor, arrival: at(secretRoom, T / 2, 6.5), ladder: at(secretRoom, T / 2, 3.5) },
   };
 }
@@ -270,6 +325,18 @@ function buildFloor(f: FloorDesc): DungeonLayout {
 export const OSSUARY_FALLBACK_FLOORS: readonly [DungeonLayout, DungeonLayout, DungeonLayout] = deepFreeze(
   FLOORS.map(buildFloor) as [DungeonLayout, DungeonLayout, DungeonLayout],
 );
+
+/** Inc 3 W0: the authored GEN_VERSION 2 floor 3 with the antechamber and the Vigil arena (runSeed 0, Descent I). Deep-frozen. */
+export const OSSUARY_VIGIL_FALLBACK_FLOOR: DungeonLayout = deepFreeze(buildFloor(VIGIL_FLOOR));
+
+/** Inc 3 W0: a fresh, mutable copy of the Vigil floor with `runSeed`, `descent` and that Descent's floor-3 area substituted. */
+export function vigilFallbackLayout(runSeed: number, descent: number): DungeonLayout {
+  const copy = JSON.parse(JSON.stringify(OSSUARY_VIGIL_FALLBACK_FLOOR)) as DungeonLayout;
+  copy.runSeed = runSeed >>> 0;
+  copy.descent = descent;
+  copy.areaLevel = ossuaryArea(descent, FLOORS_PER_DESCENT);
+  return copy;
+}
 
 /**
  * The authored floor for `floor` (clamped to 1..3) as a fresh, mutable copy with `runSeed`, `descent` and the area level
