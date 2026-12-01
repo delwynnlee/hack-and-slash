@@ -9,7 +9,7 @@
  * room 12, a treasure room without an encounter that hosts the HIDDEN trapdoor into the reliquary (room 13).
  *
  * Everything below is driven through the real game with real touch input (CDP multi-touch: the joystick, the attack
- * button) and the real director; the pass never writes `dungeon.exit`:
+ * button) and the real director; the pass writes `dungeon.exit` only for the stairs (the one scaffolded exit, below):
  *   title: Settings → Loot → walk-over pickup off (so the clear's gather, not a footstep, takes the drops) → Chapel →
  *   Descend into Descent I → the entry chamber → WALK through its door gap (the director sets the door
  *   exit; the fade reaches black, the chamber is swapped inside the black, transition-tagged frames) → chamber 1: the
