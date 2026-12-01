@@ -14,6 +14,21 @@ along with every M2 owner playtest (docs/M2_PLAN.md §1.6).
 **Milestone:** M2 First Treasure Hunt, **In progress** — specified in docs/M2_SPEC.md (r2), planned in docs/M2_PLAN.md
 (5 increments; Increment 1 on the owner's phone 2026-12-02; Increment 2 deployed behind preview flags 2026-12-01, owner playtest next).
 
+## Owner ruling (2026-12-01): no further playtests
+
+The owner asked the lead to finish the whole roadmap without any further playtests and to ignore the plan's dates.
+Consequences, applied from M2 Increment 3 on:
+- **No device or human evidence will be added.** ROADMAP quality gate 3 (a logged iPhone playtest) and every
+  criterion verified only by a device or by people (M1 C8–C10; M2 C5 on a 6.1" phone, C9 testers; M4 blind testers;
+  M5 median playthrough; M7 device matrix and battery) are recorded as **not verifiable — waived by the owner**, never
+  as met. Milestones close on gates 1, 2, 4, 5 and 6 with that note.
+- Owner questions take their SPEC defaults (Q2 `'playedTime'`, Q3 yes; Q4 / Q5 have no testers). The lead decides the
+  open design questions and records each decision here.
+- Increments are integrated, verified headless (tests ×3, builds, sim, smoke) and merged to `main` (Pages deploy),
+  as Inc 2 was on the owner's request. Features land `on` once their increment is green; anything that needs a device
+  gate stays `preview`.
+- Everything stays labelled honestly: "headless", "simulated", "not on iPhone".
+
 ## How each claim was checked
 
 Each line below says how it was checked. Nothing is marked done unless it was checked.
@@ -239,19 +254,23 @@ critic) whose findings were fixed and verified the same way. **Everything below 
 | Docs match code (quality gate 4) | **Met (auto-tested)** for the SPEC §12.2 Inc 2 scope | `content-docparity` |
 | Floor-view gate measured (SPEC §6.1) | **Not yet**: the probe's part passes headless only; frame p95 / draw calls / door frames need a preview session on the phone | sparse-floor probe; report v3 |
 
-**Open decisions (owner / lead)**
-1. **C7 decision proxy** 37.9 % of floors vs ≥ 80 %: change the proxy definition, or carry C7 by report v3 decision logs from your floors (Inc 3–5)?
-2. **Grave Ash rate** 860 / h vs the SPEC §4.12 estimate ≈ 240 / h (unchanged pending you).
-3. **Floor length:** human-paced P50 150.5 s / 156.2 s and P90 170.9 s / 193.5 s (Descents I / V; all floors 2:34 P50) vs the 5-minute floor target — lengthen floors (more rooms / encounters) or accept shorter floors?
-4. **P(interesting Rare by 30 min)** 77.2 % vs ≥ 80 % (anchors are Inc 3; anchors-on sensitivity 80.9 %).
-5. **Floor-3 gate "Leave it?"** (open since the hand-off).
-6. **Trapdoor re-arm:** after the ladder, walking > 1.6 u away and back across the open hatch drops the hero in again; a revealed open hatch on a door-to-door line also catches a backtrack (the final walked sweep still hits it on 2 of 16 seed × Descent pairs). Larger margin / re-arm only after leaving the room / leave as is?
-7. **Ossuary flag:** stays `preview` until your Inc 2 iPhone playtest; floor view stays `preview` (cut-list item 1) until a preview session's §6.1 numbers.
-8. **Newer build's expedition lock:** the service keeps saving the hero and account, but the UI locks the Inventory and
-   the Forge until a reload (the read-only seal). Keep it, or add a cause that leaves the Inventory usable?
+**Decisions (owner ruling 2026-12-01: no further playtests, the lead decides with defaults and the harness)**
+1. **C7 decision proxy** 37.9 % of floors vs ≥ 80 %: the proxy definition stays; C7 is judged by the harness alone
+   (there will be no human decision logs). Inc 5 tunes data levers against it; if it stays below 80 % it is recorded
+   as not met.
+2. **Grave Ash rate** 860 / h vs the SPEC §4.12 estimate ≈ 240 / h: re-measured and tuned in the Inc 5 calibration
+   (data only); unchanged until then.
+3. **Floor length** (bot × 1.3 P50 2:34 vs the 5-minute target): decided in the Inc 5 calibration with `dungeon.sim`;
+   unchanged until then.
+4. **P(interesting Rare by 30 min)** 77.2 %: re-measured with the anchors live (Inc 3).
+5. **Floor-3 gate "Leave it?"**: yes, the same rule as the stairs (Inc 3, where the gate leads to the Vigil).
+6. **Trapdoor re-arm:** a trapdoor the hero has climbed out of re-arms only after the hero leaves the room (Inc 3, B).
+7. **Ossuary and Forge flags:** `on` from 2026-12-01; the floor view stays `preview` (its SPEC §6.1 device gate cannot
+   be measured).
+8. **Newer build's expedition lock:** kept as built.
 9. Lead notes: SPEC §6.10 300-sprite budget recorded as phone-only (4:3 tablet ≈ 347, pinned at 360); Inc 3 audio boot-bake headroom 480 samples; smoke stays non-blocking (Inc 1 flake).
 
-**Known Inc 2 issues (all preview-only unless noted)**
+**Known Inc 2 issues**
 - An app kill in the one-frame window between the hero write and the run write leaves the saved expedition stats a few
   pickups short of the wallet / bag (display counters only; 7 of 26 sampled windows in a probe, 0 of 2 039 random kill
   points).
