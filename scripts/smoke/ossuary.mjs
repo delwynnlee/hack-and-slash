@@ -35,6 +35,11 @@
  *  - In-page probes only read: the exit writes (`watchExits`), the hero's slam strikes, the swap opacity, the trace.
  *  - A title / Settings tap is repeated (≤ 3 times) when its screen does not open: a touch on a freshly loaded title is
  *    sometimes lost under software WebGL (about 1 run in 4; the details print the taps taken).
+ *  - A walk that has not moved 0.25 u in 2.5 s lifts the joystick finger and plants it again before a side-step. A walk
+ *    stood dead for 45 s once in 11 isolated runs (input on, no joystick track, the hero still); a window 'blur' mid-walk
+ *    reproduces exactly that: the input layer releases every control on a focus loss and ignores the moves of a finger
+ *    it no longer tracks. A player re-touches the stick; so does the pass. The door checks print `replants`.
+ *  - A step the pass cannot reach (no door, no fade, no trapdoor) still prints its checks, as FAILs: N/N never shrinks.
  */
 import { fight, TouchDevice } from './bot.mjs';
 import { layoutRects } from './probe.mjs';
@@ -345,6 +350,7 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
     const t0 = Date.now();
     let mark = null;
     let st = null;
+    let replants = 0;
     while (Date.now() - t0 < timeoutMs) {
       st = await page.evaluate(navStep, target);
       if (await done(st)) break;
@@ -361,6 +367,14 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
       }
       if (!mark || Math.hypot(st.x - mark.x, st.y - mark.y) > 0.25) mark = { x: st.x, y: st.y, at: Date.now() };
       else if (Date.now() - mark.at > 2500) {
+        // Lift the joystick finger and plant it again: the input layer releases every control on a focus loss
+        // (window blur → InputManager.releaseEverything) and ignores the moves of a finger it no longer tracks, so a
+        // finger held through one stays dead for the rest of the walk (the header's 45 s stall). The side-step below
+        // then starts with a fresh touch-down, as a player would re-touch the stick.
+        await device.setMove(null);
+        await touch.flush();
+        await sleep(120);
+        replants++;
         await device.setMove({ x: -st.dir.y, y: st.dir.x });
         await sleep(350);
         mark = null;
@@ -371,7 +385,7 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
     }
     await device.setMove(null);
     await touch.flush();
-    return st;
+    return st ? { ...st, replants } : st;
   };
 
   /** A door view of the hero's room leading to `to`, with its outside point (0.9 u past the door tiles' centre). */
@@ -415,20 +429,25 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
   const exitByWalking = (r, label) => check(`ossuary: walking the hero through a door gap sets the exit (${label})`,
     !!r && !!r.exit && r.exit.kind === 'door' && r.exit.doorId === r.door.id && r.exit.to === r.door.to && !!r.exit.hero
       && Math.hypot(r.exit.hero.x - r.door.x, r.exit.hero.y - r.door.y) < 1.6,
-    r ? { exit: r.exit, door: { id: r.door.id, to: r.door.to, x: r.door.x, y: r.door.y }, ...(r.exit ? {} : { lastStep: r.last }) } : 'no door');
+    r ? { exit: r.exit, door: { id: r.door.id, to: r.door.to, x: r.door.x, y: r.door.y }, replants: r.last ? r.last.replants : null, ...(r.exit ? {} : { lastStep: r.last }) } : 'no door');
+
+  /** Checks of a step the pass could not reach still count, as failures (the N/N total never shrinks). */
+  const unreached = (labels, why) => { for (const l of labels) check(l, false, `not reached: ${why}`); };
 
   // ── 2. The entry's door: walk the gap → fade out → swap at black → fade in ──
+  const D1_CHECKS = ['ossuary: a door suspends the sim and fades out first', 'ossuary: the chamber is swapped (baked) inside the black: the overlay is opaque at the swap',
+    "ossuary: the next chamber is the door's room, played after the fade-in", 'ossuary: the swap frame and the frame after it are transition-tagged (report v3 bucket)'];
   const d1 = await walkDoor(ROUTE.chamber1);
   exitByWalking(d1, 'entry → chamber 1');
   if (d1) {
-    check('ossuary: a door suspends the sim and fades out first', d1.beforeSwap.some((x) => x.sus === 'transition') && d1.beforeSwap.some((x) => x.black),
+    check(D1_CHECKS[0], d1.beforeSwap.some((x) => x.sus === 'transition') && d1.beforeSwap.some((x) => x.black),
       { first: d1.samples[0], n: d1.samples.length });
-    check('ossuary: the chamber is swapped (baked) inside the black: the overlay is opaque at the swap', d1.swap && d1.swap.op >= 0.9, d1.swap);
-    check("ossuary: the next chamber is the door's room, played after the fade-in", d1.after.exp && d1.after.exp.roomId === d1.door.to && d1.after.exp.state === 'play' && d1.after.exp.suspended === null,
+    check(D1_CHECKS[1], d1.swap && d1.swap.op >= 0.9, d1.swap);
+    check(D1_CHECKS[2], d1.after.exp && d1.after.exp.roomId === d1.door.to && d1.after.exp.state === 'play' && d1.after.exp.suspended === null,
       { room: d1.after.exp && d1.after.exp.roomId, want: d1.door.to, swapMs: d1.after.exp && d1.after.exp.lastSwapMs });
     const tr = await page.evaluate(() => window.__hc.game.runTelemetry.report().transitions);
-    check('ossuary: the swap frame and the frame after it are transition-tagged (report v3 bucket)', tr && tr.count >= 2, tr);
-  }
+    check(D1_CHECKS[3], tr && tr.count >= 2, tr);
+  } else unreached(D1_CHECKS, 'no door from the entry to chamber 1');
 
   // ── 3. Chamber 1: the doors seal, the fight, the doors open, the gather cascade (B's director, A's loot) ──
   const sealed = await waitExp(() => { const w = window.__hc.world; return !!w && w.director.dungeon.sealed; }, undefined, 8000);
@@ -468,7 +487,7 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
     await page.evaluate(releaseHold);
     const dark = h.darkFraction ? h.darkFraction(h.decodePng(shotBuf)) : 1;
     check('ossuary: the fade screenshot is dark (the overlay covers the chamber)', dark > 0.5, { darkFraction: Math.round(dark * 100) / 100 });
-  }
+  } else unreached(['ossuary: the fade screenshot is dark (the overlay covers the chamber)'], 'the walk into room 12 never faded out');
   await waitPlayAfter(d2 ? d2.before.exp.transitions : 0);
   s = await state();
   check('ossuary: room 12 (the treasure room hosting the trapdoor) is reached', s.exp && s.exp.roomId === ROUTE.host, s.exp);
@@ -477,6 +496,8 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
   v = await page.evaluate(views);
   let trap = v ? v.views.find((x) => x.kind === 'trapdoor') : null;
   check('ossuary: the trapdoor starts hidden (no ?revealSecret)', !!trap && trap.state === 'hidden', trap);
+  const TRAP_CHECKS = ['ossuary: a slam beside the hidden trapdoor reveals it (held attack → Sundering Slam)', 'ossuary: stepping onto the revealed trapdoor drops into the reliquary',
+    'ossuary: walking onto the ladder climbs back to the host room'];
   if (trap) {
     // Keep the host world's trapdoor view (B updates it in place) and record the hero's slam strikes (in-page probe).
     await page.evaluate(() => {
@@ -499,7 +520,7 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
     await touch.flush();
     const slams = await page.evaluate(() => window.__smokeSlams);
     // A slam that lands on the spot reveals it AND may stand the hero on it: the trapdoor is then taken at once.
-    check('ossuary: a slam beside the hidden trapdoor reveals it (held attack → Sundering Slam)', revealed && slams.some((x) => x.d <= 1.6),
+    check(TRAP_CHECKS[0], revealed && slams.some((x) => x.d <= 1.6),
       { trap: await page.evaluate(() => window.__smokeTrap.state), slams, approach: approach && Math.round(approach.dist * 100) / 100 });
     await sleep(500);
     await shot(page, 'ossuary-05-trapdoor-revealed');
@@ -508,7 +529,7 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
     }
     await waitPlayAfter(t);
     s = await state();
-    check('ossuary: stepping onto the revealed trapdoor drops into the reliquary', s.exp.roomId === ROUTE.secret && s.exp.role === 'secret', s.exp);
+    check(TRAP_CHECKS[1], s.exp.roomId === ROUTE.secret && s.exp.role === 'secret', s.exp);
     await sleep(400);
     await shot(page, 'ossuary-06-reliquary');
     v = await page.evaluate(views);
@@ -517,8 +538,8 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
     if (ladder) await walkTo({ x: ladder.x, y: ladder.y }, async () => { const d = await page.evaluate(() => window.__hc.game.expeditionDiag()); return d.transitions > t || d.state !== 'play'; }, 20000, { pulseWithin: 2 });
     await waitPlayAfter(t);
     s = await state();
-    check('ossuary: walking onto the ladder climbs back to the host room', !!ladder && s.exp.roomId === ROUTE.host, { ladder: !!ladder, exp: s.exp });
-  }
+    check(TRAP_CHECKS[2], !!ladder && s.exp.roomId === ROUTE.host, { ladder: !!ladder, exp: s.exp });
+  } else unreached(TRAP_CHECKS, 'no trapdoor in the room reached');
 
   // ── 6. The stairs → floor 2 (SCAFFOLDING: the stairs exit is set as the director sets it, see the header) ──
   await page.evaluate(() => { window.__hc.world.director.dungeon.exit = { kind: 'stairs' }; });
