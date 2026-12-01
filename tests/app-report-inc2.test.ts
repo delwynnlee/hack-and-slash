@@ -369,6 +369,40 @@ describe('report v3 pickups "currency +N": what reached the wallet, the leaving 
     expect(s.liveDoc().stats.ash).toBe(gain);
     expect(s.report!.report().pickups.currency.ash).toBe(gain);
   });
+
+  it('Rest, then Continue: the new session\'s report counts its own deliveries from 0 (as the Loot section), not the expedition\'s', () => {
+    const p = profile();
+    const a = reportHost('chamber');
+    const s1 = new ExpeditionSession({ profile: p, settings: { ...DEFAULT_SETTINGS }, start: { kind: 'new', descent: 1 }, presentation: 'chamber', runSeed: 7, debugDrops: false });
+    s1.start(a.host);
+    for (let i = 0; i < 5; i++) frame(s1, a.h);
+    farChest(s1, 'report-currency:rest');
+    for (let i = 0; i < 90; i++) frame(s1, a.h);
+    s1.world.director.dungeon!.exit = { kind: 'stairs' };
+    for (let i = 0; i < 30 && s1.state !== 'stairs'; i++) frame(s1, a.h);
+    for (let i = 0; i < 10; i++) frame(s1, a.h);
+    s1.rest();
+    const before = s1.doc.stats.ash;
+    expect(before).toBeGreaterThan(0);
+    expect(s1.report!.report().pickups.currency.ash).toBe(before);
+    // Continue: a new session (a new recorder) on the same profile.
+    const b = reportHost('chamber');
+    const s2 = new ExpeditionSession({ profile: p, settings: { ...DEFAULT_SETTINGS }, start: { kind: 'continue' }, presentation: 'chamber', debugDrops: false });
+    s2.start(b.host);
+    const ash0 = p.view().wallet.ash ?? 0;
+    for (let i = 0; i < 5; i++) frame(s2, b.h);
+    farChest(s2, 'report-currency:continue');
+    for (let i = 0; i < 90; i++) frame(s2, b.h);
+    const from = dungeonHud(s2.world)!.roomId;
+    const door = s2.layout.rooms.find((r) => r.id === from)!.doors[0];
+    s2.world.director.dungeon!.exit = { kind: 'door', doorId: door.id, to: door.to };
+    for (let i = 0; i < 120 && !(s2.transitions === 1 && s2.state === 'play'); i++) frame(s2, b.h);
+    expect(s2.transitions).toBe(1);
+    const gain = (p.view().wallet.ash ?? 0) - ash0;
+    expect(gain).toBeGreaterThan(0);
+    expect(s2.liveDoc().stats.ash).toBe(before + gain);
+    expect(s2.report!.report().pickups.currency.ash).toBe(gain);
+  });
 });
 
 describe('report v3 Saves: the run document\'s size comes from C (ProfileSaveStats.runChars)', () => {
