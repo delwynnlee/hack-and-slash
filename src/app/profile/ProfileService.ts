@@ -48,16 +48,25 @@
  * its pickups and the courtyard after it are kept; only the checkpoint is never written, so it cannot be continued).
  * Enhance (R17): hero first, then the account's debit of the banked wallet. Journal data (SPEC §7.10) is recorded into
  * AccountDoc.journal at pickups and from the world's kill counts (marks kept across attaches).
+ *
+ * Inc 3 (C): `recordVigilKill` books the Vigil's kill (HeroDoc progress: vigilKills, floor 3 cleared, the next Descent;
+ * AccountDoc.journal.bosses['vigil']) in memory — F's safe point after it writes hero → run → account. The phase
+ * checkpoint needs nothing new here: `RunDoc.current.bossPhase` / `phaseCarry` travel in the checkpoint ('bossPhase' is a
+ * frame-spread reason like a room clear) and the pure rules live in meta/expedition.ts. Pity, anchors, first kills and
+ * named finds are LEDGER fields (A's runtime advances them): every hero write snapshots the attached world's ledger
+ * (`ledgerSig` covers each of them, tests/persist-vigil.test.ts). Martyr's Tears are ordinary currency (exactly-once
+ * banking). A rescue reveals a veiled ground item and books it in the journal.
  */
 import { hash32 } from '../../core/rng';
-import { SHIFTED_NOTICE } from '../../content/dungeons/ossuary/descents';
+import { VIGIL_BOSS_ID } from '../../content/dungeons/ossuary/boss';
+import { DESCENT_COUNT, SHIFTED_NOTICE } from '../../content/dungeons/ossuary/descents';
 import { ITEM_DATA_VERSION } from '../../content/items/rules';
 import {
   checkRunDoc, completeFloorProgress, expeditionResumeView, expeditionSeed, fullCarry, isEndedRunDoc, lastExpeditionRecord, newRunDoc,
-  noteDeathHero, replanRunDoc, rescueGround, rescueNotice, shiftRunDoc,
+  noteDeathHero, replanRunDoc, rescueGround, rescueNotice, shiftRunDoc, vigilKillProgress, vigilKillsOn,
 } from '../../meta/expedition';
 import { ENHANCE_DISABLED_TEXT, enhanceItem } from '../../meta/forge';
-import { foldBestiary, recordGlyphFound, recordItemFound } from '../../meta/journal';
+import { foldBestiary, recordBossKill, recordGlyphFound, recordItemFound } from '../../meta/journal';
 import { FIRST_RUNS, beginRunDoc, bagFree, countRunStart, heroItems, heroSpecOf, newAccountDoc, newHeroDoc, newHeroId, recordFirsts, syncAccountHero, syncHeroLevel, takeIntoBag, withHero, type RunMode } from '../../meta/profile';
 import { equipItem, markFavourite, markJunk, markSeen, salvageItems, sortBag, takeRecovered, unequipSlot, type InvResult } from '../../meta/inventory';
 import { reconcileProfile } from '../../meta/reconcile';
@@ -84,6 +93,7 @@ import { createLootSink } from './lootSink';
 import { CHECKPOINT_SPREAD_REASONS, SPREAD_REASONS, WRITE_ORDER, WriteQueue, type DocId } from './savePoints';
 import type {
   ExpeditionResumeInfo, ExpeditionStartInfo, ProfileLoadReport, ProfileSaveStats, ProfileService, ProfileWorldSource, RescueReport, RunStartInfo, SavePointReason,
+  VigilKillInfo,
 } from './types';
 
 /** Player-facing text of a failed destination write (SPEC §7.13). */
@@ -129,9 +139,11 @@ const DEFAULT_DUNGEON: ExpeditionDungeon = { versions: dungeonVersions, layout: 
 
 /** Inc 2 members C implements (optional in the contract so older fakes compile; required here). */
 type Inc2Members = 'beginExpedition' | 'resumeExpedition' | 'expedition' | 'checkpoint' | 'runInfo' | 'noteDeath' | 'enterFloor' | 'completeFloor' | 'endExpedition';
+/** Inc 3 member C implements (optional in the contract: F feature-detects it; required here). */
+type Inc3Members = 'recordVigilKill';
 
-/** The service with the Inc 1 and Inc 2 additions required (what createProfileService returns). */
-export type RealProfileService = ProfileService & Required<Pick<ProfileService, 'attachWorld' | 'syncLedger' | 'pump' | 'onVisible' | 'saveStats' | 'storageUsage' | Inc2Members>>;
+/** The service with the Inc 1–3 additions required (what createProfileService returns). */
+export type RealProfileService = ProfileService & Required<Pick<ProfileService, 'attachWorld' | 'syncLedger' | 'pump' | 'onVisible' | 'saveStats' | 'storageUsage' | Inc2Members | Inc3Members>>;
 
 /** The hero with every item migrated to ITEM_DATA_VERSION (the same object when nothing changed). */
 function migrateHeroItems(h: HeroDoc): HeroDoc {
@@ -236,6 +248,11 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
   let bestiaryFolded: Record<string, number> = {};
   let runMode: RunMode = 'courtyard';
   let runArea: number | null = null;
+  /**
+   * Inc 3: the Vigil kill already booked in this session (`recordVigilKill`), by ledger run and Descent: a second call for
+   * the same expedition (one Vigil per expedition — its kill ends it) returns the same answer and books nothing again.
+   */
+  let vigilBooked: { run: number; descent: number; info: VigilKillInfo } | null = null;
   let stateVersion = 0;
   let loadoutVersion = 0;
   const compareCache = new CompareCache();
@@ -646,8 +663,14 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
    */
   const rescue = (ground: RunDoc['ground']): RescueReport => {
     if (ground.length === 0) return { rescued: 0, lost: 0 };
+    const kept = hero.recovered.length;
     const r = rescueGround(hero, ground);
     setHero(r.hero);
+    // Inc 3: a rescued item is taken into the profile (revealed, `rescueGround`): the journal books it as a find
+    // (bases, affix tiers, named items), as a pickup does. The C2 firsts stay pickup times (SPEC §4.13).
+    let j = account.journal;
+    for (const it of r.hero.recovered.slice(kept)) j = recordItemFound(j, it);
+    if (j !== account.journal) setAccount({ ...account, journal: j });
     stats.rescuedItems += r.rescued;
     stats.rescueLostItems += r.lost;
     return { rescued: r.rescued, lost: r.lost };
@@ -1011,6 +1034,27 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       touch(true);
       if (isDebug) { dirty.clear(); return; }
       writeAllDirty();
+    },
+
+    // ── Inc 3: the Vigil's kill (SPEC §5.5, §6.12 "Rewards"; R7) ──
+    recordVigilKill(descent: number, fightSec: number): VigilKillInfo {
+      ensure();
+      snapshotWorld();
+      const d = Number.isFinite(descent) ? Math.max(1, Math.min(DESCENT_COUNT, Math.floor(descent))) : 1;
+      const run = hero.ledger.run;
+      // One Vigil per expedition (its kill ends it): a repeated call for the same run and Descent books nothing again.
+      if (vigilBooked && vigilBooked.run === run && vigilBooked.descent === d) return { ...vigilBooked.info };
+      const firstOnDescent = vigilKillsOn(hero, d) === 0;
+      // HeroDoc: vigilKills[d − 1] + 1, floor 3 cleared, Descent d + 1 unlocked (the kill is floor 3's completion).
+      setHero(vigilKillProgress(hero, d));
+      // AccountDoc.journal.bosses['vigil']: kills, the hero's playSec at the first kill (live, as the C2 firsts), best fight.
+      const sec = world?.playSec?.() ?? hero.playSec + pendingPlaySec;
+      const b = recordBossKill(account.journal, VIGIL_BOSS_ID, sec, fightSec);
+      setAccount({ ...account, journal: b.journal });
+      const info: VigilKillInfo = { descentsUnlocked: hero.progress.descentsUnlocked, firstOnDescent, firstEver: b.first };
+      vigilBooked = { run, descent: d, info };
+      // Nothing is written here: F follows the kill with a safe point (hero → run → account, destination first).
+      return { ...info };
     },
   };
   return service;

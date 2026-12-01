@@ -147,7 +147,8 @@ export function roomStartOf(doc: Readonly<RunDoc>, layout: DungeonLayout, presen
     visit: doc.current.visit,
   };
   if (presentation === 'floor') start.roomKills = doc.rooms.killed.map((k) => ({ roomId: k.roomId, spawns: [...k.spawns] }));
-  if (doc.current.bossPhase !== undefined) start.bossPhase = doc.current.bossPhase;
+  // Inc 3 (C): a phase only while the Vigil lives — a cleared arena (the boss broken) has no fight to start.
+  if (doc.current.bossPhase !== undefined && !start.cleared) start.bossPhase = doc.current.bossPhase;
   return start;
 }
 
@@ -209,7 +210,10 @@ export function recordRoom(doc: Readonly<RunDoc>, p: Readonly<RoomProgress>, roo
     ? { ...doc.current, killedSpawns: [] }
     : { roomId, fromDoor: p.arrival === 'door' ? p.fromDoor : null, arrival: p.arrival, visit: p.visit, killedSpawns: [] };
   if (!cleared.has(roomId)) current.killedSpawns = kills.get(roomId) ?? [];
-  if (p.roomId === roomId && p.bossPhase !== undefined) current.bossPhase = p.bossPhase;
+  if (p.roomId === roomId && p.bossPhase !== undefined) current.bossPhase = maxPhase(current.bossPhase, p.bossPhase);
+  // Inc 3 (C): the arena cleared (the Vigil broken) ends its phase checkpoint — a resume or a later death there uses
+  // RunDoc.carry like any room, never the carry of a phase start the hero has played past.
+  if (cleared.has(roomId)) { delete current.bossPhase; delete current.phaseCarry; }
   const killed: RunDoc['rooms']['killed'] = [];
   for (const [id, spawns] of kills) if (id !== roomId && !cleared.has(id) && spawns.length > 0) killed.push({ roomId: id, spawns });
   return {
@@ -290,7 +294,9 @@ export function replanRunDoc(doc: Readonly<RunDoc>, v: DungeonVersions): RunDoc 
 export function rescueGround(hero: Readonly<HeroDoc>, ground: readonly GroundSnapshot[]): { hero: HeroDoc; rescued: number; lost: number } {
   const held = new Set<string>([...hero.recovered.map((i) => i.uid), ...hero.bag.flatMap((i) => (i ? [i.uid] : [])), ...Object.values(hero.equipped).flatMap((i) => (i ? [i.uid] : []))]);
   const items: ItemInstance[] = [];
-  for (const g of ground) if (!held.has(g.item.uid)) { held.add(g.item.uid); items.push(g.item); }
+  // Inc 3: a veiled Legendary / Mythic left on the ground is revealed as it is rescued — the hero never holds a veiled
+  // item (the bag rule of SPEC §4.2 step 5; `recovered` is taken into the bag as it is).
+  for (const g of ground) if (!held.has(g.item.uid)) { held.add(g.item.uid); items.push(g.item.veiled ? { ...g.item, veiled: false } : g.item); }
   const ordered = [...items.filter((i) => isRarePlus(i.rarity)), ...items.filter((i) => !isRarePlus(i.rarity))];
   const room = Math.max(0, RECOVERED_MAX - hero.recovered.length);
   const taken: ItemInstance[] = ordered.slice(0, room);
@@ -356,68 +362,130 @@ export function expeditionResumeView(doc: Readonly<RunDoc>, layout: Readonly<Dun
   };
 }
 
-/** Floor `floor` of Descent `descent` cleared (SPEC §5.5): floorsCleared + 1; floor 3 unlocks the next Descent (≤ 5) until the Vigil ships. */
+/**
+ * Floor `floor` of Descent `descent` cleared (SPEC §5.5): floorsCleared + 1; floor 3 unlocks the next Descent (≤ 5) — the
+ * Vigil hidden (with it on, its kill completes floor 3: `vigilKillProgress`). A non-finite Descent counts as Descent I
+ * (Inc 3 fix: NaN reached `descentsUnlocked`, which the sanitizer then reset to 1 on load).
+ */
 export function completeFloorProgress(hero: Readonly<HeroDoc>, descent: number, floor: number): HeroDoc {
   const p = hero.progress;
-  const unlock = floor >= FLOORS_PER_DESCENT ? Math.min(DESCENT_COUNT, Math.max(1, Math.floor(descent)) + 1) : 1;
+  const unlock = floor >= FLOORS_PER_DESCENT ? Math.min(DESCENT_COUNT, descentOf(descent) + 1) : 1;
   return { ...hero, progress: { ...p, floorsCleared: p.floorsCleared + 1, descentsUnlocked: Math.max(p.descentsUnlocked, unlock) } };
 }
 
-// ───────────────────────────── Inc 3 W0 delta (lead): the Vigil (SPEC §5.6, §6.12, §8.2) ─────────────────────────────
-// FINAL signatures with simple, rule-following W0 bodies (as the Inc 2 W0 did for this file); C owns and refines them and
-// replaces their pins in tests/meta-inc3-w0-stubs.test.ts. F's Vigil recipe (ExpeditionSession):
+// ───────────────────────────── Inc 3: the Vigil (SPEC §5.5, §5.6, §6.12, §8.2, §8.5) ─────────────────────────────
+// Lead W0 signatures, refined by C in Inc 3 (tests/meta-inc3-w0-stubs.test.ts, tests/persist-vigil.test.ts). F's Vigil
+// recipe (ExpeditionSession):
 //   arena entry (the antechamber door crossed, `vigil` on): the usual chamber transition (recordRoom → enterRoom →
 //     roomStartOf → startDungeonRoom), then `recordBossPhase(doc, 1, heroCarry(...))` → checkpoint(doc, 'transition');
 //   FxEvent 'boss' 'phase' (the 50 % transition starts): `recordBossPhase(recordRoom(doc, p, g, carry), 2, carry)` →
 //     checkpoint(doc, 'bossPhase') (frame-spread);
 //   a death in the arena: `recordBossDeath(doc, p, g)` → `noteDeath()` → a new arena world from `roomStartOf(doc, …)`
-//     (its `bossPhase`) with the hero built from `doc.current.phaseCarry` → checkpoint(doc, 'transition');
-//   a resume into the arena: the same (`roomStartOf` gives `bossPhase`; the carry is `current.phaseCarry ?? carry`);
-//   the kill: `ProfileService.recordVigilKill(descent, fightSec)` (HeroDoc side: `vigilKillProgress`), then the open gate
-//     → runEnd 'victory' → "Leave it?" (Rare+ left on floor 3) → `endExpedition('victory', stats)`.
+//     (its `bossPhase`) with the hero built from `startCarryOf(doc)` (= `current.phaseCarry`) → checkpoint(doc, 'transition');
+//   a resume into the arena: the same (`roomStartOf` gives `bossPhase`; the hero's carry is `startCarryOf(doc)`); with
+//     the `vigil` flag OFF (kill switch, R3) a checkpoint inside the arena is first moved out with `withoutVigil(doc, layout)`;
+//   the kill: `ProfileService.recordVigilKill(descent, fightSec)` (HeroDoc side: `vigilKillProgress`) then a safe point,
+//     then the open gate → runEnd 'victory' → "Leave it?" (Rare+ left on floor 3) → `endExpedition('victory', stats)`.
+// Rules C added: a phase only ever ADVANCES while the hero stays in the arena (a repeated arena-entry call after a retry
+// or a resume never puts the Vigil back to full life); the arena once cleared (`p.cleared`, the Vigil broken) drops its
+// phase state (`recordRoom`), so `roomStartOf` gives no `bossPhase` and `startCarryOf` the plain `RunDoc.carry`.
 
 /**
  * The Vigil's phase `phase` starts (the arena entry: 1; the 50 % transition: 2): RunDoc.current.bossPhase = `phase` and
  * `current.phaseCarry` = the hero's carry at that phase start (SPEC §6.12 "Checkpoint"; separate from `RunDoc.carry`, the
- * carry at the last room transition, which is left as it is). The doc's current room must be the arena.
+ * carry at the last room transition, which is left as it is). The doc's current room must be the arena. Phases only
+ * advance: a `phase` BELOW the saved one returns the doc unchanged (F's arena-entry call repeated after a death retry or
+ * a resume at phase 2 must not restart the fight at full life); the same phase again replaces the carry.
  */
 export function recordBossPhase(doc: Readonly<RunDoc>, phase: 1 | 2, carry: HeroCarry): RunDoc {
+  if (doc.current.bossPhase !== undefined && phase < doc.current.bossPhase) return doc as RunDoc;
   return { ...doc, current: { ...doc.current, bossPhase: phase, phaseCarry: copyCarry(carry) } };
 }
 
 /**
  * The hero died in the Vigil's arena (SPEC §5.6 "At the Vigil: resume at the start of the current phase with its phase
- * carry"): fold the arena (`recordRoom`; its ground stays), then a NEW world of the same room — `enterRoom` into the
- * arena with the arrival it was entered by (its visit + 1) — at the phase reached (`p.bossPhase`, else the saved one,
- * else 1) with `phaseCarry` kept; deaths + 1. The hero does NOT rise at the floor entry. The Vigil's single source key
- * rolls only on the kill, so a retry never re-rolls anything. `ledger.attempt + 1` is the profile's (`noteDeath`).
+ * carry"): fold the arena (`recordRoom`; its ground and kills stay), then a NEW world of the same room — `enterRoom` into
+ * the room the folded checkpoint is in, by the arrival it was entered with (its visit + 1) — at the phase reached (the
+ * higher of `p.bossPhase` and the saved one, else 1) with `phaseCarry` kept (the doc's carry when no phase start was
+ * recorded); deaths + 1. The hero does NOT rise at the floor entry. The Vigil's single source key rolls only on the kill,
+ * so a retry never re-rolls anything. `ledger.attempt + 1` is the profile's (`noteDeath`). A floor world's `p` moves the
+ * checkpoint to the hero's room first (`recordRoom`), so the retry is always in the room of death. A death after the
+ * kill (the arena cleared) re-enters the cleared arena without a phase: the hero starts with `RunDoc.carry`.
  */
 export function recordBossDeath(doc: Readonly<RunDoc>, p: Readonly<RoomProgress>, roomGround: readonly GroundSnapshot[]): RunDoc {
-  const phase: 1 | 2 = p.bossPhase ?? doc.current.bossPhase ?? 1;
-  const phaseCarry = doc.current.phaseCarry ? copyCarry(doc.current.phaseCarry) : copyCarry(doc.carry);
   const folded = recordRoom(doc, p, roomGround, doc.carry);
-  const moved = enterRoom(folded, doc.current.roomId, doc.current.arrival, doc.current.fromDoor);
-  const current: RunDoc['current'] = { ...moved.current, bossPhase: phase, phaseCarry };
-  return { ...moved, current, stats: addStats(moved.stats, { deaths: 1 }), floorStats: addStats(moved.floorStats, { deaths: 1 }) };
+  const here = folded.current;
+  const moved = enterRoom(folded, here.roomId, here.arrival, here.fromDoor);
+  const counted = { ...moved, stats: addStats(moved.stats, { deaths: 1 }), floorStats: addStats(moved.floorStats, { deaths: 1 }) };
+  if (folded.rooms.cleared.includes(here.roomId)) return counted;
+  const phase = maxPhase(p.roomId === here.roomId ? p.bossPhase : undefined, doc.current.roomId === here.roomId ? doc.current.bossPhase : undefined) ?? 1;
+  const saved = doc.current.roomId === here.roomId ? doc.current.phaseCarry : undefined;
+  return { ...counted, current: { ...moved.current, bossPhase: phase, phaseCarry: copyCarry(saved ?? doc.carry) } };
+}
+
+/**
+ * The carry of the hero of the world built from `roomStartOf(doc, …)` (a resume, a death retry, a swap): the phase carry
+ * while the checkpoint stands at a Vigil phase start (SPEC §5.6, §6.12 "App kill or death resumes at the phase start with
+ * `phaseCarry`"), else `RunDoc.carry`. A fresh copy.
+ */
+export function startCarryOf(doc: Readonly<RunDoc>): HeroCarry {
+  const c = doc.current.bossPhase !== undefined && doc.current.phaseCarry ? doc.current.phaseCarry : doc.carry;
+  return copyCarry(c);
+}
+
+/**
+ * The Vigil hidden (`vigil` flag off, the kill switch of R3) while the checkpoint stands INSIDE its arena (a save from a
+ * build or device where it was on): the checkpoint moves to the room beyond the arena's door — the antechamber, entered
+ * through that door, which is now the sealed Vigil gate — with the phase state dropped and the hero's carry the phase
+ * carry (what a retry would have had). Kills, ground and statistics are kept. Unchanged when the checkpoint is not in
+ * the layout's arena (or the layout has none). F calls it on a resume before `roomStartOf` when `vigil` is off.
+ */
+export function withoutVigil(doc: Readonly<RunDoc>, layout: Readonly<DungeonLayout>): RunDoc {
+  const arena = layout.boss;
+  if (arena === null || doc.current.roomId !== arena) return doc as RunDoc;
+  const edge = layout.edges.find((e) => e.kind === 'door' && (e.a === arena || e.b === arena));
+  const to = edge ? (edge.a === arena ? edge.b : edge.a) : (layout.antechamber ?? layout.entry);
+  const carry = startCarryOf(doc);
+  const moved = enterRoom({ ...doc, current: { ...doc.current } }, to, edge ? 'door' : 'entry', edge ? edge.id : null);
+  return { ...moved, carry };
+}
+
+/** A Descent number as the progress rules read it: whole, 1..DESCENT_COUNT (a non-finite value reads as Descent I). */
+function descentOf(descent: number): number {
+  return Number.isFinite(descent) ? Math.min(DESCENT_COUNT, Math.max(1, Math.floor(descent))) : 1;
+}
+
+/** The later of two phases (undefined = none). */
+function maxPhase(a: 1 | 2 | undefined, b: 1 | 2 | undefined): 1 | 2 | undefined {
+  if (a === undefined) return b;
+  if (b === undefined) return a;
+  return a >= b ? a : b;
 }
 
 /**
  * The hero broke the Vigil of Descent `descent` (SPEC §5.5, §6.12 "Rewards"): `progress.vigilKills[descent − 1] + 1`
  * (index = Descent − 1, zero-filled), floor 3 counts as cleared (`floorsCleared + 1`), the next Descent unlocks (≤ 5).
  * With the Vigil enabled F never calls `completeFloor(d, 3)` (the kill is floor 3's completion); with it hidden the Inc 2
- * rule stands (the sealed gate completes floor 3 and unlocks). Pure; the journal's `bosses` entry is the service's.
+ * rule stands (the sealed gate completes floor 3 and unlocks). Pure; the journal's `bosses` entry is the service's
+ * (meta/journal.ts `recordBossKill`). A non-finite Descent counts as Descent I (never NaN into the saved progress).
  */
 export function vigilKillProgress(hero: Readonly<HeroDoc>, descent: number): HeroDoc {
-  const d = Math.min(DESCENT_COUNT, Math.max(1, Math.floor(descent)));
+  const d = descentOf(descent);
   const p = hero.progress;
-  const kills = [...p.vigilKills];
-  while (kills.length < d) kills.push(0);
-  kills[d - 1] = (kills[d - 1] ?? 0) + 1;
+  const kills = Array.from({ length: Math.max(p.vigilKills.length, d) }, (_, i) => wholeCount(p.vigilKills[i]));
+  kills[d - 1] += 1;
   return {
     ...hero,
     progress: { ...p, vigilKills: kills, floorsCleared: p.floorsCleared + 1, descentsUnlocked: Math.max(p.descentsUnlocked, Math.min(DESCENT_COUNT, d + 1)) },
   };
 }
+
+/** Vigil kills of Descent `descent` (0 when none; index = Descent − 1). */
+export function vigilKillsOn(hero: Readonly<HeroDoc>, descent: number): number {
+  return wholeCount(hero.progress.vigilKills[descentOf(descent) - 1]);
+}
+
+const wholeCount = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
 
 function copyCarry(c: Readonly<HeroCarry>): HeroCarry {
   return { ...c, slotCooldowns: [...c.slotCooldowns] as HeroCarry['slotCooldowns'], powerCooldowns: { ...c.powerCooldowns } };

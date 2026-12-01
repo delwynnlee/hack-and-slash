@@ -748,7 +748,8 @@ describe('ProfileService: judging a stored checkpoint (kill switch, R18, R19; SP
     expect([r.kind, r.notice]).toEqual(['shifted', SHIFTED_NOTICE]);
     expect(r.doc).toMatchObject({ contentHash: 'next', floor: 2, ground: [], current: { roomId: 0, arrival: 'entry' }, rooms: { cleared: [], visited: [0] } });
     expect(r.doc.stats).toEqual(sampleRunDoc().stats);
-    expect(writes(s, n)).toEqual(['hc.hero', 'hc.run']);
+    // Inc 3: the rescued items are journalled (account), written last (hero → run → account).
+    expect(writes(s, n)).toEqual(['hc.hero', 'hc.run', 'hc.account']);
     const hero = createHeroStore(heroId, { storage: s }).load()!;
     expect(hero.recovered.map((i) => i.uid)).toEqual(sampleRunDoc().ground.map((g) => g.item.uid));
     expect(p.view().recovered.map((i) => i.rarity)).toEqual(['rare', 'common']);
@@ -760,7 +761,8 @@ describe('ProfileService: judging a stored checkpoint (kill switch, R18, R19; SP
     expect(p.load().run).toBe('stale');
     const n = s.writes;
     expect(p.resumeExpedition(V)).toBeNull();
-    expect(writes(s, n)).toEqual(['hc.hero']);
+    // The slot removal is not a write; Inc 3: the rescued items' journal entries follow in the account, last.
+    expect(writes(s, n)).toEqual(['hc.hero', 'hc.account']);
     expect(runSlots(s, heroId)).toEqual([null, null]);
     expect(createHeroStore(heroId, { storage: s }).load()!.recovered).toHaveLength(2);
     expect(p.expedition()).toBeNull();

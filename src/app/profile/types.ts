@@ -268,14 +268,18 @@ export interface ProfileService {
    */
   endExpedition?(result: 'gate' | 'victory' | 'abandoned', stats: ExpeditionStats): void;
 
-  // ── Inc 3 W0 delta (C implements it in createProfileService; OPTIONAL so older fakes compile; F feature-detects it
-  // until C lands, as in Inc 2) ──
+  // ── Inc 3 W0 delta (OPTIONAL so older fakes compile; F feature-detects it). Implemented by C in Inc 3
+  // (createProfileService; RealProfileService requires it). ──
   /**
    * The hero broke the Vigil of Descent `descent` after `fightSec` seconds of play in the arena (SPEC §6.12 "Rewards"):
    * HeroDoc `vigilKillProgress` (vigilKills[d − 1] + 1, floor 3 cleared, Descent + 1 unlocked), AccountDoc.journal.bosses
-   * ['vigil'] (kills + 1, firstAtSec = the hero's playSec at the first kill, bestSec = the fastest fight) — the drops,
-   * Tears and the first-kill bonus roll are the loot runtime's (`ledger.vigilFirstKills`), not this. Marks hero and account
-   * dirty; F follows it with a safe point. With the Vigil hidden F calls `completeFloor(d, 3)` at the sealed gate instead.
+   * ['vigil'] (kills + 1, firstAtSec = the hero's live playSec at the first kill, bestSec = the fastest fight; a
+   * `fightSec` that is not a finite number > 0 leaves bestSec as it was) — the drops, Tears and the first-kill bonus roll
+   * are the loot runtime's (`ledger.vigilFirstKills`), not this. Call it ONCE at the kill (FxEvent 'boss' 'defeated'); a
+   * repeated call in the same expedition (ledger run) and Descent books nothing again and returns the same answer.
+   * Writes nothing: marks hero and account dirty; F follows it with a safe point ('roomClear' or 'bossPhase' — frame-spread
+   * — or the run end's own write). A non-finite Descent counts as I. With the Vigil hidden F calls `completeFloor(d, 3)` at
+   * the sealed gate instead.
    */
   recordVigilKill?(descent: number, fightSec: number): VigilKillInfo;
 }

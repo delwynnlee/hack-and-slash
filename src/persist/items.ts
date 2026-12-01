@@ -92,6 +92,18 @@ export function sanitizeItem(raw: unknown): ItemInstance | null {
     flags: { ...fl, favourite: bool(fl.favourite, false), junk: bool(fl.junk, false), seen: bool(fl.seen, true) },
   } as unknown as ItemInstance;
   if (o.namedId !== undefined && !str(o.namedId)) delete (item as { namedId?: string }).namedId;
+  // Inc 3: a named item's power rolls (`powerRolls`, read by its power's install as `ctx.rolls`, SPEC §3.8): finite
+  // numbers only, by key (a key this build does not know is kept); a value that is not an object is dropped, as if the
+  // item had no rolls. Valid rolls round-trip unchanged.
+  if (o.powerRolls !== undefined) {
+    const pr = obj(o.powerRolls);
+    if (!pr) delete (item as { powerRolls?: Record<string, number> }).powerRolls;
+    else {
+      const rolls: Record<string, number> = {};
+      for (const [k, v] of Object.entries(pr)) if (typeof v === 'number' && Number.isFinite(v)) rolls[k] = v;
+      (item as { powerRolls?: Record<string, number> }).powerRolls = rolls;
+    }
+  }
   const rec = item as unknown as { preserved?: PreservedValues };
   if (Object.keys(preserved).length > 0) rec.preserved = preserved;
   else delete rec.preserved;

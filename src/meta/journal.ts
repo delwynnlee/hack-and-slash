@@ -11,9 +11,16 @@
  *    (`ProfileWorldSource.kills`, cumulative per world) as deltas against marks the profile keeps ACROSS attaches, so a
  *    world's kills count once however often it is folded or re-attached; a count below its mark means a new world
  *    (the counts restarted) and its whole counts are added.
- * `verses` and `bosses` arrive with their content (Inc 3–4). Unknown ids are recorded as they are (the journal is
- * keyed by frozen content ids, tests/fixtures/content-ids.json). Recording is not exactly-once critical: it only grows,
- * and a lost account write loses at most the newest entries (re-found by play).
+ *  - Inc 3 (C): `bosses[bossId]` = { kills, firstAtSec (the hero's playSec at the account's first kill), bestSec (the
+ *    fastest fight, 0 = none timed) }, booked by `recordBossKill` from ProfileService.recordVigilKill (the Vigil's id
+ *    is content/dungeons/ossuary/boss.ts VIGIL_BOSS_ID 'vigil'); the Vigil's BESTIARY count (its EnemyDef 'ashen_vigil')
+ *    comes from the world's kill counts like any foe. Named items: `named[namedId]` counts every named item the profile
+ *    takes — a pickup (veiled items are revealed by it, so the journal never records an unrevealed find) and a rescued
+ *    ground item moved into `recovered` (ProfileService, Inc 3); the Mythic is recorded like the Legendaries (the screen
+ *    leaves it out of the completion count, SPEC §3.7, §7.10).
+ * `verses` arrive with their content (Inc 4). Unknown ids are recorded as they are (the journal is keyed by frozen
+ * content ids, tests/fixtures/content-ids.json). Recording is not exactly-once critical: it only grows, and a lost
+ * account write loses at most the newest entries (re-found by play).
  */
 import type { GlyphId, ItemInstance } from '../sim/items/types';
 import type { AccountDoc } from './types';
@@ -41,6 +48,25 @@ export function recordItemFound(j: Readonly<Journal>, item: Readonly<ItemInstanc
 export function recordGlyphFound(j: Readonly<Journal>, id: GlyphId): Journal {
   if (j.glyphs[id] === 1) return j as Journal;
   return { ...j, glyphs: { ...j.glyphs, [id]: 1 } };
+}
+
+/**
+ * The journal after a kill of boss `bossId` (Inc 3: the Vigil, SPEC §6.12 "Rewards"): kills + 1; `firstAtSec` = `atSec`
+ * (the hero's playSec) when this is the first kill recorded; `bestSec` = the shortest fight, `fightSec` counting only
+ * when it is a finite number > 0 (otherwise the best stays as it was; 0 = none timed). `first` = no kill was recorded
+ * before (the entry is created).
+ */
+export function recordBossKill(j: Readonly<Journal>, bossId: string, atSec: number, fightSec: number): { journal: Journal; first: boolean } {
+  const prev = j.bosses[bossId];
+  const first = !prev || !(prev.kills > 0);
+  const fight = Number.isFinite(fightSec) && fightSec > 0 ? fightSec : 0;
+  const best = prev && prev.bestSec > 0 ? prev.bestSec : 0;
+  const entry = {
+    kills: (first ? 0 : prev.kills) + 1,
+    firstAtSec: first ? (Number.isFinite(atSec) && atSec > 0 ? atSec : 0) : prev.firstAtSec,
+    bestSec: fight > 0 && (best === 0 || fight < best) ? fight : best,
+  };
+  return { journal: { ...j, bosses: { ...j.bosses, [bossId]: entry } }, first };
 }
 
 /** A kill count as folded (whole, ≥ 0), or null when it is not a finite number (ignored). */

@@ -22,6 +22,12 @@
  *    'shifted' with the rescue checked (as the W0 fixture's test does) — never silently re-freeze the fixture. Layout
  *    drift without a version bump is guarded by tests/dungeon-gen.test.ts (golden layout hashes) and contentHash drift by
  *    tests/dungeon-dump.test.ts (committed generateFloor dumps).
+ *  - Inc 3 (C): `tests/fixtures/saves/inc2/profile-floor3.json` (the lead's frozen real Inc 2 save mid floor 3, written by
+ *    tests/meta-inc3-w0-stubs.test.ts) joins the chain: its stores load and equal their recorded values, load / view write
+ *    nothing, and Continue resumes it 'exact' while GEN_VERSION is 1 and 'shifted' once B bumps it (R1 — that file's
+ *    tests pin the shift in detail). Inc 3 changed NO save schema (HeroDoc / AccountDoc / RunDoc stay v1, no migration):
+ *    every frozen profile (Inc 1, the three Inc 2 ones) takes a Vigil kill booked by this build (`recordVigilKill`) and
+ *    reloads with it, nothing it held lost.
  */
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/rng';
@@ -36,7 +42,7 @@ import { createReportsStore } from '../src/persist/reports';
 import { createRunStore } from '../src/persist/run';
 import { createSettingsStore } from '../src/persist/settings';
 import { MemoryStorage } from '../src/persist/storage';
-import { dungeonVersions, generateFloor } from '../src/sim/dungeon/generate';
+import { GEN_VERSION, dungeonVersions, generateFloor } from '../src/sim/dungeon/generate';
 import { ossuarySpawnKey } from '../src/sim/dungeon/keys';
 import type { DungeonLayout } from '../src/sim/dungeon/types';
 import { rollItem } from '../src/sim/items/roll';
@@ -103,7 +109,7 @@ describe('save chain (SPEC §8.3)', () => {
   });
 
   it('every committed frozen profile fixture is present (the chain tests below are skipped, not failed, without one)', () => {
-    for (const f of [INC1, INC2, INC2_REAL]) expect(fs.existsSync(f), path.relative(REPO_ROOT, f)).toBe(true);
+    for (const f of [INC1, INC2, INC2_REAL, INC2_FLOOR3]) expect(fs.existsSync(f), path.relative(REPO_ROOT, f)).toBe(true);
   });
 
   it.runIf(!!env.HC_SAVES_OUT)('writes the Inc 1 profile fixture', () => {
@@ -288,10 +294,51 @@ describe('save chain (SPEC §8.3)', () => {
     expect(q.view().equipped.weapon?.enhance).toBe(1);
     expect(q.resumeExpedition(V)!.doc).toEqual(p.expedition());
   });
+
+  // ── Inc 3 (C): the frozen floor-3 save joins the chain; no schema change, so every frozen profile takes Inc 3 data ──
+
+  it.runIf(fs.existsSync(INC2_FLOOR3))('the frozen Inc 2 floor-3 profile loads, equals its values, writes nothing on load, and resumes per GEN_VERSION (R1)', () => {
+    const f = JSON.parse(fs.readFileSync(INC2_FLOOR3, 'utf8')) as { heroId: string; slots: Record<string, string>; values: { account: unknown; hero: unknown; run: RunDoc } };
+    const m = new MemoryStorage();
+    for (const [k, v] of Object.entries(f.slots)) m.setItem(k, v);
+    expect(createAccountStore({ storage: m }).load()).toEqual(f.values.account);
+    expect(createHeroStore(f.heroId, { storage: m }).load()).toEqual(f.values.hero);
+    expect(createRunStore(f.heroId, { storage: m }).load()).toEqual(f.values.run);
+    const p = createProfileService({ storage: m, seed: () => 1 });
+    expect(p.load()).toMatchObject({ source: 'stored', heroId: f.heroId, reconciled: { removed: 0, deduplicated: 0, groundDropped: 0 }, saveHealth: 'ok' });
+    expect(p.view().expedition).toMatchObject({ descent: 1, floor: 3 });
+    for (const [k, val] of Object.entries(f.slots)) expect(m.getItem(k), k).toBe(val);
+    // R1: exact on the Inc 2 generator (GEN_VERSION 1); B's GEN_VERSION 2 makes it 'shifted' (meta-inc3-w0-stubs pins that).
+    expect(p.resumeExpedition(dungeonVersions())!.kind).toBe(GEN_VERSION === 1 ? 'exact' : 'shifted');
+  });
+
+  it('every frozen profile takes a Vigil kill booked by this build and reloads with it, nothing it held lost (no migration)', () => {
+    const fixtures = [INC1, INC2, INC2_REAL, INC2_FLOOR3].filter((x) => fs.existsSync(x));
+    expect(fixtures.length).toBe(4);
+    for (const file of fixtures) {
+      const label = path.relative(REPO_ROOT, file);
+      const f = JSON.parse(fs.readFileSync(file, 'utf8')) as { heroId: string; slots: Record<string, string> };
+      const m = new MemoryStorage();
+      for (const [k, v] of Object.entries(f.slots)) m.setItem(k, v);
+      const p = createProfileService({ storage: m, seed: () => 1, dungeon: fixtureDungeon() });
+      p.load();
+      const before = { held: heldUids(p.view()), wallet: p.view().wallet, progress: p.view().progress! };
+      expect(p.recordVigilKill(1, 77.5), label).toEqual({ descentsUnlocked: Math.max(2, before.progress.descentsUnlocked), firstOnDescent: true, firstEver: true });
+      p.savePoint('menu');
+      const q = createProfileService({ storage: m, seed: () => 1, dungeon: fixtureDungeon() });
+      expect(q.load(), label).toMatchObject({ source: 'stored', heroId: f.heroId, saveHealth: 'ok' });
+      expect(heldUids(q.view()), label).toEqual(before.held);
+      expect(q.view().wallet, label).toEqual(before.wallet);
+      expect(q.view().progress, label).toEqual({ ...before.progress, descentsUnlocked: Math.max(2, before.progress.descentsUnlocked), floorsCleared: before.progress.floorsCleared + 1 });
+      expect(createHeroStore(f.heroId, { storage: m }).load()!.progress.vigilKills, label).toEqual([1]);
+      expect(createAccountStore({ storage: m }).load()!.journal.bosses, label).toEqual({ vigil: { kills: 1, firstAtSec: expect.any(Number), bestSec: 77.5 } });
+    }
+  });
 });
 
 const INC2 = path.join(REPO_ROOT, 'tests/fixtures/saves/inc2/profile.json');
 const INC2_REAL = path.join(REPO_ROOT, 'tests/fixtures/saves/inc2/profile-real.json');
+const INC2_FLOOR3 = path.join(REPO_ROOT, 'tests/fixtures/saves/inc2/profile-floor3.json');
 
 /** What a hero holds (worn, bag, recovered), for "nothing lost" checks over a view or a stored HeroDoc. */
 interface HeroItems { equipped: Partial<Record<string, { uid: string }>>; bag: readonly ({ uid: string } | null)[]; recovered: readonly { uid: string }[] }
