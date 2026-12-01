@@ -80,21 +80,21 @@ describe('sim/stats: the 24 M2 stat ids (SPEC §2.3)', () => {
 });
 
 describe('FEATURES values (lead-owned, M2_PLAN §2.2, §3.4, SPEC §2.6)', () => {
-  it('Inc 2 W0: courtyard and manifestIcons on; ossuary, forge and floorView preview; the rest off', () => {
+  it('Inc 2 integrated: courtyard, manifestIcons, ossuary and forge on; floorView preview; the rest off', () => {
     expect(FEATURES.courtyard).toBe('on');
     expect(FEATURES.manifestIcons).toBe('on');
-    expect([FEATURES.ossuary, FEATURES.forge, FEATURES.floorView]).toEqual(['preview', 'preview', 'preview']);
+    expect([FEATURES.ossuary, FEATURES.forge, FEATURES.floorView]).toEqual(['on', 'on', 'preview']);
     const inc2 = ['courtyard', 'manifestIcons', 'ossuary', 'forge', 'floorView'];
     for (const id of FEATURE_IDS) if (!inc2.includes(id)) expect(FEATURES[id], id).toBe('off');
   });
 
-  it('a device without the opt-in sees none of the Inc 2 features (nothing new reachable from the title); opting in shows them', () => {
+  it('every device sees the Ossuary and the Forge; the floor view still needs the opt-in', () => {
     const plain = new Features(FEATURES, new FaultyStorage(), false);
-    for (const id of ['ossuary', 'forge', 'floorView'] as const) expect(plain.enabled(id), id).toBe(false);
-    const opted = new Features(FEATURES, new FaultyStorage({}, { [PREVIEW_KEY]: '["ossuary","forge","floorView"]' }), false);
-    for (const id of ['ossuary', 'forge', 'floorView'] as const) expect(opted.enabled(id), id).toBe(true);
-    // The single-file build forces off only side-file features; the Inc 2 previews behave the same there.
-    const single = new Features(FEATURES, new FaultyStorage({}, { [PREVIEW_KEY]: '["ossuary"]' }), true);
+    expect([plain.enabled('ossuary'), plain.enabled('forge'), plain.enabled('floorView')]).toEqual([true, true, false]);
+    const opted = new Features(FEATURES, new FaultyStorage({}, { [PREVIEW_KEY]: '["floorView"]' }), false);
+    expect(opted.enabled('floorView')).toBe(true);
+    // The single-file build forces off only side-file features.
+    const single = new Features(FEATURES, new FaultyStorage(), true);
     expect([single.enabled('ossuary'), single.enabled('manifestIcons')]).toEqual([true, false]);
   });
 });

@@ -36,11 +36,11 @@ export const FEATURE_IDS: readonly FeatureId[] = ['courtyard', 'ossuary', 'floor
 /** Lead-owned values (one line per feature; a bad increment is hidden by editing one line). */
 export const FEATURES: Readonly<Record<FeatureId, FeatureState>> = {
   courtyard: 'on', // Inc 1: Courtyard Spoils (title card .hc-title__spoils); 'on' since the Inc 1 integration
-  ossuary: 'preview', // Inc 2: Descend into the Ossuary + Chapel ('preview' from the Inc 2 W0 delta; 'on' at integration if green)
-  floorView: 'preview', // Inc 2 preview: floor presentation, behind the device gate (SPEC §6.1; go/no-go pending device data)
+  ossuary: 'on', // Inc 2: Descend into the Ossuary + Chapel; 'on' after the Inc 2 integration (owner ruling 2026-12-01: no device playtests)
+  floorView: 'preview', // Inc 2 preview: floor presentation; its SPEC §6.1 device gate cannot be measured (no device playtests), so it stays opt-in
   vigil: 'off', // Inc 3: The Ashen Vigil
   named: 'off', // Inc 3: Legendaries and the Mythic
-  forge: 'preview', // Inc 2: Forge Salvage + Enhance (Socket + Seal in Inc 4); 'preview' from the Inc 2 W0 delta
+  forge: 'on', // Inc 2: Forge Salvage + Enhance (Socket + Seal in Inc 4); 'on' with the Ossuary after the Inc 2 integration
   stash: 'off', // Inc 4
   glyphs: 'off', // Inc 4
   journal: 'off', // Inc 4

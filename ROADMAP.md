@@ -12,6 +12,10 @@ Day-to-day state lives in `STATUS.md` (lead-owned). This file defines **what "do
 5. Saves from the previous milestone load (migration test).
 6. Nothing is presented as finished while it is a placeholder.
 
+**Owner ruling (2026-12-01):** no further playtests; the roadmap is finished without them. Gate 3 and every criterion
+verified only by a device or by people are recorded as "not verifiable — waived by the owner" (STATUS.md); a milestone
+closes on gates 1, 2, 4, 5 and 6 and its automated criteria.
+
 | M | Name | Status | Core question |
 |---|---|---|---|
 | 0 | Pre-production | **Done** | Can we build it, and how? |
