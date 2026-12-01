@@ -56,7 +56,7 @@ interface Chunk { sprite: Sprite; rt: RenderTexture; x0: number; y0: number }
 interface Baked { key: string; bytes: number; countsDrop: boolean; root: Container; chunks: Chunk[]; ritualCenters: { x: number; y: number; r: number }[]; chunkStats: { full: number; far: number }; capped: boolean }
 interface Wall { sprite: Sprite; ix: number; iy: number; depth: number; full: boolean; alpha: number; roomId: number }
 interface Flame { sprite: Sprite; base: number; phase: number }
-interface Prop { def: PropDef; sprite: Sprite | null; ix: number; iy: number; flames: Flame[]; glow: Sprite | null; phase: number; emberT: number; roomId: number; active: boolean }
+interface Prop { def: PropDef; sprite: Sprite | null; ix: number; iy: number; flames: Flame[]; glow: Sprite | null; phase: number; emberT: number; roomId: number; active: boolean; mapIndex: number }
 
 /**
  * The floor view's sparse floor (SPEC §6.10): the whole floor's composition is built once (CPU-side sprites, bucketed per
@@ -89,7 +89,15 @@ const RERANK_U = 0.75;
  * alone could miss a chunk the glide brings on screen.
  */
 export const RERANK_VIEW_PT = 24;
-interface MapLight { def: LightDef; ix: number; iy: number; phase: number }
+/** `brazier`: index in `map.props` of the brazier this light belongs to (an authored light within 1.2 u, or its automatic one), else -1. */
+interface MapLight { def: LightDef; ix: number; iy: number; phase: number; brazier: number }
+
+/**
+ * Inc 3 (SPEC §6.12; render/dungeon/vigil.ts): a brazier's presentation override — flame / light `level` (0 out … 1
+ * normal) and a `flare` (0 … 1, an ignition or a gutter sputter). Set per frame by the Renderer for the Vigil arena's rim
+ * braziers; every other brazier burns as before.
+ */
+export interface BrazierOverride { level: number; flare: number }
 
 export interface ViewRect { x0: number; y0: number; x1: number; y1: number }
 
@@ -123,6 +131,13 @@ export class MapView {
   private walls: Wall[] = [];
   private props: Prop[] = [];
   private lights: MapLight[] = [];
+  /** Inc 3: brazier overrides by `map.props` index (render/dungeon/vigil.ts), cleared with the level. */
+  private readonly brazierOverrides = new Map<number, BrazierOverride>();
+  /**
+   * Inc 3 (SPEC §6.12 readability, STATUS issue 9): multiplier of every brazier LIGHT (map lights tied to a brazier and
+   * the automatic ones) and of the brazier glow sprites — the Renderer eases it to 0.7 during any telegraph in the arena.
+   */
+  brazierDim = 1;
   /** Number of floor bakes performed, chamber and floor-view entry (diagnostics / tests of the cache; BakeStats.seq). */
   floorBakes = 0;
   get ritualCenters(): readonly { x: number; y: number; r: number }[] { return this.live ? this.live.ritualCenters : NO_RITUALS; }
@@ -256,11 +271,11 @@ export class MapView {
   private buildLevel(map: MapData, plan: OuterPlan): void {
     for (const hz of plan.hazes) {
       const def: LightDef = { pos: { x: hz.x, y: hz.y }, z: HAZE_LIGHT.z, radius: HAZE_LIGHT.radius, color: HAZE_LIGHT.color, intensity: HAZE_LIGHT.intensity, flicker: false };
-      this.lights.push({ def, ix: (hz.x - hz.y) * ISO_X, iy: (hz.x + hz.y) * ISO_Y, phase: 0 });
+      this.lights.push({ def, ix: (hz.x - hz.y) * ISO_X, iy: (hz.x + hz.y) * ISO_Y, phase: 0, brazier: -1 });
     }
     for (const sm of plan.smoulders) {
       const def: LightDef = { pos: { x: sm.x, y: sm.y }, z: SMOULDER_LIGHT.z, radius: SMOULDER_LIGHT.radius, color: SMOULDER_LIGHT.color, intensity: SMOULDER_LIGHT.intensity, flicker: true };
-      this.lights.push({ def, ix: (sm.x - sm.y) * ISO_X, iy: (sm.x + sm.y) * ISO_Y, phase: (sm.x * 1.3 + sm.y) % 6.28 });
+      this.lights.push({ def, ix: (sm.x - sm.y) * ISO_X, iy: (sm.x + sm.y) * ISO_Y, phase: (sm.x * 1.3 + sm.y) % 6.28, brazier: -1 });
       this.smoulders.push({ x: sm.x, y: sm.y, t: 0 });
     }
     this.buildWalls(map);
@@ -269,17 +284,17 @@ export class MapView {
     for (const l0 of map.lights) {
       const k = lightScaleAt(map, l0.pos.x, l0.pos.y);
       const l = k === 1 ? l0 : { ...l0, intensity: l0.intensity * k };
-      this.lights.push({ def: l, ix: (l.pos.x - l.pos.y) * ISO_X, iy: (l.pos.x + l.pos.y) * ISO_Y, phase: hash(Math.round(l.pos.x * 10), Math.round(l.pos.y * 10)) % 1000 / 159 });
+      this.lights.push({ def: l, ix: (l.pos.x - l.pos.y) * ISO_X, iy: (l.pos.x + l.pos.y) * ISO_Y, phase: hash(Math.round(l.pos.x * 10), Math.round(l.pos.y * 10)) % 1000 / 159, brazier: brazierOfLight(map, l0.pos) });
     }
     // Props that burn but have no authored light get a small automatic one.
-    for (const p of map.props) {
-      if (p.kind !== 'brazier' && p.kind !== 'candles' && p.kind !== 'niche' && p.kind !== 'altar') continue;
-      if (map.lights.some((l) => Math.hypot(l.pos.x - p.pos.x, l.pos.y - p.pos.y) < 1.2)) continue;
+    map.props.forEach((p, pi) => {
+      if (p.kind !== 'brazier' && p.kind !== 'candles' && p.kind !== 'niche' && p.kind !== 'altar') return;
+      if (map.lights.some((l) => Math.hypot(l.pos.x - p.pos.x, l.pos.y - p.pos.y) < 1.2)) return;
       const def: LightDef = p.kind === 'brazier'
         ? { pos: p.pos, z: 1, radius: 5.5, color: 0xff9040, intensity: 0.95, flicker: true }
         : { pos: p.pos, z: 0.3, radius: 2.6, color: 0xffb060, intensity: 0.6, flicker: true };
-      this.lights.push({ def, ix: (p.pos.x - p.pos.y) * ISO_X, iy: (p.pos.x + p.pos.y) * ISO_Y, phase: (p.id * 1.7) % 6.28 });
-    }
+      this.lights.push({ def, ix: (p.pos.x - p.pos.y) * ISO_X, iy: (p.pos.x + p.pos.y) * ISO_Y, phase: (p.id * 1.7) % 6.28, brazier: p.kind === 'brazier' ? pi : -1 });
+    });
   }
 
   // ───────────────────────── floor ─────────────────────────
@@ -509,7 +524,8 @@ export class MapView {
   private buildProps(m: MapData): void {
     const flameTex = [this.bank.tex('fx.flame0'), this.bank.tex('fx.flame1')];
     const glowTex = this.bank.tex('fx.glow');
-    for (const def of m.props) {
+    for (let mapIndex = 0; mapIndex < m.props.length; mapIndex++) {
+      const def = m.props[mapIndex];
       if (def.kind === 'bones') continue;
       const ix = (def.pos.x - def.pos.y) * ISO_X, iy = (def.pos.x + def.pos.y) * ISO_Y;
       const key = this.propKey(def);
@@ -522,7 +538,7 @@ export class MapView {
       s.zIndex = def.pos.x + def.pos.y + (def.kind === 'sarcophagus' ? 0.3 : 0);
       const roomId = roomIdAt(m, Math.floor(def.pos.x), Math.floor(def.pos.y));
       if (!this.floorLevel) this.sorted.addChild(s);
-      const prop: Prop = { def, sprite: s, ix, iy, flames: [], glow: null, phase: (def.id * 2.39) % 6.28, emberT: 0, roomId, active: !this.floorLevel };
+      const prop: Prop = { def, sprite: s, ix, iy, flames: [], glow: null, phase: (def.id * 2.39) % 6.28, emberT: 0, roomId, active: !this.floorLevel, mapIndex };
       const anchors = def.kind === 'brazier' ? [BRAZIER_FLAME, BRAZIER_FLAME, BRAZIER_FLAME] : def.kind === 'candles' ? CANDLE_FLAMES[def.variant % 2] : [];
       anchors.forEach((a, i) => {
         const f = new Sprite(flameTex[i % 2]);
@@ -599,20 +615,24 @@ export class MapView {
         if (p.sprite && player && p.def.pos.x + p.def.pos.y > pd + 0.3 && Math.abs(p.ix - pix) < PROP_FADE_HALF_WIDTH && piy < p.iy + 6 && piy > p.iy - 90) p.sprite.alpha += (0.35 - p.sprite.alpha) * k;
         else if (p.sprite) p.sprite.alpha += (1 - p.sprite.alpha) * k;
       }
+      const brazier = p.def.kind === 'brazier';
+      const ov = brazier ? this.brazierOverrides.get(p.mapIndex) : undefined;
+      const level = ov ? ov.level : 1, flare = ov ? ov.flare : 0;
+      const fk = flameScale(level, flare);
       for (const f of p.flames) {
-        f.sprite.visible = vis;
-        if (!vis) continue;
+        f.sprite.visible = vis && fk > 0.02;
+        if (!f.sprite.visible) continue;
         const n = Math.sin(time * 11 + f.phase) * 0.5 + Math.sin(time * 23.7 + f.phase * 2.3) * 0.3 + Math.sin(time * 5.1 + f.phase) * 0.2;
-        f.sprite.scale.set(f.base * (0.85 + n * 0.08), f.base * (1 + n * 0.22));
+        f.sprite.scale.set(f.base * (0.85 + n * 0.08) * (0.6 + 0.4 * fk), f.base * (1 + n * 0.22) * fk);
         f.sprite.rotation = Math.sin(time * 3.1 + f.phase) * 0.08;
-        f.sprite.alpha = 0.85 + n * 0.12;
+        f.sprite.alpha = (0.85 + n * 0.12) * Math.min(1, 0.35 + fk);
       }
       if (p.glow) {
         p.glow.visible = vis;
-        p.glow.alpha = (p.def.kind === 'brazier' ? 0.42 : 0.28) * (0.9 + 0.1 * Math.sin(time * 9 + p.phase));
+        p.glow.alpha = (brazier ? 0.42 * this.brazierDim : 0.28) * (0.9 + 0.1 * Math.sin(time * 9 + p.phase)) * (ov ? Math.min(1.6, 0.15 + 0.85 * level + 0.6 * flare) : 1);
       }
-      if (vis && emit && p.def.kind === 'brazier') {
-        p.emberT -= dt;
+      if (vis && emit && brazier && level > 0.12) {
+        p.emberT -= dt * (ov ? 0.4 + 0.6 * level : 1);
         if (p.emberT <= 0) { p.emberT = 0.12 + emit.rng.next() * 0.2; emit.embers(p.def.pos.x, p.def.pos.y, 1.05, 1, 0.15, 0xff8a3a, 1.8); }
       }
     }
@@ -629,7 +649,13 @@ export class MapView {
       const mx = Math.max(300, d.radius * ISO_RX), my = Math.max(200, d.radius * ISO_RX * 0.62);
       if (l.ix + mx < view.x0 || l.ix - mx > view.x1 || l.iy + my < view.y0 || l.iy - my > view.y1) continue;
       const fl = d.flicker ? 0.86 + 0.08 * Math.sin(time * 9.3 + l.phase) + 0.05 * Math.sin(time * 23.1 + l.phase * 1.7) + 0.03 * Math.sin(time * 41 + l.phase * 3) : 1;
-      lights.push(l.ix, l.iy, d.radius * (d.flicker ? 0.97 + 0.03 * fl : 1), d.color, d.intensity * fl);
+      let k = 1, rk = 1;
+      if (l.brazier >= 0) {
+        const ov = this.brazierOverrides.get(l.brazier);
+        k = this.brazierDim * (ov ? brazierLightScale(ov.level, ov.flare) : 1);
+        if (ov) rk = 0.55 + 0.45 * Math.min(1, ov.level) + 0.25 * ov.flare;
+      }
+      lights.push(l.ix, l.iy, d.radius * rk * (d.flicker ? 0.97 + 0.03 * fl : 1), d.color, d.intensity * fl * k);
     }
     for (const c of this.ritualCenters) lights.push((c.x - c.y) * ISO_X, (c.x + c.y) * ISO_Y, c.r * 1.3, 0xb02020, 0.22 + 0.06 * Math.sin(time * 1.3));
   }
@@ -653,7 +679,27 @@ export class MapView {
     this.props = [];
     this.lights = [];
     this.smoulders = [];
+    this.brazierOverrides.clear();
+    this.brazierDim = 1;
   }
+
+  /**
+   * Inc 3: override how the brazier `map.props[mapIndex]` burns this frame (null = back to normal). The Renderer calls
+   * it for the Vigil arena's rim braziers (render/dungeon/vigil.ts); the objects are reused (no per-frame allocation).
+   */
+  setBrazierOverride(mapIndex: number, level: number | null, flare = 0): void {
+    if (level === null) { this.brazierOverrides.delete(mapIndex); return; }
+    let o = this.brazierOverrides.get(mapIndex);
+    if (!o) { o = { level, flare }; this.brazierOverrides.set(mapIndex, o); }
+    o.level = level;
+    o.flare = flare;
+  }
+
+  /** The current override of a brazier (tests, diagnostics). */
+  brazierOverride(mapIndex: number): Readonly<BrazierOverride> | null { return this.brazierOverrides.get(mapIndex) ?? null; }
+
+  /** Brazier light entries of the level (tests): each light's `map.props` index of its brazier, or -1. */
+  get lightBraziers(): readonly number[] { return this.lights.map((l) => l.brazier); }
 
   private clearFloor(): void {
     this.lru.clear();
@@ -859,3 +905,24 @@ export class MapView {
 export { chunkBytes, isoRectHitsWorldRect } from './chunks';
 /** Chunk edge in points (exported for the bake probe's extrapolation). */
 export const CHUNK_PT = CHUNK;
+
+/** Index in `map.props` of the brazier an authored light belongs to (within 1.2 u, as the automatic-light rule), else -1. */
+function brazierOfLight(map: MapData, pos: { x: number; y: number }): number {
+  for (let i = 0; i < map.props.length; i++) {
+    const p = map.props[i];
+    if (p.kind === 'brazier' && Math.hypot(p.pos.x - pos.x, p.pos.y - pos.y) < 1.2) return i;
+  }
+  return -1;
+}
+
+/** Flame size factor of an overridden brazier (render/dungeon/vigil.ts level / flare). Pure. */
+export function flameScale(level: number, flare: number): number {
+  const l = level <= 0 ? 0 : level;
+  return Math.min(1.6, l + 0.6 * flare);
+}
+
+/** Light intensity factor of an overridden brazier: out = 0, a smoulder keeps a glow, a flare overshoots. Pure. */
+export function brazierLightScale(level: number, flare: number): number {
+  const base = level <= 0.001 ? 0 : 0.12 + 0.88 * Math.min(1, level);
+  return base + 0.7 * flare;
+}

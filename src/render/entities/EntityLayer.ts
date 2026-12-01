@@ -11,6 +11,10 @@
  * pose is sampled on the telegraph's progress, and the eyes flare — huskTell); the Revenant's rim
  * turns gold with a gold aura while a riposte is armed (FxEvent 'riposte'); elite name plates show
  * only for the targeted elite or briefly after spawning (nameplate.ts).
+ *
+ * Inc 3 (SPEC §6.12): a boss (`rank 'boss'`) shows no floating health bar (E's BossBar carries its life); `pose` lets the
+ * Vigil presentation (render/dungeon/vigil.ts) put the boss into a render-only kneel and drive its ember blade's glow —
+ * also after the kill, so the defeat kneel replaces the death fall.
  */
 import { Container, Sprite, type Texture } from 'pixi.js';
 import type { Settings } from '../../app/contracts';
@@ -24,7 +28,7 @@ import type { Ghosts } from '../fx/Ghosts';
 import { depthKey } from '../iso';
 import type { LightBuffer } from '../lighting/Lighting';
 import type { TextureBank } from '../paint/bank';
-import { computeHumanoid, HUMANOID_BODIES, huskTell, type HumanoidBody } from '../rig/humanoid';
+import { computeHumanoid, HUMANOID_BODIES, huskTell, type HumanoidBody, type RigAnim } from '../rig/humanoid';
 import { computeDummy, computeHound } from '../rig/quadruped';
 import { RigView } from '../rig/RigView';
 import { JOINT_COUNT } from '../rig/skeleton';
@@ -52,6 +56,11 @@ export const PLAYER_RIM = { color: 0xf8cf96, alpha: 0.68, width: 1.35 } as const
 /** Rim and aura while a riposte is armed (gold is the riposte colour, D2). */
 export const RIPOSTE_RIM = { color: 0xffc83a, alpha: 1, width: 2.1 } as const;
 export const RIPOSTE_GOLD = 0xffc83a;
+/**
+ * Inc 3: a boss's faint cool back-light (ART §3 rim colour), so the Vigil's dark plate keeps its silhouette in a
+ * banked, dim arena. Dimmer and narrower than the player's (ART §1 player primacy, QA check 9).
+ */
+export const BOSS_RIM = { color: 0x9fb2cc, alpha: 0.36, width: 1.0 } as const;
 
 export interface EntityLayerDeps {
   bank: TextureBank;
@@ -80,6 +89,11 @@ export class EntityLayer {
   private readonly glowTex: Texture;
   private readonly shadowTex: Texture;
   partsDrawn = 0;
+  /**
+   * Inc 3: a render-only pose override for one entity (the Vigil), set every frame by the Renderer from the presentation
+   * clock: `anim` (null = the sim's own) at progress `u`, and `glow` (skeleton.glow, null = the rig's own).
+   */
+  readonly pose: { id: number; anim: Extract<RigAnim, 'kneel' | 'kneelRise'> | null; u: number; glow: number | null } = { id: -1, anim: null, u: 0, glow: null };
   /**
    * Floor view (SPEC §6.10): world AABB of the visible ground plus CULL_MARGIN; rigs whose body lies outside it are not
    * posed and stay hidden (the hero and projectiles never are). Null = no culling (lab, courtyard, chambers).
@@ -191,6 +205,7 @@ export class EntityLayer {
       v.rig = new RigView(this.d.bank, v.spec, JOINT_COUNT);
       // The player's figure carries a warm back-light rim so the dark cloak reads against dark stone.
       if (e.kind === 'player') v.rig.setRim(PLAYER_RIM);
+      else if (e.rank === 'boss') v.rig.setRim(BOSS_RIM);
       this.d.sorted.addChild(v.rig.root);
     } else v.rig.setSpec(v.spec);
     for (const g of v.glows) g.destroy();
@@ -223,8 +238,8 @@ export class EntityLayer {
     df = Math.atan2(Math.sin(df), Math.cos(df));
     v.facing += df * (1 - Math.exp(-24 * dt));
 
-    // Animation selection with death / rise overrides.
-    let anim: AnimName = e.vis.anim;
+    // Animation selection with death / rise overrides (and the Inc 3 presentation pose, which wins over both).
+    let anim: RigAnim = e.vis.anim;
     let start = e.vis.animStart;
     let dur = e.vis.animDur;
     if (!e.alive) {
@@ -237,6 +252,8 @@ export class EntityLayer {
     }
     const t = Math.max(0, simTime - start);
     let u = dur > 0 ? Math.min(1, t / dur) : 1;
+    const po = this.pose.id === e.id ? this.pose : null;
+    if (po && po.anim) { anim = po.anim; u = Math.max(0, Math.min(1, po.u)); }
     // Husk claw pre-tell: while its claw telegraph is up, the wind-up pose follows the telegraph's
     // progress (claw raised within the first fifth whatever the wind-up length) and the eyes flare.
     const tell = e.alive && e.vis.rig === 'husk' ? this.teleProgress.get(e.id) : undefined;
@@ -244,9 +261,15 @@ export class EntityLayer {
     const speed = Math.hypot(v.vx, v.vy);
     const sk = v.skel;
     if (spec.skel === 'humanoid') computeHumanoid(BODY_FOR_RIG[e.vis.rig] ?? HUMANOID_BODIES.husk, anim, u, anim === 'idle' || anim === 'run' || anim === 'charge' ? simTime - start + e.id * 0.37 : t, speed, sk);
-    else if (spec.skel === 'hound') computeHound(anim, u, anim === 'idle' || anim === 'run' || anim === 'charge' ? t + e.id * 0.31 : t, speed, sk);
-    else computeDummy(anim, u, t + e.id, sk);
+    else {
+      // Render-only poses exist for humanoids only; other skeletons keep the sim's anim.
+      const simAnim: AnimName = anim === 'kneel' || anim === 'kneelRise' ? e.vis.anim : anim;
+      if (spec.skel === 'hound') computeHound(simAnim, u, simAnim === 'idle' || simAnim === 'run' || simAnim === 'charge' ? t + e.id * 0.31 : t, speed, sk);
+      else computeDummy(simAnim, u, t + e.id, sk);
+    }
     if (tell !== undefined) sk.glow = Math.max(sk.glow, huskTell(tell));
+    if (spec.glowBase !== undefined) sk.glow = Math.max(sk.glow, spec.glowBase);
+    if (po && po.glow !== null) sk.glow = po.glow;
 
     // Flash, tint, corpse fade.
     const hf = e.vis.hitFlash;
@@ -291,7 +314,7 @@ export class EntityLayer {
       const gd = spec.glows[i];
       const s = v.glows[i];
       const k = gd.fromGlow ? sk.glow : 1;
-      const a = visible && e.alive ? gd.alpha * k * fade : 0;
+      const a = visible && (e.alive || (po !== null && po.glow !== null)) ? gd.alpha * k * fade : 0;
       s.visible = a > 0.01;
       if (!s.visible) continue;
       rig.jointLocal(gd.joint, tmpPt);
@@ -345,7 +368,8 @@ export class EntityLayer {
     } else if (v.trailStyle && this.clock >= v.trailUntil) v.trailStyle = null;
 
     // Health bar (positioned later in screen space by updateOverlays).
-    const showBars = e.team === 'enemy' && e.kind !== 'dummy' && !!e.health;
+    // A boss's life is E's BossBar (SPEC §6.12): no floating bar over it.
+    const showBars = e.team === 'enemy' && e.kind !== 'dummy' && !!e.health && e.rank !== 'boss';
     if (showBars && !v.bar) {
       v.bar = new HealthBar();
       this.d.overlay.addChild(v.bar.root);

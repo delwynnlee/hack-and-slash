@@ -10,6 +10,10 @@
  *  - flights (screen space): gathered items fly to the bag control in 0.6 s, walked-over / tapped items
  *    lift toward the hero; the item's icon when the injected ItemIconProvider has it, else its pip.
  * Up to MAX_LOOT_LIGHTS loot lights (nearest to the hero). `reducedFlashes` removes pulses and blooms.
+ * Inc 3 (SPEC §7.6–7.7): a veiled Legendary / Mythic beam carries rising motes (ember / pale void with crimson sparks)
+ * and a flickering crest; its landing throws a taller burst; FxEvent 'reveal' plays the reveal ceremony in the taken
+ * item's place (render/loot/reveal.ts: beam collapse → 4 u bloom → the label unveils the real name), ≤ 2 at once,
+ * pooled. The Mythic beam and broken halo are the PROCEDURAL fallback of PLAN §4.9 cut item 2 (no authored Mythic art).
  * Everything is pooled: no allocation per frame once the pools are warm (≤ 24 items, ≤ 12 labels).
  * Hidden (filtered) items are not drawn at all. The sim never waits for any of it.
  */
@@ -26,6 +30,7 @@ import type { Emitters } from '../fx/Emitters';
 import { fontCharset } from '../fx/charset';
 import { FONT_LABEL } from '../fx/fonts';
 import { iconRequestOf } from '../icons/iconRequest';
+import { VEILED_TITLE } from '../../content/items/names';
 import type { LightBuffer } from '../lighting/Lighting';
 import type { TextureBank } from '../paint/bank';
 import {
@@ -34,6 +39,7 @@ import {
   type LabelMode, type LabelSize, type LabelSlot, type LabelZones, type PlaceResult, type ZoneCircle,
 } from './labels';
 import { IconTextureCache } from './iconCache';
+import { REVEAL_BLOOM_U, revealLook } from './reveal';
 import { GATHER_FLIGHT_SEC, LANDING_SEC, MAX_LOOT_LIGHTS, RARITY_STYLE, shapeKey, type RarityStyle } from './style';
 
 /** Ground cap of a chamber world (SPEC §4.8); pools grow past it if the sim ever exceeds it. */
@@ -98,6 +104,8 @@ interface ItemView {
   /** Squared distance to the hero (light selection). */
   hd2: number;
   landed: boolean;
+  /** Inc 3: seconds to the next veiled-beam mote. */
+  moteT: number;
   label: string;
   labelMode: LabelMode | null;
   labelW: number;
@@ -112,6 +120,14 @@ interface LabelView {
   /** What the plate geometry was last built for (rebuilt only when one changes: no per-frame work). */
   rarity: Rarity | null | undefined; w: number; h: number;
 }
+
+/** Inc 3: one reveal ceremony (pooled). */
+interface Ceremony {
+  active: boolean; t: number; x: number; y: number; rarity: Rarity; style: RarityStyle; bloomFired: boolean;
+  beam: Sprite; halo: Sprite; cap: Sprite; capRim: Sprite; bloom: Sprite;
+  veiled: LabelView; label: LabelView; name: string;
+}
+const CEREMONY_POOL = 2;
 
 interface Flight {
   active: boolean; sprite: Sprite; trail: Sprite; t: number; dur: number;
@@ -160,8 +176,9 @@ export class LootLayer {
   private layoutSize: LabelSize = 'standard';
   private layoutZonesRef: unknown = null;
   private landedCount = 0;
-  /** Diagnostics (tests, report): labels drawn and the "+N" count of the latest layout. */
-  stats = { items: 0, labels: 0, overflow: 0, lights: 0, flights: 0 };
+  private readonly ceremonies: Ceremony[] = [];
+  /** Diagnostics (tests, report): labels drawn and the "+N" count of the latest layout; reveal ceremonies playing. */
+  stats = { items: 0, labels: 0, overflow: 0, lights: 0, flights: 0, ceremonies: 0 };
   /** Latest frame state used by hit-testing. */
   private hitSealed = false;
   private hitRoom: number | null = null;
@@ -173,6 +190,7 @@ export class LootLayer {
     this.badge = this.labelViews.pop() as LabelView;
     for (let i = 0; i < FLIGHT_POOL; i++) this.flightPool.push(this.makeFlight());
     for (let i = 0; i < POOL_HINT; i++) this.freeViews.push(this.makeView());
+    for (let i = 0; i < CEREMONY_POOL; i++) this.ceremonies.push(this.makeCeremony());
   }
 
   /** The ItemIconProvider whose bitmaps the gather flights show (null = pips only). */
@@ -209,6 +227,7 @@ export class LootLayer {
     }
     this.drawLabels(f);
     this.updateFlights(f);
+    this.updateCeremonies(f);
     this.stats.items = this.views.length;
   }
 
@@ -305,6 +324,7 @@ export class LootLayer {
         iv.cap.alpha = e * (0.8 + 0.2 * p);
         iv.cap.scale.set(big ? 1.15 : 0.9);
         if (st.rim !== null) { iv.capRim.position.set(iv.ix, capY); iv.capRim.alpha = e * 0.75; iv.capRim.scale.set(1.2); }
+        if (g.item.veiled) this.veiledBeam(iv, f, h, x, y, grow);
       }
     }
     // Glints: Common twinkle every ~3 s; Magic softer; Rare+ none (the beam carries it).
@@ -323,6 +343,36 @@ export class LootLayer {
     } else iv.glint.visible = false;
     // Gathering: a few rising motes.
     if (gathering && this.emit && Math.sin(f.clock * 20 + iv.gid) > 0.97) this.emit.motes(x, y, 0.1, 1, st.color, 0.25, 1.2);
+  }
+
+  /**
+   * Inc 3 veiled beam (SPEC §7.6): the Legendary's flame crest flickers and ember motes rise along it; the Mythic's broken
+   * halo breathes and pale-void motes with crimson sparks drift up (procedural fallback, PLAN §4.9 cut 2). A landing
+   * overshoots the beam once. `reducedFlashes` keeps the crest still.
+   */
+  private veiledBeam(iv: ItemView, f: LootFrame, h: number, x: number, y: number, grow: number): void {
+    const st = iv.style;
+    const mythic = st.shape === 'halo';
+    if (grow < 1) {
+      const over = 1 + 0.35 * Math.sin(Math.PI * grow);
+      iv.beam.scale.y *= over;
+      iv.halo.scale.y *= over;
+    }
+    if (!f.reducedFlashes) {
+      const fl = Math.sin(f.clock * 13 + iv.phase * 5) * 0.5 + Math.sin(f.clock * 29 + iv.phase) * 0.5;
+      if (mythic) iv.capRim.scale.set(1.2 + 0.08 * Math.sin(f.clock * 2.4 + iv.phase));
+      else iv.cap.scale.set(1.15 * (1 + 0.05 * fl), 1.15 * (1 + 0.12 * fl));
+    }
+    const em = this.emit;
+    if (!em) return;
+    iv.moteT -= f.dt;
+    if (iv.moteT > 0) return;
+    iv.moteT = mythic ? 0.22 : 0.16;
+    const z = (h / ISO_Z) * (0.2 + 0.6 * ((iv.phase * 7 + f.clock * 1.7) % 1));
+    if (mythic) {
+      em.motes(x, y, z, 1, st.color, 0.18, 0.9);
+      if (((f.clock * 3 + iv.phase) % 1) < 0.35) em.sparks(x, y, z, 0, 0, 1, st.rim ?? st.color, 1.2);
+    } else em.embers(x, y, z, 1, 0.12, st.color, 1.4);
   }
 
   private updatePile(pv: PileView, f: LootFrame): void {
@@ -545,6 +595,11 @@ export class LootLayer {
           if (st.ground === 'beam') {
             em.shockwave(ev.pos.x, ev.pos.y, st.beamU > 2 ? 1.4 : 0.9, st.color, 0.5, true, false);
             if (!reducedFlashes) em.flash(ev.pos.x, ev.pos.y, 0.3, st.beamU > 2 ? 2 : 1.3, st.color, 0.25, 0.6);
+            if (ev.veiled) {
+              // Inc 3: a veiled relic lands with a column of motes (and the Mythic's crimson rim ring).
+              em.motes(ev.pos.x, ev.pos.y, 0.3, 14, st.color, 0.35, 2.6);
+              if (st.rim !== null) em.shockwave(ev.pos.x, ev.pos.y, 1.8, st.rim, 0.6, true, false);
+            }
           }
         }
         break;
@@ -567,13 +622,109 @@ export class LootLayer {
         break;
       }
       case 'reveal':
-        if (em) {
-          em.motes(ev.pos.x, ev.pos.y, 0.4, 24, st.color, 1.2, 2.2);
-          em.shockwave(ev.pos.x, ev.pos.y, 4, st.color, 0.4, true, false);
-          if (!reducedFlashes) em.flash(ev.pos.x, ev.pos.y, 0.6, 4, st.color, 0.4, 0.8);
-        }
+        // Inc 3: the ceremony (beam collapse → bloom → the label unveils) plays in the taken item's place; the bloom is
+        // capped by reducedFlashes inside revealLook.
+        this.startCeremony(ev);
+        if (em) em.motes(ev.pos.x, ev.pos.y, 1.2, 8, st.color, 0.3, -0.8);
         break;
     }
+  }
+
+  // ───────────────────────────── reveal ceremony (Inc 3) ─────────────────────────────
+
+  private startCeremony(ev: Extract<FxEvent, { type: 'loot' }>): void {
+    let c = this.ceremonies.find((q) => !q.active);
+    if (!c) c = this.ceremonies.reduce((a, b) => (a.t >= b.t ? a : b));
+    const st = RARITY_STYLE[ev.rarity];
+    const iv = this.findView(ev.gid);
+    // The ground item already holds the revealed instance (sim/loot/pickup.ts replaces it before the FX).
+    c.name = iv && iv.g ? labelText(iv.g.item, 'full', this.layoutSize) : '';
+    c.active = true; c.t = 0; c.x = ev.pos.x; c.y = ev.pos.y; c.rarity = ev.rarity; c.style = st; c.bloomFired = false;
+    c.beam.tint = st.color;
+    c.halo.tint = st.rim ?? st.color;
+    c.cap.texture = this.bank.tex(st.shape === 'halo' ? 'fx.loot.cap.halo' : st.shape === 'flame' ? 'fx.loot.cap.flame' : 'fx.loot.cap.notch2');
+    c.cap.anchor.copyFrom(c.cap.texture.defaultAnchor ?? { x: 0.5, y: 0.5 });
+    c.cap.tint = st.color;
+    c.capRim.tint = st.rim ?? st.color;
+    c.bloom.tint = st.color;
+  }
+
+  private updateCeremonies(f: LootFrame): void {
+    let n = 0;
+    const pt = LABEL_PT[f.labelSize];
+    const h = plateHeight(pt);
+    for (const c of this.ceremonies) {
+      if (!c.active) continue;
+      c.t += f.dt;
+      const L = revealLook(c.t, f.reducedFlashes);
+      if (L.done) { this.endCeremony(c); continue; }
+      n++;
+      const st = c.style;
+      const ix = (c.x - c.y) * ISO_X, iy = (c.x + c.y) * ISO_Y;
+      const big = st.beamU > 2;
+      const bh = st.beamU * ISO_Z * L.beamK;
+      const beamOn = L.beamK > 0.01;
+      c.beam.visible = c.halo.visible = c.cap.visible = beamOn;
+      c.capRim.visible = beamOn && st.rim !== null;
+      if (beamOn) {
+        c.beam.position.set(ix, iy); c.beam.scale.set(((big ? BEAM_W_BIG : BEAM_W) / 14) * L.beamW, bh / 128); c.beam.alpha = 0.95;
+        c.halo.position.set(ix, iy); c.halo.scale.set(((big ? HALO_W_BIG : HALO_W) / 44) * L.beamW, (bh * 0.92) / 128); c.halo.alpha = 0.6;
+        c.cap.position.set(ix, iy - bh); c.cap.scale.set(1.15 * L.beamW); c.cap.alpha = L.beamK;
+        if (st.rim !== null) { c.capRim.position.set(ix, iy - bh); c.capRim.scale.set(1.2 * L.beamW); c.capRim.alpha = 0.75 * L.beamK; }
+      }
+      c.bloom.visible = L.bloomA > 0.005;
+      if (c.bloom.visible) {
+        const d = (L.bloomR * 2 * ISO_X * Math.SQRT2) / 64;
+        c.bloom.position.set(ix, iy - 10);
+        c.bloom.scale.set(d, d * 0.5);
+        c.bloom.alpha = L.bloomA;
+        f.lights.push(ix, iy, REVEAL_BLOOM_U * 0.8, st.color, L.bloomA);
+      }
+      if (!c.bloomFired && L.bloomA > 0 && this.emit) {
+        c.bloomFired = true;
+        this.emit.shockwave(c.x, c.y, REVEAL_BLOOM_U, st.color, 0.45, true, false);
+        this.emit.motes(c.x, c.y, 0.3, 24, st.color, 1.2, 2.2);
+      }
+      f.cam.project(c.x, c.y, 0, this.tmp);
+      const sx = this.tmp.x, sy = this.tmp.y;
+      this.placeCeremonyLabel(c.veiled, VEILED_TITLE, null, pt, h, sx, sy, 0, L.veiledA);
+      this.placeCeremonyLabel(c.label, c.name, c.rarity, pt, h, sx, sy, L.labelRise, c.name ? L.labelA : 0);
+    }
+    this.stats.ceremonies = n;
+  }
+
+  private placeCeremonyLabel(lv: LabelView, text: string, rarity: Rarity | null, pt: number, h: number, sx: number, sy: number, rise: number, a: number): void {
+    lv.root.visible = a > 0.01 && text !== '';
+    if (!lv.root.visible) return;
+    const w = plateWidth(textWidth(text, pt));
+    this.fillLabel(lv, text, rarity, pt, w, h);
+    lv.root.position.set(Math.round(sx - w / 2), Math.round(sy - 18 - h - rise));
+    lv.root.alpha = a;
+  }
+
+  private endCeremony(c: Ceremony): void {
+    c.active = false;
+    c.beam.visible = false; c.halo.visible = false; c.cap.visible = false; c.capRim.visible = false; c.bloom.visible = false;
+    c.veiled.root.visible = false;
+    c.label.root.visible = false;
+  }
+
+  private makeCeremony(): Ceremony {
+    const sp = (key: string, ax: number, ay: number): Sprite => {
+      const s = new Sprite(this.bank.tex(key));
+      s.anchor.set(ax, ay);
+      s.blendMode = 'add';
+      s.visible = false;
+      return s;
+    };
+    const c: Ceremony = {
+      active: false, t: 0, x: 0, y: 0, rarity: 'legendary', style: RARITY_STYLE.legendary, bloomFired: false,
+      beam: sp('fx.loot.beam', 0.5, 1), halo: sp('fx.loot.beamHalo', 0.5, 1), cap: sp('fx.loot.cap.flame', 0.5, 0.9),
+      capRim: sp('fx.loot.cap.haloRim', 0.5, 0.5), bloom: sp('fx.glow', 0.5, 0.5),
+      veiled: this.makeLabel(), label: this.makeLabel(), name: '',
+    };
+    this.glow.addChild(c.bloom, c.halo, c.beam, c.cap, c.capRim);
+    return c;
   }
 
   private currencyFx(ev: Extract<FxEvent, { type: 'currency' }>): void {
@@ -665,7 +816,7 @@ export class LootLayer {
     return {
       gid: -1, g: null, style: RARITY_STYLE.common, rarity: 'common',
       pip: sp(false), pipGlow: sp(true), ring: sp(true), beam: sp(true), halo: sp(true), cap: sp(true), capRim: sp(true), base: sp(true), glint: sp(true),
-      landedAt: 0, phase: 0, bounce: 0, ix: 0, iy: 0, z: 0, sx: 0, sy: 0, hd2: 0, landed: false, label: '', labelMode: null, labelW: 0, slot: makeSlot(), stamp: 0,
+      landedAt: 0, phase: 0, bounce: 0, ix: 0, iy: 0, z: 0, sx: 0, sy: 0, hd2: 0, landed: false, moteT: 0, label: '', labelMode: null, labelW: 0, slot: makeSlot(), stamp: 0,
     };
   }
 
@@ -673,7 +824,7 @@ export class LootLayer {
     const iv = this.freeViews.pop() ?? this.makeView();
     const st = RARITY_STYLE[g.item.rarity];
     iv.gid = g.gid; iv.g = g; iv.style = st; iv.rarity = g.item.rarity;
-    iv.landed = false; iv.landedAt = 0; iv.bounce = 0; iv.label = ''; iv.labelMode = null; iv.labelW = 0;
+    iv.landed = false; iv.landedAt = 0; iv.bounce = 0; iv.moteT = 0; iv.label = ''; iv.labelMode = null; iv.labelW = 0;
     iv.phase = ((g.gid * 2.399963) % 1) * 3;
     const t = (k: string): Texture => this.bank.tex(k);
     const pk = pipKey(iconRequestOf(g.item).category);
@@ -773,6 +924,8 @@ export class LootLayer {
     for (const lv of this.labelViews) lv.root.visible = false;
     this.badge.root.visible = false;
     for (const fl of this.flightPool) { fl.active = false; fl.sprite.visible = false; fl.trail.visible = false; fl.sprite.texture = Texture.EMPTY; }
+    for (const c of this.ceremonies) this.endCeremony(c);
+    this.stats.ceremonies = 0;
     this.iconTex.sweep();
     this.lastView = null;
     this.lastVersion = -1;

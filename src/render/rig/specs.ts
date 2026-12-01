@@ -8,6 +8,7 @@
  */
 import type { EquipmentVisuals, RigId } from '../../sim/types';
 import { revChest, revHelm, revWeapon } from '../art/revenant';
+import { VIGIL_CREST_U, VIGIL_PART_KEYS } from '../art/vigil';
 import { HUMANOID_BODIES } from './humanoid';
 import { HOUND } from './quadruped';
 import { J, type JointId } from './skeleton';
@@ -52,6 +53,8 @@ export interface RigSpec {
   height: number;
   /** Blob shadow radius in world units. */
   shadow: number;
+  /** Floor of skeleton.glow for `fromGlow` glows while no anim raises it (the ember blade's resting glow); absent = 0. */
+  glowBase?: number;
 }
 
 const bone = (id: string, a: JointId, b: JointId, len: number, tex: string, bias: number, views = false, squash = 0): PartDef => ({ id, a, b, len, tex, views, squash, bias });
@@ -112,19 +115,45 @@ function huskSpec(): RigSpec {
   };
 }
 
-function knightSpec(): RigSpec {
+/**
+ * Inc 3 (SPEC §6.12 "Body", hand-off R15): Grave Knight equipment part ids → atlas keys. Only the Ashen Vigil's
+ * VIGIL_EQUIPMENT ids exist (content/dungeons/ossuary/boss.ts); any other or absent id keeps the knight's own part.
+ */
+export const KNIGHT_GEAR_IDS = {
+  helm: { vigil_crest: VIGIL_PART_KEYS.head },
+  chest: { vigil_cape: VIGIL_PART_KEYS.cape },
+  weapon: { vigil_ember_blade: VIGIL_PART_KEYS.weapon },
+} as const satisfies { helm: Record<string, string>; chest: Record<string, string>; weapon: Record<string, string> };
+
+const own = <T>(table: Readonly<Record<string, T>>, id: string | undefined): T | undefined =>
+  id !== undefined && Object.prototype.hasOwnProperty.call(table, id) ? table[id] : undefined;
+
+/** The ember blade's glow (additive, at the tip; `fromGlow` so the Vigil presentation can swell / gutter it). */
+export const EMBER_BLADE_GLOWS: readonly GlowDef[] = [
+  { joint: J.tip, color: 0xff7a2a, size: 0.42, alpha: 0.75, fromGlow: true, light: 0.75 },
+  { joint: J.tip, color: 0xffd08a, size: 0.14, alpha: 0.9, fromGlow: true, light: 0 },
+];
+/** Resting glow of the ember blade outside a presentation (skeleton.glow floor, RigSpec.glowBase). */
+export const EMBER_BLADE_GLOW_BASE = 0.55;
+
+function knightSpec(eq: EquipmentVisuals): RigSpec {
   const b = HUMANOID_BODIES.knight;
+  const head = own<string>(KNIGHT_GEAR_IDS.helm, eq.helm) ?? 'knight.head';
+  const cape = own<string>(KNIGHT_GEAR_IDS.chest, eq.chest) ?? 'knight.cape';
+  const weapon = own<string>(KNIGHT_GEAR_IDS.weapon, eq.weapon) ?? 'knight.weapon';
+  const blade = weapon === VIGIL_PART_KEYS.weapon;
   return {
-    skel: 'humanoid', height: 2.1, shadow: 0.5,
-    glows: [],
+    skel: 'humanoid', height: 2.1 + (head === VIGIL_PART_KEYS.head ? VIGIL_CREST_U : 0), shadow: 0.5,
+    glows: blade ? EMBER_BLADE_GLOWS.map((g) => ({ ...g })) : [],
+    ...(blade ? { glowBase: EMBER_BLADE_GLOW_BASE } : {}),
     parts: [
-      bone('cape', J.neck, J.cloakEnd, 1, 'knight.cape', -0.01, true, 0.25),
+      bone('cape', J.neck, J.cloakEnd, 1, cape, -0.01, true, 0.25),
       ...legs(b.thigh, b.shin, 'knight.thigh', 'knight.shin'),
       bone('hips', J.waist, J.skirtEnd, 0.34, 'knight.hips', -0.02, true, 0.3),
       bone('torso', J.neck, J.waist, b.torsoLen, 'knight.torso', 0, true, 0.25),
-      board('head', J.head, 'knight.head', 0.12, true, 0.5),
+      board('head', J.head, head, 0.12, true, 0.5),
       ...arms(b.upperArm, b.foreArm, 'knight.uarm', 'knight.farm'),
-      bone('weapon', J.grip, J.tip, b.weaponLen, 'knight.weapon', 0.04),
+      bone('weapon', J.grip, J.tip, b.weaponLen, weapon, 0.04),
       { id: 'shield', a: J.off, b: null, len: 0, tex: 'knight.shield', views: true, squash: 0, bias: 0.1, plate: J.offTip },
     ],
   };
@@ -204,7 +233,7 @@ export function rigSpec(rig: RigId, eq: EquipmentVisuals): RigSpec {
   switch (rig) {
     case 'revenant': return revenantSpec(eq);
     case 'husk': return huskSpec();
-    case 'grave_knight': return knightSpec();
+    case 'grave_knight': return knightSpec(eq);
     case 'ash_cultist': return cultistSpec();
     case 'bone_caller': return callerSpec();
     case 'gorehound': return houndSpec();
@@ -215,5 +244,8 @@ export function rigSpec(rig: RigId, eq: EquipmentVisuals): RigSpec {
 
 /** Stable cache key for a rig + equipment combination (rebuild parts only when it changes). */
 export function equipmentKey(rig: RigId, eq: EquipmentVisuals): string {
-  return rig === 'revenant' ? `${rig}|${eq.weapon ?? ''}|${eq.helm ?? ''}|${eq.chest ?? ''}|${eq.aura ?? ''}` : rig;
+  if (rig === 'revenant') return `${rig}|${eq.weapon ?? ''}|${eq.helm ?? ''}|${eq.chest ?? ''}|${eq.aura ?? ''}`;
+  // Inc 3: the Grave Knight rig carries the Vigil's parts (an unequipped knight keeps the bare rig key).
+  if (rig === 'grave_knight' && (eq.weapon || eq.helm || eq.chest)) return `${rig}|${eq.weapon ?? ''}|${eq.helm ?? ''}|${eq.chest ?? ''}`;
+  return rig;
 }
