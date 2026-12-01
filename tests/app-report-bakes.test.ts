@@ -1,8 +1,9 @@
 /**
  * Report v3 bake figures of an expedition (SPEC §9 "Render", room rows; QA Q13, Q16). Owners: D (BakeStats), F (session).
  *
- *  - A room row's "bake ms" is a bake performed since the previous row or the launch (BakeStats.seq advanced): a
- *    floor-view door crossing bakes nothing and reports 0, not the floor's entry bake again (Q13).
+ *  - A room row's "bake ms" is the bake its launch performed (BakeStats.seq advanced since the launch began): a
+ *    floor-view door crossing bakes nothing and reports 0, not the floor's entry bake again, nor a re-bake made in the
+ *    room before it (a context-loss restore; verifier follow-up) (Q13).
  *  - "chamber bake p50/max (N bakes)" reads whole-map bakes only: a floor-view entry bake is on the "Floor view" line (Q13).
  *  - bakes, LRU drops and the bake p50/max count from the expedition's start: the title / Chapel backdrop's arena bake and
  *    an earlier expedition's drops stay out of this expedition's report (Q16).
@@ -106,6 +107,33 @@ describe('report v3 bake figures: room rows and the Render line', () => {
     // The Render line: no chamber bake in a floor-view run; the entry bake is on the Floor view line.
     expect(rep.render).toMatchObject({ bakes: 0, bakeP50: null, maxMs: 0 });
     expect(rep.render!.floor).toMatchObject({ bakes: 1, entryMaxMs: entryMs });
+  });
+
+  it('floor view: a re-bake in the room before (context-loss restore) is not the next door crossing\'s bake (Q13)', () => {
+    const { r, mv, clock, h, host, report } = rig();
+    const s = new ExpeditionSession({ profile: profile(), settings: { ...DEFAULT_SETTINGS }, start: { kind: 'new', descent: 1 }, presentation: 'floor', runSeed: 7, debugDrops: false });
+    s.start(host);
+    const entryMs = r.bakeStats().entryBakeMs;
+    const w = s.world;
+    // A WebGL context loss in the entry room: the restore re-bakes the floor in place (Renderer.render's floorLost path).
+    clock.per = 20;
+    mv.invalidateFloor();
+    (r as unknown as { bakeMap(w: World): void }).bakeMap(w);
+    const rebakeMs = r.bakeStats().entryBakeMs;
+    expect(mv.floorBakes).toBe(2);
+    expect(rebakeMs).toBeGreaterThan(entryMs);
+    const info = mapDungeonInfo(w.map)!;
+    const entry = s.layout.rooms.find((q) => q.id === s.doc.current.roomId)!;
+    const next = entry.doors[0].to;
+    const rect = info.rooms.find((q) => q.roomId === next)!;
+    const hero = w.player()!;
+    hero.pos.x = hero.prevPos.x = rect.x + rect.w / 2;
+    hero.pos.y = hero.prevPos.y = rect.y + rect.h / 2;
+    for (let i = 0; i < 10; i++) { h.clock += 16; stepWorld(w, emptyIntent(), SIM_DT); s.afterFrame(h.clock, 16, w.drainFx() as never[]); }
+    const rep = report();
+    // The door crossing bakes nothing: its row is 0; the re-bake is on the Floor view line, not on a room row.
+    expect(rep.rooms.map((x) => [x.roomId, x.bakeMs])).toEqual([[entry.id, entryMs], [next, 0]]);
+    expect(rep.render!.floor).toMatchObject({ bakes: 2, entryMaxMs: rebakeMs });
   });
 
   it('chamber: the backdrop arena and an earlier drop stay out of the expedition\'s bakes, p50/max and LRU drops (Q16)', () => {
