@@ -54,8 +54,9 @@
  *    folded into `LootTotals` before the world is discarded (`launch`, `bookDeath`, the gate, `end`), plus the live
  *    world. The pickups line's currency (M2Sources.currency) is what this session's worlds delivered to the wallet,
  *    counted at the loot sink (`tallied`) like ExpeditionStats, the leaving settles' piles included. "Rare+ left"
- *    (M2Sources.rarePlusLeft): the Rare+ items left on the floors this session descended from (the stairs' "Leave it?" list when Descend / Rest was taken) plus the Rare+ ground of the live checkpoint (every room of
- *    this floor, the live world's included).
+ *    (M2Sources.rarePlusLeft): the Rare+ items left on the floors this session descended from (the stairs' "Leave it?"
+ *    list when Descend / Rest was taken) plus the Rare+ ground of the live checkpoint (every room of this floor, the
+ *    live world's included).
  *  - Abandon (pause → Abandon, R21): `abandon()` ends the expedition (`ops.end('abandoned')`); `end(status)` from the
  *    shell (title, a new session) keeps it resumable: the live checkpoint is written first. Every world left for good
  *    (a swap, the stairs, the gate, end, abandon; also the app hidden) is settled with `settleLoot(w, { leaving: true })`
@@ -233,7 +234,9 @@ export class ExpeditionSession implements GameSession {
   private rareLeftBefore = 0;
   /**
    * Report v3 pickups "currency +N" (M2Sources.currency): every Ash / Ember / Tear this session's worlds delivered to the
-   * profile (`tallied`), the leaving settles' piles included (their FX go to a world Game never drains again).
+   * profile (`tallied`), ground-cap conversions and the leaving settles' piles included (a chamber swap's, Rest's, the
+   * gate's, the end's and Abandon's pickup FX go to a world Game never drains again, or after the recorder closed). A
+   * Continue is a new session: it counts from 0, as the Loot section (`LootTotals`).
    */
   private readonly delivered = { ash: 0, embers: 0, tears: 0 };
   /** The summary on screen while the session waits at the stairs (re-shown after a pause replaced it). */

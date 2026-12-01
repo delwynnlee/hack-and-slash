@@ -148,14 +148,16 @@ export interface M2Sources {
   /** The hero's level and XP now. */
   hero?(): { level: number; xp: number; xpToNext: number } | null;
   /**
-   * Rare+ items left on the ground: in an expedition, those on the floors already left by the stairs plus the live
-   * checkpoint's ground (every room of this floor, the live world's included).
+   * Rare+ items left on the ground: the courtyard's visible ones still on its ground; an expedition's on the floors
+   * already left by the stairs plus the live checkpoint's ground (every room of this floor, the live world's included).
    */
   rarePlusLeft?(): number;
   /**
-   * Currency delivered to the profile so far (an expedition: counted at the worlds' loot sink, so it equals the wallet
-   * gain). When present the pickups line's currency reads it, not the drained 'currency' pickup FX: a leaving settle
-   * (a door, the stairs, the gate, the end, Abandon, a death) banks its piles into a world whose FX are never drained.
+   * Currency this session delivered to the profile so far (an expedition: counted at the worlds' loot sink, so it
+   * equals the session's wallet gain, ground-cap conversions included; a Continue counts from 0). When present the
+   * pickups line's currency reads it, not the drained 'currency' pickup FX: a leaving settle that swaps the world or
+   * closes the recorder in the same call (a chamber swap, Rest, the gate, the end, Abandon) banks its piles into a
+   * world whose FX are never drained. Without it (the courtyard) the FX count excludes conversions ('convert' FX).
    */
   currency?(): Readonly<{ ash: number; embers: number; tears: number }>;
   /** Seconds of play (`playSec`) now (firsts, decision times). */
