@@ -5,6 +5,7 @@
  *   npm run smoke                     build dist/ if missing, serve it with `vite preview` on :5180, test, stop
  *   npm run smoke -- --build          rebuild dist/ first
  *   npm run smoke -- --url <base>     test an already running server instead (e.g. the dev server)
+ *   npm run smoke -- --port 5186      serve dist/ on another port (default 5180; one per agent running in parallel)
  *   npm run smoke -- --headed         show the browser
  *   npm run smoke -- --only staged,soak   run only these passes (mobile, staged, soak, rotate, desktop, spoils, ossuary; development aid)
  *
@@ -44,10 +45,12 @@
  *      the loot filter, a tap-through, a label tap, bag → Equip in ≤ 2 taps, stats changed, report v3, and a reload
  *      that keeps the equipped item.
  *
- *   4. M2 "ossuary" (SPEC §12.5 #2, scripts/smoke/ossuary.mjs; Inc 2): The Ossuary with `?devSave=1&dungeonSeed=7&
- *      revealSecret=1` — title → Chapel → Descend, a door (fade to black, the swap inside it, tagged transition frames),
- *      the trapdoor and the ladder, the stairs → floor 2, reload mid-chamber → Continue → the same chamber within 2 s,
- *      a context loss in a chamber. Steps that need another stream's merge print PEND lines (never counted as passed).
+ *   4. M2 "ossuary" (SPEC §12.5 #2, scripts/smoke/ossuary.mjs; Inc 2): The Ossuary with `?devSave=1&dungeonSeed=120`,
+ *      driven by real touch input and B's director — title → Chapel → Descend, walking through a door gap (fade to
+ *      black, the swap inside it, tagged transition frames), chamber 1 seals / is fought / opens / gathers, a held-attack
+ *      slam reveals the hidden trapdoor, stepping on it and the ladder, the stairs → floor 2 (the one scaffolded exit),
+ *      a life marker → reload with no explicit flush → the pagehide flush stored it → Continue → the same chamber with
+ *      that life within 2 s, a context loss in a chamber.
  *
  * Screenshots: test-results/smoke/*.png. Frame-time statistics (rAF deltas and the shell's own
  * per-frame CPU work) are printed; headless Chromium renders WebGL in software (SwiftShader), so
@@ -67,7 +70,8 @@ import { ossuaryPass } from './smoke/ossuary.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'test-results', 'smoke');
-const PORT = 5180;
+// --port <n>: the preview port (default 5180; parallel agents use their own, e.g. 5186).
+const PORT_DEFAULT = 5180;
 const argv = process.argv.slice(2);
 const flag = (name) => argv.includes(name);
 const option = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
@@ -926,7 +930,9 @@ async function main() {
   let url = option('--url');
   if (!url) {
     ensureBuild(ROOT, flag('--build'));
-    server = await startPreview(ROOT, PORT);
+    const port = Number(option('--port') ?? PORT_DEFAULT);
+    if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new Error(`--port: not a port: ${option('--port')}`);
+    server = await startPreview(ROOT, port);
     url = server.url;
   }
   console.log(`[smoke] testing ${url}`);
