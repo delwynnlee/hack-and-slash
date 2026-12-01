@@ -44,7 +44,9 @@ async function main(): Promise<void> {
     const r = await renderer.runBakeProbe({ capMB: Number(q.get('cap') ?? 32) });
     const lines = r.rows.map((x) => `${x.label} @${x.res}: median ${x.medianMs.toFixed(1)} ms · max ${x.maxMs.toFixed(1)} ms`);
     const g = r.floorGate;
-    const gate = g ? `\nfloor gate (${g.source}): ${g.pass ? 'PASS' : 'FAIL'} · entry ${g.entryMs.toFixed(1)} ms (${g.entryChunks} chunks) · chunk median ${g.chunkMedianMs.toFixed(2)} / max ${g.chunkMaxMs.toFixed(2)} ms · peak ${g.peakRtMB} MB · live ≤ ${g.liveChunksMax}` : '';
+    // QA Q14: the probe measures only its part of the SPEC §6.1 gate; say so, and name what it leaves to a preview session.
+    const gate = g ? `\nSPEC §6.1 floor gate, probe part (entry / chunk / RT / live; ${g.source}): ${g.pass ? 'PASS' : 'FAIL'} · entry ${g.entryMs.toFixed(1)} ms (${g.entryChunks} chunks) · chunk median ${g.chunkMedianMs.toFixed(2)} / max ${g.chunkMaxMs.toFixed(2)} ms · peak ${g.peakRtMB} MB · live ≤ ${g.liveChunksMax}`
+      + '\nframe p95, draw calls p95, door frames: from a preview session (not measured here)' : '';
     hud.textContent = `bake probe · peak RT ${r.peakRtMB} MB · capped ${r.capped}${gate}\n${lines.join('\n')}`;
     console.info(`[preview] probe ${JSON.stringify(r)}`);
     window.__hcPreview = { ready: true, renderer, stepTo: () => {} };

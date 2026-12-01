@@ -23,7 +23,9 @@ import {
 } from '../src/app/session/ExpeditionSession';
 import { RESULTS_DELAY_MS } from '../src/app/session/LabSession';
 import type { GameSession, LaunchOpts, SessionHost, TelemetryEnd, TelemetryMeta } from '../src/app/session/types';
+import { formatReport } from '../src/app/telemetry/report';
 import { RunTelemetry } from '../src/app/telemetry/RunTelemetry';
+import { OSSUARY_RECIPE } from '../src/content/dungeons/ossuary/recipe';
 import { SEALED_GATE_TEXT, SHIFTED_NOTICE } from '../src/content/dungeons/ossuary/descents';
 import { GROUND_CAP, GROUND_CAP_FLOOR } from '../src/content/loot/rules';
 import { rescueNotice } from '../src/meta/expedition';
@@ -1140,5 +1142,54 @@ describe('ExpeditionSession: shell hooks', () => {
       expect(s.doc).toMatchObject({ runSeed: 7, descent: 1, floor: 1, genVersion: v.genVersion, contentHash: v.contentHash, encounterVersion: v.encounterVersion });
       expect(s.doc.current).toMatchObject({ roomId: s.layout.entry, arrival: 'entry', visit: 1 });
     }
+  });
+});
+
+describe('ExpeditionSession: report v3 Layouts (SPEC §6.5 step 10 "logged in the report", §6.6; QA Q32)', () => {
+  it('logs every floor it generates: layout hash, fallback no, attempts and ms, printed on the **Layouts** line', () => {
+    const c = cProfile();
+    const s = new ExpeditionSession(opts(c.profile));
+    const h = fakeHost();
+    s.start(h);
+    frame(s, h);
+    setExit(s.world, { kind: 'stairs' });
+    frame(s, h);
+    s.stairsDescend();
+    until(s, h, () => s.state === 'play' && s.transitions === 1);
+    const x = h.telemetry!.report().m2!.expedition!;
+    expect(x.layouts).toHaveLength(2);
+    expect(x.layouts!.map((l) => [l.floor, l.hash, l.fallback])).toEqual([[1, generateFloor(7, 1, 1).hash, false], [2, generateFloor(7, 1, 2).hash, false]]);
+    for (const l of x.layouts!) {
+      expect(l.attempts).toBeGreaterThanOrEqual(1);
+      expect(l.genMs).not.toBeNull();
+      expect(l.genMs!).toBeGreaterThanOrEqual(0);
+    }
+    const text = formatReport(h.telemetry!.report());
+    expect(text).toContain(`**Layouts** floor 1 ${x.layouts![0].hash} · fallback no (`);
+    expect(text).toContain(` · floor 2 ${x.layouts![1].hash} · fallback no (`);
+    expect(text).not.toContain('authored fallback');
+  });
+
+  it('a generator fallback (every attempt fails validation) is flagged: hash fallback-f1, fallback YES, 1 + retries attempts', () => {
+    dungeonVersions();   // the content hash is cached before the recipe is bent (it must stay this build's)
+    const main = { ...OSSUARY_RECIPE.mainPath };
+    // A main path longer than the 5 × 4 grid holds: every attempt fails, as a template or recipe regression would.
+    Object.assign(OSSUARY_RECIPE.mainPath, { min: 30, max: 30, attempts: 1 });
+    let s: ExpeditionSession;
+    try {
+      s = new ExpeditionSession(opts(cProfile().profile));
+    } finally {
+      Object.assign(OSSUARY_RECIPE.mainPath, main);
+    }
+    expect(s.layout.hash).toBe('fallback-f1');
+    const h = fakeHost();
+    s.start(h);
+    const x = h.telemetry!.report().m2!.expedition!;
+    expect(x.layouts).toEqual([expect.objectContaining({ floor: 1, hash: 'fallback-f1', fallback: true, attempts: OSSUARY_RECIPE.retries + 1 })]);
+    const text = formatReport(h.telemetry!.report());
+    expect(text).toContain(`**Layouts** floor 1 fallback-f1 · fallback YES (authored floor) (${OSSUARY_RECIPE.retries + 1} attempts, `);
+    expect(text).toContain('**1 authored fallback floor**');
+    // The recipe is restored: the floor generates normally again.
+    expect(generateFloor(7, 1, 1).hash).not.toMatch(/^fallback/);
   });
 });

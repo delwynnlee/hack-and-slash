@@ -63,9 +63,16 @@ describe('the bake probe report describes D\'s real sparse-floor probe', () => {
     }
     expect(text).toMatch(/door crossings, \d+ live max\)/);
     const g = p.floorGate!;
-    const gate = `floor gate (sparse) ${g.pass ? 'PASS' : 'FAIL'}: entry ${g.entryMs.toFixed(1)} ms (${g.entryChunks} chunks)`;
-    expect(text).toContain(`SPEC §6.1 ${gate}`);
+    // QA Q14: the probe checks 4 of SPEC §6.1's thresholds; the verdict is labelled as its part and names the other three.
+    const gate = `SPEC §6.1 floor gate, probe part (entry / chunk / RT / live; sparse): ${g.pass ? 'PASS' : 'FAIL'} · entry ${g.entryMs.toFixed(1)} ms (${g.entryChunks} chunks)`;
+    const unmeasured = 'frame p95, draw calls p95, door frames: from a preview session (not measured here)';
+    expect(text).toContain(gate);
+    expect(text).toContain(unmeasured);
     expect(probeLine(p)).toContain(gate);
+    expect(probeLine(p)).toContain(unmeasured);
+    // Never the bare verdict that read as the whole device gate.
+    expect(text).not.toMatch(/floor gate \(sparse\) (PASS|FAIL)/);
+    expect(probeLine(p)).not.toMatch(/floor gate \(sparse\) (PASS|FAIL)/);
     // A probe without a gate (an Inc 1 result kept in a report) prints none.
     expect(probeLine({ ...p, floorGate: null })).not.toContain('floor gate');
   }, 60_000);

@@ -16,7 +16,7 @@ import { tierInfo } from '../../ui/tiers';
 import type { Settings } from '../contracts';
 import { describeBrowser, describeDevice, describeLaunch, describeOs, type DeviceInfo } from './device';
 import type { BucketRow, FrameWindow, TelemetryReport, ThermalWindows, TimelineEvent, WaveLog } from './RunTelemetry';
-import type { FloorViewRender, M2Report } from './m2';
+import type { FloorLayoutLog, FloorViewRender, M2Report } from './m2';
 import type { BakeProbeResult } from '../contracts';
 
 export const REPORT_VERSION = 3;
@@ -422,6 +422,20 @@ function floorTimes(sec: readonly number[] | null | undefined, floor: number): s
   return `floor times ${parts.join(' · ') || '—'}`;
 }
 
+/**
+ * Report v3 floor layouts (SPEC §6.5 step 10: the authored fallback is "logged in the report"; §6.6 generation ms): per
+ * floor generated in this session, its layout hash, `fallback yes/no`, attempts and wall ms. A fallback floor is
+ * flagged loudly — it plays placeholder fixture rooms (QA Q32).
+ */
+function layoutsLine(ls: readonly FloorLayoutLog[] | null | undefined): string {
+  if (!ls) return '**Layouts** n/a';
+  if (ls.length === 0) return '**Layouts** none generated';
+  const fb = ls.filter((l) => l.fallback).length;
+  return '**Layouts** ' + ls.map((l) => `floor ${l.floor} ${l.hash} · fallback ${l.fallback ? 'YES (authored floor)' : 'no'}`
+    + ` (${l.attempts} ${l.attempts === 1 ? 'attempt' : 'attempts'}, ${na(l.genMs, (v) => `${f1(v)} ms`)})`).join(' · ')
+    + (fb > 0 ? ` · **${fb} authored fallback ${fb === 1 ? 'floor' : 'floors'}** (the generator failed validation 1 + retries times)` : '');
+}
+
 function savesSection(m: M2Report, lines: string[]): void {
   const s = m.saves;
   if (!s) {
@@ -463,12 +477,23 @@ export function floorViewLine(v: FloorViewRender): string {
     + ` ${v.burst.chunks} chunks, worst ${v.burst.maxChunks} on one frame)`;
 }
 
-/** The probe's SPEC §6.1 floor-view gate (`BakeProbeResult.floorGate`), or '' when the probe carries none. */
+/**
+ * The SPEC §6.1 thresholds the bake probe does not measure: `floorGateOf` checks entry / chunk / RT / live chunks only;
+ * frame p95 ≤ lab + 1 ms, draw calls p95 ≤ 30 and no frame > 50 ms at doors come from a preview session's report v3.
+ */
+export const FLOOR_GATE_NOT_MEASURED = 'frame p95, draw calls p95, door frames: from a preview session (not measured here)';
+
+/**
+ * The probe's part of the SPEC §6.1 floor-view gate (`BakeProbeResult.floorGate`), or '' when the probe carries none.
+ * Labelled as the probe's part, naming the thresholds it leaves to a preview session (QA Q14: a bare "SPEC §6.1 floor
+ * gate (sparse) PASS" read as the whole device gate passing).
+ */
 function floorGateText(p: BakeProbeResult): string {
   const g = p.floorGate;
   if (!g) return '';
-  return `floor gate (${g.source}) ${g.pass ? 'PASS' : 'FAIL'}: entry ${f1(g.entryMs)} ms (${g.entryChunks} chunks) · chunk median/max`
-    + ` ${f1(g.chunkMedianMs)}/${f1(g.chunkMaxMs)} ms (bursts included) · peak RT ${f1(g.peakRtMB)} MB · live max ${g.liveChunksMax}${g.capped ? ' · capped' : ''}`;
+  return `SPEC §6.1 floor gate, probe part (entry / chunk / RT / live; ${g.source}): ${g.pass ? 'PASS' : 'FAIL'} · entry ${f1(g.entryMs)} ms (${g.entryChunks} chunks)`
+    + ` · chunk median/max ${f1(g.chunkMedianMs)}/${f1(g.chunkMaxMs)} ms (bursts included) · peak RT ${f1(g.peakRtMB)} MB · live max ${g.liveChunksMax}`
+    + `${g.capped ? ' · capped' : ''} · ${FLOOR_GATE_NOT_MEASURED}`;
 }
 
 /** One line of the chamber bake probe (Device tests; SPEC §9 Inc 1). */
@@ -493,7 +518,7 @@ export function probeReportText(p: BakeProbeResult, build: string, at: number, d
     `peak RenderTexture ${f1(p.peakRtMB)} MB (cap 32 MB)${p.capped ? ' · the cap stopped the probe early' : ''}`,
   ];
   const gate = floorGateText(p);
-  if (gate) lines.push('', `SPEC §6.1 ${gate}`);
+  if (gate) lines.push('', gate);
   if (device) lines.push(`**Device** ${deviceLine(device)}`);
   return lines.join('\n');
 }
@@ -512,6 +537,7 @@ function formatCourtyard(r: TelemetryReport): string {
       + ` · ${floorTimes(x.floorSec, x.floor)} · secrets found ${na(x.secretsFound)}`
       + ` · seed ${r.meta.seed} · resumed: ${resumed} · ${debug}`
       + ` · started ${localStamp(r.meta.startedAt, true)} local  `);
+    lines.push(`${layoutsLine(x.layouts)}  `);
   } else {
     lines.push(`**Run** Courtyard Spoils · **${r.status}** · encounters ${cleared}/${r.totalWaves} · area ${m ? m.areaLevel : '?'} · ${hero}`
       + ` · game time ${clock(r.gameSec)} · wall ${clock(r.wallSec)} · seed ${r.meta.seed} · resumed: no · ${debug}`

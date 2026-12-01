@@ -156,7 +156,24 @@ export interface M2Sources {
    * Expedition (Inc 2): the whole expedition's statistics so far, the live floor included — play seconds per floor
    * (index = floor − 1; report v3 floor times, the C7 evidence) and secrets found.
    */
-  expedition?(): { floorSec: readonly number[]; secretsFound: number } | null;
+  expedition?(): { floorSec: readonly number[]; secretsFound: number; layouts?: readonly FloorLayoutLog[] } | null;
+}
+
+/**
+ * One `generateFloor` call of the expedition session (SPEC §6.5 step 10: the authored fallback is "logged in the
+ * report"; §6.6: generation ms is measured in report v3). Captured right after the call, in the order generated (a
+ * Continue regenerates its floor).
+ */
+export interface FloorLayoutLog {
+  floor: number;
+  /** `DungeonLayout.hash` (a fallback floor's is 'fallback-f<n>'). */
+  hash: string;
+  /** The generator returned the authored fallback floor (`generatorStats().lastFallback`). */
+  fallback: boolean;
+  /** Attempts the generator made (1 = first try; a fallback = 1 + retries). */
+  attempts: number;
+  /** Wall ms of the call (the shell's clock; null = unknown). */
+  genMs: number | null;
 }
 
 /** Keys of HeroDoc.firsts (SPEC §8.2). */
@@ -207,15 +224,19 @@ export interface M2Report {
     floorSec: number[] | null;
     /** Secrets found in the whole expedition; null = unknown. */
     secretsFound: number | null;
+    /** Floors generated in this session (hash, fallback, attempts, ms); null = unknown. */
+    layouts: FloorLayoutLog[] | null;
   };
 }
 
 const zeroTally = (): DropTally => ({ common: 0, magic: 0, rare: 0, legendary: 0 });
 
 /** The expedition source's floor times and secrets (rounded to 0.1 s), or nulls when it is absent. */
-function expeditionLive(s: M2Sources): { floorSec: number[] | null; secretsFound: number | null } {
+function expeditionLive(s: M2Sources): { floorSec: number[] | null; secretsFound: number | null; layouts: FloorLayoutLog[] | null } {
   const x = s.expedition?.() ?? null;
-  return x ? { floorSec: x.floorSec.map((v) => Math.round(v * 10) / 10), secretsFound: x.secretsFound } : { floorSec: null, secretsFound: null };
+  if (!x) return { floorSec: null, secretsFound: null, layouts: null };
+  const layouts = x.layouts ? x.layouts.slice(0, 16).map((l) => ({ ...l, genMs: l.genMs === null ? null : Math.round(l.genMs * 10) / 10 })) : null;
+  return { floorSec: x.floorSec.map((v) => Math.round(v * 10) / 10), secretsFound: x.secretsFound, layouts };
 }
 const r1 = (v: number): number => Math.round(v * 10) / 10;
 

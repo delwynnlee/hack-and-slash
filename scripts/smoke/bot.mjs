@@ -102,10 +102,11 @@ const EARTH_COST = 35;
 
 /**
  * Drive `device` for `seconds` of game time (world.time), or until `until(snapshot)` holds.
- * `onTick(snapshot, info)` may take screenshots; `info.casting` names an ability being aimed.
+ * `onTick(snapshot, info)` may take screenshots; `info.casting` names an ability being aimed. `holdWhenIdle`: with no
+ * foe alive, stand still instead of walking to the lab arena's centre (an Ossuary chamber: that point can be a door).
  * Returns a report with movement health and the last snapshot.
  */
-export async function fight(page, device, { seconds, onTick, until, force = true, tankFirstHit = false, tickMs = 50, usedBefore }) {
+export async function fight(page, device, { seconds, onTick, until, force = true, tankFirstHit = false, tickMs = 50, usedBefore, holdWhenIdle = false }) {
   let s = await page.evaluate(snapshot);
   const startTime = s.time ?? 0;
   const lastUse = { leap: -99, gale: -99, earth: -99, dodge: -99, potion: -99 };
@@ -155,7 +156,7 @@ export async function fight(page, device, { seconds, onTick, until, force = true
     if (tg) {
       const v = unit(tg.s.x - p.s.x, tg.s.y - p.s.y);
       if (tg.d > 1.7) dir = v;
-    } else if (s.centre) {
+    } else if (s.centre && !holdWhenIdle) {
       const dx = s.centre.x - p.s.x, dy = s.centre.y - p.s.y;
       if (Math.hypot(dx, dy) > 70) dir = unit(dx, dy);
     }
