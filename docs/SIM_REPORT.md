@@ -1,16 +1,16 @@
 # Hollow Covenant — Simulation Report (Milestone 1 combat laboratory)
 
-> **Generated** by `npm run sim` (tests/balance/) on 2026-11-30. Do not edit by hand — rerun the harness.
+> **Generated** by `npm run sim` (tests/balance/) on 2026-12-01. Do not edit by hand — rerun the harness.
 
 - Seeds: 1–64 (64 per tier × bot); TTK scenario seeds: 1001–1160; DPS seeds 1–4.
-- Runs: 576 full labs (10 waves, real `startLab` + `stepWorld` at 60 Hz, bots drive `InputIntent`). Wall time 51.3 s.
+- Runs: 576 full labs (10 waves, real `startLab` + `stepWorld` at 60 Hz, bots drive `InputIntent`). Wall time 64.2 s.
 - Times are **simulation** seconds (hit-stop pauses the real-time loop, not the sim). A wave's clear time starts at its banner and includes the tier's arrival (Hollow ~2.3 s trickle + 0.9 s husk rise; Risen ≤ 1.2 s; Ascendant one 0.6 s surge + 0.45 s rise). **Engagement time** runs from the first enemy of the wave becoming active (spawn grace / rise over) to the last kill.
 - Bots: **naive** walks to the nearest enemy, holds attack, never dodges or uses abilities, drinks < 35 % life. **skilled** dodges/walks out of heavy telegraphs (and stacked light ones when hurt), side-steps bolts, flanks guarded knights, Earthsplitter on guards / lines, Leap onto casters / clusters, Gale into ≥ 3 enemies, drinks < 45 %; perfect information, no reaction time. **reactive** = the skilled policies seen 0.25 s late, missing 15 % of threat reactions (seeded), blind to foes > 11 u away (walks the arena / follows the HUD edge arrows when ≤ 3 foes remain), and swinging at a foe in reach while a Riposte is armed.
 
 ## Feel targets
 
 - Hollow naive defeated in waves 4–8: 64/64 (target ≥ 75 %) ✓; waves 1–2 always cleared: ✓ (W1 64/64, W2 64/64).
-- Hollow reactive clears wave 10: 42/64 (target 25–75 %) ✓; waves 1–4 mean damage 22 % vs naive 42 % = 52 % of naive (target ≤ 75 %) ✓.
+- Hollow reactive clears wave 10: 41/64 (target 25–75 %) ✓; waves 1–4 mean damage 22 % vs naive 42 % = 52 % of naive (target ≤ 75 %) ✓.
 - Hollow skilled clears wave 10: 59/64 (target ≥ 90 %) ✓; wave-4 damage mean 22 % (target 15–40 %) ✓.
 - Risen reactive life lost per wave, waves 4–8: mean 10 % (W4–W8: 3 % / 4 % / 7 % / 11 % / 27 %; target 10–25 %) ✓.
 - Risen naive defeated: 0/64 (target ≤ 25 %) ✓.
@@ -26,10 +26,10 @@
 | Tier | Bot | Wins | Defeat waves | W1 | W2 | W3 | W4 | W5 | W6 | W7 | W8 | W9 | W10 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | hollow | naive | 0/64 | W4 ×11, W6 ×26, W7 ×1, W8 ×26 | 25 % | 36 % | 43 % | 65 % | 23 % | 118 % | 86 % | 124 % | — | — |
-| hollow | skilled | 59/64 | W8 ×1, W9 ×1, W10 ×3 | 24 % | 25 % | 19 % | 22 % | 13 % | 27 % | 35 % | 71 % | 30 % | 87 % |
-| hollow | reactive | 42/64 | W8 ×12, W10 ×10 | 16 % | 21 % | 22 % | 28 % | 13 % | 35 % | 37 % | 87 % | 31 % | 111 % |
+| hollow | skilled | 59/64 | W8 ×1, W9 ×1, W10 ×3 | 24 % | 25 % | 19 % | 22 % | 13 % | 26 % | 34 % | 71 % | 31 % | 88 % |
+| hollow | reactive | 41/64 | W8 ×14, W10 ×9 | 16 % | 21 % | 22 % | 28 % | 13 % | 36 % | 37 % | 88 % | 32 % | 110 % |
 | risen | naive | 64/64 | — | 0 % | 1 % | 7 % | 23 % | 5 % | 49 % | 16 % | 91 % | 48 % | 98 % |
-| risen | skilled | 64/64 | — | 0 % | 1 % | 1 % | 2 % | 4 % | 5 % | 7 % | 17 % | 4 % | 21 % |
+| risen | skilled | 64/64 | — | 0 % | 1 % | 1 % | 2 % | 4 % | 5 % | 7 % | 17 % | 4 % | 22 % |
 | risen | reactive | 64/64 | — | 0 % | 0 % | 3 % | 3 % | 4 % | 7 % | 11 % | 27 % | 10 % | 30 % |
 | ascendant | naive | 64/64 | — | 0 % | 0 % | 0 % | 0 % | 0 % | 0 % | 1 % | 1 % | 0 % | 1 % |
 | ascendant | skilled | 64/64 | — | 0 % | 0 % | 0 % | 0 % | 0 % | 0 % | 0 % | 0 % | 0 % | 0 % |
@@ -40,8 +40,8 @@
 | Tier | Bot | Wins | Defeat waves | W1 | W2 | W3 | W4 | W5 | W6 | W7 | W8 | W9 | W10 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | hollow | naive | 0/64 | W4 ×11, W6 ×26, W7 ×1, W8 ×26 | 6.7 | 8.1 | 8.6 | 9.0 | 8.6 | 14.3 | 12.2 | — | — | — |
-| hollow | skilled | 59/64 | W8 ×1, W9 ×1, W10 ×3 | 6.7 | 7.6 | 7.6 | 8.9 | 9.4 | 14.7 | 11.4 | 24.4 | 16.2 | 25.1 |
-| hollow | reactive | 42/64 | W8 ×12, W10 ×10 | 6.9 | 7.9 | 8.1 | 9.5 | 9.2 | 16.1 | 11.8 | 24.0 | 16.5 | 25.2 |
+| hollow | skilled | 59/64 | W8 ×1, W9 ×1, W10 ×3 | 6.7 | 7.6 | 7.6 | 8.9 | 9.4 | 14.6 | 11.3 | 24.0 | 16.4 | 25.0 |
+| hollow | reactive | 41/64 | W8 ×14, W10 ×9 | 6.9 | 7.9 | 8.1 | 9.5 | 9.2 | 16.1 | 11.7 | 24.0 | 16.5 | 25.7 |
 | risen | naive | 64/64 | — | 4.6 | 5.4 | 5.2 | 4.9 | 5.6 | 8.1 | 7.0 | 10.7 | 8.9 | 12.8 |
 | risen | skilled | 64/64 | — | 4.7 | 5.6 | 4.7 | 5.6 | 6.1 | 8.5 | 6.5 | 11.4 | 9.3 | 11.6 |
 | risen | reactive | 64/64 | — | 5.2 | 6.1 | 5.3 | 5.4 | 6.6 | 8.2 | 7.8 | 11.6 | 9.5 | 11.8 |
@@ -55,7 +55,7 @@
 |---|---|---|---|---|---|
 | hollow | naive | 64 | 0 (0 %) | 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 7, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8 | 0 |
 | hollow | skilled | 64 | 59 (92 %) | 8, 9, 10, 10, 10 | 0 |
-| hollow | reactive | 64 | 42 (66 %) | 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10 | 0 |
+| hollow | reactive | 64 | 41 (64 %) | 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 10, 10, 10, 10, 10, 10, 10, 10, 10 | 0 |
 | risen | naive | 64 | 64 (100 %) | — | 0 |
 | risen | skilled | 64 | 64 (100 %) | — | 0 |
 | risen | reactive | 64 | 64 (100 %) | — | 0 |
@@ -89,11 +89,11 @@
 | 3 | 64 | 64 | 9.3 (7.5–12.3) | 7.6 (10.6) | 19 % (9 %–47 %) | 57 % | 0.17 | 0 |
 | 4 | 64 | 64 | 10.6 (6.5–16.0) | 8.9 (14.3) | 22 % (0 %–46 %) | 56 % | 0.25 | 0 |
 | 5 | 64 | 64 | 11.1 (8.3–14.2) | 9.4 (12.5) | 13 % (0 %–26 %) | 64 % | 0.05 | 0 |
-| 6 | 64 | 64 | 15.5 (12.1–22.5) | 14.7 (21.7) | 27 % (0 %–70 %) | 57 % | 0.30 | 0 |
-| 7 | 64 | 64 | 13.1 (9.3–16.8) | 11.4 (15.1) | 35 % (9 %–109 %) | 53 % | 0.42 | 0 |
-| 8 | 64 | 63 | 25.2 (18.3–31.0) | 24.4 (30.2) | 71 % (21 %–125 %) | 39 % | 1.13 | 1 |
-| 9 | 63 | 62 | 17.9 (12.7–26.6) | 16.2 (24.9) | 30 % (0 %–100 %) | 54 % | 0.30 | 1 |
-| 10 | 62 | 59 | 26.8 (19.7–36.6) | 25.1 (34.9) | 87 % (21 %–220 %) | 36 % | 1.39 | 3 |
+| 6 | 64 | 64 | 15.3 (12.1–22.5) | 14.6 (21.7) | 26 % (0 %–70 %) | 57 % | 0.28 | 0 |
+| 7 | 64 | 64 | 13.0 (9.3–16.8) | 11.3 (15.1) | 34 % (9 %–109 %) | 53 % | 0.41 | 0 |
+| 8 | 64 | 63 | 24.8 (18.3–31.0) | 24.0 (30.2) | 71 % (21 %–125 %) | 39 % | 1.13 | 1 |
+| 9 | 63 | 62 | 18.0 (12.7–26.6) | 16.4 (24.9) | 31 % (0 %–100 %) | 53 % | 0.32 | 1 |
+| 10 | 62 | 59 | 26.7 (19.7–36.6) | 25.0 (34.9) | 88 % (21 %–220 %) | 37 % | 1.40 | 3 |
 
 ### hollow — reactive
 
@@ -104,11 +104,11 @@
 | 3 | 64 | 64 | 9.7 (7.0–13.5) | 8.1 (11.8) | 22 % (0 %–63 %) | 65 % | 0.08 | 0 |
 | 4 | 64 | 64 | 11.2 (8.1–15.8) | 9.5 (14.1) | 28 % (9 %–74 %) | 55 % | 0.30 | 0 |
 | 5 | 64 | 64 | 10.9 (6.5–14.8) | 9.2 (13.1) | 13 % (0 %–27 %) | 63 % | 0.06 | 0 |
-| 6 | 64 | 64 | 16.9 (12.5–20.9) | 16.1 (20.1) | 35 % (0 %–97 %) | 51 % | 0.44 | 0 |
-| 7 | 64 | 64 | 13.5 (9.9–19.5) | 11.8 (17.8) | 37 % (0 %–83 %) | 51 % | 0.53 | 0 |
-| 8 | 64 | 52 | 24.8 (18.1–31.1) | 24.0 (30.4) | 87 % (21 %–192 %) | 32 % | 1.19 | 12 |
-| 9 | 52 | 52 | 18.2 (12.8–21.8) | 16.5 (20.1) | 31 % (0 %–136 %) | 51 % | 0.42 | 0 |
-| 10 | 52 | 42 | 26.9 (19.0–36.5) | 25.2 (34.8) | 111 % (38 %–197 %) | 27 % | 1.58 | 10 |
+| 6 | 64 | 64 | 16.9 (12.5–20.9) | 16.1 (20.1) | 36 % (0 %–111 %) | 51 % | 0.45 | 0 |
+| 7 | 64 | 64 | 13.4 (9.9–19.5) | 11.7 (17.8) | 37 % (9 %–83 %) | 51 % | 0.56 | 0 |
+| 8 | 64 | 50 | 24.8 (18.1–31.1) | 24.0 (30.4) | 88 % (21 %–192 %) | 31 % | 1.14 | 14 |
+| 9 | 50 | 50 | 18.2 (12.8–21.8) | 16.5 (20.1) | 32 % (0 %–136 %) | 51 % | 0.44 | 0 |
+| 10 | 50 | 41 | 27.3 (18.2–36.5) | 25.7 (34.8) | 110 % (38 %–197 %) | 27 % | 1.56 | 9 |
 
 ### risen — naive
 
@@ -138,7 +138,7 @@
 | 7 | 64 | 64 | 8.0 (6.2–11.7) | 6.5 (10.2) | 7 % (0 %–39 %) | 95 % | 0.00 | 0 |
 | 8 | 64 | 64 | 12.2 (6.2–17.7) | 11.4 (16.9) | 17 % (0 %–49 %) | 89 % | 0.00 | 0 |
 | 9 | 64 | 64 | 10.7 (7.2–15.0) | 9.3 (13.6) | 4 % (0 %–14 %) | 96 % | 0.00 | 0 |
-| 10 | 64 | 64 | 12.8 (8.3–23.3) | 11.6 (22.1) | 21 % (0 %–95 %) | 88 % | 0.03 | 0 |
+| 10 | 64 | 64 | 12.8 (8.3–23.3) | 11.6 (22.1) | 22 % (0 %–95 %) | 88 % | 0.03 | 0 |
 
 ### risen — reactive
 
@@ -153,7 +153,7 @@
 | 7 | 64 | 64 | 9.2 (6.7–12.3) | 7.8 (10.8) | 11 % (0 %–42 %) | 92 % | 0.00 | 0 |
 | 8 | 64 | 64 | 12.4 (7.9–19.0) | 11.6 (18.3) | 27 % (0 %–109 %) | 83 % | 0.02 | 0 |
 | 9 | 64 | 64 | 10.9 (8.1–15.6) | 9.5 (14.2) | 10 % (0 %–40 %) | 88 % | 0.00 | 0 |
-| 10 | 64 | 64 | 13.0 (9.6–22.5) | 11.8 (21.4) | 30 % (0 %–106 %) | 83 % | 0.05 | 0 |
+| 10 | 64 | 64 | 13.0 (9.6–22.5) | 11.8 (21.4) | 30 % (0 %–106 %) | 84 % | 0.03 | 0 |
 
 ### ascendant — naive
 
@@ -266,4 +266,4 @@ Idle Hollow Revenant, no flask charges, three husks already in their ring slots;
 
 ## Simulation cost (TEST_PLAN.md §2.3)
 
-60 mixed enemies (+ projectiles and summons, peak 100 entities) around an idle Revenant, 10 000 steps: **0.324 ms per step** on the machine that generated this report (target ≤ 1.0 ms on the CI runner; not an iPhone measurement).
+60 mixed enemies (+ projectiles and summons, peak 100 entities) around an idle Revenant, 10 000 steps: **0.393 ms per step** on the machine that generated this report (target ≤ 1.0 ms on the CI runner; not an iPhone measurement).
