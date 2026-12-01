@@ -22,18 +22,29 @@
  *   top-right   with the bag control shown (`setBagShown`), the target frame and the arrows clear it too
  *   edge arrows after a clear also Rare+ ground loot of the room, in rarity colour
  *   "Not saved" seal under the room label while saves fail (`setSaveHealth`, SPEC §7.13)
+ *
+ * Inc 3 (SPEC §6.12 "Boss bar", §7.7; R14), dungeon worlds only:
+ *   top-centre  while `director.dungeon.boss` is set the BossBar replaces the room label (`.hc-hud--boss`: the vitals'
+ *               bars shrink, the target frame drops under the pause / bag row and hides while it would show the boss;
+ *               geometry in hud/bossView.ts, checked by tests/ui-boss-bar.test.ts)
+ *   banner      the reveal banner "<name>" / "Legendary · <base>" REVEAL_BANNER_DELAY_SEC after FxEvent 'loot' 'reveal'
+ *               (the item looked up by uid through `setItemLookup`); during an encounter the small variant, faded out
+ *               wherever it would cover 3 u around the hero
  */
 import type { CameraView, FxConsumer, Settings } from '../app/contracts';
 import { computeLayout, type ControlLayout } from '../input/math/layout';
 import type { SaveHealth } from '../meta/types';
 import { lootView } from '../sim/loot/runtime';
+import type { ItemInstance } from '../sim/items/types';
 import type { FxEvent, Rarity, WorldLike } from '../sim/types';
 import { Banner } from './hud/Banner';
-import { bannerCoversBody, type BannerRect } from './hud/bannerDuck';
+import { bannerCoversArea, bannerCoversBody, type BannerRect } from './hud/bannerDuck';
+import { BossBar } from './hud/BossBar';
 import { EdgeArrows } from './hud/EdgeArrows';
 import { arrowsWanted, edgeFrame, isOffscreen, OFFSCREEN_MAX_REMAINING, placeArrows, type EdgeArrow, type EdgeFrame } from './hud/offscreen';
 import { LootToasts } from './hud/LootToasts';
 import { DpsMeter, FpsCounter } from './hud/Readouts';
+import { REVEAL_BANNER_DELAY_SEC, REVEAL_CLEAR_UNITS, revealAnnouncement } from './hud/reveal';
 import { RoomLabel } from './hud/RoomLabel';
 import { ClassSlot } from './hud/slots';
 import { statusSpriteMarkup } from './hud/statusIcons';
@@ -58,6 +69,9 @@ const byDistance = (a: { d: number }, b: { d: number }): number => a.d - b.d;
 /** Toast words of a picked-up item, looked up in the profile by uid (UiManager wires it). */
 export type ToastLookup = (uid: string) => { name: string; mark: '' | '▲' | '▲▼' } | null;
 
+/** Inc 3: the revealed item by uid (the reveal banner's name and base; UiManager wires it to the ProfileView). */
+export type ItemLookup = (uid: string) => ItemInstance | null;
+
 const LOOT_ARROW_RANK: Readonly<Record<Rarity, number>> = { common: 0, magic: 1, rare: 2, set: 2, legendary: 3, mythic: 4 };
 
 export class Hud implements FxConsumer {
@@ -78,6 +92,12 @@ export class Hud implements FxConsumer {
   private readonly room: RoomLabel;
   private readonly toasts: LootToasts;
   private toastLookup: ToastLookup | null = null;
+  /** Inc 3: the boss bar (replaces the room label while `dungeon.boss` is set) and its HUD mode class. */
+  private readonly boss: BossBar;
+  private readonly bossMode: ClassSlot;
+  private itemLookup: ItemLookup | null = null;
+  /** Reveal banners waiting for the ceremony's bloom (REVEAL_BANNER_DELAY_SEC). Rare: a plain array. */
+  private readonly reveals: { uid: string; rarity: Rarity; left: number; small: boolean }[] = [];
   /** Off-screen Rare+ ground loot arrows: id (−gid) → rarity, rebuilt per frame (pooled map). */
   private readonly lootRarity = new Map<number, Rarity>();
   private readonly safeProbe: HTMLElement;
@@ -101,6 +121,7 @@ export class Hud implements FxConsumer {
   private readonly offPool: { id: number; x: number; y: number; d: number }[] = [];
   private readonly scratchA = { x: 0, y: 0 };
   private readonly scratchB = { x: 0, y: 0 };
+  private readonly scratchC = { x: 0, y: 0 };
   private edgeWorld: WorldLike | null = null;
   private readonly isElite = (id: number): boolean => (id < 0 ? false : !!this.edgeWorld?.get(id)?.vis.elite);
   private readonly rarityOf = (id: number): Rarity | null => (id < 0 ? this.lootRarity.get(id) ?? null : null);
@@ -129,15 +150,17 @@ export class Hud implements FxConsumer {
     this.edge = new EdgeArrows(doc);
     this.room = new RoomLabel(doc);
     this.toasts = new LootToasts(doc);
+    this.boss = new BossBar(doc);
     this.safeProbe = doc.createElement('div');
     this.safeProbe.className = 'hc-hud__safe';
-    el.append(this.vignette.el, this.edge.el, this.vitals.el, this.wave.el, this.room.el, this.banner.el, this.toasts.el, this.target.el, this.dps.el, this.fps.el, this.safeProbe);
+    el.append(this.vignette.el, this.edge.el, this.vitals.el, this.wave.el, this.room.el, this.boss.el, this.banner.el, this.toasts.el, this.target.el, this.dps.el, this.fps.el, this.safeProbe);
     const win = doc.defaultView;
     win?.addEventListener('resize', this.onResize);
     win?.addEventListener('orientationchange', this.onResize);
     this.hasPlayer = new ClassSlot(el, 'has-player');
     this.dungeonMode = new ClassSlot(el, 'hc-hud--dungeon');
     this.ossuaryMode = new ClassSlot(el, 'hc-hud--ossuary');
+    this.bossMode = new ClassSlot(el, 'hc-hud--boss');
     root.appendChild(el);
     this.setSettings(settings);
   }
@@ -147,6 +170,7 @@ export class Hud implements FxConsumer {
     this.world = world;
     const step = Number.isFinite(dt) && dt > 0 ? Math.min(dt, HUD_MAX_STEP) : 0;
     this.clock += step;
+    if (this.reveals.length > 0) this.tickReveals(world, step);
     this.banner.update(step, world.director);
     this.fps.update(step);
     this.toasts.update(step);
@@ -154,6 +178,9 @@ export class Hud implements FxConsumer {
     this.updateEdgeArrows(world);
     this.updateBannerDuck(world);
 
+    // Inc 3: the boss bar first (the target frame hides while it would show the boss).
+    this.boss.update(world, step);
+    this.bossMode.set(this.boss.on);
     const player = world.player();
     this.hasPlayer.set(!!player);
     if (player) {
@@ -163,8 +190,10 @@ export class Hud implements FxConsumer {
       }
       this.vitals.update(player, step);
       this.vignette.update(this.vitals.lifeFrac, this.vitals.alive);
-      // Hidden when the player or the target is dead, and for an auto-targeted training dummy.
-      this.target.update(shownTarget(world), step);
+      // Hidden when the player or the target is dead, and for an auto-targeted training dummy; Inc 3: and for the boss
+      // while the boss bar shows it.
+      const t = shownTarget(world);
+      this.target.update(t && t.id === this.boss.bossId ? undefined : t, step);
     } else {
       this.vignette.update(1, true);
       this.target.update(undefined, step);
@@ -194,7 +223,10 @@ export class Hud implements FxConsumer {
           if (t && t.kind === 'dummy') this.dps.noteHit(w.time);
         }
       } else if (ev.type === 'loot') {
-        if (ev.phase === 'pickup') {
+        if (ev.phase === 'reveal') {
+          const d = this.world?.director;
+          this.reveals.push({ uid: ev.uid, rarity: ev.rarity, left: REVEAL_BANNER_DELAY_SEC, small: !!d && d.mode === 'dungeon' && !!d.dungeon?.sealed });
+        } else if (ev.phase === 'pickup') {
           const info = this.toastLookup?.(ev.uid) ?? null;
           this.toasts.queue.item(ev.rarity, info?.name ?? null, info?.mark ?? '');
         } else if (ev.phase === 'bagFull') this.toasts.queue.notice('Bag full');
@@ -211,9 +243,37 @@ export class Hud implements FxConsumer {
     this.toastLookup = fn;
   }
 
-  /** M2 (SPEC §7.13): the "Not saved" seal on the HUD top band. */
+  /** Inc 3: how the reveal banner finds the revealed item by uid (the UiManager reads the ProfileView). */
+  setItemLookup(fn: ItemLookup | null): void {
+    this.itemLookup = fn;
+  }
+
+  /** M2 (SPEC §7.13): the "Not saved" seal on the HUD top band (under the room label, or the boss bar in a boss fight). */
   setSaveHealth(h: SaveHealth): void {
     this.room.setNotSaved(h === 'failing');
+    this.boss.setNotSaved(h === 'failing');
+  }
+
+  /** Inc 3: the boss bar's text "name | life % | phase" ('' when hidden; tests, preview). */
+  get bossText(): string { return this.boss.text; }
+
+  /** Inc 3: the banner on screen, "text | sub" ('' when none; tests, preview). */
+  get bannerText(): string { return this.banner.text; }
+
+  /** Inc 3: push waiting reveal banners once the ceremony's bloom is over. */
+  private tickReveals(world: WorldLike, step: number): void {
+    for (let i = 0; i < this.reveals.length; i++) {
+      const r = this.reveals[i];
+      r.left -= step;
+      if (r.left > 0) continue;
+      this.reveals.splice(i--, 1);
+      let item: ItemInstance | null = null;
+      try { item = this.itemLookup?.(r.uid) ?? null; } catch { item = null; }
+      // Still sealed when it shows? The encounter may have ended during the ceremony.
+      const d = world.director;
+      const small = r.small && d.mode === 'dungeon' && !!d.dungeon?.sealed;
+      this.banner.push(revealAnnouncement(item, r.rarity, small));
+    }
   }
 
   /** Visible toast texts (tests, preview). */
@@ -319,7 +379,10 @@ export class Hud implements FxConsumer {
     return out;
   }
 
-  /** Fade the banner back while the Revenant's body stands under it (bannerDuck.ts). */
+  /**
+   * Fade the banner back while the Revenant's body stands under it (bannerDuck.ts). Inc 3: the small in-encounter reveal
+   * banner fades out wherever it would cover REVEAL_CLEAR_UNITS (3 u) around the hero (SPEC §7.7).
+   */
   private updateBannerDuck(world: WorldLike): void {
     const cam = this.camera, player = world.player();
     if (!this.banner.on || !cam || !player) { this.banner.setDucked(false); return; }
@@ -328,6 +391,14 @@ export class Hud implements FxConsumer {
       const b = this.banner.el.getBoundingClientRect();
       this.bannerRect.left = b.left; this.bannerRect.top = b.top; this.bannerRect.right = b.right; this.bannerRect.bottom = b.bottom;
       this.bannerRectOf = this.banner.shown;
+    }
+    if (this.banner.small) {
+      const c = this.toScreen(cam, player.pos.x, player.pos.y, 1.1, this.scratchA);
+      const ex = this.toScreen(cam, player.pos.x + REVEAL_CLEAR_UNITS, player.pos.y, 1.1, this.scratchB);
+      const ey = this.toScreen(cam, player.pos.x, player.pos.y + REVEAL_CLEAR_UNITS, 1.1, this.scratchC);
+      const r = Math.max(Math.hypot(ex.x - c.x, ex.y - c.y), Math.hypot(ey.x - c.x, ey.y - c.y));
+      this.banner.setDucked(bannerCoversArea(this.bannerRect, c, r));
+      return;
     }
     // Feet and head top (the camera's body box is 2.2 u tall).
     const head = this.toScreen(cam, player.pos.x, player.pos.y, 2.2, this.scratchA);
@@ -400,6 +471,9 @@ export class Hud implements FxConsumer {
     this.banner.clear();
     this.toasts.clear();
     this.room.reset();
+    this.boss.reset();
+    this.bossMode.set(false);
+    this.reveals.length = 0;
     this.edge.hide();
     this.frameDirty = true;
     this.target.reset();

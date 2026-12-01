@@ -1,0 +1,194 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`named tooltip: the 15 fixtures, every number from describeItem > typeset text of the 15 named items (snapshot) 1`] = `
+"Oath of the Storm-Sworn  [LEGENDARY flame]
+  of the Breaker  T5  +6% stagger power  [5–8%]
+  Smouldering  T5  Adds 1–2 fire damage to attacks  [2–5]
+  Two-handed · Iron · Item level 9 · Requires Lv 6
+  Weapon damage 22.3–33.4 (avg 27.9) · 0.85 attacks/s
+  Implicit  +30% stagger power
+  Implicit  +25% knockback
+  Drawback  −10% area of effect
+  Power  Every slam hit calls down Thunder at the impact point (r 2.2) for 124% [120–160%] of weapon average as lightning and Shocks for 3 s. 50% of the physical damage of your slam hits is converted to lightning. Each enemy Shocked by Thunder grants +3 Rage, up to +12 per strike.
+    Cooldowns · Thunder 0.6 s
+    "He swore by a god of storms. The god kept the oath; the man did not."
+  No sockets · Marks 2/2 · Enhance +0
+  Found · Ossuary II, floor 3 · elite · area 7 · Lv 8 · 50:00
+
+The Sanguine Pact  [LEGENDARY flame]
+  of Renewal  T5  +0.5 life per second  [0.5–1]
+  of Turning Hours  T5  +4% cooldown recovery  [3–4%]
+  Ring · Relic · Item level 7 · Requires Lv 4
+  Implicit  +1% critical chance
+  Drawback  −0.5 life per second
+  Power  Abilities cost Life instead of Rage or Mana, at 0.53% [0.5–0.7%] max life per point of resource. Life-paid abilities deal +31% [30–40%] more damage, 30% of it converted to blood, and gain +6% lifeSteal. Costs cannot reduce you below 1 life; an ability you cannot afford does not start.
+    "Signed in the only ink that never fades."
+  No sockets · Marks 2/2 · Enhance +0
+  Found · Ossuary II, floor 1 · elite · area 5 · Lv 6 · 55:00
+
+The Last Bastion  [LEGENDARY flame]
+  Unbowed  T5  +7 poise  [4–8]
+  of the Undying  T5  +4% maximum life  [3–4%]
+  Shield · Iron · Item level 6 · Requires Lv 3
+  Armour 19.2 · Block 28% · reduces 65%
+  Implicit  +20 poise
+  Drawback  −6% movement speed
+  Power  When your life drops below 35%, the Bastion rises for 4 s: −60% damage from the front (180 degrees), you cannot be staggered, and melee attackers are knocked back 4. Cooldown 36 s [30–40 s]. While the Bastion is ready: blockChance +10%.
+    Cooldowns · Bastion 36 s [30–40 s]
+    "Every wall falls. This one falls last."
+  No sockets · Marks 2/2 · Enhance +0
+  Found · Ossuary I, floor 3 · elite · area 4 · Lv 5 · 1:00:00
+
+The King's Betrayal  [LEGENDARY flame]
+  of the Reaper  T5  +2 life on kill  [2–4]
+  Executioner's  T5  +12% damage to staggered enemies  [10–15%]
+  One-handed · Iron · Item level 11 · Requires Lv 8
+  Weapon damage 13.2–19.8 (avg 16.5) · 1.15 attacks/s
+  Implicit  +2% critical chance
+  Drawback  −10% stagger power
+  Power  Hits from behind a target (outside its front 120 degrees) are guaranteed critical hits and deal +48% [30–50%] more to elites and bosses. Killing an enemy from behind makes you unseen for 1.5 s: enemies lose their target and cancel their wind-ups against you. Bosses ignore this.
+    Cooldowns · Unseen 8 s
+    "The crown was heavy. The knife was light."
+  No sockets · Marks 2/2 · Enhance +0
+  Found · Ossuary III, floor 2 · elite · area 9 · Lv 10 · 1:05:00
+
+The Listening Heart  [LEGENDARY flame]
+  of Fervour  T4  +7% Rage generation  [7–9%]
+  Thundering  T5  +9% lightning damage  [8–12%]
+  Amulet · Relic · Item level 14 · Requires Lv 11
+  Power  Converts 36% [35–50%] of all non-void damage you deal to void. Enemies killed by void damage collapse into a Void Mote: it pulls enemies within 3 u for 0.8 s, then explodes in r 2 for 25% of the killing hit as void (at most 3 motes alive).
+    Cooldowns · Void Mote 0.25 s
+    "It does not beat. It listens."
+  Sockets ○ (no glyphs found yet) · Marks 2/2 · Enhance +0
+  Found · Ossuary IV, floor 2 · elite · area 12 · Lv 13 · 1:10:00
+
+Toll of the Last Vespers  [LEGENDARY flame]
+  Glacial  T4  +19% cold damage  [13–20%]
+  of Slaughter  T5  +0.06 critical multiplier  [0.05–0.08]
+  Two-handed · Iron · Item level 13 · Requires Lv 10
+  Weapon damage 28.1–42.1 (avg 35.1) · 0.85 attacks/s
+  Implicit  +30% stagger power
+  Implicit  +25% knockback
+  Drawback  −10% area of effect
+  Power  Every Sundering Slam tolls: enemies within 5 u are Stunned for 0.6 s; bosses are Shocked for 3 s instead. Slam hits deal +31% [25–35%] more to Stunned enemies. staggerPower +25%.
+    Cooldowns · Toll 6 s
+    "The bell rang for the dead. Now it rings for you."
+  No sockets · Marks 2/2 · Enhance +0
+  Found · Ossuary IV, floor 1 · elite · area 11 · Lv 12 · 1:15:00
+
+Ninefold Hunger  [LEGENDARY flame]
+  of Unmaking  T5  +2% elemental penetration  [2–3%]
+  Venomous  T5  Adds 2–4 poison damage to attacks  [2–5]
+  Two-handed · Iron · Item level 8 · Requires Lv 5
+  Weapon damage 15.1–31.3 (avg 23.2) · 0.95 attacks/s
+  Implicit  +0.2 critical multiplier
+  Implicit  +10% chance to Bleed
+  Power  bleedChance +25%. Each of your Bleed applications onto a target that already has 5 stacks adds +20% to that Bleed's magnitude, up to +80%. Hitting a target at the +80% cap consumes the Bleed: it deals all remaining Bleed damage instantly ×1.26 [1.2–1.4].
+    Cooldowns · Consume 1 s
+    "Eight mouths were fed. The ninth is still waiting."
+  No sockets · Marks 2/2 · Enhance +0
+  Found · Ossuary II, floor 2 · elite · area 6 · Lv 7 · 1:20:00
+
+Faultline  [LEGENDARY flame]
+  Whetted  T5  +9% physical damage  [6–10%]
+  Abyssal  T5  +11% void damage  [8–12%]
+  Two-handed · Iron · Item level 17 · Requires Lv 14  (level unmet)
+  Weapon damage 27–45 (avg 36) · 1.00 attacks/s
+  Implicit  +8% area of effect
+  Drawback  −5% stagger power
+  Power  Earthsplitter's fissure is 50% longer (8 to 12 u). It leaves a rift for 3 s that deals 28% [25–35%] of weapon average as physical per 0.5 s to enemies inside. Kills inside the rift refund 1 s of Earthsplitter's cooldown, up to 3 s per cast.
+    "The ground remembers every grave. It is tired of holding them."
+  No sockets · Marks 2/2 · Enhance +0
+  Found · Ossuary V, floor 2 · elite · area 15 · Lv 16 · 1:25:00
+
+Mantle of the Ceaseless Gale  [LEGENDARY flame]
+  Thorned  T5  +2 thorns damage  [2–5]
+  of Purity  T5  +6% poison resistance  [6–10%]
+  Chest · Hide · Item level 10 · Requires Lv 7
+  Armour 22.9
+  Implicit  +5% fire resistance
+  Implicit  +5% cold resistance
+  Implicit  +5% lightning resistance
+  Implicit  +5% void resistance
+  Implicit  +5% poison resistance
+  Drawback  −2% movement speed
+  Power  When Rage runs out, Reaping Gale keeps channelling by draining 1.5% max life per second (it stops at 10% life). Gale's radius grows +0.15 u per second channelled, up to +0.9 u. Gale's Bleed applications add 2 stacks instead of 1.
+    "She spun until the wind forgot her name."
+  No sockets · Marks 2/2 · Enhance +0
+  Found · Ossuary III, floor 1 · elite · area 8 · Lv 9 · 1:30:00
+
+Pyre-Penitent's Grasp  [LEGENDARY flame]
+  of the Breaker  T5  +7% stagger power  [5–8%]
+  of the Flurry  T5  +4% attack speed  [3–5%]
+  Gloves · Iron · Item level 7 · Requires Lv 4
+  Armour 12
+  Implicit  +8% stagger power
+  Drawback  −3% attack speed
+  Power  Converts 50% of attack physical damage to fire. Attack hits have 29% [20–30%] chance to Burn (3 s, 15% of the hit per second). Burning enemies you kill erupt in r 1.8 for 20% of their max life as fire.
+    Cooldowns · Eruption 0.3 s
+    "He asked the fire for forgiveness. It answered."
+  No sockets · Marks 2/2 · Enhance +0
+  Found · Ossuary II, floor 1 · elite · area 5 · Lv 6 · 1:35:00
+
+Reliquary Helm of the Iron Saint  [LEGENDARY flame]
+  of the Keen Eye  T4  +1.8% critical chance  [1.6–2.5%]
+  of Fervour  T4  +8% Rage generation  [7–9%]
+  Helm · Iron · Item level 15 · Requires Lv 12
+  Armour 26.8
+  Implicit  +8 poise
+  Drawback  +6% dodge recharge time
+  Power  When you break an enemy's poise: Fortify for 3 s, and all ability cooldowns recover 1 s [0.8–1.2 s].
+    Cooldowns · Fortify 4 s · Recovery 1 s · Recovery vs bosses 3 s
+    "Inside: a skull, a nail, and a prayer scratched backwards."
+  No sockets · Marks 2/2 · Enhance +0
+  Found · Ossuary IV, floor 3 · elite · area 13 · Lv 14 · 1:40:00
+
+Gravewalker's Treads  [LEGENDARY flame]
+  of Purity  T5  +6% poison resistance  [6–10%]
+  of the Veil  T5  +8% void resistance  [6–10%]
+  Boots · Cloth · Item level 6 · Requires Lv 3
+  Armour 3.2
+  Implicit  −10% dodge recharge time
+  Power  After you dodge, your next attack or ability within 1.5 s deals +64% [50–70%] more damage and +40 stagger, and you gain moveSpeed +15% for 2 s.
+    "Walk where the dead walk, and they will not see you coming."
+  No sockets · Marks 2/2 · Enhance +0
+  Found · Ossuary I, floor 3 · elite · area 4 · Lv 5 · 1:45:00
+
+Girdle of the Drowned Monarch  [LEGENDARY flame]
+  of Cinderward  T5  +8% fire resistance  [6–10%]
+  Hale  T5  +11 maximum life  [6–12]
+  Belt · Hide · Item level 13 · Requires Lv 10
+  Armour 7.3
+  Implicit  +10 maximum life
+  Drawback  −5% flask effect
+  Power  +1 Ichor Flask charge. Drinking grants Barrier equal to 33% [25–40%] of the flask's heal for 6 s, and Fortify for 2 s.
+    "The king drank the sea to save his city. Both were lost."
+  No sockets · Marks 2/2 · Enhance +0
+  Found · Ossuary IV, floor 1 · elite · area 11 · Lv 12 · 1:50:00
+
+Penitent's Coil  [LEGENDARY flame]
+  Rimebound  T5  Adds 1–2 cold damage to attacks  [1–3]
+  of Litanies  T5  +6% cast speed  [4–6%] (no effect for the Revenant)
+  Ring · Relic · Item level 6 · Requires Lv 3
+  Implicit  +6 maximum life
+  Power  Penance: every 8 s, the next hit you take is reduced by 45% [40–60%] and grants 15 Rage (or 10% max mana). If that hit would have dealt 20% or more of your max life, the attacker is also Weakened for 4 s.
+    Cooldowns · Penance 8 s
+    "Wear the coil, and every wound becomes a confession."
+  No sockets · Marks 2/2 · Enhance +0
+  Found · Ossuary I, floor 3 · elite · area 4 · Lv 5 · 1:55:00
+
+Armour of the Last Martyr  [MYTHIC halo]
+  Hale  T4  +21 maximum life  [18–39]
+  Iron-bound  T4  +53 armour (this item)  [24–60]
+  of the Undying  T4  +5% maximum life  [5–6%]
+  Unbowed  T4  +10 poise  [9–14]
+  Chest · Iron · Item level 18 · Requires Lv 15  (level unmet)
+  Armour 107.7
+  Implicit  +20 poise
+  Drawback  −4% movement speed
+  Power  Martyrdom: 30% of damage you take is deferred as Martyrdom (cap 100% max life) and bleeds into you over 5 s. Your next ability consumes all Martyrdom: it deals +1% more damage per 1% max life consumed (max +100%), and the consumed Martyrdom is never taken. Last Rite: once per 117 s [90–120 s], lethal damage instead leaves you at 1 life with 2 s of invulnerability and full Martyrdom.
+    Cooldowns · Last Rite 117 s [90–120 s]
+    "She took every blow meant for the city, and kept them."
+  Sockets ○ (no glyphs found yet) · Enhance +0
+  Found · Ossuary V, floor 3 · elite · area 16 · Lv 17 · 2:00:00"
+`;

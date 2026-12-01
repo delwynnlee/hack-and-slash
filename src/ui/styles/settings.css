@@ -367,6 +367,25 @@
   min-width: 220px;
 }
 
+/* Inc 3: "Try a reveal (not saved)", Legendary / Mythic side by side (each ≥ 44 pt; tests/ui-device-reveal). */
+.hc-dev__reveals {
+  gap: 8px;
+}
+
+.hc-btn.hc-dev__reveal {
+  min-width: 132px;
+  min-height: 44px;
+}
+
+.hc-btn.hc-dev__reveal[data-rarity='mythic'] {
+  border-color: #c2304a;
+  color: #e8e0ff;
+}
+
+.hc-dev__reveal-note[hidden] {
+  display: none;
+}
+
 .hc-dev__reports {
   display: flex;
   flex-direction: column;

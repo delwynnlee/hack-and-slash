@@ -16,6 +16,12 @@
  *    `hc.preview`); features that are 'on' for everyone are listed as such.
  *  - Storage: characters per key, the total, `navigator.storage.estimate()`, and "Delete old playtest reports"
  *    (armed; keeps the newest KEEP_REPORTS).
+ *
+ * Inc 3 (SPEC §7.7, §3.7; E + F): "Try a reveal (not saved)" — **Legendary** / **Mythic** (`.hc-dev__reveal[data-rarity]`,
+ * ≥ 44 pt, side by side): the shell starts a throwaway world on an in-memory hero with one veiled drop of that rarity
+ * beside it (`UiCallbacks.onTryReveal`); nothing is saved and the report flags "debug drops: yes". Not from a running
+ * game (opened from the pause menu): it would abandon the run, so the buttons are disabled there with a note, as the bake
+ * probe is. A single press (not destructive outside a run, so no two-press).
  */
 import type { BakeProbeResult, FeatureId, PreviewFeatureRow } from '../../app/contracts';
 import type { ReportEntry } from '../../persist/reports';
@@ -36,7 +42,21 @@ export interface DeviceTestsActions {
   setPreviewFeature?(id: FeatureId, on: boolean): void;
   storageUsage?(): StorageUsage;
   deleteOldReports?(keepNewest: number): number;
+  /** Inc 3: "Try a reveal (not saved)" (inside the tap; the UiManager hides the menus, then calls onTryReveal). */
+  tryReveal?(rarity: RevealRarity): void;
 }
+
+/** The rarities "Try a reveal" offers (SPEC §7.7). */
+export type RevealRarity = 'legendary' | 'mythic';
+export const REVEAL_RARITIES: readonly { rarity: RevealRarity; label: string }[] = [
+  { rarity: 'legendary', label: 'Legendary' }, { rarity: 'mythic', label: 'Mythic' },
+];
+/** The section's words (tests and the preview read them). */
+export const TRY_REVEAL_TITLE = 'Try a reveal (not saved)';
+export const TRY_REVEAL_HINT = 'Starts a short test room with one veiled relic next to your hero, so its beam and the reveal can be seen. '
+  + 'Tap the relic to reveal it. Nothing is saved and nothing is kept; leave from the pause menu to return to the title. '
+  + 'The playtest report notes "debug drops: yes".';
+export const TRY_REVEAL_IN_RUN = 'Open Device tests from the title screen to try a reveal (it would end the current run).';
 
 /** "Delete old playtest reports" keeps this many. */
 export const KEEP_REPORTS = 3;
@@ -79,6 +99,9 @@ export class DeviceTestsPanel {
   private readonly storageOut: HTMLElement;
   private readonly deleteBtn: HTMLButtonElement;
   private readonly deleteArmed: ArmedButton;
+  // ── Inc 3 ──
+  private readonly revealBtns: HTMLButtonElement[] = [];
+  private readonly revealNote: HTMLElement;
 
   constructor(private readonly actions: DeviceTestsActions, private readonly win: Window) {
     const lenLabel = uid('hc-lbl');
@@ -110,7 +133,24 @@ export class DeviceTestsPanel {
     this.storageOut = h('div', { class: 'hc-dev__storage' });
     this.deleteBtn = h('button', { type: 'button', class: 'hc-btn hc-dev__delete' });
     this.deleteArmed = makeArmed(this.deleteBtn, 'Delete old playtest reports', `Delete all but the newest ${KEEP_REPORTS}?`, () => this.deleteReports());
+    this.revealNote = h('p', { class: 'hc-note hc-dev__reveal-note', hidden: true, text: TRY_REVEAL_IN_RUN });
+    for (const r of REVEAL_RARITIES) {
+      this.revealBtns.push(button(`hc-btn hc-dev__reveal${r.rarity === 'legendary' ? ' hc-btn--primary' : ''}`, r.label, () => this.tryReveal(r.rarity), {
+        'data-rarity': r.rarity, 'aria-label': `${TRY_REVEAL_TITLE}: ${r.label}`,
+      }));
+    }
     const m2: HTMLElement[] = [];
+    if (actions.tryReveal) {
+      m2.push(
+        h('div', { class: 'hc-dev__section' }, [
+          h('span', { class: 'hc-eyebrow', text: 'Device tests' }),
+          h('h3', { class: 'hc-h3', text: TRY_REVEAL_TITLE }),
+          h('span', { class: 'hc-row__hint', text: TRY_REVEAL_HINT }),
+        ]),
+        h('div', { class: 'hc-dev__actions hc-dev__reveals' }, this.revealBtns),
+        this.revealNote,
+      );
+    }
     if (actions.bakeProbe) {
       m2.push(
         h('div', { class: 'hc-dev__section' }, [
@@ -196,10 +236,12 @@ export class DeviceTestsPanel {
     }
   }
 
-  /** M2 sections: preview switches, storage usage, probe availability. */
+  /** M2 sections: preview switches, storage usage, probe availability; Inc 3: the reveal buttons (never during a run). */
   private refreshM2(): void {
     const a = this.actions;
     this.probeBtn.disabled = this.probing || this.inRun;
+    for (const b of this.revealBtns) b.disabled = this.inRun || !a.tryReveal;
+    this.revealNote.hidden = !this.inRun;
     if (this.inRun && !this.probing && this.probeOut.childElementCount === 0) {
       this.probeOut.replaceChildren(h('p', { class: 'hc-note', text: 'Open Device tests from the title screen to run the probe (never during play).' }));
     }
@@ -232,6 +274,12 @@ export class DeviceTestsPanel {
       this.storageOut.replaceChildren(...lines);
       this.deleteBtn.disabled = !a.deleteOldReports;
     }
+  }
+
+  /** Inc 3: "Try a reveal" (only outside a run; the button is disabled during one). */
+  private tryReveal(rarity: RevealRarity): void {
+    if (this.inRun) return;
+    this.actions.tryReveal?.(rarity);
   }
 
   private runProbe(): void {

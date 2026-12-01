@@ -158,7 +158,10 @@ export class MenuFlows {
     this.cb.onLeaveIt('goBack');
   }
 
-  /** "Leave it": the stairs screen shows its summary itself; the shell does nothing. */
+  /**
+   * "Leave it": the stairs screen shows its summary itself; the shell does nothing. Inc 3 (R5): at a floor-3 run end
+   * (`s.runEnd`) the screen shows no summary — the shell answers `onLeaveIt('leave')` with the expedition results.
+   */
   stairsLeaveIt(s: StairsSummary): void {
     this.logNav('leaveIt', s);
     this.cb.onLeaveIt('leave');

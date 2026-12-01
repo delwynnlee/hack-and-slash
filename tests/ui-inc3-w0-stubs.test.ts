@@ -8,7 +8,8 @@
  *    ruling item 5); with it set E shows ONLY "Leave it?" (Leave → onLeaveIt('leave'), F shows the results);
  *  - the BossBar's inputs: `DungeonHudState.boss` (name, phase / phases) plus the boss entity (`w.get(boss.entityId)`:
  *    life, poise, `poise.staggeredUntil` = "BROKEN", `invulnerableUntil` = the kneel); the room label is replaced while
- *    `boss` is set — today's `roomView` still renders the room label for an arena state (E changes that);
+ *    `boss` is set (E, Inc 3: `RoomLabel` hides and `BossBar` shows; `roomView` itself stays the pure label model —
+ *    tests/ui-boss-bar.test.ts covers the bar);
  *  - the texts E shows come from content/dungeons/ossuary/boss.ts (VIGIL_NAME on the bar, VIGIL_BROKEN_TEXT on the
  *    results of an expedition with `end: 'victory'`); the Legendary / Mythic tooltip model is A's `describeItem` (power
  *    text, rolls with ranges, cooldowns, lore; a veiled item shows only "Veiled relic"), fixtures in
@@ -19,6 +20,7 @@ import { VIGIL_BROKEN_TEXT, VIGIL_NAME, VIGIL_PHASE2_AT } from '../src/content/d
 import { describeItem } from '../src/sim/items/describe';
 import { m2CallbackStubs } from '../src/ui/callbackStubs';
 import { HOLD_SEC } from '../src/ui/hud/announceQueue';
+import { bossBarView } from '../src/ui/hud/bossView';
 import { roomView } from '../src/ui/hud/roomText';
 import type { StairsSummary, UiCallbacks } from '../src/ui/types';
 import { vigilHudPhase1, vigilHudPhase2 } from './fixtures/dungeonHud';
@@ -52,8 +54,10 @@ describe('BossBar inputs (SPEC §6.12) and texts', () => {
     expect(HOLD_SEC.boss).toBe(2.5);
   });
 
-  it('W0: roomView still renders the room label for an arena state (E replaces it with the BossBar while `boss` is set)', () => {
+  it('roomView stays the pure label model for an arena state; the RoomLabel hides and the BossBar shows while `boss` is set', () => {
     expect(roomView(vigilHudPhase1()).label).toBe('Ossuary · I · Floor 3 · 12/12');
+    const bossBar = bossBarView(vigilHudPhase1().boss!, undefined, 0);
+    expect([bossBar.name, bossBar.markers]).toEqual([VIGIL_NAME, [VIGIL_PHASE2_AT]]);
   });
 });
 

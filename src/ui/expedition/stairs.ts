@@ -8,8 +8,15 @@
  *     currency) with **Descend** (floor + 1) and **Rest at the Chapel** (thumb column, bottom).
  *
  * The rows reuse the results card's row model (`CourtyardRow`, one-line labels, values wrapping between parts).
+ *
+ * Inc 3 (R5; lead decision, owner ruling 2026-12-01 item 5): floor 3's END asks "Leave it?" like the stairs. With
+ * `StairsSummary.runEnd` set ('gate' = the sealed Vigil gate, 'victory' = the Vigil's open gate) the screen shows ONLY
+ * "Leave it?" — the words say that leaving ends the expedition, the card names the ending — and no summary, no
+ * Descend / Rest: Leave → `onLeaveIt('leave')` (the shell shows the expedition results), Go back → `onLeaveIt('goBack')`.
  */
-import { OSSUARY_FLOORS } from '../../content/dungeons/ossuary/descents';
+import { VIGIL_BROKEN_TEXT } from '../../content/dungeons/ossuary/boss';
+import { OSSUARY_FLOORS, SEALED_GATE_TEXT } from '../../content/dungeons/ossuary/descents';
+import { VEILED_TITLE } from '../../content/items/names';
 import type { ExpeditionStats } from '../../meta/types';
 import type { CurrencyId, Rarity } from '../../sim/items/types';
 import { formatDuration, formatInt, plural } from '../format';
@@ -23,10 +30,22 @@ export type StairsStep = 'leaveIt' | 'summary';
 const RARITY_ORDER: readonly Rarity[] = ['common', 'magic', 'rare', 'legendary', 'mythic', 'set'];
 const RARITY_WORD: Readonly<Record<Rarity, string>> = { common: 'Common', magic: 'Magic', rare: 'Rare', legendary: 'Legendary', set: 'Set', mythic: 'Mythic' };
 
-/** The steps the screen walks through: "Leave it?" only when Rare+ loot is left on the floor. */
+/**
+ * The steps the screen walks through: "Leave it?" only when Rare+ loot is left on the floor. A run end (Inc 3, R5) is
+ * "Leave it?" alone: the shell shows the expedition results after it, never the floor summary.
+ */
 export function stairsSteps(s: StairsSummary): StairsStep[] {
+  if (s.runEnd) return ['leaveIt'];
   return s.leftBehind.length > 0 ? ['leaveIt', 'summary'] : ['summary'];
 }
+
+/** Inc 3: the ending a run-end "Leave it?" names on its card (the Vigil broken, or the sealed gate), else null. */
+export function runEndLine(s: Pick<StairsSummary, 'runEnd'>): string | null {
+  return s.runEnd === 'victory' ? VIGIL_BROKEN_TEXT : s.runEnd === 'gate' ? SEALED_GATE_TEXT : null;
+}
+
+/** Inc 3: what leaving at a run end costs (the "Leave it?" note's second line). */
+export const RUN_END_LEAVE_TEXT = 'Leaving ends the expedition; what lies on the ground is lost.';
 
 /**
  * The step a show opens on. A repeated show of the SAME summary (the session re-shows it after a pause, backgrounding,
@@ -46,8 +65,13 @@ export function floorLine(s: Pick<StairsSummary, 'descent' | 'floor' | 'floors'>
 
 export interface LeaveItModel {
   question: string;
-  /** "A Rare Heater still lies on this floor." / "3 Rare+ items still lie on this floor." */
+  /**
+   * "A Rare Heater still lies on this floor." / "3 Rare or better items still lie on this floor."; a named item reads
+   * "The Last Bastion (Legendary) still lies …", a veiled one "A veiled Legendary relic still lies …".
+   */
   text: string;
+  /** Inc 3, a run end only: RUN_END_LEAVE_TEXT; else null. */
+  ends: string | null;
   /** Up to 4 items: name and rarity. */
   items: { name: string; rarity: Rarity }[];
   more: number;
@@ -59,13 +83,22 @@ export function leaveItModel(s: StairsSummary): LeaveItModel {
   const n = s.leftBehind.length;
   const sorted = [...s.leftBehind].sort((a, b) => RARITY_ORDER.indexOf(b.rarity) - RARITY_ORDER.indexOf(a.rarity));
   const first = sorted[0];
-  const text = n === 1 && first
-    ? `${/^[aeiou]/i.test(RARITY_WORD[first.rarity]) ? 'An' : 'A'} ${RARITY_WORD[first.rarity]} ${first.name} still lies on this floor.`
-    : `${n} Rare or better items still lie on this floor.`;
+  const text = n === 1 && first ? `${oneItem(first.name, first.rarity)} still lies on this floor.`
+    : n === 0 ? 'Nothing of note is left on this floor.'
+      : `${n} Rare or better items still lie on this floor.`;
   return {
-    question: 'Leave it?', text, items: sorted.slice(0, 4).map((l) => ({ name: l.name, rarity: l.rarity })), more: Math.max(0, n - 4),
-    back: 'Go back', leave: n === 1 ? 'Leave it' : 'Leave them',
+    question: 'Leave it?', text, ends: s.runEnd ? RUN_END_LEAVE_TEXT : null,
+    items: sorted.slice(0, 4).map((l) => ({ name: l.name, rarity: l.rarity })), more: Math.max(0, n - 4),
+    back: 'Go back', leave: n <= 1 ? 'Leave it' : 'Leave them',
   };
+}
+
+/** One left-behind item in words: "A Rare Heater", "The Last Bastion (Legendary)", "A veiled Legendary relic". */
+function oneItem(name: string, rarity: Rarity): string {
+  const word = RARITY_WORD[rarity];
+  if (name === VEILED_TITLE) return `A veiled ${word} relic`;
+  if (rarity === 'legendary' || rarity === 'mythic') return `${name} (${word})`;
+  return `${/^[aeiou]/i.test(word) ? 'An' : 'A'} ${word} ${name}`;
 }
 
 /** The next floor's name ("The Niche Galleries"), or null on the last floor. */
@@ -116,7 +149,7 @@ export function stairsRows(s: StairsSummary): CourtyardRow[] {
   return rows;
 }
 
-/** The NavigationLog detail of a stairs choice (report v3, SPEC §9). */
+/** The NavigationLog detail of a stairs choice (report v3, SPEC §9); a run end adds "end <runEnd>". */
 export function navDetail(s: StairsSummary): string {
-  return `d${s.descent} f${s.floor} ${Math.round(s.timeSec)}s left ${s.leftBehind.length}`;
+  return `d${s.descent} f${s.floor} ${Math.round(s.timeSec)}s left ${s.leftBehind.length}${s.runEnd ? ` end ${s.runEnd}` : ''}`;
 }

@@ -33,6 +33,18 @@
  *   ui.setRunKind('expedition')       the running mode is an expedition (the pause menu's dungeon mode; E adds Floor map)
  *   ui.showChapel(opts)               open the Chapel (Rest, a failed Continue, the expedition's end). W0: the title
  *   ui.showStairsSummary(summary)     the stairs: "Leave it?" first when Rare+ is left, then Descend / Rest. W0: no-op
+ * Inc 3 (SPEC §6.12, §7.5, §7.7, §7.11; docs/M2_INC3_HANDOFF.md R5, R14):
+ *   HUD                               the BossBar replaces the room label while `director.dungeon.boss` is set (nothing
+ *                                     to call); the reveal banner follows FxEvent 'loot' 'reveal' (the item is looked up
+ *                                     in getProfileView() by uid, wired here)
+ *   Device tests → "Try a reveal"     Legendary / Mythic: the menus close, the HUD resets, the run kind becomes
+ *                                     'courtyard' (dungeon pause menu: Abandon → onAbandonExpedition → the title), THEN
+ *                                     onTryReveal(rarity). Disabled while a run is paused under Settings
+ *   ui.showStairsSummary({ …, runEnd }) floor 3's end with Rare+ left (R5): only "Leave it?". Leave →
+ *                                     onLeaveIt('leave') (the screen stays, its buttons locked, until the shell shows the
+ *                                     results); Go back → menus hidden, then onLeaveIt('goBack')
+ *   results                           `expedition.end === 'victory'`: "The Ashen Vigil is broken" (VIGIL_BROKEN_TEXT); the
+ *                                     best find is resolved from the profile when it is not among this session's spoils
  * Selector contract (fixed at W0 for F's smoke "ossuary" pass; docs/M2_INC2_HANDOFF.md): .hc-title__descend,
  * .hc-title__continue, .hc-screen--chapel, .hc-chapel__descend, .hc-chapel__continue, .hc-descent[data-descent="1..5"],
  * .hc-chapel__forge, .hc-screen--forge, .hc-forge__tab[data-tab="salvage|enhance"], .hc-screen--stairs,
@@ -164,6 +176,7 @@ export class UiManager {
     this.hud.setVisible(false);
     this.iconHub = new IconHub(this.win);
     this.hud.setToastLookup((uid) => this.toastInfo(uid));
+    this.hud.setItemLookup((uid) => this.findItem(uid));
     this.flows = new MenuFlows({
       hideMenus: () => this.hideMenus(),
       resetHud: () => this.hud.reset(),
@@ -209,6 +222,7 @@ export class UiManager {
       setPreviewFeature: (id, on) => { this.callbacks.setPreviewFeature(id, on); this.refreshTitle(); },
       storageUsage: () => this.callbacks.getStorageUsage(),
       deleteOldReports: (keep) => this.callbacks.deleteOldReports(keep),
+      tryReveal: (rarity) => this.tryReveal(rarity),
     }, this.win);
     this.settingsScreen = new SettingsScreen({
       change: (patch, commit) => this.change(patch, commit),
@@ -367,6 +381,8 @@ export class UiManager {
    * Rest at the Chapel (→ onRest, then the Chapel with the Forge highlighted when a Forge action is available).
    * "Leave it?" → Go back hides the menus and calls onLeaveIt('goBack'); Leave it calls onLeaveIt('leave') and shows
    * the summary. Each choice is logged as a report v3 NavigationLog (never a C7 decision).
+   * Inc 3 (R5): with `s.runEnd` (floor 3's end, Rare+ left) only "Leave it?": Leave → onLeaveIt('leave') and the shell shows
+   * the expedition results (the screen keeps its buttons locked until then); Go back as above.
    */
   showStairsSummary(s: StairsSummary): void {
     this.hud.setVisible(false);
@@ -601,6 +617,18 @@ export class UiManager {
     this.hud.reset();
     this.hideMenus();
     this.callbacks.onStart(tier);
+  }
+
+  /**
+   * Inc 3 (SPEC §7.7): Device tests → "Try a reveal (not saved)". The panel only offers it outside a run. The menus close
+   * and the HUD resets first (the UiManager switches its own screens before a callback), then the shell starts the
+   * throwaway world; leaving it (pause → Abandon) returns to the title.
+   */
+  private tryReveal(rarity: 'legendary' | 'mythic'): void {
+    this.flows.runKind = 'courtyard';
+    this.hud.reset();
+    this.hideMenus();
+    this.callbacks.onTryReveal(rarity);
   }
 
   private resume(): void {

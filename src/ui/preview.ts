@@ -38,6 +38,18 @@
  *   exp=none|entry|shifted  the saved expedition (default mid-floor);  descents=N unlocked (default 2);  last=0 no footer
  *   ash=N embers=N  the wallet (default 260 / 3)
  *   serif=…  override the serif family (e.g. serif=DejaVu%20Serif, wider than the iPhone's Iowan Old Style)
+ * Inc 3 (stream E; SPEC §6.12, §7.5, §7.7, §7.11; R5):
+ *   screen   boss (the Vigil's boss bar over an arena HUD: phase=1|2, blife=0..1, poise=0..1, broken=1, kneel=1,
+ *            dead=1, bstatus=1 boss statuses, target=husk a choir husk targeted (the frame drops under pause / bag),
+ *            failing=1 the "Not saved" seal; the toolbar's "Hit boss" / "Break" / "Kneel" drive it; with left=1,
+ *            island=59|62, controls=1 for the layout checks at 852 × 393 / 874 × 402)
+ *            tooltip (item=<named id>, e.g. item=last_bastion | last_martyr: the inventory with that named item selected)
+ *            reveal (rarity=legendary|mythic or item=<named id>; sealed=1 the small in-encounter banner: the reveal FX
+ *            and its pickup, the banner after the 0.65 s bloom, the toast)
+ *            stairs with runend=victory|gate (floor 3's end: only "Leave it?"; lb=N items left, default 2)
+ *            xresults with end=victory (item=<named id> a named best find; saved=1 found before a Rest: resolved
+ *            from the profile, not in this session's spoils)
+ *            devtests (Try a reveal: Legendary / Mythic; inrun=1 opened from the pause menu: disabled)
  * `window.__hcUi` exposes the manager, the world and a log of callbacks for automated checks, and `fitCheck()`
  * (inventory screen): selects every bag item in turn and reports where its last affix row ends against the tooltip's
  * visible bottom less the 18 pt scroll fade (TEST_PLAN tooltip pre-check; fix round 2 UI-2), and `hudCheck()`
@@ -58,11 +70,13 @@ import { InputManager } from '../input/InputManager';
 import { applyRun, defaultRecords } from '../persist/records';
 import { loadSettings } from '../persist/settings';
 import { emptyMap, makeEntity, World } from '../sim/world';
+import { VIGIL_NAME } from '../content/dungeons/ossuary/boss';
+import { itemTitle } from '../sim/items/describe';
 import { ENEMIES } from '../content/enemies';
 import type { DirectorState, EnemyBehaviour, EnemyDef, Entity, FxEvent, PlayerState, Rarity, StatusInstance } from '../sim/types';
 import { UiManager, type RunSummary } from './UiManager';
 import { m2CallbackStubs } from './callbackStubs';
-import { ownerRunSpoils, previewFloorMap, previewProfile, PreviewIcons, previewStairs, worstSpoils } from './previewData';
+import { ownerRunSpoils, previewFloorMap, previewNamedItem, previewProfile, PreviewIcons, previewStairs, worstSpoils } from './previewData';
 import type { PreviewFeatureRow } from '../app/contracts';
 import type { DungeonHudState } from '../sim/types';
 import type { LastExpeditionView, ProfileView } from '../meta/types';
@@ -200,8 +214,14 @@ if (flag('install')) {
   try { localStorage.removeItem('hc.ui.installHintDismissed'); } catch { /* storage blocked: the hint simply stays hidden */ }
 }
 
+// Inc 3: the named item of screen=tooltip / reveal / xresults (bag cell 0).
+const screenId = q.get('screen') ?? 'title';
+const namedId = q.get('item') ?? (screenId === 'reveal' ? (q.get('rarity') === 'mythic' ? 'last_martyr' : 'last_bastion')
+  : screenId === 'tooltip' ? 'storm_sworn' : screenId === 'xresults' && q.get('end') === 'victory' ? 'last_bastion' : null);
+
 // M2 preview profile and feature rows.
 const profile = previewProfile({
+  named: namedId ?? undefined,
   level: num('lv', 6), bag: num('bag', 34), saveHealth: flag('failing') ? 'failing' : flag('readonly') || q.get('readonly') === 'tab' ? 'readOnly' : 'ok', recovered: num('recovered', 0),
   readOnlyCause: q.get('readonly') === 'tab' ? 'otherInstance' : undefined,
   fill: (q.get('fill') as Rarity | null) ?? undefined,
@@ -256,6 +276,7 @@ const ui = new UiManager(document.getElementById('ui') as HTMLElement, document.
       { label: 'chamber bake', res: 1, medianMs: 61.7, maxMs: 70.2 }, { label: 'single chunk', res: 1.5, medianMs: 6.4, maxMs: 8.8 },
     ], peakRtMB: 21.5, capped: false,
   }), 600)),
+  onTryReveal: (r) => push('tryReveal', r),
   getStorageUsage: () => ({ keys: [{ key: 'hc.hero.hero-preview', chars: 14_210 }, { key: 'hc.reports', chars: 96_400 }, { key: 'hc.account', chars: 1_180 }, { key: 'hc.settings', chars: 702 }], totalChars: 112_492, estimateBytes: 1_153_434, quotaBytes: 1_717_986_918 }),
   deleteOldReports: (keep) => { push('deleteReports', keep); return 4; },
   onStart: (tier) => { push('start', tier); playerState.powerTier = tier; },
@@ -269,6 +290,8 @@ const ui = new UiManager(document.getElementById('ui') as HTMLElement, document.
 });
 
 let input: InputManager | null = null;
+/** Inc 3: the stand-in Vigil of screen=boss. */
+let bossEntity: Entity | null = null;
 if (flag('controls')) {
   input = new InputManager(document.getElementById('controls') as HTMLElement, settings);
 }
@@ -311,11 +334,19 @@ const ownerRun = (): RunSummary => ({
 
 type XEnd = 'gate' | 'abandoned' | 'victory';
 /** Inc 2: an expedition's results (worst: the widest content, Descent IV, five-digit numbers). */
+/** Inc 3: the spoils of a Vigil victory with the named item as the best find (saved=1: found earlier, not in the spoils). */
+const namedSpoils = (): RunSummary['spoils'] => {
+  const sp = profile.spoils();
+  const named = namedId ? previewNamedItem(namedId) : null;
+  if (!named) return sp;
+  const find = { uid: named.uid, rarity: named.rarity, name: itemTitle(named), upgrade: false };
+  return { ...sp, items: flag('saved') ? sp.items : [find, ...sp.items], bestFindUid: named.uid };
+};
 const expeditionSummary = (end: XEnd, w: boolean): RunSummary => ({
   outcome: end === 'abandoned' ? 'defeat' : 'victory', wave: end === 'abandoned' ? 2 : 3, totalWaves: 3, timeSec: w ? 3734 : 911.5,
   kills: w ? 1204 : 92, damageDealt: w ? 148_215 : 11_800, damageTaken: w ? 23_870 : 1450, highestHit: 96, potionsUsed: 5, dodges: 31,
   tier: 'hollow', newRecord: false, kind: 'expedition', runId: 'run-preview-x', areaLevel: w ? 15 : 4, encountersCleared: 16,
-  spoils: w ? worstSpoils() : profile.spoils(),
+  spoils: w ? worstSpoils() : end === 'victory' ? namedSpoils() : profile.spoils(),
   expedition: {
     descent: w ? 4 : 1, floorReached: end === 'abandoned' ? 2 : 3, floors: 3, roomsCleared: 37, encountersCleared: 16, deaths: 2, end,
     unlockedDescent: end === 'abandoned' ? null : w ? 5 : 2, gateText: end === 'gate' ? 'The Vigil sleeps. Its door opens in a later build.' : null,
@@ -331,8 +362,15 @@ const hudState = (): DungeonHudState => {
   };
 };
 
+/** Inc 3: the Vigil arena HUD state (Descent I, floor 3, the arena; `boss` set). */
+const arenaHud = (bossId: number): DungeonHudState => ({
+  areaId: 'ossuary', descent: 1, floor: 3, floors: 3, roomId: 13, roomRole: 'boss', roomsCleared: 12, roomsTotal: 12,
+  sealed: true, remaining: 4, areaLevel: 5, checkpointSeq: 12, exit: null,
+  boss: { entityId: bossId, name: VIGIL_NAME, phase: num('phase', 1) === 2 ? 2 : 1, phases: 2 },
+});
+
 const fx: FxEvent[] = [];
-const screen = q.get('screen') ?? 'title';
+const screen = screenId;
 if (screen.startsWith('cy') || screen === 'inventory') ui.setRunKind('courtyard');
 switch (screen) {
   case 'inventory': {
@@ -350,7 +388,64 @@ switch (screen) {
   case 'xresults': ui.setRunKind('expedition'); ui.showResults(expeditionSummary((q.get('end') ?? 'gate') as XEnd, worst)); break;
   case 'xpause': ui.setRunKind('expedition'); ui.hideMenus(); ui.showPause(); break;
   case 'floormap': ui.setRunKind('expedition'); ui.hideMenus(); ui.showPause(); (document.querySelector('.hc-pause__map') as HTMLButtonElement | null)?.click(); break;
-  case 'stairs': ui.setRunKind('expedition'); ui.showStairsSummary(previewStairs(profile.spoils(), num('floor', 1) === 2 ? 2 : 1, num('lb', 0))); break;
+  case 'stairs': {
+    ui.setRunKind('expedition');
+    const re = q.get('runend');
+    const runEnd = re === 'victory' || re === 'gate' ? re : undefined;
+    ui.showStairsSummary(previewStairs(profile.spoils(), num('floor', 1) === 2 ? 2 : 1, num('lb', runEnd ? 2 : 0), runEnd));
+    break;
+  }
+  case 'tooltip': {
+    // Inc 3: the inventory with the named item (bag cell 0) selected.
+    ui.setRunKind('expedition');
+    ui.hideMenus();
+    ui.showInventory('pause');
+    const root = document.querySelector('.hc-screen--inventory') as HTMLElement;
+    const first = profile.view().bag[0];
+    const name = first ? itemTitle(first) : '';
+    const cells = [...root.querySelectorAll('.hc-cell')] as HTMLButtonElement[];
+    (cells.find((c) => (c.getAttribute('aria-label') ?? '').startsWith(`${name},`)) ?? cells[0])?.click();
+    break;
+  }
+  case 'boss': case 'reveal': {
+    // Inc 3: an Ossuary arena (boss) or a sealed / cleared room (reveal) with the bag shown.
+    ui.setRunKind('expedition');
+    playerState.heroId = 'hero-preview';
+    playerState.level = 6;
+    playerState.xp = 120;
+    playerState.xpToNext = 390;
+    ui.hud.setBagShown(true);
+    if (screen === 'boss') {
+      const b = world.spawn(makeEntity(world, {
+        kind: 'enemy', team: 'enemy', name: VIGIL_NAME, pos: { x: 13, y: 9 },
+        health: { hp: 12_000 * num('blife', 0.74), max: 12_000, barrier: 0, lastDamagedAt: 0 },
+        poise: { current: 270 * num('poise', 0.8), max: 270, staggeredUntil: flag('broken') ? Infinity : 0, lastHitAt: 0 },
+        invulnerableUntil: flag('kneel') ? Infinity : 0, alive: !flag('dead'),
+        statuses: flag('bstatus') ? [status('bleed', 5, 2.4, 3), status('shock', 1, 1.8, 3)] : [],
+        vis: { rig: 'grave_knight', anim: 'idle', animStart: 0, animDur: 1, hitFlash: 0, tint: null, scale: 1.6, elite: false, equipment: {} },
+      }));
+      bossEntity = b;
+      Object.assign(world.director, { mode: 'dungeon', phase: 'fighting', dungeon: arenaHud(b.id), enemiesAlive: 4, enemiesRemainingInWave: 4 });
+      // target=husk: a choir husk is the target (the frame shows under pause / bag); default: the boss (the frame hides).
+      if (q.get('target') === 'husk') foe.name = 'Choir Husk';
+      else if (q.get('target') !== '0') playerState.targetId = b.id;
+      if (flag('failing')) ui.setSaveHealth('failing');
+    } else {
+      const sealed = flag('sealed');
+      Object.assign(world.director, {
+        mode: 'dungeon', phase: sealed ? 'fighting' : 'intermission',
+        dungeon: { ...arenaHud(-1), roomId: 6, roomRole: 'elite', roomsCleared: 7, sealed, remaining: sealed ? 3 : 0, boss: undefined },
+      });
+      const it = profile.view().bag[0];
+      if (it) {
+        const at = { x: 12, y: 12 };
+        fx.push({ type: 'loot', phase: 'reveal', gid: 3, uid: it.uid, rarity: it.rarity, veiled: true, pos: at, method: 'tap' },
+          { type: 'loot', phase: 'pickup', gid: 3, uid: it.uid, rarity: it.rarity, veiled: false, pos: at, method: 'tap' });
+      }
+    }
+    ui.hideMenus();
+    break;
+  }
   case 'forge': {
     ui.showChapel({});
     (document.querySelector('.hc-chapel__forge') as HTMLButtonElement | null)?.click();
@@ -384,7 +479,11 @@ switch (screen) {
   }
   case 'loot': ui.showTitle(); (document.querySelector('.hc-screen--title .hc-title__row .hc-btn') as HTMLButtonElement | null)?.click();
     (document.querySelectorAll('.hc-screen--settings .hc-tab')[4] as HTMLButtonElement | undefined)?.click(); break;
-  case 'devtests': ui.showTitle(); ui.openDeviceTests(); break;
+  case 'devtests':
+    // inrun=1: opened from the pause menu (the reveal buttons and the probe are disabled there).
+    if (flag('inrun')) { ui.setRunKind('courtyard'); ui.hideMenus(); ui.showPause(); } else ui.showTitle();
+    ui.openDeviceTests();
+    break;
   case 'pause': ui.showPause(); break;
   case 'settings': ui.showTitle(); (document.querySelector('.hc-screen--title .hc-title__row .hc-btn') as HTMLButtonElement | null)?.click(); break;
   case 'howto': ui.showTitle(); (document.querySelectorAll('.hc-screen--title .hc-title__row .hc-btn')[1] as HTMLButtonElement | undefined)?.click(); break;
@@ -452,6 +551,18 @@ if (!flag('bare')) {
   add('Bag', () => ui.showInventory('bag'));
   add('Spoils', () => ui.showResults(courtyardSummary('victory')));
   add('Lv up', () => { fx.push({ type: 'level', entityId: player.id, level: 7 }, { type: 'announce', text: 'Level 7', sub: 'Life restored', style: 'level' }); });
+  if (screen === 'boss') {
+    // Inc 3: drive the boss bar (the lagging chunk, BROKEN for 2 s, the 1.5 s kneel with the rekindle banner).
+    add('Hit boss', () => { const hp = bossEntity?.health; if (hp) hp.hp = Math.max(0, hp.hp - 900); });
+    add('Break', () => { const p = bossEntity?.poise; if (p) { p.current = 0; p.staggeredUntil = world.time + 2; } });
+    add('Kneel', () => {
+      const st = world.director.dungeon?.boss;
+      if (!bossEntity || !st) return;
+      bossEntity.invulnerableUntil = world.time + 1.5;
+      st.phase = 2;
+      fx.push({ type: 'announce', text: 'The Vigil rekindles', style: 'boss' });
+    });
+  }
   document.body.appendChild(bar);
 }
 

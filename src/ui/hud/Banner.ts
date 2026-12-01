@@ -1,5 +1,7 @@
 /**
- * Announcement banner (top-centre, under the wave counter): wave starts, elites, victory / defeat.
+ * Announcement banner (top-centre, under the wave counter): wave starts, elites, victory / defeat; M2 room / floor /
+ * level / secret banners; Inc 3 the boss banners (style 'boss') and the reveal banner (style 'loot', `tone` = rarity,
+ * `small` during an encounter).
  * Brief and high on the screen so it never covers the centre of combat. Timing lives in
  * AnnounceQueue; the element only switches classes, and CSS transitions do the motion.
  * A countdown subtitle ("Wave 2 in 4 seconds") ticks from the director's live countdown and drops
@@ -10,7 +12,7 @@ import { countdownStem, liveKey, liveSub, type CountdownSource } from './bannerT
 
 export class Banner {
   readonly el: HTMLElement;
-  private readonly text: HTMLElement;
+  private readonly textEl: HTMLElement;
   private readonly sub: HTMLElement;
   private readonly queue = new AnnounceQueue();
   /** Raw subtitle of the visible banner when it is a countdown template, else null. */
@@ -20,6 +22,7 @@ export class Banner {
   private shownSub = '';
   private onFlag = false;
   private duckedFlag = false;
+  private smallFlag = false;
   /** Incremented each time a banner is shown (callers cache its rectangle per banner). */
   shown = 0;
 
@@ -30,7 +33,7 @@ export class Banner {
     el.setAttribute('aria-live', 'polite');
     el.innerHTML = `<div class="hc-banner__text"></div><div class="hc-banner__rule" aria-hidden="true"><span></span></div><div class="hc-banner__sub"></div>`;
     this.el = el;
-    this.text = el.querySelector('.hc-banner__text') as HTMLElement;
+    this.textEl = el.querySelector('.hc-banner__text') as HTMLElement;
     this.sub = el.querySelector('.hc-banner__sub') as HTMLElement;
   }
 
@@ -57,19 +60,29 @@ export class Banner {
       return;
     }
     const a = change.item;
-    this.text.textContent = a.text;
+    this.textEl.textContent = a.text;
     this.liveTemplate = countdownStem(a.sub) !== null ? (a.sub as string) : null;
     this.liveKeyShown = liveKey(director);
     this.writeSub(this.liveTemplate !== null ? liveSub(this.liveTemplate, director) : a.sub ?? '');
     // The previous banner finished leaving (AnnounceQueue waits LEAVE_SEC), so the element's computed
     // style is already the hidden state and adding is-on runs the enter transition without a reflow.
-    this.el.className = `hc-banner hc-banner--${a.style}${a.sub ? '' : ' no-sub'} is-on${this.duckedFlag ? ' is-ducked' : ''}`;
+    this.el.className = `hc-banner hc-banner--${a.style}${a.sub ? '' : ' no-sub'}${a.small ? ' is-small' : ''} is-on${this.duckedFlag ? ' is-ducked' : ''}`;
+    // Inc 3: the reveal banner's rarity (colour and accent; hud.css `.hc-banner[data-r]`).
+    if (a.tone) this.el.dataset.r = a.tone;
+    else delete this.el.dataset.r;
+    this.smallFlag = !!a.small;
     this.onFlag = true;
     this.shown++;
   }
 
   /** True while a banner is shown (entering or holding). */
   get on(): boolean { return this.onFlag; }
+
+  /** Inc 3: the banner on screen is the small in-encounter variant (the reveal banner during an encounter). */
+  get small(): boolean { return this.onFlag && this.smallFlag; }
+
+  /** The banner on screen as "text | sub" (tests, preview), '' when none. */
+  get text(): string { return this.onFlag ? `${this.textEl.textContent ?? ''} | ${this.shownSub}` : ''; }
 
   /**
    * Fade the banner back while the Revenant stands under it (the camera may frame the feet as high as

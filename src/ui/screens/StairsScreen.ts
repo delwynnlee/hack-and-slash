@@ -10,11 +10,16 @@
  *
  * Selectors (smoke "ossuary" pass): .hc-screen--stairs, .hc-leaveit__back, .hc-leaveit__leave, .hc-stairs__descend,
  * .hc-stairs__rest; the step is `data-step="leaveIt|summary"` on the screen.
+ *
+ * Inc 3 (R5): a floor-3 run end (`StairsSummary.runEnd`, 'gate' | 'victory') shows ONLY "Leave it?" (`data-run-end` on the
+ * screen; the card names the ending, the note says leaving ends the expedition). Leave it → `host.leaveIt` (the shell then
+ * shows the expedition results): the screen does not move on to a summary, it locks both buttons (`is-leaving`) until the
+ * shell replaces it, so a second tap cannot ask twice. Go back is the stairs' (menus hidden, `onLeaveIt('goBack')`).
  */
 import { button, h } from '../dom';
 import { place, readSafe, tapMetrics } from '../expedition/dom';
 import { stairsLayout, type StairsLayout } from '../expedition/layout';
-import { floorLine, leaveItModel, stairsButtons, stairsRows, showStep, type StairsStep } from '../expedition/stairs';
+import { floorLine, leaveItModel, runEndLine, stairsButtons, stairsRows, showStep, type StairsStep } from '../expedition/stairs';
 import type { StairsSummary, UiMetric } from '../types';
 import { courtyardRowEl } from './ResultsScreen';
 import { Screen } from './Screen';
@@ -49,6 +54,8 @@ export class StairsScreen extends Screen {
   private layoutKey = '';
   private summary: StairsSummary | null = null;
   private step: StairsStep = 'summary';
+  /** Inc 3: a run end's "Leave it" was answered; the buttons stay locked until the shell shows the results. */
+  private leaving = false;
 
   constructor(private readonly host: StairsHost, private readonly win: Window | null) {
     super('stairs', 'The stairs');
@@ -59,7 +66,7 @@ export class StairsScreen extends Screen {
     this.card = h('div', { class: 'hc-stairs__card' }, [this.cardHead, this.cardList]);
     this.note = h('div', { class: 'hc-stairs__note', id: this.titleId });
     const s = (): StairsSummary => this.summary as StairsSummary;
-    this.backBtn = button('hc-btn hc-btn--primary hc-leaveit__back', 'Go back', () => this.summary && this.host.goBack(s()), { 'data-m': 'goBack' });
+    this.backBtn = button('hc-btn hc-btn--primary hc-leaveit__back', 'Go back', () => this.summary && !this.leaving && this.host.goBack(s()), { 'data-m': 'goBack' });
     this.leaveBtn = button('hc-btn hc-leaveit__leave', 'Leave it', () => this.leave(), { 'data-m': 'leaveIt' });
     this.descendSub = h('span', { class: 'hc-chapel__sub' });
     this.descendBtn = h('button', { type: 'button', class: 'hc-btn hc-btn--primary hc-stairs__descend', 'data-m': 'stairsDescend' }, [
@@ -80,19 +87,22 @@ export class StairsScreen extends Screen {
   /** Prepare before opening: "Leave it?" first when Rare+ is left on the floor. */
   show(s: StairsSummary): void {
     this.step = showStep(this.summary ? { summary: this.summary, step: this.step } : null, s);
+    if (s !== this.summary) this.leaving = false;
     this.summary = s;
     this.applyLayout(true);
     this.render();
   }
 
   get currentStep(): StairsStep { return this.step; }
+  /** Inc 3: a run end's "Leave it" was answered (buttons locked until the results replace the screen). */
+  get isLeaving(): boolean { return this.leaving; }
   get currentLayout(): StairsLayout | null { return this.layout; }
 
   initialFocus(): HTMLElement | null { return this.step === 'leaveIt' ? this.backBtn : this.descendBtn; }
 
   /** Escape / B: "Leave it?" = Go back; the summary waits for a choice. */
   back(): void {
-    if (this.step === 'leaveIt' && this.summary) this.host.goBack(this.summary);
+    if (this.step === 'leaveIt' && this.summary && !this.leaving) this.host.goBack(this.summary);
   }
 
   destroy(): void { this.win?.removeEventListener('resize', this.onResize); }
@@ -121,7 +131,14 @@ export class StairsScreen extends Screen {
   }
 
   private leave(): void {
-    if (!this.summary) return;
+    if (!this.summary || this.leaving) return;
+    if (this.summary.runEnd) {
+      // Inc 3 (R5): no summary after a run end's "Leave it": the shell shows the expedition results.
+      this.leaving = true;
+      this.render();
+      this.host.leaveIt(this.summary);
+      return;
+    }
     this.host.leaveIt(this.summary);
     this.step = 'summary';
     this.render();
@@ -132,23 +149,29 @@ export class StairsScreen extends Screen {
     const s = this.summary;
     if (!s) return;
     this.el.dataset.step = this.step;
+    if (s.runEnd) this.el.dataset.runEnd = s.runEnd;
+    else delete this.el.dataset.runEnd;
+    this.el.classList.toggle('is-leaving', this.leaving);
     const leaveIt = this.step === 'leaveIt';
     this.backBtn.hidden = !leaveIt;
     this.leaveBtn.hidden = !leaveIt;
+    this.backBtn.disabled = this.leaving;
+    this.leaveBtn.disabled = this.leaving;
     this.descendBtn.hidden = leaveIt;
     this.restBtn.hidden = leaveIt;
-    // Far side: the floor summary (both steps).
-    this.cardHead.replaceChildren(
-      h('p', { class: 'hc-eyebrow', text: floorLine(s) }),
-      h('p', { class: 'hc-stairs__floor', text: s.floorName }),
-    );
+    // Far side: the floor summary (both steps); a run end names its ending under the floor's name.
+    const ending = runEndLine(s);
+    const head: HTMLElement[] = [h('p', { class: 'hc-eyebrow', text: floorLine(s) }), h('p', { class: 'hc-stairs__floor', text: s.floorName })];
+    if (ending) head.push(h('p', { class: 'hc-stairs__ending', text: ending }));
+    this.cardHead.replaceChildren(...head);
     this.cardList.replaceChildren(...stairsRows(s).map(courtyardRowEl));
     if (leaveIt) {
       const m = leaveItModel(s);
       this.leaveBtn.textContent = m.leave;
+      const lines: HTMLElement[] = [h('p', { class: 'hc-stairs__q', text: m.question }), h('p', { class: 'hc-stairs__text', text: m.text })];
+      if (m.ends) lines.push(h('p', { class: 'hc-stairs__text hc-stairs__ends', text: m.ends }));
       this.note.replaceChildren(
-        h('p', { class: 'hc-stairs__q', text: m.question }),
-        h('p', { class: 'hc-stairs__text', text: m.text }),
+        ...lines,
         h('ul', { class: 'hc-stairs__left' }, [
           ...m.items.map((it) => h('li', { class: 'hc-stairs__item', 'data-r': it.rarity }, [h('i', { class: 'hc-shape', 'aria-hidden': 'true' }), it.name])),
           m.more > 0 ? h('li', { class: 'hc-stairs__more', text: `and ${m.more} more` }) : null,

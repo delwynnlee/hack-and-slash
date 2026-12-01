@@ -12,6 +12,10 @@
  * (`expeditionRows`: time, depth, encounters, foes, damage, items by rarity, currency, best find, XP) and words
  * (`expeditionText`: the sealed Vigil gate, the Descent unlocked, an abandoned expedition); Again = a new expedition into
  * the same Descent, Rest = the Chapel (the UiManager routes both).
+ * Inc 3 (SPEC §6.12 "Rewards", §7.11): a Vigil victory (`expedition.end === 'victory'`) is titled "The Ashen Vigil is
+ * broken" (VIGIL_BROKEN_TEXT) with the best find; the saved best find (`spoils.bestFindUid`, ExpeditionStats) is shown —
+ * and offered in the prompt — even when it was found before a Rest / Continue and so is not among this session's spoils:
+ * it is resolved from the profile (`savedBestFind`). A named best find shows its name with the flame crest / broken halo.
  *
  * The courtyard card fits the iPhone safe area without scrolling (owner report after Inc 1: on a Dynamic Island phone,
  * 874 × 402 with 62 pt side and 21 pt bottom insets, the long best-find name squeezed the table's label column so four
@@ -21,7 +25,9 @@
  * scrolls inside the card only as a safety net. Checked by tests/ui-results-fit.test.ts, `__hcUi.resultsCheck()` in
  * ui-preview.html and the smoke's spoils pass.
  */
+import { VIGIL_BROKEN_TEXT } from '../../content/dungeons/ossuary/boss';
 import type { LabRecords } from '../../persist/records';
+import { itemTitle } from '../../sim/items/describe';
 import type { ItemInstance } from '../../sim/items/types';
 import type { PowerTierId, Rarity } from '../../sim/types';
 import { button, h, ornamentRule } from '../dom';
@@ -29,7 +35,7 @@ import { formatDuration, formatInt, plural } from '../format';
 import { categoryOf, silhouetteOf } from '../items/grid';
 import { IconHub, makeIconTarget, type IconTarget } from '../items/icons';
 import { RARITY_SHAPE } from '../items/tooltip';
-import { bestCandidates, countByRarity, ResultsPrompt } from '../results/prompt';
+import { bestCandidates, countByRarity, ResultsPrompt, type SpoilItem } from '../results/prompt';
 import { CURRENCY_NAMES } from '../hud/toastQueue';
 import { tierInfo } from '../tiers';
 import type { PromptAnswer, RunSummary } from '../types';
@@ -105,12 +111,30 @@ export function courtyardRows(s: RunSummary): CourtyardRow[] {
   return rows;
 }
 
+/** Resolves a uid to the profile's item (UiManager → the ProfileView), or null. */
+export type ItemResolver = (uid: string) => ItemInstance | null;
+
+/**
+ * Inc 3 (SPEC §7.11): an expedition's saved best find (`spoils.bestFindUid`, the ExpeditionStats best) when this session's
+ * spoils do not list it (found before a Rest / Continue): its title and rarity from the profile, else null. Null too when
+ * the spoils already list it or nothing is saved.
+ */
+export function savedBestFind(s: RunSummary, resolve?: ItemResolver | null): SpoilItem | null {
+  const sp = s.spoils;
+  const uid = sp?.bestFindUid;
+  if (!sp || !uid || sp.items.some((i) => i.uid === uid)) return null;
+  let item: ItemInstance | null = null;
+  try { item = resolve?.(uid) ?? null; } catch { item = null; }
+  return item ? { uid, rarity: item.rarity, name: itemTitle(item), upgrade: false } : null;
+}
+
 /**
  * Inc 2: the expedition results rows (SPEC §7.11; 8 rows, one fewer than the courtyard's, so the card fits with the
  * sealed gate's two-line text): time, chambers · encounters cleared, foes, damage dealt · taken, items, currency, best
- * find, XP. The floor reached is in the heading / sub line.
+ * find, XP. The floor reached is in the heading / sub line. Inc 3: `resolve` finds the saved best find when this
+ * session's spoils lack it (`savedBestFind`).
  */
-export function expeditionRows(s: RunSummary): CourtyardRow[] {
+export function expeditionRows(s: RunSummary, resolve?: ItemResolver | null): CourtyardRow[] {
   const x = s.expedition;
   const rows = courtyardRows(s).filter((r) => r.label !== 'Encounters cleared' && r.label !== 'Damage dealt' && r.label !== 'Damage taken');
   const cleared: CourtyardRow = {
@@ -128,6 +152,11 @@ export function expeditionRows(s: RunSummary): CourtyardRow[] {
   // Time, Foes slain, ... becomes Time, Cleared, Foes slain, Damage, ...
   rows.splice(1, 0, cleared);
   rows.splice(3, 0, dmg);
+  const saved = savedBestFind(s, resolve);
+  if (saved && !rows.some((r) => r.label === 'Best find')) {
+    const xp = rows.findIndex((r) => r.label === 'Experience');
+    rows.splice(xp >= 0 ? xp : rows.length, 0, { label: 'Best find', kind: 'find', parts: [{ text: saved.name, rarity: saved.rarity }] });
+  }
   return rows;
 }
 
@@ -142,7 +171,7 @@ export function expeditionText(s: RunSummary): { eyebrow: string; heading: strin
     return { eyebrow, heading: 'Expedition abandoned', sub: `Floor ${x?.floorReached ?? s.wave} of ${x?.floors ?? s.totalWaves}. Everything you carried is kept; what lay on the ground is lost.` };
   }
   const unlocked = x.unlockedDescent ? ` Descent ${ROMAN[x.unlockedDescent] ?? x.unlockedDescent} unlocked.` : '';
-  if (x.end === 'victory') return { eyebrow, heading: 'The Vigil falls', sub: `${formatDuration(s.timeSec)} below.${unlocked}` };
+  if (x.end === 'victory') return { eyebrow, heading: VIGIL_BROKEN_TEXT, sub: `${formatDuration(s.timeSec)} below.${unlocked}` };
   return { eyebrow, heading: `Descent ${descent} complete`, sub: `${x.gateText ?? ''}${unlocked}`.trim() };
 }
 
@@ -342,7 +371,7 @@ export class ResultsScreen extends Screen {
       this.cyEyebrow.textContent = t.eyebrow;
       this.cyHeading.textContent = t.heading;
       this.cySub.textContent = t.sub;
-      this.cyList.replaceChildren(...expeditionRows(s).map(courtyardRowEl));
+      this.cyList.replaceChildren(...expeditionRows(s, this.actions.resolveItem).map(courtyardRowEl));
     } else {
       this.cyEyebrow.textContent = `Courtyard Spoils${s.areaLevel ? ` · Area ${s.areaLevel}` : ''}`;
       this.cyHeading.textContent = victory ? 'The courtyard is quiet' : 'Fallen';
@@ -355,6 +384,12 @@ export class ResultsScreen extends Screen {
     this.cyList.scrollTop = 0;
 
     const choices = bestCandidates(sp);
+    // Inc 3: an expedition's saved best find is offered too, even when found before a Rest / Continue (SPEC §7.11).
+    const saved = s.kind === 'expedition' ? savedBestFind(s, this.actions.resolveItem) : null;
+    if (saved) {
+      if (choices.length >= 3) choices.pop();
+      choices.unshift(saved);
+    }
     this.prompt = new ResultsPrompt(s.runId ?? '', choices);
     this.findHint.hidden = choices.length === 0;
     this.findRow.hidden = choices.length === 0;

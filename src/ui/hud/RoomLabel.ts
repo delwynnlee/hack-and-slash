@@ -1,6 +1,7 @@
 /**
  * Top-centre room label (SPEC §7.3), shown instead of the wave counter in dungeon mode: "Ashen Courtyard · 3/6";
- * while sealed a seal icon and "5 remain". Text is rebuilt only when a field it depends on changes
+ * while sealed a seal icon and "5 remain"; hidden while a boss fight is live (`DungeonHudState.boss`: the BossBar
+ * replaces it, Inc 3). Text is rebuilt only when a field it depends on changes
  * (`roomKeyChanged`: compared field by field, no key string per frame).
  * Also carries the small "Not saved" seal of the HUD top band (SPEC §7.13).
  */
@@ -30,7 +31,8 @@ export class RoomLabel {
   }
 
   update(d: DirectorState): void {
-    const hud = d.mode === 'dungeon' ? d.dungeon : undefined;
+    // Inc 3 (SPEC §6.12, §7.3, R14): the boss bar replaces the label while `boss` is set (BossBar.ts).
+    const hud = d.mode === 'dungeon' && !d.dungeon?.boss ? d.dungeon : undefined;
     const on = !!hud;
     if (on !== this.shown) {
       this.shown = on;

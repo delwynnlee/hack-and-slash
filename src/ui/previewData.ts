@@ -15,7 +15,8 @@ import { Rng, hash32, hashString64 } from '../core/rng';
 import type { CellMarkers, CompareModel, EnhanceQuote, ExpeditionResumeView, LastExpeditionView, ProfileView, ReadOnlyCause, SalvageQuote, SaveHealth } from '../meta/types';
 import { ENHANCE_COSTS, ENHANCE_MAX } from '../content/items/rules';
 import { BAG_SIZE } from '../meta/types';
-import { baseDef } from '../sim/items/catalog';
+import { NAMED_POOL } from '../content/items/pools';
+import { baseDef, namedDef } from '../sim/items/catalog';
 import { itemTitle } from '../sim/items/describe';
 import { applyEquip, displacedBy, equipSlotsFor, isTwoHandedItem, planEquip, planUnequip, refusalText } from '../sim/items/equip';
 import { heroSheet } from '../sim/items/estimate';
@@ -47,6 +48,26 @@ export interface PreviewProfileOptions {
    * (default on; `expedition: null` = none, 'entry' = rested at the stairs), the last expedition (default on), Ash.
    */
   ossuary?: { descentsUnlocked?: number; expedition?: 'mid' | 'entry' | 'shifted' | null; last?: boolean; ash?: number; embers?: number };
+  /** Inc 3: a named item (NamedItemDef id, e.g. 'last_bastion') rolled into bag cell 0 (`previewNamedItem`). */
+  named?: string;
+}
+
+/**
+ * Inc 3: a named item as the real roller makes it (pool 'inc3', item level max(minArea, 4) + 2, an elite drop in the
+ * Ossuary at that area), revealed and seen — the preview's Legendary / Mythic tooltip, reveal banner and best find.
+ * Unknown ids give null.
+ */
+export function previewNamedItem(namedId: string, seed = 0x51a7e): ItemInstance | null {
+  const def = namedDef(namedId);
+  if (!def) return null;
+  const area = Math.min(16, Math.max(def.minArea, 4));
+  const descent = Math.min(5, Math.max(1, Math.ceil((area - 1) / 3)));
+  const it = rollItem(new Rng(hash32(seed, 777)), {
+    uid: hashString64(`preview:named:${namedId}`), rarity: def.rarity, itemLevel: Math.min(19, area + 2), source: 'elite',
+    areaId: 'ossuary', areaLevel: area, heroLevel: area + 1, playSec: 2900, descent, floor: Math.min(3, Math.max(1, area - 3 * (descent - 1) - 1)),
+    pool: NAMED_POOL, namedId,
+  });
+  return { ...it, veiled: false, flags: { favourite: false, junk: false, seen: true } };
 }
 
 export interface PreviewProfile {
@@ -87,6 +108,8 @@ export function previewProfile(o: PreviewProfileOptions): PreviewProfile {
     };
   }
   if (o.bag > 0 && !o.fill) bag[o.bag > 1 ? 1 : 0] = { ...starterWeapon(hashString64(`preview:start:${seed}`)), flags: { favourite: false, junk: false, seen: true } };
+  const named = o.named ? previewNamedItem(o.named, seed) : null;
+  if (named) bag[0] = named;
   let recovered: ItemInstance[] = [];
   for (let k = 0; k < (o.recovered ?? 0); k++) recovered.push(roll(seed, 500 + k, 'magic', 5, bases[k % bases.length].id, t0));
   const wallet = { ash: o.ossuary?.ash ?? 47, embers: o.ossuary?.embers ?? 2, tears: 0 };
@@ -368,10 +391,12 @@ export class PreviewIcons implements ItemIconProvider {
 }
 
 /** Inc 2: a stairs summary for ui-preview (screen=stairs; `left` Rare+ items left on the floor → "Leave it?" first). */
-export function previewStairs(spoils: SpoilsSummary, floor: 1 | 2, left: number): StairsSummary {
+export function previewStairs(spoils: SpoilsSummary, floor: 1 | 2 | 3, left: number, runEnd?: 'gate' | 'victory'): StairsSummary {
   const best = spoils.items[spoils.items.length - 1] ?? null;
   return {
-    descent: 1, floor, floors: 3, floorName: OSSUARY_FLOORS[floor - 1].name, timeSec: 281.5,
+    // Inc 3: `runEnd` = floor 3's end (only "Leave it?", R5).
+    ...(runEnd ? { runEnd } : {}),
+    descent: 1, floor: runEnd ? 3 : floor, floors: 3, floorName: OSSUARY_FLOORS[(runEnd ? 3 : floor) - 1].name, timeSec: 281.5,
     stats: {
       kills: 26, elites: 1, roomsCleared: 12, encountersCleared: 5, floorsCleared: 0, secretsFound: 1, chestsOpened: 2, deaths: 0,
       damageDealt: 3100, damageTaken: 370, itemsByRarity: { common: 4, magic: 3, rare: 1, legendary: 0, set: 0, mythic: 0 },

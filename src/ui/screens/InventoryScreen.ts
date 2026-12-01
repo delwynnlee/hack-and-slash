@@ -42,7 +42,7 @@ import {
 import { IconHub, makeIconTarget, type IconTarget } from '../items/icons';
 import { competingFind, competingText, floorUpgrade, pairKey, replacedCompetitor } from '../items/competing';
 import { CHIP_IDS, contains, inventoryLayout, type ChipId, type InventoryLayout, type Rect } from '../items/layout';
-import { tooltipModel, type TooltipLine } from '../items/tooltip';
+import { COOLDOWNS_LABEL, tooltipModel, type TooltipLine } from '../items/tooltip';
 import type { InventoryActions, OpResult, UiMetric } from '../types';
 import { makeArmed, type ArmedButton } from '../widgets/armed';
 import { Screen } from './Screen';
@@ -444,11 +444,16 @@ export class InventoryScreen extends Screen {
       const fixed = [...m.implicits, ...m.drawbacks];
       if (fixed.length > 0) body.append(h('ul', { class: 'hc-tip__lines hc-tip__fixed' }, fixed.map((l) => lineEl(l))));
       if (m.power) {
-        body.append(h('div', { class: 'hc-tip__power' }, [
-          h('p', { text: m.power.text }),
-          ...m.power.rolls.map((r) => h('p', { class: 'hc-tip__range', text: r })),
-          ...m.power.cooldowns.map((r) => h('p', { class: 'hc-tip__range', text: r })),
-          m.power.lore ? h('p', { class: 'hc-tip__lore', text: m.power.lore }) : null,
+        // Inc 3 (SPEC §7.5, C4): the power text with each rolled value (13 pt) and its range (11 pt) inline, every
+        // cooldown by name, the lore in italics.
+        const p = m.power;
+        body.append(h('div', { class: 'hc-tip__power', 'aria-label': `Power: ${p.text}` }, [
+          h('p', { class: 'hc-tip__power-text' }, p.parts.map((part) => (part.roll
+            ? h('span', { class: 'hc-tip__roll' }, [h('b', { class: 'hc-tip__pv', text: part.roll.value }), ' ', h('span', { class: 'hc-tip__range', text: part.roll.range })])
+            : part.text))),
+          ...p.rolls.map((r) => h('p', { class: 'hc-tip__cd', text: r })),
+          p.cooldowns.length > 0 ? h('p', { class: 'hc-tip__cd' }, [h('span', { class: 'hc-tip__label', text: COOLDOWNS_LABEL }), ` ${p.cooldowns.join(' · ')}`]) : null,
+          p.lore ? h('p', { class: 'hc-tip__lore', text: p.lore }) : null,
         ]));
       }
       body.append(h('p', { class: 'hc-tip__foot', text: m.footer }));

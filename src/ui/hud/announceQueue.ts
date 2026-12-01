@@ -7,13 +7,19 @@
  * (victory / defeat) pre-empts: waiting banners are dropped and the visible one leaves at once, so
  * the outcome is read before the results screen (a burst of elite banners cannot bury it).
  */
+import type { Rarity } from '../../sim/types';
+
 /**
  * Banner styles. M2 (SPEC §2.3, §2.4): 'room' (room label change), 'floor' (floor name + whisper),
  * 'level' (level up), 'loot' (reveal banner), 'boss' (Inc 3), 'secret' (trapdoor revealed). Until stream E
  * styles `.hc-banner--<style>` for them, the new styles show with the base banner look.
  */
 export type AnnounceStyle = 'wave' | 'victory' | 'defeat' | 'elite' | 'info' | 'room' | 'floor' | 'level' | 'loot' | 'boss' | 'secret';
-export interface Announcement { text: string; sub?: string; style: AnnounceStyle }
+/**
+ * Inc 3 (E): `tone` = a rarity (the reveal banner's colour and accent, `data-r` on the banner); `small` = the compact
+ * in-encounter variant (SPEC §7.7). Both optional; FxEvent 'announce' never sets them.
+ */
+export interface Announcement { text: string; sub?: string; style: AnnounceStyle; tone?: Rarity; small?: boolean }
 
 export const HOLD_SEC: Readonly<Record<AnnounceStyle, number>> = {
   wave: 2.4, elite: 2.2, info: 2.0, victory: 4.0, defeat: 4.0,
@@ -46,7 +52,7 @@ export class AnnounceQueue {
       this.waiting.length = 0;
       this.preempt = this.phase === 'showing';
     } else if (this.waiting.length >= MAX_WAITING) this.waiting.shift();
-    this.waiting.push({ text: a.text, sub: a.sub, style: a.style });
+    this.waiting.push({ text: a.text, sub: a.sub, style: a.style, tone: a.tone, small: a.small });
   }
 
   clear(): void {
