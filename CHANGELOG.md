@@ -4,6 +4,118 @@ All notable changes to Hollow Covenant. Dates are build dates; "headless" means 
 Chromium with software WebGL, not on an iPhone. Nothing listed here has been tested on a physical
 iPhone yet unless it says so.
 
+## [m2-inc2 integrated] — 2026-12-01 — M2 Increment 2 "The Ossuary", streams A–F integrated, QA and fix round
+
+The six Inc 2 streams (A items and loot, B dungeon generator and director, C hero / meta / persistence, D render,
+E UI, F session shell / audio / telemetry / smoke) built against the W0 contracts, each reviewed and fixed on its own
+branch, then merged and wired by the lead, then put through an integrated adversarial QA round (7 reviewers, each
+checked by a skeptic: 32 findings confirmed, ~22 distinct, 6 major, none critical), a fix round in which every fix was
+verified again by a skeptic, and a final whole-tree check (QA probes re-run, cross-module invariants over 96 walked
+expeditions, a cross-branch critic) whose findings were fixed and verified the same way. **The Ossuary, the Forge and the floor view stay `preview`** (Device tests → Preview
+features): a normal player sees only the courtyard changes listed below. Not deployed; nothing here has been on the
+iPhone. This supersedes the W0 entry's "no effect until stream A's Inc 2 work" sentence: those stats are live now.
+
+### Changed (visible in the courtyard, with the preview flags off)
+- **Per-weapon feel:** Grave Cleave takes reach, arc, stagger, move speed and hit-stop from the equipped weapon's family
+  (`weaponFeelOf`); the starter greatsword keeps the M1 numbers exactly (lab golden unchanged).
+- **The new hit stats work:** added damage, bleed / poison / burn chances, thorns (no attacker sustain from reflected
+  hits), Rage cost reduction ("−3% Rage cost of abilities"), guard pierce, damage vs elites, knockback taken, potion
+  charges. Each has a consumer and a test.
+- **Worn gear on the rig:** the Revenant draws six worn-gear parts from the equipped bases; "armored" metal sparks only
+  for iron chests and the tier plates (cloth, hide and rags no longer spark).
+- **Title:** the courtyard and Ossuary cards are grouped (`.hc-title__modes`); the Descend card appears only with
+  `ossuary` on.
+- **Bestiary:** courtyard kills are recorded into the account journal (a save-content addition; no schema change).
+- **Two-press confirms ignore a double tap** (fix round): a second press within 400 ms of arming no longer confirms
+  (Pause Abandon, Inventory Salvage / Junk all, Settings restore, and the new Chapel / Forge / title cards).
+- **Props against walls:** walking along a wall into a solid prop flush against it now rounds the prop on the room side
+  instead of stopping dead; a prop wedged in a corner is still a dead end where the hero rests (no shuttling). The plain
+  slide is bit-identical to M1 (lab golden and TTK unchanged).
+
+### Added (reachable only with the `ossuary` / `forge` / `floorView` preview flags)
+- **Expedition loop:** title → Chapel (Descent I–V picker, Continue, Inventory, Forge, last-expedition footer, save
+  health) → Descend → three generated floors → stairs summary ("Leave it?" when Rare+ is left behind) → Descend or Rest
+  at the Chapel → floor 3 ends at the sealed Vigil gate (the boss is Inc 3) → expedition results with the 3-tap prompt.
+- **Generator (B):** `generateFloor` (SPEC §6.5/§6.6) from 30 Ossuary templates, 12–13 regular rooms, role quotas,
+  exactly one secret reliquary reachable only through its trapdoor, the floor-3 gate; 10 000-seed sweep with 0 fallbacks.
+- **Room director (B):** activation, seal only once bodies clear the doors, encounters and budgets (`ENCOUNTER_VERSION`
+  1), unseal, clear once, the opening urn, bone-coffer chests, the Ichor Font, trapdoor (revealed by a slam) and ladder,
+  stairs, gate, death. Room + line-of-sight targeting.
+- **Loot (A):** Ossuary drop sources (kills, elites with Embers, chests, the secret's 2 Magic + Ember, the opening urn, the
+  Rare gate at area 4), `settleLoot` at every swap, Enhance math (+3 %/level). Played-time anchors stay off in Inc 2.
+- **Persistence (C):** the `hc.run.<heroId>` store (A/B slots, checksum fallback, repair, two-instance refusal, newer-
+  build protection), expedition resume (exact / replan / shifted / stale with item rescue), frame-spread checkpoints,
+  death bookkeeping, Descent progress, Forge Salvage and Enhance (banked wallet only), `HeroDoc.lastExpedition`
+  (optional field, no AccountDoc bump).
+- **Render (D):** Ossuary tiles, slate, rock plan v4, props, portcullis, trapdoor, ladder, stairs, font, gate (procedural
+  art), interactable views keyed `(kind, id, roomId)`, chamber bake LRU 2 within 48 MB, the floor view (sparse chunk bake,
+  streaming, culling, unlit rooms) and the sparse-floor probe.
+- **UI (E):** Chapel, Forge (Salvage, Enhance with exact quotes), stairs summary and "Leave it?", floor map (seen rooms
+  only), expedition results, Ossuary room label, recovered items, the "Not saved" seal.
+- **Shell (F):** `ExpeditionSession` (160/220 ms fades with the swap in the black, Rest / Continue, death and rise,
+  floor-view variant), expedition routes, transition frame booking, report v3 expedition sections, 8 procedural SFX
+  (placeholders), the smoke "ossuary" pass.
+
+### Fixed (integration, the QA fix round and the final check; all on preview devices unless "courtyard" is said)
+- **The opening urn** (SPEC §1.3's 2-minute guarantee) was never placed on ~30 % of expeditions: a transit room's 1–2
+  stragglers counted as the first sealed-encounter clear. Only sealed encounters count now; a spent urn is never listed
+  again after a crash.
+- **Rest at the stairs** wrote the floor just left into the next floor's checkpoint, so Continue started floor 2 partly
+  cleared (chests open, secret revealed) — or fully cleared in the floor view. Rest now detaches the floor just left
+  before the next floor's checkpoint, and the session never folds a world built for another floor into the checkpoint.
+- **Expedition numbers:** the reliquary no longer counts as a chamber; results after a Continue (Rest or an app kill)
+  count the whole expedition's items and currency; stairs card, results and Chapel footer name the same best find; the
+  stats now count loot where it reaches the profile, so Grave Ash banked when a room is left (about 40 % of it) is no
+  longer missing.
+- **Loot:** currency piles of a room still being fought are banked when the world is left (door, stairs, gate, quit, app
+  kill) and on a death; Loot settings changed mid-expedition hold across doors and the rise; an item in flight (gathering)
+  is in the saved checkpoint.
+- **Saves:** a stale second tab that turned read only kept writing the hero and account and froze the live tab's
+  checkpoint — it now writes nothing; a save after a run-slot removal and a refocus keeps the sequence above every record
+  another tab has seen; run slots written by a newer build lock only the expedition again (the fix above had briefly made
+  them stop every save); a read-only refusal says why ("changed in another tab" vs "a newer version owns this save"), in
+  the service's refusals and on the Inventory and Forge locks (`ProfileView.readOnlyCause`, an optional view member).
+- **Secret:** after the ladder the hero no longer stands 0.6 u from an armed trapdoor facing through it (walking to the door it
+  faced dropped it straight back in on 94 of 360 generated floors); the trapdoor re-arms only past 1.6 u, and only once the room is calm.
+- **UI (courtyard too):** a quick double tap no longer confirms an armed two-press button (Pause Abandon / Quit,
+  Inventory Salvage / Junk all, Settings restore, Device tests, and the Chapel's Descend over a saved expedition, which
+  ended it). The stairs keep their step ("Leave it?" answered) when re-shown after a pause.
+- **Report v3 / telemetry:** the Loot section, pickups and "Rare+ left" cover the whole expedition, not the current
+  chamber; room rows print a bake only when one happened; floor-view and chamber bake timings are apart; LRU drops count
+  chamber pairs only, from the expedition's start; the bake probe's verdict says it is the probe's part of the §6.1 gate;
+  each floor's layout hash and generator fallback are logged; C7 decisions now include competing upgrades (also when found one at a time); the currency line counts what reached the
+  wallet (piles banked when a room is left were missing).
+- Render: floor-view interactables outside the camera view leave the depth sort (phone ≤ 300 holds: 276 with rigs);
+  armored sparks only for iron chests and tier plates; the preview's `?scene=floor&room=<id>` shows that room.
+
+### Tests and tools
+- New suites since W0 (A–F): `cost-reduction`, `guard-pierce`, `hit-added-damage`, `hit-status-chance`,
+  `hit-strike-resolved`, `item-enhance`, `item-stat-consumers`, `potion-charges`, `thorns`, `weapon-feel`, `loot-sources`,
+  `loot-ci`; `dungeon-gen`, `dungeon-director`, `dungeon-secret`, `dungeon-resume`, `dungeon-dump`, `dungeon-run`,
+  `targeting-room-los`; `persist-run`, `hero-carry`, `meta-forge`, `meta-journal`; `render-chamber-budget`,
+  `render-floorview-node`, `render-fx-armored`, `render-ossuary-art`, `render-rig-gear`, `render-rockplan`,
+  `render-sparse-plan`, `render-walls`; `ui-chapel`, `ui-floormap`, `ui-flows`, `ui-forge`, `ui-hud-ossuary-label`,
+  `ui-recovered`, `ui-results-expedition`, `ui-stairs`; `app-expedition`, `-settle`, `-routes`, `-seams`, `-stats`,
+  `app-report-inc2`, `app-transition`, `telemetry-rooms`; fix round: `ui-armed-doubletap`, `ui-inventory-competing`,
+  `persist-savestore-cache`, `render-preview-dungeon`, `app-report-bakes`; final check: `ui-inventory-readonly`, and
+  additions across the suites above (Rest at the floor-1 and floor-2 stairs with Continue on a fresh profile). Every fix
+  carries a regression test that fails without it.
+- Frozen saves: `tests/fixtures/saves/inc2/profile.json` (W0-era; resumes 'shifted' with its ground rescued under the
+  real generator) and `profile-real.json` (resumes 'exact'); a presence test stops a missing fixture from skipping.
+- Harnesses: `npm run sim` now walks B's real floors (dungeon.sim, dungeon-gen.sim) and counts unplanned trapdoor exits;
+  loot.sim v1 / LOOT_REPORT on B's committed floor dumps and measured pace; loot-ci re-baselined on those dumps.
+- Smoke: the "ossuary" pass drives the real game (door gaps, a sealed fight and clear, the urn, a slam reveal, trapdoor
+  and ladder, reload through the real pagehide flush) with no PEND; only the stairs exit is still scaffolded. A walk
+  stalled for 2.5 s re-plants the joystick finger, and unreached steps count as FAILs. `--port <n>` (a bare `--port` is
+  an error).
+
+### Verification
+Lead, on the final merged tree: `npx tsc --noEmit` clean; `CI=true npx vitest run` ×3: 209 files, 2 888 tests passed
+(5 skipped, 3 todo) on each run, loot-ci included; `npm run build` and `npm run build:single` (1 827.1 kB, gzip 567.8 kB)
+pass; `npm run sim` on the QA fix round's merge (the final-check fixes touch no sim or harness code): TTK 54/54, lab
+tables and `lab-golden` unchanged, `dungeon.sim` 128 / 128 floors done, unplanned trapdoor exits 3 / 1 (0 after the
+ladder); `npm run smoke`: the final-check skeptic 120/120 ("ossuary" 34/34 ×3, port 5187); the lead's re-run follows. Nothing here has been on an iPhone.
+
 ## [m2-inc2 contract step W0] — 2026-11-30 — M2 Increment 2 "The Ossuary", W0 delta
 
 Contracts, documented stubs and fixtures for Increment 2 (docs/M2_PLAN.md §3.4; hand-off docs/M2_INC2_HANDOFF.md). No

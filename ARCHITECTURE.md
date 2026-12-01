@@ -532,7 +532,11 @@ section is now built unless stated otherwise here. `ossuary`, `forge` and `floor
   an instance stale on one store never writes another and only the stale tab turns read only (SPEC §8.3). Exception
   (final check): when only the run store's two slots belong to a newer build, `runLocked` refuses the checkpoint alone —
   hero and account keep saving. `readOnlyBy` ('otherInstance' | 'newerBuild') picks the refusal text
-  (`READ_ONLY_OTHER_TAB_TEXT` / `READ_ONLY_NEWER_TEXT`).
+  (`READ_ONLY_OTHER_TAB_TEXT` / `READ_ONLY_NEWER_TEXT`). `ProfileView.readOnlyCause?: ReadOnlyCause | null`
+  (`meta/types.ts`, `'otherInstance' | 'newerBuild'`; an optional, additive view member — no save field, no migration)
+  carries the cause to the screens; the run lock reports `'newerBuild'`; the view cache is keyed by it. Absent while read
+  only means `'newerBuild'`. Under the run lock the UI still locks the inventory and the Forge until a reload, although the
+  service would save inventory actions (lead decision pending).
 - **One document per frame:** a queued run write never writes two documents; when the hero changed since its own queued
   write, the run's turn writes the hero and the next frame writes the checkpoint pulled at that instant
   (`WriteQueue.retry`). A `'transition'` spread takes at most 5 frames.
@@ -580,6 +584,10 @@ section is now built unless stated otherwise here. `ossuary`, `forge` and `floor
   ArmedPress` (plus Device tests' Start soak on the same guard). The first press arms; a press within `ARM_GUARD_MS`
   (400 ms) of arming is ignored (a double tap); a press within `ARM_MS` (3 s) confirms; blur or the timer disarms.
   `tests/ui-armed-doubletap.test.ts` enforces it, with a source scan for new two-press buttons.
+- **Read-only locks name their cause** (`ProfileView.readOnlyCause`): another tab → Forge `FORGE_READ_ONLY_OTHER_TAB`,
+  Inventory `READ_ONLY_TAB_TEXT` ("…changed in another tab. Reload to continue."); a newer build → `FORGE_READ_ONLY` /
+  `READ_ONLY_TEXT`. Every action stays locked either way. `ui-preview.html?screen=inventory&readonly=tab` shows it.
+  (`meta/forge.ts` quotes still give the "Saving is failing" text as `blocked` on a read-only profile; no screen shows it.)
 - **C7 (b) competing upgrades** (`ui/items/competing.ts`, emitted by `InventoryScreen`): Magic+, same slot, same Ossuary
   Descent and floor, both beat the worn item on Strike + Toughness — logged once per pair on the equip (both in the bag,
   or the second found after the first was worn) and on a Salvage / Junk all of the other. Approximations: a 900 s
@@ -587,6 +595,11 @@ section is now built unless stated otherwise here. `ossuary`, `forge` and `floor
   one action is both.
 
 ### Telemetry and smoke (F)
+- **Currency line:** in an expedition, report v3's pickups 'currency +N' is this session's wallet gain
+  (`M2Sources.currency`, counted in the same `tallied` sink wrapper as `ExpeditionStats`): every leaving settle's piles and
+  the ground-cap conversions are inside it, and a Continue starts again at 0 (as the Loot section). The courtyard sets no
+  source and keeps the drained-FX count, which excludes conversions — so in an expedition 'converted to Ash N' is already
+  inside 'currency +X', while in the courtyard it is extra.
 - Report v3's expedition block has a **Layouts** line per generated floor (layout hash, fallback yes / no, attempts, gen
   ms; `session/floorLayoutLog.ts generateFloorLogged`), which satisfies SPEC §6.5 step 10 "logged in the report".
 - The bake probe's verdict reads "SPEC §6.1 floor gate, probe part (entry / chunk / RT / live)"; frame p95, draw calls and
@@ -594,7 +607,12 @@ section is now built unless stated otherwise here. `ossuary`, `forge` and `floor
 - Smoke: `node scripts/smoke.mjs --port <n>` (default 5180) lets parallel runs coexist. The "ossuary" pass drives the real
   game on `?devSave=1&dungeonSeed=120` with real touch input (door gaps, chamber 1's seal → fight → clear → urn gather, a
   slam revealing the trapdoor, the ladder, the reload through the real pagehide flush); only the stairs exit is still set
-  by the scaffolding (reason in the script header).
+  by the scaffolding (reason in the script header). A walk stalled for 2.5 s lifts and re-plants the joystick finger
+  (a focus loss drops held fingers, below), and unreached steps count as FAILs so N/N never shrinks. A bare `--port`
+  is an error. Mutation-checked: without `Game.onHidden`'s flush both reload checks fail.
+- **Input after a focus loss:** `lifecycle.ts` onBlur / visibilitychange → `InputManager.releaseEverything` drops every
+  track, and later moves of a still-held finger are ignored (`TouchController.onMove`), so the player re-touches the stick
+  — the same "fingers are re-planted" rule as rotation. Not checked on an iPhone (owner question).
 
 ### Saves (C, lead)
 - `SaveStore.save` writes `max(maxSeq read, knownSeq) + 1`: after `remove()` + `invalidate()` the next record still lands

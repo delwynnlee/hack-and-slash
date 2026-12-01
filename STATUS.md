@@ -1,15 +1,17 @@
 # Hollow Covenant: Status
 
-**Updated:** 2026-11-30, M2 Increment 2 ("The Ossuary") **W0 delta** done by the lead (contracts, documented stubs,
-fixtures; no new gameplay reachable: `ossuary`, `forge`, `floorView` are `preview`), started early on the owner's request
-(docs/M2_INC2_HANDOFF.md). Before it: M2 Increment 1 ("Courtyard Spoils") integrated, through two QA / critic fix rounds,
-verified by the lead and deployed (build 2066288). **First owner iPhone session logged** (PLAYTEST_LOG 2026-11-29): two UI
-bugs reported and fixed in the following build (results card spillover, worn items not tappable).
+**Updated:** 2026-12-01, M2 Increment 2 ("The Ossuary") **integrated**: streams A–F merged and wired by the lead, then an
+integrated adversarial QA round, a verified fix round and a final whole-tree check (see "M2 progress"). Everything new
+except a few courtyard changes is behind the `ossuary` / `forge` / `floorView` preview flags. **Nothing of Inc 2 has been
+on an iPhone, and it is not deployed:** it stays on the session branch, off `main`, until after the owner's Inc 1
+playtest (2026-12-02). Before it: the Inc 2 W0 delta (2026-11-30, docs/M2_INC2_HANDOFF.md) and M2 Increment 1
+("Courtyard Spoils"), deployed (build 2066288), with the first owner iPhone session logged (PLAYTEST_LOG 2026-11-29: two
+UI bugs reported and fixed in the following build).
 **Milestone:** M1 Combat Laboratory, **In progress**. Its code is complete. Device and human
 evidence has started: four short Hollow sessions on the owner's iPhone (PLAYTEST_LOG.md). The M1 closure tasks ride
 along with every M2 owner playtest (docs/M2_PLAN.md §1.6).
 **Milestone:** M2 First Treasure Hunt, **In progress** — specified in docs/M2_SPEC.md (r2), planned in docs/M2_PLAN.md
-(5 increments; Increment 1 on the owner's phone 2026-12-02).
+(5 increments; Increment 1 on the owner's phone 2026-12-02; Increment 2 integrated and checked headless, preview only).
 
 ## How each claim was checked
 
@@ -18,12 +20,25 @@ Each line below says how it was checked. Nothing is marked done unless it was ch
 | Label | Meaning |
 |---|---|
 | **Implemented** | The code exists and runs. |
-| **Auto-tested** | Covered by Vitest unit or integration tests (156 files, 1 933 tests after the M2 Inc 2 W0 delta and its review fixes; 150 / 1 847 at Inc 1's end; 143 / 1 781 after the M2 Inc 1 fix pass; 138 / 1 753 after the integration; 91 / 1 038 after W0; M1 ended at 76 files, 960 tests). |
+| **Auto-tested** | Covered by Vitest unit or integration tests (209 files, 2 888 tests after the M2 Inc 2 integration, QA fix round and final check; 156 / 1 933 after the M2 Inc 2 W0 delta and its review fixes; 150 / 1 847 at Inc 1's end; 143 / 1 781 after the M2 Inc 1 fix pass; 138 / 1 753 after the integration; 91 / 1 038 after W0; M1 ended at 76 files, 960 tests). |
 | **Simulated** | Measured by the headless balance harness (`npm run sim`: 64 seeds × 3 tiers × 3 bots). |
 | **Headless browser** | Exercised by `npm run smoke` (Playwright, headless Chromium, software WebGL) or by an automated critic. This is not a frame-rate or feel measurement. |
 | **Manually tested** | A person played it: the owner, 4 Hollow sessions of 50–95 s each, waves 1–5. No feel scores yet. |
 | **iPhone** | On the owner's physical iPhone (402×874 pt screen, DPR 3; model and iOS not stated), Home Screen app, build c5c35d2. The 0.1.0-m1.3 fixes have **not** been re-checked there yet. |
 | **Planned** | Not built. |
+
+## Pipeline (M2 Inc 2 integration, QA fix round and final check, lead, 2026-12-01)
+
+Run by the lead on the final merged tree (the session branch head), not by the fixers:
+- `npx tsc --noEmit`: clean.
+- `CI=true npx vitest run` ×3: 209 files, 2 888 tests passed, 5 skipped, 3 todo, on each run.
+- `npm run build` and `npm run build:single` (1 827.1 kB, gzip 567.8 kB; 1 571.4 kB at W0): pass.
+- `npm run sim` on the QA fix round's merge (5c830fe; the final-check fixes since then touch only app, meta and UI code
+  and the smoke script, none of the sim or the harnesses): TTK 54/54, lab tables unchanged; `dungeon.sim` 128 / 128
+  floors done, 0 stuck, unplanned trapdoor exits 3 (I) / 1 (V), 0 after the ladder; loot.sim v1 → docs/LOOT_REPORT.md.
+- `tests/lab-golden.test.ts` and `tests/arch-boundaries.test.ts`: unchanged since the W0 tag (`m2-inc2-contracts`), green.
+- `npm run smoke` (port 5180): the lead's re-run was still running when this line was written (result in the next commit). The final-check skeptic, on its own branch: "ossuary" 34/34 in 3 of 3 runs, full
+  120/120 (port 5187).
 
 ## Pipeline (M2 Inc 2 W0 delta, lead, 2026-11-30)
 
@@ -118,7 +133,7 @@ Run by the lead on the final tree, not by the fixers:
 | Device playtest tooling: Copy playtest report, recent reports, performance soak, build id | Implemented · auto-tested · headless browser · **iPhone: Copy playtest report works** (3 reports pasted). Soak not yet run on the phone |
 | Backgrounding | iPhone: the run stayed paused through a 41-minute background; audio resumed within 2 s |
 | Balance harness (naive, reactive, skilled bots) | Implemented · it is itself the simulation evidence |
-| Loot, items, inventory, crafting, dungeons (M2) | **In progress.** Increment 1 "Courtyard Spoils" is implemented, auto-tested and played end to end in a headless browser (see "M2 progress"); Ossuary, Forge, stash: planned (Inc 2–4) |
+| Loot, items, inventory, crafting, dungeons (M2) | **In progress.** Increment 1 "Courtyard Spoils" is implemented, auto-tested and played end to end in a headless browser. Increment 2 "The Ossuary" (generated floors, expedition loop, Forge Salvage / Enhance, floor view) is implemented, auto-tested, walked by bots and smoke-tested headless, **behind preview flags and not on an iPhone** (see "M2 progress"). Boss, Legendaries, stash: planned (Inc 3–4) |
 | Classes 2–4, regions, endgame | **Planned** (M3–M6) |
 | Generated item icons | **Generated (OpenRouter, logged), shipped with the Inc 1 build (2026-11-29), not yet seen on the iPhone.** 46 tier-I base icons (ASSET_MANIFEST `icons.items.base`) in `public/icons/items/base/`, drawn by ManifestIcons behind flag `manifestIcons` (on, owner Q1 = yes) in the inventory, results and gather flights; procedural icons (placeholders) are the per-key fallback and the only icons in the single-file build. Seen in headless screenshots only. Known issues: #14 Hunting Bow faint, #11 / #17 silhouettes close, #24 flame recoloured, no tier II/III |
 | Other generated art, music | **Planned.** Every other visual and every sound is procedural. |
@@ -184,7 +199,87 @@ and logs them in PLAYTEST_LOG.md.
 
 ## M2 progress
 
+### Increment 2 "The Ossuary" — streams A–F integrated, QA and fix round (2026-12-01, lead)
+
+Built by six streams against the W0 contracts (docs/M2_INC2_HANDOFF.md), each reviewed and fixed on its branch, merged and
+wired by the lead, then an integrated adversarial QA round (7 reviewers, each checked by a skeptic: 32 findings
+confirmed, ~22 distinct, 6 major), a fix round (7 fixers, each re-verified by a skeptic that also repaired what it found),
+and a final whole-tree check (73 QA probes re-run, cross-module invariants over 96 walked expeditions, a cross-branch
+critic) whose findings were fixed and verified the same way. **Everything below except the "Courtyard" row is behind the
+`ossuary` / `forge` / `floorView` preview flags** (Device tests → Preview features). **None of it has been on an iPhone.**
+
+| Area | Status |
+|---|---|
+| Expedition loop: title Descend card → Chapel (Descent I–V, Continue, Inventory, Forge, last expedition, save health) → three generated floors → stairs ("Leave it?" for Rare+ left, summary, Descend / Rest) → floor-3 sealed gate → results with the 3-tap prompt | Implemented · auto-tested (`app-expedition*`, `ui-flows`, `ui-chapel`, `ui-stairs`, `ui-results-expedition`) · walked headless by bots (96 expeditions, final check) · **headless smoke** ("ossuary" pass 34/34 in 3 of 3 runs, full smoke 120/120 — final-check skeptic, port 5187) · not on iPhone |
+| Generator (B): 30 templates, `generateFloor` SPEC §6.5/§6.6, R 12–13, role quotas, one secret behind its trapdoor, floor-3 gate | Implemented · auto-tested (`dungeon-gen` seeds 1–20 × 3 floors × D I/V, golden hashes, `dungeon-templates`, `dungeon-secret`) · simulated (`dungeon-gen.sim` 1 000 + 10 000 seeds: 1 000 + 10 000 seeds × 3 floors, 0 fallbacks, 30 / 30 templates, role × R within ± 3 points of SPEC §6.2, R split 0.510 / 0.503) |
+| Room director (B): activation, seal once bodies clear the doors, encounters, clear once, urn, chests, font, trapdoor (slam reveal, calm only, re-arm past 1.6 u after the ladder) / ladder, stairs, gate, death | Implemented · auto-tested (`dungeon-director`, `dungeon-resume`, `targeting-room-los`) · simulated (`dungeon.sim` 64 seeds × Descents I and V: 128 / 128 floors done, 0 stuck; unplanned trapdoor exits 3 (I) / 1 (V), 0 after the ladder) · headless smoke (seal → fight → clear → urn, slam reveal, trapdoor, ladder) |
+| Loot (A): Ossuary sources (kills, elites + Embers, chests, secret, opening urn, Rare gate area 4), every Inc 2 stat with a consumer, `settleLoot` (leaving / currencyOnly), Enhance math; anchors OFF | Implemented · auto-tested (per-stat suites, `item-stat-consumers`, `loot-sources`, `loot-ci`) · simulated (loot.sim v1 on real floors, below) |
+| Persistence (C): `hc.run.<id>` store, resume exact / replan / shifted / stale (rescue), frame-spread checkpoints, Rest writes the next floor fresh, two-tab read only (stale tab writes nothing; Inventory and Forge say "changed in another tab"), newer-build run slots lock only the expedition, Forge Salvage / Enhance | Implemented · auto-tested (`persist-run`, `persist-chain` incl. frozen Inc 2 saves, `persist-crash`, `meta-forge`, `save`) · headless smoke (reload → Continue through the real pagehide flush, same chamber ≤ 2 s) · **device kill / reboot / update: not yet** |
+| Render (D): Ossuary procedural art, interactables, chamber bake LRU 2 within 48 MB, six Revenant gear parts, floor view (sparse bake, streaming, culling, unlit rooms), sparse-floor probe | Implemented · auto-tested · headless (SwiftShader screenshots; visual quality judged only there) · art is procedural (placeholder) |
+| UI (E): Chapel, Forge, stairs + "Leave it?", floor map, expedition results, Ossuary room label, recovered items, Not saved seal; 400 ms double-tap guard on every two-press | Implemented · auto-tested (layouts at 874 × 402 / 852 × 393, both hands) · headless browser |
+| Shell / audio / telemetry (F): ExpeditionSession (fades, Rest / Continue, death and rise, floor-view variant), routes, report v3 expedition sections (Loot over the whole expedition, room rows, Layouts, C7 per floor), 8 procedural SFX | Implemented · auto-tested · headless smoke · SFX are procedural placeholders, not heard on a device |
+| Floor view (`floorView` preview; chamber is the default) | Implemented · auto-tested · headless only; phone sorted-layer budget ≤ 300 holds (252 + rigs ≈ 276); the SPEC §6.1 gate needs a preview session's report v3 on the phone |
+| Courtyard (Inc 1) changes visible with the flags off | Per-weapon feel, the new hit stats, worn-gear rig parts, metal sparks by chest material, title card grouping, bestiary recording, the double-tap guard, the prop-slide fix · auto-tested · headless smoke (Inc 1 passes) · not on iPhone |
+| Lab | Unchanged: `lab-golden` identical, `npm run sim` TTK 54/54 |
+
+**PLAN §3.7 acceptance on the integrated build**
+
+| Check | Result | Evidence |
+|---|---|---|
+| C1 generator validity, sweeps, histogram, golden hashes | **Met (simulated)** | 1 000 + 10 000 seeds × 3 floors, 0 fallbacks, 30 / 30 templates, role × R within ± 3 points of SPEC §6.2, R split 0.510 / 0.503 |
+| C7 floor time P50 ≤ 5:00 / P90 ≤ 6:30 (bot × 1.3) | **Within the bounds but short:** human-paced P50 150.5 s / 156.2 s and P90 170.9 s / 193.5 s (Descents I / V; all floors 2:34 P50) — floors are ~2× shorter than the 5-minute target; owner floor times pending | `dungeon.sim`, dungeonPace.ts |
+| C6 resume after kill / reboot / update, no re-drop, safe version fallback | **Auto-tested + headless smoke**; device kill / reboot / update **not yet** (owner playtest step) | `persist-run`, `persist-chain`, `persist-crash`, `dungeon-resume`, smoke reload |
+| C7 a floor offers a decision; harness proxy ≥ 80 % | **Not met in the harness: 37.9 % of floors** (owner decision: proxy definition / carried by report v3 decision logs from real floors, Inc 3–5) | `loot.sim`; report v3 C7 line (game now logs mixed, competing and Forge decisions) |
+| C4 all 46 / 62 roll with exact tooltips | **Met (auto-tested)** | `item-describe`, `affix-eligibility` |
+| C2 (part) rates measured from real floors | **Measured (simulated)**: 169.9 item rolls / h, Rare 13.45 / h, Grave Ash 860 / h, Oath Embers 18.8 / h (Legendary is Inc 3) | docs/LOOT_REPORT.md v1 |
+| Lab unchanged | **Met** | `lab-golden`, sim TTK 54/54 |
+| Docs match code (quality gate 4) | **Met (auto-tested)** for the SPEC §12.2 Inc 2 scope | `content-docparity` |
+| Floor-view gate measured (SPEC §6.1) | **Not yet**: the probe's part passes headless only; frame p95 / draw calls / door frames need a preview session on the phone | sparse-floor probe; report v3 |
+
+**Open decisions (owner / lead)**
+1. **C7 decision proxy** 37.9 % of floors vs ≥ 80 %: change the proxy definition, or carry C7 by report v3 decision logs from your floors (Inc 3–5)?
+2. **Grave Ash rate** 860 / h vs the SPEC §4.12 estimate ≈ 240 / h (unchanged pending you).
+3. **Floor length:** human-paced P50 150.5 s / 156.2 s and P90 170.9 s / 193.5 s (Descents I / V; all floors 2:34 P50) vs the 5-minute floor target — lengthen floors (more rooms / encounters) or accept shorter floors?
+4. **P(interesting Rare by 30 min)** 77.2 % vs ≥ 80 % (anchors are Inc 3; anchors-on sensitivity 80.9 %).
+5. **Floor-3 gate "Leave it?"** (open since the hand-off).
+6. **Trapdoor re-arm:** after the ladder, walking > 1.6 u away and back across the open hatch drops the hero in again; a revealed open hatch on a door-to-door line also catches a backtrack (the final walked sweep still hits it on 2 of 16 seed × Descent pairs). Larger margin / re-arm only after leaving the room / leave as is?
+7. **Ossuary flag:** stays `preview` until your Inc 2 iPhone playtest; floor view stays `preview` (cut-list item 1) until a preview session's §6.1 numbers.
+8. **Newer build's expedition lock:** the service keeps saving the hero and account, but the UI locks the Inventory and
+   the Forge until a reload (the read-only seal). Keep it, or add a cause that leaves the Inventory usable?
+9. Lead notes: SPEC §6.10 300-sprite budget recorded as phone-only (4:3 tablet ≈ 347, pinned at 360); Inc 3 audio boot-bake headroom 480 samples; smoke stays non-blocking (Inc 1 flake).
+
+**Known Inc 2 issues (all preview-only unless noted)**
+- An app kill in the one-frame window between the hero write and the run write leaves the saved expedition stats a few
+  pickups short of the wallet / bag (display counters only; 7 of 26 sampled windows in a probe, 0 of 2 039 random kill
+  points).
+- A preview expedition saved before this build keeps its old counters (a lost urn stays lost; an inflated chamber count
+  stays) — no migration can tell the cases apart.
+- On a death, each banked currency pile plays a pickup chime and motes (cosmetic; many at once in the floor view).
+- Piles of a fight still active in the stairs room are banked at Descend / Rest and count toward the next floor's stats.
+- Two desktop windows running frames at once can still interleave inside one checkpoint spread (not reachable on iPhone,
+  where one tab runs).
+- The QA results prompt lists only items found since the last Continue (the rows count the whole expedition); listing
+  earlier finds needs a RunDoc field (deferred).
+- Courtyard report v3 keeps lifetime bake / LRU counters (as Inc 1).
+- C7 'competing' approximations: a 900 s play-time window stands in for a run id; session-local record.
+- During an expedition locked by a newer build the HUD shows nothing ('Not saved' is only for failing storage); the
+  Chapel / Inventory seal appears once it ends.
+- `meta/forge.ts` quotes give "Saving is failing" as the `blocked` reason on a read-only profile (no screen shows it; the
+  screens check read only first).
+- In an expedition, report v3's 'currency +N' already includes the ground-cap conversions ('converted to Ash N'); in the
+  courtyard it does not — do not add them twice when reading a report.
+- Abandon inside the 160 ms Descend fade records `lastExpedition.floorReached` as the floor left (practically unreachable).
+- After a focus loss (blur, an iOS interruption) a finger still on the stick is dropped; the player lifts and re-touches
+  (same rule as rotation; not checked on an iPhone).
+- Walked bot sweep: the reactive bot can death-loop in one floor-3 elite room (Descent V seed 5, floor view; the fight
+  replays identically after each rise) — bot strength, not a save fault.
+- Smoke: the stairs exit is still set by scaffolding; Inc 1's desktop "summoned elites joined the fight" check flakes
+  under load (passes alone).
+
 ### Increment 2 "The Ossuary" — W0 delta (2026-11-30, lead; docs/M2_INC2_HANDOFF.md)
+
+The W0 record, kept as written: every "W0 stub" below has since been replaced by the streams' work (section above).
+
 
 | Area | Status |
 |---|---|
@@ -294,13 +389,16 @@ and logs them in PLAYTEST_LOG.md.
 
 ## Next objective
 
-M2 Increment 2 "The Ossuary": the W0 delta is done (docs/M2_INC2_HANDOFF.md); streams A–F start from the
-`m2-inc2-contracts` tag (PLAN §3.6 order: B's generator and director on the critical path, then F's transitions and resume,
-then smoke). Floor-view go/no-go: pending the owner's Inc 1 report (12-02) and the Inc 2 sparse-floor probe. Increment 1
-"Courtyard Spoils" (docs/M2_PLAN.md §2) is merged to `main`; still to do: confirm the Pages build, then the
-owner's Inc 1 playtest (M2_PLAN §2.9; steps sent with the merge). Open decisions put to the owner: the Grave Ash rate
-(SPEC §4.12 note) and the courtyard breath (SPEC §6.11 r2.3/r2.4). Lead: the manual tooltip checklist (TEST_PLAN
-§3.4), and the `lastExpedition` persistence ruling (hand-off §6). Inputs needed from the owner:
-- Q2 (played-time Legendary anchor), Q4 (testers' phones), Q5 (testers, dates, a 6.1" iPhone) — being asked by the lead;
-  Q1 = yes (generated icons) and Q3 (named items on tier-I bases) keep their answers / defaults;
-- iPhone playtest feedback on M1: feel scores, and a re-test of the 0.1.0-m1.4 build.
+1. **Owner's Inc 1 iPhone playtest (2026-12-02)** on the deployed Inc 1 build (M2_PLAN §2.9; the chamber bake probe feeds
+   the floor-view go/no-go). Inc 2 waits for it: nothing goes to `main` or Pages before.
+2. **Then Inc 2 on the phone:** merge the session branch to `main` with `ossuary` / `forge` / `floorView` still `preview`,
+   and the owner turns them on in Device tests for an Inc 2 playtest — kill / reboot / update resume (C6), floor times,
+   a preview session's report v3 for the SPEC §6.1 floor-view gate, and how the Chapel, Forge and stairs read.
+3. **Owner decisions** (Inc 2 section above): the C7 proxy, the Grave Ash rate, floor length, P(interesting Rare by 30 min),
+   the floor-3 "Leave it?", the trapdoor re-arm, the expedition lock under a newer build, and when `ossuary` leaves preview.
+4. **Increment 3 "The Ashen Vigil"** (docs/M2_PLAN.md §4; plan: phone 2026-12-16; Inc 2's planned phone date is
+   12-09): the boss behind the floor-3 gate (`GEN_VERSION 2`), the first Legendaries with their reveal, pity and the
+   played-time anchors live.
+Still open from before: Q2 (played-time Legendary anchor), Q4 (testers' phones), Q5 (testers, dates, a 6.1" iPhone);
+the courtyard breath (SPEC §6.11); the manual tooltip checklist (TEST_PLAN §3.4); M1 feel scores and a re-test of the
+0.1.0-m1.4 build on the phone.

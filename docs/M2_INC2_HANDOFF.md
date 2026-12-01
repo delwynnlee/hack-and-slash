@@ -296,9 +296,12 @@ Seams as built (they supersede the W0 wording above where they differ):
 - **Stats (R12 / R13):** `roomsCleared` = regular rooms (the reliquary never); `encountersCleared` = sealed encounters
   only, so the urn waits for the first sealed clear; the session also skips a spent urn after a crash.
 - **Loot tally:** items and currency are counted where they reach the profile (the session's sink wrapper), not from FX;
-  report v3 currency, ExpeditionStats and the wallet agree.
+  report v3 currency, ExpeditionStats and the wallet agree (for a session that began the expedition).
 - **Rest:** the next floor's checkpoint is written with the old floor's world detached, so nothing of the floor just
   left is folded into it.
 - **Read only:** another instance's write (or newer-build hero / account slots) refuses every document; newer-build run
-  slots lock only the expedition.
+  slots lock only the expedition. `ProfileView.readOnlyCause?` (`'otherInstance' | 'newerBuild'`, optional view member,
+  no save field) lets the Inventory and the Forge say which ("changed in another tab" vs "a newer version").
+- **Report currency:** in an expedition 'currency +N' is this session's wallet gain (a Continue starts at 0) and includes
+  ground-cap conversions; the courtyard's excludes them.
 - **R8 wording:** `roomEntered` fires at the activation of an uncleared encounter room only (both presentations).
