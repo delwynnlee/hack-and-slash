@@ -11,6 +11,8 @@
  *  - the director STUBS (`startDungeonRoom` HUD and views, `roomProgress` echo, `cancelExit`, `takeInWorldExit`);
  *  - FINAL helpers (`invalidateRoutes`, the Ossuary drop keys, `chamberSeed`, `exitTarget`, the area table) and the
  *    Ossuary HUD fixtures of tests/fixtures/dungeonHud.ts.
+ * Since the Inc 2 integration these cases run against B's REAL generator, template stamp and director (the W0 stubs
+ * are gone); the file name is kept for history. The full director rules live in tests/dungeon-director.test.ts.
  */
 import { describe, expect, it } from 'vitest';
 import { hash32 } from '../src/core/rng';
@@ -214,7 +216,7 @@ function reg2x1(l: DungeonLayout): number {
   return l.rooms.filter((r) => r.cells.w * r.cells.h > 1).length;
 }
 
-describe('roomMap / floorMap W0 rectangle stamp and the side tables (B)', () => {
+describe('roomMap / floorMap on the fixture layouts (B\'s template stamp: frames, sizes, side tables)', () => {
   const l = fixtureLayout(2);
 
   it('chamber sizes 18 × 18 and 34 × 18; open doors; lanes to the map edge; theme, ambient, wallMask = solid', () => {
@@ -337,7 +339,7 @@ describe('Ossuary drop keys, flow helpers and the area table (B; final)', () => 
   });
 });
 
-describe('room director W0 stubs for Ossuary worlds (B)', () => {
+describe('room director on Ossuary worlds: HUD, views, identity, roomProgress (B; full rules in dungeon-director)', () => {
   it('startDungeonRoom: dungeon mode, the Ossuary HUD (R regular rooms, the secret excluded), no spawns', () => {
     const { w, layout } = makeChamberWorld({ roomId: 2, start: { clearedRooms: [2, 1, 13], cleared: true, visit: 2 } });
     expect(w.director.mode).toBe('dungeon');

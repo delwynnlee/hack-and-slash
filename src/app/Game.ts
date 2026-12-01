@@ -961,7 +961,7 @@ export class Game {
 
   private readonly callbacks: UiCallbacks = {
     ...m2CallbackStubs(),
-    // M2 (SPEC §2.4): every courtyard-facing callback is wired; Chapel / Ossuary ones stay documented stubs (Inc 2).
+    // M2 (SPEC §2.4): every courtyard-facing callback is wired; the Chapel / Ossuary ones come from expeditionCallbacks below (Inc 2).
     onEnterCourtyard: () => this.startCourtyardRun(),
     onOpenInventory: () => {
       // The pause menu's Inventory: the sim is already paused.
