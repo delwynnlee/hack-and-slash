@@ -53,10 +53,10 @@ describe('Vigil flow seams', () => {
     expect(CHECKPOINT_SPREAD_REASONS.has('bossPhase')).toBe(true);
   });
 
-  it('ProfileService.recordVigilKill: optional, not implemented yet — feature-detect it', () => {
+  it('ProfileService.recordVigilKill: implemented by C (lead flip at the C merge)', () => {
     const p = createProfileService({ storage: new MemoryStorage(), now: () => 0, clock: () => 0, seed: () => 3 });
     p.load();
-    expect(typeof (p as { recordVigilKill?: unknown }).recordVigilKill).toBe('undefined');
+    expect(typeof (p as { recordVigilKill?: unknown }).recordVigilKill).toBe('function');
   });
 
   it('?bossPhase selects the in-memory debug hero but is not parsed yet', () => {
