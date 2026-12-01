@@ -37,8 +37,10 @@ Run by the lead on the final merged tree (the session branch head), not by the f
   and the smoke script, none of the sim or the harnesses): TTK 54/54, lab tables unchanged; `dungeon.sim` 128 / 128
   floors done, 0 stuck, unplanned trapdoor exits 3 (I) / 1 (V), 0 after the ladder; loot.sim v1 → docs/LOOT_REPORT.md.
 - `tests/lab-golden.test.ts` and `tests/arch-boundaries.test.ts`: unchanged since the W0 tag (`m2-inc2-contracts`), green.
-- `npm run smoke` (port 5180): the lead's re-run was still running when this line was written (result in the next commit). The final-check skeptic, on its own branch: "ossuary" 34/34 in 3 of 3 runs, full
-  120/120 (port 5187).
+- `npm run smoke` (port 5180): 120/120 (the "ossuary" pass 34/34; Inc 1's desktop elite check passed this time), then
+  `--only ossuary` 34/34 twice more. The final-check skeptic, on its own branch: "ossuary" 34/34 in 3 of 3 runs, full
+  120/120 (port 5187). Headless Chromium with software WebGL: the soak's "60 fps FAIL" line (4.6 fps) is the software
+  renderer, not a device measurement.
 
 ## Pipeline (M2 Inc 2 W0 delta, lead, 2026-11-30)
 
@@ -210,7 +212,7 @@ critic) whose findings were fixed and verified the same way. **Everything below 
 
 | Area | Status |
 |---|---|
-| Expedition loop: title Descend card → Chapel (Descent I–V, Continue, Inventory, Forge, last expedition, save health) → three generated floors → stairs ("Leave it?" for Rare+ left, summary, Descend / Rest) → floor-3 sealed gate → results with the 3-tap prompt | Implemented · auto-tested (`app-expedition*`, `ui-flows`, `ui-chapel`, `ui-stairs`, `ui-results-expedition`) · walked headless by bots (96 expeditions, final check) · **headless smoke** ("ossuary" pass 34/34 in 3 of 3 runs, full smoke 120/120 — final-check skeptic, port 5187) · not on iPhone |
+| Expedition loop: title Descend card → Chapel (Descent I–V, Continue, Inventory, Forge, last expedition, save health) → three generated floors → stairs ("Leave it?" for Rare+ left, summary, Descend / Rest) → floor-3 sealed gate → results with the 3-tap prompt | Implemented · auto-tested (`app-expedition*`, `ui-flows`, `ui-chapel`, `ui-stairs`, `ui-results-expedition`) · walked headless by bots (96 expeditions, final check) · **headless smoke** ("ossuary" pass 34/34 in 6 of 6 runs — 3 by the lead, 3 by the final-check skeptic; full smoke 120/120 twice) · not on iPhone |
 | Generator (B): 30 templates, `generateFloor` SPEC §6.5/§6.6, R 12–13, role quotas, one secret behind its trapdoor, floor-3 gate | Implemented · auto-tested (`dungeon-gen` seeds 1–20 × 3 floors × D I/V, golden hashes, `dungeon-templates`, `dungeon-secret`) · simulated (`dungeon-gen.sim` 1 000 + 10 000 seeds: 1 000 + 10 000 seeds × 3 floors, 0 fallbacks, 30 / 30 templates, role × R within ± 3 points of SPEC §6.2, R split 0.510 / 0.503) |
 | Room director (B): activation, seal once bodies clear the doors, encounters, clear once, urn, chests, font, trapdoor (slam reveal, calm only, re-arm past 1.6 u after the ladder) / ladder, stairs, gate, death | Implemented · auto-tested (`dungeon-director`, `dungeon-resume`, `targeting-room-los`) · simulated (`dungeon.sim` 64 seeds × Descents I and V: 128 / 128 floors done, 0 stuck; unplanned trapdoor exits 3 (I) / 1 (V), 0 after the ladder) · headless smoke (seal → fight → clear → urn, slam reveal, trapdoor, ladder) |
 | Loot (A): Ossuary sources (kills, elites + Embers, chests, secret, opening urn, Rare gate area 4), every Inc 2 stat with a consumer, `settleLoot` (leaving / currencyOnly), Enhance math; anchors OFF | Implemented · auto-tested (per-stat suites, `item-stat-consumers`, `loot-sources`, `loot-ci`) · simulated (loot.sim v1 on real floors, below) |

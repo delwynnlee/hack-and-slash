@@ -114,7 +114,7 @@ Lead, on the final merged tree: `npx tsc --noEmit` clean; `CI=true npx vitest ru
 (5 skipped, 3 todo) on each run, loot-ci included; `npm run build` and `npm run build:single` (1 827.1 kB, gzip 567.8 kB)
 pass; `npm run sim` on the QA fix round's merge (the final-check fixes touch no sim or harness code): TTK 54/54, lab
 tables and `lab-golden` unchanged, `dungeon.sim` 128 / 128 floors done, unplanned trapdoor exits 3 / 1 (0 after the
-ladder); `npm run smoke`: the final-check skeptic 120/120 ("ossuary" 34/34 ×3, port 5187); the lead's re-run follows. Nothing here has been on an iPhone.
+ladder); `npm run smoke` 120/120 (lead, port 5180; "ossuary" 34/34 in 3 of 3 lead runs and 3 of 3 by the final-check skeptic). Nothing here has been on an iPhone.
 
 ## [m2-inc2 contract step W0] — 2026-11-30 — M2 Increment 2 "The Ossuary", W0 delta
 
