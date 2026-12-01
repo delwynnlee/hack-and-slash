@@ -19,6 +19,12 @@
  *    thorns never answers thorns). Attacker sustain (lifeOnHit, lifeSteal) skips proc hits (procDepth > 0), the
  *    M1 on-hit Rage rule, so the reflection never heals the thorned defender; thorns is the only proc hit in Inc 2.
  *
+ * Hit hooks (M2 Inc 3, SPEC §3.8; sim/hitHooks.ts): a hit with a hook on either side takes a HitCtx for its whole
+ * `dealDamage` — the outgoing / incoming hooks run inside computeHit (damage.ts); the poise damage is the ctx's `stagger`
+ * (spec.stagger unless a hook changed it); the TARGET's `lethal` hooks run before a lethal hit is applied (true = the
+ * target is left at 1 life, the hit is not lethal); the `commit` hooks of the source and the target run at the very end,
+ * after every event of the hit (the death included). An evaded hit runs neither. No hook on either side: the M1 path.
+ *
  * DoT ticks (tag 'dot') skip everything that belongs to a "hit": crit, poise, flinch, knockback,
  * flash, hit fx/sfx, hit-stop, hitLanded. They still emit a dim 'status' damage number and
  * 'damageTaken', and credit kills to their applier.
@@ -32,6 +38,8 @@ import { angleDiff, fromAngle } from '../core/math';
 import { interruptAction, setAnim, startAction } from './actions';
 import { computeHitDetailed } from './damage';
 import type { HitDetail } from './damage';
+import { acquireHitCtx, hasHitHooks, releaseHitCtx, runCommitHooks, runLethalHooks } from './hitHooks';
+import type { HitCtx } from './hitHooks';
 import { applyKnockback } from './physics';
 import { applyStatus } from './status';
 import type {
@@ -215,16 +223,27 @@ export function dealDamage(w: WorldLike, source: Entity | null, target: Entity, 
   if (!h || !target.alive || target.remove) return null;
   // A target already at 0 life is dying (its death is being processed); further hits are ignored.
   if (h.hp <= 0 && target.kind !== 'dummy') return null;
+  if (!hasHitHooks(w, source, target)) return applyHit(w, source, target, spec, dir ?? null, null);
+  const ctx = acquireHitCtx(w, source, target, spec, dir ?? null, false);
+  try {
+    return applyHit(w, source, target, spec, dir ?? null, ctx);
+  } finally {
+    releaseHitCtx(w, ctx);
+  }
+}
 
+/** dealDamage's body (`ctx` = the hit's HitCtx, null on the no-hook path). */
+function applyHit(w: WorldLike, source: Entity | null, target: Entity, spec: DamageSpec, dir: Vec2 | null, ctx: HitCtx | null): DamageResult {
+  const h = target.health!;
   const isDot = spec.tags.includes('dot');
-  const result = computeHitDetailed(w, source, target, spec, dir ?? null, detail);
+  const result = computeHitDetailed(w, source, target, spec, dir, detail, ctx);
   const blockedAmount = detail.blockedAmount;
   const pos = { x: target.pos.x, y: target.pos.y };
 
   if (result.evaded) {
     if (!isDot) {
       const hook = evadeHooks.get(w);
-      const shown = hook ? hook(w, target, source, spec, dir ?? null) : false;
+      const shown = hook ? hook(w, target, source, spec, dir) : false;
       if (!shown) w.emitFx({ type: 'text', pos, text: 'Evaded', kind: 'info', entityId: target.id });
     }
     return result;
@@ -242,8 +261,11 @@ export function dealDamage(w: WorldLike, source: Entity | null, target: Entity, 
     rest -= absorbed;
   }
   const lifeBefore = h.hp;
+  // ── lethal hooks (the Last Martyr's Last Rite): a saved target is left at 1 life ──
+  const saved = ctx !== null && lifeBefore - rest <= 0 && target.kind !== 'dummy' && runLethalHooks(w, ctx, result);
   h.hp -= rest;
   if (target.kind === 'dummy' && h.hp < 1) h.hp = Math.min(lifeBefore, 1);
+  if (saved && h.hp < 1) h.hp = 1;
   h.lastDamagedAt = now;
   target.data[LAST_COMBAT_KEY] = now;
   if (source) source.data[LAST_COMBAT_KEY] = now;
@@ -263,9 +285,10 @@ export function dealDamage(w: WorldLike, source: Entity | null, target: Entity, 
     const p = target.poise;
     if (p) {
       p.lastHitAt = now;
-      if (spec.stagger > 0 && !superArmor && !(p.staggeredUntil > now)) {
+      const stagger = ctx ? ctx.stagger : spec.stagger;
+      if (stagger > 0 && !superArmor && !(p.staggeredUntil > now)) {
         const power = source?.stats ? source.stats.get('staggerPower') : 1;
-        p.current -= spec.stagger * power * (result.blocked ? 0.5 : 1);
+        p.current -= stagger * power * (result.blocked ? 0.5 : 1);
         if (p.current <= 0) {
           breakPoise(w, target, source);
           result.staggered = true;
@@ -324,6 +347,8 @@ export function dealDamage(w: WorldLike, source: Entity | null, target: Entity, 
   }
 
   if (killed && target.alive) killEntity(w, target, source, spec);
+  // ── commit hooks (after every event of the hit, the death included) ──
+  if (ctx) runCommitHooks(w, ctx, result);
   return result;
 }
 

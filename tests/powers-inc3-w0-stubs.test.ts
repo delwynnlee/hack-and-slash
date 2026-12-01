@@ -9,6 +9,8 @@
  *  - STUBS you replace: the hooks are NOT consulted by damage.ts / combat.ts / player/slots.ts / the abilities yet (a
  *    registered hook changes no hit); `installPowers` installs nothing; `tempMore` has no effect; `updateFields` only
  *    expires fields (no damage, no pull).
+ * Inc 3 A-lead: each stub case below is FLIPPED as its stub is replaced (the full proofs live in tests/hit-hooks.test.ts and
+ * tests/powers-safety.test.ts): the hook pipeline is wired (step 1).
  */
 import { describe, expect, it } from 'vitest';
 import { NAMED } from '../src/content/items/named';
@@ -41,7 +43,7 @@ const world = () => {
 
 const hit = (over: Partial<DamageSpec> = {}): DamageSpec => ({ base: { physical: 20 }, tags: ['attack', 'melee'], canCrit: false, stagger: 0, knockback: 0, ...over });
 
-describe('sim/hitHooks.ts (FINAL registry; NOT yet wired into the damage pipeline)', () => {
+describe('sim/hitHooks.ts (FINAL registry; wired into the damage pipeline by the A-lead)', () => {
   it('HOOK_ORDER and the compile pins', () => {
     expect(HOOK_ORDER).toEqual({ conversion: 100, more: 200, crit: 300, reduce: 100, defer: 200 });
     expect([FROM_STATUS, POWER_FX.length, POWER_EVENT.type]).toEqual(['bleed', 4, 'power']);
@@ -98,14 +100,14 @@ describe('sim/hitHooks.ts (FINAL registry; NOT yet wired into the damage pipelin
     expect([hitHooksOf(w, hero).length, costHooksOf(w, hero).length, abilityParam(hero, 'earthsplitter', 'length', 8)]).toEqual([0, 0, 8]);
   });
 
-  it('W0 STUB: a registered outgoing / incoming / lethal hook changes no hit yet (the A-lead wires damage.ts and combat.ts)', () => {
+  it('WIRED (was the W0 stub): an outgoing more × 3 and an incoming takenMult × 0.1 scale the hit; RNG draws unchanged', () => {
     const plain = world();
     const hooked = world();
     addHitHook(hooked.w, hooked.hero, { id: 'more', order: HOOK_ORDER.more, outgoing: (_w, _o, c) => { c.more *= 3; } });
     addHitHook(hooked.w, hooked.foe, { id: 'reduce', order: HOOK_ORDER.reduce, incoming: (_w, _o, c) => { c.takenMult *= 0.1; }, lethal: () => true });
     const a = dealDamage(plain.w, plain.hero, plain.foe, hit());
     const b = dealDamage(hooked.w, hooked.hero, hooked.foe, hit());
-    expect(b!.total).toBe(a!.total);
+    expect(b!.total).toBeCloseTo(a!.total * 3 * 0.1, 6);
     expect(hooked.w.rng.state).toBe(plain.w.rng.state);
   });
 });
