@@ -203,7 +203,8 @@ describe('order: settleLoot runs before the groundSnapshots of every world left 
     for (let i = 0; i < 40 && d.transitions === 0; i++) frame(d, h);
     expect(d.transitions).toBe(1);
     expect(calls.filter((c) => c.fn === 'settleLoot').map((c) => [c.w, c.o])).toEqual([[dead, { leaving: true, currencyOnly: true }]]);
-    // Killed in the very first frame (before the entry's first-visit clear could run): still a death, still no settle.
+    // Killed in the very first frame (before the entry's first-visit clear could run): still a death, and ending the
+    // expedition during the fall settles nothing more (the death's currency-only settle is the only one).
     const { h: h2, s: s2 } = host();
     const f = new ExpeditionSession(opts(realProfile()));
     f.start(s2);

@@ -80,7 +80,7 @@ import type { HeroCarry } from '../../sim/hero/types';
 import { itemTitle } from '../../sim/items/describe';
 import type { ItemInstance } from '../../sim/items/types';
 import { groundSnapshots, installLoot, lootLedger, lootStats, lootView, setLootFilter, setLootOptions, settleLoot } from '../../sim/loot/runtime';
-import { isRarePlus } from '../../sim/loot/snapshots';
+import { isRarePlus, rarePlusCount } from '../../sim/loot/snapshots';
 import type { GroundSnapshot, LootLedger, LootSink } from '../../sim/loot/types';
 import type { DungeonExit, Entity, FxEvent, Rarity } from '../../sim/types';
 import { World } from '../../sim/world';
@@ -342,7 +342,7 @@ export class ExpeditionSession implements GameSession {
         const h = this.worldValue.player()?.player;
         return h ? { level: h.level, xp: h.xp ?? 0, xpToNext: h.xpToNext ?? 0 } : null;
       },
-      rarePlusLeft: () => this.rareLeftBefore + rarePlusOf(this.liveDoc().ground),
+      rarePlusLeft: () => this.rareLeftBefore + rarePlusCount(this.liveDoc().ground),
       playSec: () => this.profile.playSec(),
       heroFirsts: () => this.profile.firsts?.() ?? null,
       // Report v3 floor times (C7 evidence) and secrets: the expedition's statistics with the live floor folded in.
@@ -833,7 +833,7 @@ export class ExpeditionSession implements GameSession {
     settleLoot(w, { leaving: true });
     const doc = this.foldLive();
     // Report v3 "Rare+ left": this floor's Rare+ ground (the "Leave it?" list) is left for good.
-    this.rareLeftBefore += rarePlusOf(doc.ground);
+    this.rareLeftBefore += rarePlusCount(doc.ground);
     const hero = w.player();
     const carry = hero ? heroCarry(w, hero) : doc.carry;
     this.ops.completeFloor(doc.descent, doc.floor);
@@ -1214,13 +1214,6 @@ function exitSeen(layout: DungeonLayout, visited: readonly number[]): boolean {
     if ((e.a === layout.exit && visited.includes(e.b)) || (e.b === layout.exit && visited.includes(e.a))) return true;
   }
   return false;
-}
-
-/** Rare+ items of a saved ground (RunDoc.ground; report v3 "Rare+ left"). */
-function rarePlusOf(ground: readonly GroundSnapshot[]): number {
-  let n = 0;
-  for (const g of ground) if (isRarePlus(g.item.rarity)) n++;
-  return n;
 }
 
 function safeView(p: ProfileService): ProfileView | null {
