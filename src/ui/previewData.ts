@@ -12,7 +12,7 @@
 import type { ItemIconProvider, ItemIconRequest } from '../app/contracts';
 import { ITEM_ICON_FILES } from '../content/items/iconManifest';
 import { Rng, hash32, hashString64 } from '../core/rng';
-import type { CellMarkers, CompareModel, EnhanceQuote, ExpeditionResumeView, LastExpeditionView, ProfileView, SalvageQuote, SaveHealth } from '../meta/types';
+import type { CellMarkers, CompareModel, EnhanceQuote, ExpeditionResumeView, LastExpeditionView, ProfileView, ReadOnlyCause, SalvageQuote, SaveHealth } from '../meta/types';
 import { ENHANCE_COSTS, ENHANCE_MAX } from '../content/items/rules';
 import { BAG_SIZE } from '../meta/types';
 import { baseDef } from '../sim/items/catalog';
@@ -33,6 +33,8 @@ export interface PreviewProfileOptions {
   /** Items in the bag (0..40). */
   bag: number;
   saveHealth?: SaveHealth;
+  /** Why a 'readOnly' profile is read only (ProfileView.readOnlyCause; omitted = left out of the view). */
+  readOnlyCause?: ReadOnlyCause;
   recovered?: number;
   seed?: number;
   /**
@@ -132,7 +134,8 @@ export function previewProfile(o: PreviewProfileOptions): PreviewProfile {
     return {
       heroId: 'hero-preview', hero: { level, xp: 120, xpToNext: 390, strike: s.strike, toughness: s.toughness, life: s.life, armour: s.armour },
       equipped: { ...equipped }, bag: bag.slice(), recovered: recovered.slice(), wallet: { ...wallet }, glyphs: {}, stash: null, journal: null,
-      saveHealth, loadoutVersion: version, isDebug: false, compare: cachedCompare, markers,
+      saveHealth, ...(saveHealth === 'readOnly' && o.readOnlyCause ? { readOnlyCause: o.readOnlyCause } : {}),
+      loadoutVersion: version, isDebug: false, compare: cachedCompare, markers,
       ...(o.ossuary ? ossuaryMembers() : {}),
     };
   };

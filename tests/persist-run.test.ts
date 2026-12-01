@@ -476,12 +476,14 @@ describe('ProfileService: removing the checkpoint keeps the store protections (S
     if (junk) expect(q.actions.markJunk(junk.uid, true).ok).toBe(true);
     expect(q.flushNow('pagehide')).toBe(true);
     expect(q.saveHealth).toBe('ok');
+    expect(q.view().readOnlyCause).toBeNull();
     expect(slots()).toEqual([a, b]);
     // An expedition started here cannot be checkpointed: its first run write is refused and locks the expedition
     // (saveHealth 'readOnly', the seal, until a reload). ONLY the checkpoint: the run advance is in the stored hero.
     const info = q.beginExpedition(1, V);
     for (let i = 0; i < 4; i++) q.pump();
     expect(q.saveHealth).toBe('readOnly');
+    expect(q.view().readOnlyCause).toBe('newerBuild');
     expect(createHeroStore(heroId, { storage: s }).load()!.ledger.run).toBe(info.doc.run);
     q.endExpedition('abandoned', emptyExpeditionStats());
     expect(slots()).toEqual([a, b]);
@@ -500,6 +502,36 @@ describe('ProfileService: removing the checkpoint keeps the store protections (S
     expect(back.view().lastExpedition?.end).toBe('abandoned');
     // While the seal shows, the Forge says why with the newer-build reason (not "Saving is failing").
     expect(q.actions.enhance(q.view().equipped.weapon!.uid)).toEqual({ ok: false, reason: READ_ONLY_NEWER_TEXT });
+    expect(back.view().readOnlyCause).toBeNull();
+  });
+
+  it('the run lock, then another tab writes the save: everything is refused and the view names the other tab', () => {
+    const s = new FaultyStorage();
+    const p = storedHero(s, 0);
+    const heroId = p.view().heroId;
+    s.setItem(`hc.run.${heroId}.a`, encodeSlot(10, 2, JSON.stringify(sampleRunDoc())));
+    s.setItem(`hc.run.${heroId}.b`, encodeSlot(11, 2, JSON.stringify(sampleRunDoc())));
+    const q = makeProfile(s);
+    q.load();
+    q.beginExpedition(1, V);
+    for (let i = 0; i < 4; i++) q.pump();
+    q.endExpedition('abandoned', emptyExpeditionStats());
+    expect([q.saveHealth, q.view().readOnlyCause]).toEqual(['readOnly', 'newerBuild']);
+    // A second tab, opened after the lock, saves (hero and account): q is now stale on both.
+    const other = makeProfile(s);
+    other.load();
+    other.lootSink().addCurrency('ash', 1);
+    expect(other.savePoint('menu')).toBe(true);
+    // q's next Salvage checks the stores first: refused with the other-tab reason, and the (cached) view follows it
+    // although nothing else changed (health was already 'readOnly').
+    const from = s.log.length;
+    expect(q.actions.salvage(['any-uid'])).toEqual({ ok: false, reason: READ_ONLY_OTHER_TAB_TEXT });
+    expect([q.saveHealth, q.view().readOnlyCause]).toEqual(['readOnly', 'otherInstance']);
+    // Read only now refuses EVERY document, the hero and the account included (QA Q5).
+    q.lootSink().addCurrency('ash', 5);
+    expect(q.flushNow('pagehide')).toBe(false);
+    expect(s.log.slice(from).filter((o) => o.op !== 'get')).toEqual([]);
+    expect(other.saveHealth).toBe('ok');
   });
 });
 
@@ -637,6 +669,7 @@ describe('two tabs: only the stale tab turns read only, the live tab keeps check
     expect(a.flushNow('pagehide')).toBe(false);
     expect(setsSince(s, from)).toEqual([]);
     expect(a.actions.enhance(a.view().equipped.weapon!.uid)).toEqual({ ok: false, reason: READ_ONLY_OTHER_TAB_TEXT });
+    expect(a.view().readOnlyCause).toBe('otherInstance');
   });
 });
 

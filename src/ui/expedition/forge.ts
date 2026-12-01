@@ -9,7 +9,8 @@
  *  - Enhance tab: one item, from the bag or worn (Bag / Worn view); the far side shows before → after (weapon damage,
  *    armour, block, implicits: +3 % per level), the exact cost and the wallet, and the ladder +1…+10.
  *  - Save health (SPEC §7.13): while saving is failing Salvage and Enhance are disabled with that reason; a read-only
- *    profile (a newer build owns the save) locks both, as the inventory does; the wallet carries the matching seal.
+ *    profile locks both, as the inventory does, naming its cause (`ProfileView.readOnlyCause`: another tab wrote the
+ *    save → reload; else a newer build owns it); the wallet carries the matching seal.
  *  - C7 Forge decisions (SPEC §9 (d), report v3): salvaging a Rare+ item (`salvageDecisions`, one per item) and an
  *    Enhance while another item was also affordable to enhance (`enhanceAlternative`). Socketing is Inc 4.
  */
@@ -53,6 +54,10 @@ export function costText(cost: { ash: number; embers: number }): string {
 
 /** Every Forge action is locked on a read-only profile (a newer build owns the save; the inventory locks likewise). */
 export const FORGE_READ_ONLY = 'Read only — a newer version of the game owns this save';
+/** The lock when another tab wrote the save since this one loaded it (app/profile READ_ONLY_OTHER_TAB_TEXT's words). */
+export const FORGE_READ_ONLY_OTHER_TAB = 'Read only — this save was changed in another tab. Reload to continue.';
+/** Why the Forge is locked on a read-only view, by its cause (absent = a newer build, the r2.3 wording). */
+export const forgeReadOnlyNote = (v: ProfileView): string => (v.readOnlyCause === 'otherInstance' ? FORGE_READ_ONLY_OTHER_TAB : FORGE_READ_ONLY);
 export const SALVAGE_FAILING = 'Saving is failing — salvage is disabled until it works again';
 export const ENHANCE_FAILING = 'Saving is failing — Enhance is disabled until it works again';
 
@@ -136,7 +141,7 @@ export function salvageBar(v: ProfileView | null, sel: readonly string[]): Salva
   if (!v) return { label: 'Salvage', disabled: true, note: 'No hero yet', quote: null };
   if (sel.length === 0) return { label: 'Salvage', disabled: true, note: 'Tap items to select them, or use Select junk', quote: null };
   // The UI's own guards (whatever the quote says): read-only locks every action, failing disables salvage (§7.13).
-  if (v.saveHealth === 'readOnly') return { label: `Salvage ${sel.length}`, disabled: true, note: FORGE_READ_ONLY, quote: null };
+  if (v.saveHealth === 'readOnly') return { label: `Salvage ${sel.length}`, disabled: true, note: forgeReadOnlyNote(v), quote: null };
   if (v.saveHealth === 'failing') return { label: `Salvage ${sel.length}`, disabled: true, note: SALVAGE_FAILING, quote: null };
   const q = v.salvageQuote?.(sel) ?? null;
   if (!q) return { label: `Salvage ${sel.length}`, disabled: false, note: null, quote: null };
@@ -230,7 +235,7 @@ export function enhanceDetail(v: ProfileView | null, item: ItemInstance | null):
   const after: ItemInstance = { ...item, enhance: to };
   const rows = enhanceRows(item, after);
   if (v.saveHealth === 'readOnly') {
-    return { title, step: `+${level} → +${to}`, rows, cost: `Cost ${costText(ENHANCE_COSTS[to - 1])}`, ladder, button: 'Enhance', disabled: true, note: FORGE_READ_ONLY, quote: null };
+    return { title, step: `+${level} → +${to}`, rows, cost: `Cost ${costText(ENHANCE_COSTS[to - 1])}`, ladder, button: 'Enhance', disabled: true, note: forgeReadOnlyNote(v), quote: null };
   }
   if (!v.enhanceQuote) {
     return { title, step: `+${level} → +${to}`, rows, cost: `Cost ${costText(ENHANCE_COSTS[to - 1])}`, ladder, button: 'Enhance', disabled: true, note: 'Enhance is not available in this build', quote: null };

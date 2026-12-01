@@ -294,6 +294,7 @@ describe('ProfileService: health and reconcile on load', () => {
     expect(p2.actions.favourite(p2.view().equipped.weapon!.uid, true)).toEqual({ ok: false, reason: READ_ONLY_NEWER_TEXT });
     expect(p2.actions.salvage([p2.view().bag.find(Boolean)!.uid])).toEqual({ ok: false, reason: READ_ONLY_NEWER_TEXT });
     expect(p2.actions.enhance(p2.view().equipped.weapon!.uid)).toEqual({ ok: false, reason: READ_ONLY_NEWER_TEXT });
+    expect(p2.view().readOnlyCause).toBe('newerBuild');
     expect(s.log.slice(n).filter((o) => o.op !== 'get')).toEqual([]);
   });
 
