@@ -760,14 +760,14 @@ describe('ExpeditionSession: the floor left is never folded into the next floor\
     return room;
   }
 
-  /** At floor 1's stairs: what a fold would carry over (a cleared room past the entry, a chest, the secret, ground). */
-  function atStairs(s: ExpeditionSession, h: Host): RunDoc {
+  /** At the stairs of `floor` (1 by default): what a fold would carry over (a cleared room past the entry, a chest, the secret, ground). */
+  function atStairs(s: ExpeditionSession, h: Host, floor = 1): RunDoc {
     const room = openChest(s, h);
     setExit(s.world, { kind: 'stairs' });
     frame(s, h);
     expect(s.state).toBe('stairs');
     const floor1 = s.liveDoc();
-    expect(floor1.floor).toBe(1);
+    expect(floor1.floor).toBe(floor);
     expect(floor1.rooms.cleared).toContain(room);
     expect(floor1.rooms.chestsOpened.length).toBeGreaterThan(0);
     expect(floor1.rooms.secretRevealed).toBe(true);
@@ -826,6 +826,57 @@ describe('ExpeditionSession: the floor left is never folded into the next floor\
       expect(chestIn(r, room.id).state).toBe('locked');
       expect(dungeonHud(r.world)).toMatchObject({ roomId: room.id, sealed: true });
       until(r, h2, () => foes(r) > 0, 300);
+    });
+
+    it(`Rest at the floor-1 AND floor-2 stairs, each Continue on a fresh ProfileService: floor 3 starts fresh, every floor counted once (${presentation})`, () => {
+      const K = ['roomsCleared', 'encountersCleared', 'chestsOpened', 'secretsFound', 'kills', 'deaths'] as const;
+      const storage = new MemoryStorage();
+      const s1 = new ExpeditionSession(opts(realProfile(storage), { presentation, settings: keep, debug: { revealSecret: true } }));
+      const h1 = fakeHost();
+      s1.start(h1);
+      frame(s1, h1);
+      const floor1 = atStairs(s1, h1);
+      s1.rest();
+      expect(realProfile(storage).expedition()).toEqual(s1.doc);
+      // Floor 2 after an app kill in the Chapel (a fresh service): walked like floor 1, then Rest again.
+      const s2 = new ExpeditionSession(opts(realProfile(storage), { start: { kind: 'continue' }, presentation, settings: keep, debug: { revealSecret: true } }));
+      const h2 = fakeHost();
+      s2.start(h2);
+      frame(s2, h2);
+      expect(s2.floor).toBe(2);
+      const floor2 = atStairs(s2, h2, 2);
+      // Floor 1 is in the expedition's statistics once: floor 2's stairs = floor 1's stairs + floor 2's own.
+      for (const k of K) expect(floor2.stats[k], k).toBe(floor1.stats[k] + floor2.floorStats[k]);
+      expect(floor2.floorStats.chestsOpened).toBeGreaterThan(0);
+      s2.rest();
+      const entry = s2.layout.entry;
+      expect(s2.layout.floor).toBe(3);
+      expect(s2.doc).toMatchObject({
+        floor: 3, ground: [],
+        current: { roomId: entry, fromDoor: null, arrival: 'entry', visit: 1, killedSpawns: [] },
+        rooms: { cleared: [], visited: [entry], chestsOpened: [], fontsUsed: [], secretRevealed: false, killed: [] },
+      });
+      expect(s2.doc.floorStats).toEqual(emptyExpeditionStats());
+      for (const k of K) expect(s2.doc.stats[k], k).toBe(floor2.stats[k]);
+      expect(s2.doc.stats.floorsCleared).toBe(2);
+      expect(realProfile(storage).expedition()).toEqual(s2.doc);
+
+      // Floor 3 on a fresh service: its entry, nothing of floors 1–2 on it.
+      const s3 = new ExpeditionSession(opts(realProfile(storage), { start: { kind: 'continue' }, presentation, settings: keep }));
+      const h3 = fakeHost();
+      s3.start(h3);
+      frame(s3, h3);
+      expect(s3.startKind).toBe('exact');
+      expect(s3.floor).toBe(3);
+      const hud = dungeonHud(s3.world)!;
+      expect(hud.roomId).toBe(entry);
+      expect(hud.roomsCleared).toBeLessThanOrEqual(1);
+      expect(s3.doc.rooms.cleared.filter((id) => id !== entry)).toEqual([]);
+      expect(s3.doc.rooms).toMatchObject({ chestsOpened: [], secretRevealed: false, killed: [] });
+      expect(lootView(s3.world)!.ground).toEqual([]);
+      expect(interactables(s3.world).filter((v) => v.kind === 'trapdoor').map((v) => v.state)).not.toContain('idle');
+      expect(interactables(s3.world).filter((v) => v.kind === 'chest').map((v) => v.state)).not.toContain('open');
+      for (const k of ['encountersCleared', 'chestsOpened', 'secretsFound', 'kills', 'deaths'] as const) expect(s3.doc.stats[k], k).toBe(floor2.stats[k]);
     });
   }
 
