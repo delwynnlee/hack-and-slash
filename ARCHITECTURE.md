@@ -404,8 +404,9 @@ Additive only; no lead-owned contract file changed except the optional `RunSumma
 
 ## Milestone 2 Increment 2 — W0 delta (2026-11-30; docs/M2_INC2_HANDOFF.md)
 
-Contracts for "The Ossuary", additive only. Behaviour marked **planned** lands during Inc 2 with the stream named; the rest
-exists at the `m2-inc2-contracts` tag. The rulings R1–R23 of the hand-off are summarised here.
+Contracts for "The Ossuary", additive only. Behaviour marked **planned** here was built during Inc 2 by the stream named
+(see "Milestone 2 Increment 2 — integration and QA fix round" below for what changed on the way); the rest existed at the
+`m2-inc2-contracts` tag. The rulings R1–R23 of the hand-off are summarised here.
 
 ### Dungeon frames, ids and side tables (B; SPEC §6.1, §6.5, §6.10)
 - **Floor frame:** every position in a `DungeonLayout` is a FLOOR tile coordinate (`floorMap` frame: `16 · cellsW + 2`
@@ -478,3 +479,117 @@ exists at the `m2-inc2-contracts` tag. The rulings R1–R23 of the hand-off are 
   death rise, Rest / Continue, the floor-view variant, report v3 room logs, the smoke "ossuary" pass.
 - Flags: `ossuary`, `forge`, `floorView` are `'preview'` (Device tests opt-in only); the single-file build forces off only
   side-file features. Audio: two more stub SFX ids (`trapdoor_hollow`, `room_bell`).
+
+## Milestone 2 Increment 2 — integration and QA fix round (2026-12-01)
+
+The W0 section above lists the contracts; this section records what changed when streams A–F were integrated and after
+the integrated adversarial QA round (32 confirmed findings) and its verified fix round. Every **planned** marker in the W0
+section is now built unless stated otherwise here. `ossuary`, `forge` and `floorView` stay `'preview'`.
+
+### Shell and session (F; `src/app/session/`, `src/app/floorView.ts`)
+- `ExpeditionSession` drives one expedition: chamber transitions (fade 160 / 220 ms, the swap in the black with clock
+  `'transition'`), the floor-view variant (`takeInWorldExit` inside a 0.3 s fade for trapdoor / ladder), stairs ("Leave
+  it?" → summary → Descend / Rest), the floor-3 gate results, death (booked in the defeat frame, the rise at the floor
+  entry), Rest → Chapel → Continue, frame-spread checkpoints and report v3 rows. `expeditionRoutes.ts` is what Game spreads
+  into `UiCallbacks`; every entry point is inert while `ossuary` is not enabled.
+- `expeditionOps(profile)` is the typed view of C's nine expedition members; a ProfileService without one of them is
+  refused at construction (`MissingExpeditionMembers`) — the pre-integration in-memory fallback is gone.
+- `killCounts.ts worldKillCounts(w)`: cumulative per-world bestiary counts for `ProfileWorldSource.kills` (courtyard and
+  expedition; attach each world before its first kill).
+- `floorView.ts`: `expeditionPresentation(features)` (floor only while `floorView` is enabled; a RunDoc's saved
+  presentation is a view choice, R19) and `streamFloorChunks` (untagged floor-view frames hand their CPU ms to
+  `Renderer.streamChunks`).
+- **Settle (A × F):** `settleLoot(w, { leaving?, currencyOnly? })`. Every world left for good is settled with
+  `{ leaving: true }` (banks every currency pile, a fight's included) before its ground snapshot: doors, the floor view's
+  rebuilt in-world exit, stairs Descend and Rest, the gate, end, abandon, onHidden. A death banks only the currency
+  (`currencyOnly`), before the detach, and picks nothing up. The plain call keeps an active encounter's piles (only the
+  stairs summary uses it). An item still gathering (`state 'gathering'`) is part of the RunDoc ground snapshot (C's
+  reconcile rule 3 drops the ground copy once the hero holds the uid).
+- **Loot totals:** `lootTotals.ts LootTotals` folds each world's `lootStats` once before the world is discarded; report v3's
+  Loot section, pickup counters and drop → pickup p50 (latest 256 samples) cover the whole session. 'Rare+ left' = Rare+
+  left on floors already left by the stairs + the Rare+ ground of the live checkpoint. A Continue starts a new total.
+- **Settings:** the session keeps its own `settings` (updated by `applySettings`), so Loot settings changed mid-expedition
+  hold across doors and the rise.
+- **Stats semantics (R12 / R13):** `ExpeditionStats.roomsCleared` counts regular rooms only (`meta` `regularRoomIds`: the
+  reliquary clears on its first visit but never counts); `encountersCleared` counts sealed encounters only (`sealsDoors`:
+  combat, elite, guarded treasure — never a transit's stragglers), so `urnPending` stays true until the first sealed clear.
+  The session also clears `RoomStart.urnPending` once the urn key is in `ledger.rolledKeys` (no repeat after a crash).
+- **Results:** `RunSummary.expedition.itemsByRarity?` (optional, additive) carries the whole expedition's pickups by rarity
+  from `ExpeditionStats`; 'Items found' and 'Currency' count the whole expedition after any Continue. The best find of an
+  expedition is the saved `ExpeditionStats.bestFindUid` (rarity, then item level) on the stairs card, the results and the
+  Chapel footer; the courtyard keeps `bestFind` (upgrade first). The results item list (the 3-tap prompt) stays this
+  session's pickups plus the saved best find (listing earlier finds would need a RunDoc field).
+
+### Persistence (C; `src/persist/`, `src/app/profile/`)
+- `hc.run.<heroId>` store (`persist/run.ts`): A/B slots, checksum fallback, field-by-field repair, `refuseExternalWrites`.
+- **`SaveStore.remove()`** is the app's guarded removal: the same full read as `save()`; refused (nothing removed, `false`)
+  when another instance wrote since; never deletes a newer build's slot. `clear()` is for tests and tools only.
+- **`SaveStore.hasExternalWrite()`** (QA fix round) never writes: while cached it compares slot signatures, otherwise it
+  reads the slot header seq (`saveCodec.slotHeaderSeq`) and confirms a high one with a full read (which sets `conflict`).
+  ProfileService runs it on `hc.account`, `hc.hero.<id>` and `hc.run.<id>` before writing anything (writeAllDirty, the first
+  pump of a queued spread, commitHero, Salvage, Enhance). **Read only refuses every document** (hero, account and run), so
+  an instance stale on one store never writes another and only the stale tab turns read only (SPEC §8.3).
+- **One document per frame:** a queued run write never writes two documents; when the hero changed since its own queued
+  write, the run's turn writes the hero and the next frame writes the checkpoint pulled at that instant
+  (`WriteQueue.retry`). A `'transition'` spread takes at most 5 frames.
+- **Checkpoint semantics:** `checkpoint(doc)` stands against an attached world that is BEHIND it (earlier run, floor or
+  room-entry count — the sum of `rooms.visits`); a world level with or ahead of it is pulled at every run write, so attach
+  the new world (for its kills and ground) before the explicit checkpoint.
+- Both run slots written by a newer build lock only the expedition, not the profile. Descend over a live saved expedition
+  records it as abandoned (`HeroDoc.lastExpedition`, ground rescued) — the UI asks first (R18 / armed Descend).
+- Frozen saves: `tests/fixtures/saves/inc2/profile.json` (W0-era, contentHash 'w0') resumes 'exact' under the fixture
+  dungeon and 'shifted' with its ground rescued under the real build; `profile-real.json` (real generator) resumes 'exact'.
+
+### Dungeon director and physics (B)
+- **Trapdoor re-arm hysteresis:** exit triggers re-arm once the hero leaves their area, but a ladder arrival (chamber
+  `placeHero` and the floor view's in-world ladder exit) leaves the trapdoor **disarmed**, and a disarmed trapdoor re-arms
+  only past `hatchRadius + hatchRearmMargin` (0.6 + 1.0 u; `OSSUARY_ROOM_PACING.hatchRearmMargin`). The ladder arrival
+  faces away from the hatch. The trapdoor still opens only once the room is calm.
+- `tests/balance/dungeonRun.ts` counts off-tour trapdoor exits (`unplannedTrapdoorExits`, `ladderRefalls`) instead of
+  cancelling them; `dungeon.sim` asserts `ladderRefalls = 0`.
+- **Prop slide against a wall (`sim/physics.ts slideAroundProps`):** when the tangent step around a solid prop would run
+  into static tiles, the hero rounds the prop on the room side and holds that side while the prop stays in contact
+  (`entity.data['physics.slideLock']`, prop index + 1, with 0.1 u contact slack). At most one wall-forced side per
+  approach (`entity.data['physics.slideFlip']`), so a prop wedged in a corner is a dead end where the hero rests (no
+  shuttling or circling). The plain tangent path keeps the M1 arithmetic bit for bit (lab golden and TTK unchanged).
+
+### Render (D)
+- **Floor-view depth sort:** `InteractableLayer` puts an interactable's sprites into `sorted` only while its box meets the
+  camera view (`INTERACT_BOX`, the rule `MapView.activateView` uses for walls and props); chambers sort everything. The
+  SPEC §6.10 "≤ 300 sprites" is the **phone** budget: 874 × 402 measures 252 before rigs (≈ 276 with 24 nominal rigs) on a
+  dense sweep; a 4:3 tablet measures ≈ 347 and is pinned at 360 (`render-sparse-plan`; iPad is not a target device).
+- **`BakeStats`:** optional `seq` counts every floor bake performed (chamber and floor-view entry, never an LRU reuse);
+  `bakes` / `lastMs` / `maxMs` / `recentMs` hold whole-map (chamber / arena) bakes only — a floor-view entry bake is in
+  `entryBakeMs`. Report v3 room rows print a bake only when `seq` advanced since the previous row and the row was not
+  opened in place (a door crossing or in-world exit in the floor view, a mid-room context-loss rebake).
+- **Bake LRU:** a budget eviction counts as an "LRU drop" only for a chamber pair (`BakeLru.reserve(bytes, countsDrop)`);
+  evicting the title / Chapel arena backdrop is uncounted. `ExpeditionSession` calls `M2Telemetry.setRenderBase` before
+  its first launch, so an expedition's bakes and LRU drops count from its start (the courtyard report keeps lifetime
+  figures, as in Inc 1).
+- Preview `?scene=floor&room=<id>` puts the hero in the requested room.
+
+### UI (E)
+- **Two-press confirms:** every destructive two-press goes through `widgets/armed.ts makeArmed` or `expedition/dom.ts
+  ArmedPress` (plus Device tests' Start soak on the same guard). The first press arms; a press within `ARM_GUARD_MS`
+  (400 ms) of arming is ignored (a double tap); a press within `ARM_MS` (3 s) confirms; blur or the timer disarms.
+  `tests/ui-armed-doubletap.test.ts` enforces it, with a source scan for new two-press buttons.
+- **C7 (b) competing upgrades** (`ui/items/competing.ts`, emitted by `InventoryScreen`): Magic+, same slot, same Ossuary
+  Descent and floor, both beat the worn item on Strike + Toughness — logged once per pair on the equip (both in the bag,
+  or the second found after the first was worn) and on a Salvage / Junk all of the other. Approximations: a 900 s
+  play-time window stands in for a run id; the record is session-local; a Forge salvage logs 'forge'. 'mixed' wins when
+  one action is both.
+
+### Telemetry and smoke (F)
+- Report v3's expedition block has a **Layouts** line per generated floor (layout hash, fallback yes / no, attempts, gen
+  ms; `session/floorLayoutLog.ts generateFloorLogged`), which satisfies SPEC §6.5 step 10 "logged in the report".
+- The bake probe's verdict reads "SPEC §6.1 floor gate, probe part (entry / chunk / RT / live)"; frame p95, draw calls and
+  door frames come from a preview session's report v3 (`FLOOR_GATE_NOT_MEASURED`).
+- Smoke: `node scripts/smoke.mjs --port <n>` (default 5180) lets parallel runs coexist. The "ossuary" pass drives the real
+  game on `?devSave=1&dungeonSeed=120` with real touch input (door gaps, chamber 1's seal → fight → clear → urn gather, a
+  slam revealing the trapdoor, the ladder, the reload through the real pagehide flush); only the stairs exit is still set
+  by the scaffolding (reason in the script header).
+
+### Saves (C, lead)
+- `SaveStore.save` writes `max(maxSeq read, knownSeq) + 1`: after `remove()` + `invalidate()` the next record still lands
+  above every seq this instance has seen, so a stale instance that loaded the removed record conflicts instead of
+  overwriting it.
