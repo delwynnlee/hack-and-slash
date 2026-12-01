@@ -301,6 +301,76 @@ describe('report v3 Loot: the expedition\'s counters, not the live chamber\'s (Q
   });
 });
 
+describe('report v3 pickups "currency +N": what reached the wallet, the leaving settles\' piles included', () => {
+  /** A chest roll `dx` u from the hero in the live (calm) room: its Ash piles lie beyond MAGNET_RADIUS (2.5 u). */
+  function farChest(s: ExpeditionSession, key: string, dx = 8): void {
+    const hero = s.world.player()!;
+    dropFrom(s.world, { kind: 'chest', key, pos: { x: hero.pos.x + dx, y: hero.pos.y }, roomId: dungeonHud(s.world)!.roomId });
+  }
+  const pilesAsh = (s: ExpeditionSession): number => lootView(s.world)!.currency.reduce((n, c) => n + (c.id === 'ash' ? c.amount : 0), 0);
+
+  it('a door swap banks the far piles into the world left (FX never drained): the report still equals the wallet gain', () => {
+    const p = profile();
+    const { h, host } = reportHost('chamber');
+    const s = new ExpeditionSession({ profile: p, settings: { ...DEFAULT_SETTINGS }, start: { kind: 'new', descent: 1 }, presentation: 'chamber', runSeed: 7, debugDrops: false });
+    s.start(host);
+    const ash0 = p.view().wallet.ash ?? 0;
+    for (let i = 0; i < 5; i++) frame(s, h);
+    farChest(s, 'report-currency:a');
+    farChest(s, 'report-currency:b', -8);
+    for (let i = 0; i < 90; i++) frame(s, h);
+    // Nothing was picked up yet: the piles wait out of the magnet's reach.
+    const piles = pilesAsh(s);
+    expect(piles).toBeGreaterThan(0);
+    expect(p.view().wallet.ash ?? 0).toBe(ash0);
+    // A door (the director's exit): leave() settles the old world with { leaving: true } after Game drained its frame, so
+    // the piles' pickup FX stay in a world that is never drained again.
+    const from = dungeonHud(s.world)!.roomId;
+    const door = s.layout.rooms.find((r) => r.id === from)!.doors[0];
+    s.world.director.dungeon!.exit = { kind: 'door', doorId: door.id, to: door.to };
+    for (let i = 0; i < 120 && !(s.transitions === 1 && s.state === 'play'); i++) frame(s, h);
+    expect(s.transitions).toBe(1);
+    for (let i = 0; i < 5; i++) frame(s, h);
+    const gain = (p.view().wallet.ash ?? 0) - ash0;
+    expect(gain).toBe(piles);
+    expect(s.liveDoc().stats.ash).toBe(gain);
+    expect(s.report!.report().pickups.currency.ash).toBe(gain);
+    expect(formatReport(s.recorder!.report())).toContain(`currency +${gain} Ash`);
+    // Abandon's settle banks a far pile of the live chamber the same way (the report is stored at that close).
+    farChest(s, 'report-currency:c');
+    for (let i = 0; i < 90; i++) frame(s, h);
+    const more = pilesAsh(s);
+    expect(more).toBeGreaterThan(0);
+    s.abandon();
+    const total = (p.view().wallet.ash ?? 0) - ash0;
+    expect(total).toBe(gain + more);
+    expect(s.recorder!.finished).toBe(true);
+    expect(s.report!.report().pickups.currency.ash).toBe(total);
+  });
+
+  it('floor view: the gate\'s settle (inside the frame that closes the recorder) banks a far pile; the report equals the wallet gain', () => {
+    const p = profile();
+    const { h, host } = reportHost('floor');
+    const s = new ExpeditionSession({ profile: p, settings: { ...DEFAULT_SETTINGS }, start: { kind: 'new', descent: 1 }, presentation: 'floor', runSeed: 7, debugDrops: false });
+    s.start(host);
+    const ash0 = p.view().wallet.ash ?? 0;
+    for (let i = 0; i < 5; i++) frame(s, h);
+    farChest(s, 'report-currency:floor');
+    for (let i = 0; i < 90; i++) frame(s, h);
+    const piles = pilesAsh(s);
+    expect(piles).toBeGreaterThan(0);
+    // The director's run end (the floor-3 gate's exit): finishGate settles with { leaving: true } and closes the recorder,
+    // so the piles' FX, drained by the next frame, reach no recorder.
+    s.world.director.dungeon!.exit = { kind: 'runEnd', result: 'cleared' };
+    for (let i = 0; i < 5; i++) frame(s, h);
+    expect(s.recorder!.finished).toBe(true);
+    const gain = (p.view().wallet.ash ?? 0) - ash0;
+    expect(gain).toBe(piles);
+    expect(s.liveDoc().stats.ash).toBe(gain);
+    expect(s.report!.report().pickups.currency.ash).toBe(gain);
+  });
+});
+
 describe('report v3 Saves: the run document\'s size comes from C (ProfileSaveStats.runChars)', () => {
   it('an expedition on C\'s real service prints "run <n> K", never "run n/a", once the first checkpoint is written', () => {
     const { h, host, recorder } = reportHost('chamber');

@@ -50,8 +50,9 @@
  *    seen) and 'secretDetour' (the trapdoor). Results: flasks, dodges and the highest hit summed over every world.
  *    The Loot section and the pickup counters (M2Sources.loot) are the session's (QA Q9): every world's `lootStats` is
  *    folded into `LootTotals` before the world is discarded (`launch`, `bookDeath`, the gate, `end`), plus the live
- *    world. "Rare+ left" (M2Sources.rarePlusLeft): the Rare+ items left on the floors this session descended from (the
- *    stairs' "Leave it?" list when Descend / Rest was taken) plus the Rare+ ground of the live checkpoint (every room of
+ *    world. The pickups line's currency (M2Sources.currency) is what this session's worlds delivered to the wallet,
+ *    counted at the loot sink (`tallied`) like ExpeditionStats, the leaving settles' piles included. "Rare+ left"
+ *    (M2Sources.rarePlusLeft): the Rare+ items left on the floors this session descended from (the stairs' "Leave it?" list when Descend / Rest was taken) plus the Rare+ ground of the live checkpoint (every room of
  *    this floor, the live world's included).
  *  - Abandon (pause → Abandon, R21): `abandon()` ends the expedition (`ops.end('abandoned')`); `end(status)` from the
  *    shell (title, a new session) keeps it resumable: the live checkpoint is written first. Every world left for good
@@ -228,6 +229,11 @@ export class ExpeditionSession implements GameSession {
   private readonly lootTotals = new LootTotals();
   /** Report v3 "Rare+ left": the Rare+ items on the ground of the floors this session left by the stairs. */
   private rareLeftBefore = 0;
+  /**
+   * Report v3 pickups "currency +N" (M2Sources.currency): every Ash / Ember / Tear this session's worlds delivered to the
+   * profile (`tallied`), the leaving settles' piles included (their FX go to a world Game never drains again).
+   */
+  private readonly delivered = { ash: 0, embers: 0, tears: 0 };
   /** The summary on screen while the session waits at the stairs (re-shown after a pause replaced it). */
   private stairsValue: StairsSummary | null = null;
   private bagCache: BagView = { badge: 0, rarity: null, full: false };
@@ -343,6 +349,8 @@ export class ExpeditionSession implements GameSession {
         return h ? { level: h.level, xp: h.xp ?? 0, xpToNext: h.xpToNext ?? 0 } : null;
       },
       rarePlusLeft: () => this.rareLeftBefore + rarePlusCount(this.liveDoc().ground),
+      // Counted where it reaches the wallet (`tallied`), as ExpeditionStats: the drained pickup FX miss the settles' piles.
+      currency: () => this.delivered,
       playSec: () => this.profile.playSec(),
       heroFirsts: () => this.profile.firsts?.() ?? null,
       // Report v3 floor times (C7 evidence) and secrets: the expedition's statistics with the live floor folded in.
@@ -948,9 +956,9 @@ export class ExpeditionSession implements GameSession {
   }
 
   /**
-   * Statistics since the last fold of `w` (hero counters, FX tallies, floor time) and against the committed doc: the
-   * room's first clear (a regular room counts a room, R12; a sealed one also counts an encounter, R13), chests opened,
-   * the secret revealed.
+   * Statistics since the last fold of `w` (hero counters; the window's items and currency tallied at the loot sink,
+   * `tallied`, and its level-ups from FX; floor time) and against the committed doc: the room's first clear (a regular
+   * room counts a room, R12; a sealed one also counts an encounter, R13), chests opened, the secret revealed.
    */
   private statsDelta(w: World, p: Readonly<RoomProgress> | null = roomProgress(w)): Partial<ExpeditionStats> {
     const st = w.player()?.player?.stats;
@@ -1028,7 +1036,8 @@ export class ExpeditionSession implements GameSession {
    * window (items by rarity, the best find, Ash / Embers / Tears). Counting deliveries rather than pickup FX also counts
    * what A's `settleLoot` banks when a world is left (a chamber swap, the gate, the end): those FX go to a world that is
    * discarded or no longer tallied, so about 40 % of an expedition's Ash and some items were missing from ExpeditionStats
-   * (the stairs, results and Chapel rows; QA fix round, F1 verifier). A dead hero picks nothing up and the rise resets
+   * (the stairs, results and Chapel rows; QA fix round, F1 verifier). Report v3's pickups currency reads the same
+   * deliveries (`delivered`, M2Sources.currency). A dead hero picks nothing up and the rise resets
    * the window; once the expedition has ended nothing is folded any more.
    */
   private tallied(sink: LootSink): LootSink {
@@ -1044,6 +1053,7 @@ export class ExpeditionSession implements GameSession {
       addCurrency: (id, n) => {
         sink.addCurrency(id, n);
         this.acc[id] += n;
+        this.delivered[id] += n;
       },
       addGlyph: (id) => sink.addGlyph(id),
       knownUid: (uid) => sink.knownUid(uid),
