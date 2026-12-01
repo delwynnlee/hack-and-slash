@@ -17,7 +17,8 @@
  *    clear (from the entry for a room without an encounter) and the row stays open (kills after the clear count)
  *    until the next room, a death ('died') or the end ('left' / 'abandoned');
  *  - pickups by method: walk / gather / tap (label tap) / tap-through (a joystick tap re-emitted for loot, SPEC
- *    §4.10) / nearest (keyboard G, gamepad) / run end (the courtyard's automatic gather, §4.8);
+ *    §4.10) / nearest (keyboard G, gamepad) / run end (the courtyard's automatic gather, §4.8); currency: the
+ *    'currency' pickup FX drained (the courtyard), or `M2Sources.currency` when the session delivers it (an expedition);
  *  - taps bag→equip: taps from the bag press to the Equip that succeeded, both included (M2_PLAN §2.7 C5 "≤ 2
  *    taps from the bag control"): "bag + Equip" with the preselected upgrade is 2 and "bag, select, Equip" is 3.
  *    An inventory opened from the pause menu (no bag press) counts from the first selection (select + Equip = 2);
@@ -146,8 +147,17 @@ export interface M2Sources {
   audio?(): { bakeMs: number | null; pendingBakes: number; prepareMs: number | null };
   /** The hero's level and XP now. */
   hero?(): { level: number; xp: number; xpToNext: number } | null;
-  /** Visible Rare+ items still on the ground. */
+  /**
+   * Rare+ items left on the ground: in an expedition, those on the floors already left by the stairs plus the live
+   * checkpoint's ground (every room of this floor, the live world's included).
+   */
   rarePlusLeft?(): number;
+  /**
+   * Currency delivered to the profile so far (an expedition: counted at the worlds' loot sink, so it equals the wallet
+   * gain). When present the pickups line's currency reads it, not the drained 'currency' pickup FX: a leaving settle
+   * (a door, the stairs, the gate, the end, Abandon, a death) banks its piles into a world whose FX are never drained.
+   */
+  currency?(): Readonly<{ ash: number; embers: number; tears: number }>;
   /** Seconds of play (`playSec`) now (firsts, decision times). */
   playSec?(): number;
   /** The hero's lifetime C2 firsts (HeroDoc.firsts via ProfileService.firsts), read when the report is built. */
@@ -665,7 +675,7 @@ export class M2Telemetry {
         runEnd: ls ? ls.pickups.runEnd : 0,
         dropToPickupP50: d2p === null ? null : r1(d2p),
         rarePlusLeft: s.rarePlusLeft ? s.rarePlusLeft() : null,
-        currency: { ...this.currency },
+        currency: s.currency ? { ...s.currency() } : { ...this.currency },
       },
       firsts: { ...this.firsts },
       heroFirsts: s.heroFirsts ? { ...(s.heroFirsts() ?? {}) } : null,
