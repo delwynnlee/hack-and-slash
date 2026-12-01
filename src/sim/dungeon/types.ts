@@ -101,7 +101,10 @@ export interface RoomInstance {
   entryPoint?: Vec2;
   /**
    * Inc 2 W0: the sealed Vigil gate of floor 3's exit room (GEN_VERSION 1, SPEC §6.1): an interactable (kind 'gate',
-   * state 'locked') whose use sets the exit `{ kind: 'runEnd', result: 'cleared' }`. Absent elsewhere.
+   * state 'locked') whose use sets the exit `{ kind: 'runEnd', result: 'cleared' }`. Inc 3 (B, GEN_VERSION 2): on the ARENA
+   * (role 'boss') it is the far gate from its template's 2 × 2 `S` block (R5): listed 'open' after the Vigil's defeat
+   * presentation (use → runEnd 'victory'), or 'locked' (runEnd 'cleared') when the arena is entered with the Vigil hidden.
+   * The authored fallback arena has none (the director places it opposite the door). Absent elsewhere.
    */
   gate?: Vec2;
   /**

@@ -56,9 +56,12 @@ it(`dungeon.sim: ${SEEDS} seeds x Descents I and V, floor time P50 <= 5:00 and P
   // Per-role room seconds (first visits; revisits = backtracking) for A's pace model.
   const roles = ['entry', 'combat', 'elite', 'treasure', 'transit', 'font', 'exit', 'secret'] as const;
   const pace: Record<string, { firstSec: number; firstP90: number; revisitSec: number; n: number }> = {};
+  // Floor 3's exit is the antechamber under GEN_VERSION 2 (Inc 3): its visits count as the 'exit' role here (the pace
+  // file's role keys are A's contract; the antechamber ends the floor exactly as the stairs / the sealed gate did).
+  const roleOf = (v: { role: string }): string => (v.role === 'antechamber' ? 'exit' : v.role);
   for (const role of roles) {
-    const first = runs.flatMap((r) => r.visits.filter((v) => v.role === role && v.first).map((v) => v.sec));
-    const again = runs.flatMap((r) => r.visits.filter((v) => v.role === role && !v.first).map((v) => v.sec));
+    const first = runs.flatMap((r) => r.visits.filter((v) => roleOf(v) === role && v.first).map((v) => v.sec));
+    const again = runs.flatMap((r) => r.visits.filter((v) => roleOf(v) === role && !v.first).map((v) => v.sec));
     pace[role] = { firstSec: r1(mean(first)), firstP90: r1(pct(first, 0.9)), revisitSec: r1(mean(again)), n: first.length };
   }
   const floorSec = runs.map((r) => r.seconds);

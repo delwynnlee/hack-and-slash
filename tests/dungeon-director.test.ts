@@ -592,31 +592,54 @@ describe('the ladder arrival never drops the hero back through the trapdoor (QA 
       expect(crossings).toBeGreaterThan(presentation === 'chamber' ? 20 : 5); // the straight line crosses the hatch
     });
 
-    it(`${presentation}: the trapdoor re-arms only past hatchRadius + ${P.hatchRearmMargin} u (hysteresis), then fires again`, () => {
+    // Inc 3 (R16, owner ruling 2026-12-01 item 6; SPEC §6.9 r2.8): replaces the Inc 2 `hatchRearmMargin` hysteresis.
+    it(`${presentation}: the trapdoor climbed out of re-arms only once the hero LEAVES THE ROOM (R16)`, () => {
       let checked = 0;
       for (const l of cases) {
         const d = presentation === 'chamber' ? chamber(l) : floorByLadder(l);
         const t = trapOf(d);
         const dist = (): number => Math.hypot(d.hero.pos.x - t.pos.x, d.hero.pos.y - t.pos.y);
-        // Straight back onto the hatch from the arrival: nothing.
+        // Back onto the hatch, far away (≥ 3 u: the old hysteresis would have re-armed) and back again: nothing.
         walk(d, t.pos, 0.05, 2);
         expect(dist()).toBeLessThan(0.1);
         expect(dungeonHud(d.w)!.exit).toBeNull();
-        // Out to just inside the re-arm radius and back: still nothing.
-        walkAway(d, t.pos, P.hatchRadius + P.hatchRearmMargin - 0.25);
-        if (dist() <= P.hatchRadius + P.hatchRearmMargin - 0.25) continue; // a wall in the way: try the next floor
-        walk(d, t.pos, 0.05, 2);
-        expect(dungeonHud(d.w)!.exit).toBeNull();
-        // Past it and back: the trapdoor fires.
-        walkAway(d, t.pos, P.hatchRadius + P.hatchRearmMargin + 0.1);
-        if (dist() <= P.hatchRadius + P.hatchRearmMargin + 0.1) continue;
-        walk(d, t.pos, 0.05, 2);
-        expect(dungeonHud(d.w)!.exit).toEqual({ kind: 'trapdoor', to: l.secret.roomId });
+        walkAway(d, t.pos, 3, 3);
+        if (dist() <= 3) continue; // a wall in the way: try the next floor
+        walk(d, t.pos, 0.05, 3);
+        expect(dist()).toBeLessThan(0.1);
+        expect(dungeonHud(d.w)!.exit, `D${l.descent} f${l.floor}`).toBeNull();
+        expect(t.state).toBe('idle');
+        if (presentation === 'floor') {
+          // Out of the host through a door, then back to the hatch: it fires again.
+          const host = roomWhere(l, (r) => r.id === l.secret.hostId);
+          const dr = host.doors[0];
+          walk(d, doorGoal(d, dr));
+          for (let n = 0; n < 240 && dungeonHud(d.w)!.roomId === host.id; n++) step(d, 1, outward(dr));
+          if (dungeonHud(d.w)!.roomId === host.id) continue;
+          for (let n = 0; n < 240 && dungeonHud(d.w)!.roomId !== host.id; n++) step(d, 1, { ...emptyIntent(), move: { x: INWARD[dr.edge].x, y: INWARD[dr.edge].y } });
+          walk(d, t.pos, 0.05, 4);
+          if (dist() > P.hatchRadius) continue; // blocked on the way back: try the next floor
+          expect(dungeonHud(d.w)!.exit, `D${l.descent} f${l.floor} after leaving the room`).toEqual({ kind: 'trapdoor', to: l.secret.roomId });
+        }
         if (++checked >= 6) break;
       }
       expect(checked).toBe(6);
     });
   }
+
+  it('chamber: a host entered by a DOOR (not the ladder) drops the hero through the revealed trapdoor as before', () => {
+    let checked = 0;
+    for (const l of cases) {
+      const host = roomWhere(l, (r) => r.id === l.secret.hostId);
+      const d = world(l, host.id, { arrival: 'door', fromDoor: host.doors[0].id, secretRevealed: true, cleared: true, clearedRooms: [host.id] });
+      const t = trapOf(d);
+      walk(d, t.pos, 0.05, 4);
+      if (Math.hypot(d.hero.pos.x - t.pos.x, d.hero.pos.y - t.pos.y) > P.hatchRadius) continue;
+      expect(dungeonHud(d.w)!.exit).toEqual({ kind: 'trapdoor', to: l.secret.roomId });
+      if (++checked >= 4) break;
+    }
+    expect(checked).toBe(4);
+  });
 });
 
 describe('floor view: one world, the room follows the hero (R8, RoomProgress)', () => {

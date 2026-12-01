@@ -16,6 +16,7 @@
  * when an elite modifier speeds the enemy up.
  */
 import type { EnemyDef } from '../sim/types';
+import { VIGIL_DEF_ID, VIGIL_NAME, VIGIL_RIG, VIGIL_STATS, VIGIL_XP } from './dungeons/ossuary/boss';
 
 const deg = (d: number): number => (d * Math.PI) / 180;
 
@@ -399,6 +400,34 @@ export const TRAINING_DUMMY: Def<DummyTuning> = {
   lore: 'Straw, sackcloth and old nails. It has outlasted every recruit who ever struck it.',
 };
 
+/**
+ * The Ashen Vigil (M2 Inc 3, SPEC §6.12; B): the Ossuary's boss. Its attack table, cadences and stats are the single
+ * source in content/dungeons/ossuary/boss.ts (VIGIL_STATS, VIGIL_ATTACKS); the behaviour reads them there, so `tuning`
+ * holds only the movement numbers the shared AI code reads (`turnRate` while it waits out its grace). Rank 'boss' and the
+ * look (`vis.equipment` = VIGIL_EQUIPMENT, `vis.scale` = VIGIL_VIS_SCALE) are set by `createEnemy` (factory.ts) from the
+ * behaviour. The lab never spawns it (the sandbox may: it then fights without the arena script).
+ */
+export const ASHEN_VIGIL: Def<VigilTuning> = {
+  id: VIGIL_DEF_ID,
+  name: VIGIL_NAME,
+  rig: VIGIL_RIG,
+  behaviour: 'boss_vigil',
+  maxLife: VIGIL_STATS.maxLife,
+  armor: VIGIL_STATS.armor,
+  resists: {},
+  moveSpeed: VIGIL_STATS.moveSpeed,
+  radius: VIGIL_STATS.radius,
+  mass: VIGIL_STATS.mass,
+  maxPoise: VIGIL_STATS.maxPoise,
+  xp: VIGIL_XP,
+  guard: { halfAngle: VIGIL_STATS.guardHalfAngle, reduction: VIGIL_STATS.guardReduction, active: true },
+  tuning: { turnRate: VIGIL_STATS.turnRate, holdRange: VIGIL_STATS.holdRange, attackArc: VIGIL_STATS.attackArc },
+  lore: 'The last of the watch would not lie down. It kneels at the ember gate still, and the choir sings it awake.',
+};
+
+/** The Vigil's movement tuning (its attacks are VIGIL_ATTACKS, content/dungeons/ossuary/boss.ts). */
+export type VigilTuning = { turnRate: number; holdRange: number; attackArc: number };
+
 /** Every enemy the lab can spawn, keyed by id (the sandbox menu lists these in order). */
 export const ENEMIES: Record<string, EnemyDef> = {
   husk: HUSK,
@@ -407,4 +436,6 @@ export const ENEMIES: Record<string, EnemyDef> = {
   gorehound: GOREHOUND,
   bone_caller: BONE_CALLER,
   training_dummy: TRAINING_DUMMY,
+  // M2 Inc 3 (B): appended last, so the sandbox lists the M1 foes first.
+  [VIGIL_DEF_ID]: ASHEN_VIGIL,
 };

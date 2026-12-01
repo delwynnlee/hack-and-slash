@@ -125,8 +125,12 @@ function clearRoom(s: ExpeditionSession, h: Host): void {
 const urnListed = (s: ExpeditionSession): boolean => interactables(s.world).some((v) => v.kind === 'urn' && v.state === 'idle');
 const urnRolls = (s: ExpeditionSession, key: string): number => (lootLedger(s.world)?.rolledKeys ?? []).filter((k) => k === key).length;
 
-/** runSeed 5, Descent I, floor 1: the entry's only door leads to main-path room 1, a transit with stragglers (unsealed). */
-const SEED = 5;
+/**
+ * runSeed 4, Descent I, floor 1: the entry's only door leads to main-path room 1, a transit with stragglers (unsealed).
+ * [Edited by stream B with GEN_VERSION 2 (R1): runSeed 5 had this premise under GEN_VERSION 1; 4 is the first seed that
+ * has it now.]
+ */
+const SEED = 4;
 
 describe('ExpeditionStats.encountersCleared counts sealed encounters only (R13, QA Q2/Q8/Q20/Q23)', () => {
   it('a transit\'s stragglers killed first: the next sealed room still lists the urn, it breaks on that clear and rolls once', () => {

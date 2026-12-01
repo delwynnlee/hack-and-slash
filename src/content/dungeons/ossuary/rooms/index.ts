@@ -2,7 +2,8 @@
  * The Ossuary room template registry (SPEC §6.3). Owner: stream B. Pure data.
  *
  * Inc 2 ships 30 templates (GEN_VERSION 1): entry 2, combat 1 × 1 × 9, combat 2 × 1 × 3, elite 3, treasure 3, transit 3,
- * font 1, exit 2 (stairs) + 1 (the sealed Vigil gate, floor 3 until Inc 3), secret reliquary 3. Every template is linted
+ * font 1, exit 2 (stairs) + 1 (the sealed Vigil gate, floor 3 until Inc 3), secret reliquary 3; Inc 3 adds the antechamber 1
+ * and the Vigil's arena 1 (GEN_VERSION 2, 32 templates). Every template is linted
  * in all of its orientations by tests/dungeon-templates.test.ts (SPEC §6.4 plus the Ossuary role rules of
  * `lintRoleMarks`), and the coverage check proves every role × door-shape class the generator can request has ≥ 2
  * eligible (template, orientation) choices. 1 × 1 rooms that may hold more than one door are door-capable on all four
@@ -25,10 +26,14 @@ import { FONT_ROOMS } from './font';
 import { SECRET_ROOMS } from './secret';
 import { TRANSIT_ROOMS } from './transit';
 import { TREASURE_ROOMS } from './treasure';
+import { ANTECHAMBER_ROOMS, VIGIL_ROOMS } from './vigil';
 
 export const OSSUARY_ROOMS: readonly RoomTemplateSrc[] = [
   ...ENTRY_ROOMS, ...COMBAT_ROOMS, ...COMBAT_2X1_ROOMS, ...ELITE_ROOMS, ...TREASURE_ROOMS, ...TRANSIT_ROOMS, ...FONT_ROOMS,
   ...EXIT_ROOMS, ...SECRET_ROOMS,
+  // Inc 3 (GEN_VERSION 2): floor 3's antechamber and the Vigil's arena (rooms/vigil.ts). `oss.exit.vigil_gate` (the Inc 2
+  // sealed-gate exit) stays registered for its frozen id but no GEN_VERSION 2 floor uses it: floor 3 ends at the antechamber.
+  ...ANTECHAMBER_ROOMS, ...VIGIL_ROOMS,
 ];
 
 /** A registry template by id (undefined for the authored fallback floors' placeholder ids 'oss.fixture.*'). */

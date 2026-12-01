@@ -141,7 +141,9 @@ describe('a kill during the 1.5 s fall (a damage-over-time tick) is not recorded
     const storage = new MemoryStorage();
     const profile = profileOn(storage);
     const { h, s: hs } = host();
-    const s = new ExpeditionSession(opts(profile));
+    // runSeed 1 (edited by stream B with GEN_VERSION 2, R1): the entry's first door leads to a sealed encounter room, as
+    // runSeed 7 did under GEN_VERSION 1.
+    const s = new ExpeditionSession(opts(profile, { runSeed: 1 }));
     s.start(hs);
     toNextRoom(s, h);
     const room = s.doc.current.roomId;

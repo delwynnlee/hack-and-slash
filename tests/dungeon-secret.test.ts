@@ -6,11 +6,14 @@
  * arrival) is in tests/dungeon-director.test.ts.
  */
 import { describe, expect, it } from 'vitest';
-import { interactables } from '../src/sim/dungeon/director';
+import { killEntity } from '../src/sim/combat';
+import { interactables, roomProgress } from '../src/sim/dungeon/director';
 import { generateFloor } from '../src/sim/dungeon/generate';
 import { roomFootprint } from '../src/sim/dungeon/layout';
 import { floorMap } from '../src/sim/dungeon/stamp';
-import type { Vec2 } from '../src/sim/types';
+import { SIM_DT, stepWorld } from '../src/sim/step';
+import { emptyIntent } from '../src/sim/types';
+import type { Entity, Vec2 } from '../src/sim/types';
 import { makeChamberWorld } from './helpers/dungeonWorld';
 
 const inside = (p: Vec2, r: { x0: number; y0: number; x1: number; y1: number }): boolean => p.x >= r.x0 && p.x < r.x1 && p.y >= r.y0 && p.y < r.y1;
@@ -27,7 +30,10 @@ describe('the secret reliquary (C1: exactly 1 per floor, only via its trapdoor)'
         const sec = secrets[0];
         expect(sec.id).toBe(l.secret.roomId);
         expect(sec.doors).toEqual([]);
-        expect(sec.encounter).toBeNull();
+        // Inc 3 (SPEC §6.9; ENCOUNTER_VERSION 2): floors 2–3 guard the reliquary with 3 "ossuary keepers" husks.
+        if (f === 1) expect(sec.encounter).toBeNull();
+        else expect(sec.encounter!.packs.map((p) => p.defs.map((d) => d.defId))).toEqual([['husk', 'husk', 'husk']]);
+        if (sec.encounter) for (const d of sec.encounter.packs[0].defs) expect(sec.spawns.some((s) => s.id === d.socket)).toBe(true);
         expect(l.edges.filter((e) => e.kind === 'door' && (e.a === sec.id || e.b === sec.id))).toEqual([]);
         expect(l.edges.filter((e) => e.kind === 'secretLink')).toEqual([expect.objectContaining({ a: l.secret.hostId, b: sec.id })]);
         const host = l.rooms.find((r) => r.id === l.secret.hostId)!;
@@ -63,5 +69,29 @@ describe('the secret reliquary (C1: exactly 1 per floor, only via its trapdoor)'
     const views = interactables(makeChamberWorld({ layout: l, roomId: l.secret.roomId, start: { arrival: 'trapdoor', secretRevealed: true } }).w);
     expect(views.filter((v) => v.kind === 'door')).toEqual([]);
     expect(views.map((v) => v.kind).sort()).toEqual(['chest', 'ladder']);
+  });
+
+  it('Inc 3 (SPEC §6.9, cut item 5 done): on floors 2–3 three keeper husks rise ≥ 4 u from the hero; the chest stays locked until they die', () => {
+    for (const [seed, floor] of [[8, 2], [9, 3], [10, 1]] as const) {
+      const l = generateFloor(seed, 1, floor);
+      const { w, hero } = makeChamberWorld({ layout: l, roomId: l.secret.roomId, start: { arrival: 'trapdoor', secretRevealed: true } });
+      const chest = (): string => interactables(w).find((v) => v.kind === 'chest')!.state;
+      const foes = (): Entity[] => w.entities.filter((e) => e.kind === 'enemy' && e.alive && !e.remove);
+      const spawnGaps: number[] = [];
+      for (let n = 0; n < 240; n++) {
+        hero!.health!.hp = hero!.health!.max;
+        stepWorld(w, emptyIntent(), SIM_DT);
+        for (const f of w.drainFx()) if (f.type === 'spawn') spawnGaps.push(Math.hypot(f.pos.x - hero!.pos.x, f.pos.y - hero!.pos.y));
+      }
+      if (floor === 1) { expect(foes(), `floor ${floor}`).toEqual([]); expect(chest()).toBe('idle'); continue; }
+      expect(foes().map((e) => e.ai!.defId), `floor ${floor}`).toEqual(['husk', 'husk', 'husk']);
+      expect(spawnGaps).toHaveLength(3);
+      for (const g of spawnGaps) expect(g).toBeGreaterThanOrEqual(4 - 1e-6);
+      expect(chest()).toBe('locked');
+      for (const e of foes()) killEntity(w, e, hero!, null);
+      for (let n = 0; n < 10; n++) stepWorld(w, emptyIntent(), SIM_DT);
+      expect(chest()).toBe('idle');
+      expect(roomProgress(w)).toMatchObject({ roomId: l.secret.roomId, cleared: true, killedSpawns: [0, 1, 2] });
+    }
   });
 });

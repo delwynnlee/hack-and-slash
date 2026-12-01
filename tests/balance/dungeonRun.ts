@@ -76,7 +76,7 @@ export interface FloorRunResult {
   visits: RoomVisit[];
   /**
    * Trapdoor exits off the tour (the bot was walking elsewhere and crossed the open hatch). The runner cancels them and
-   * walks on, but counts them so dungeon.sim can assert the director never drops the hero back in unasked (QA Q1/Q22).
+   * walks on, but counts them so dungeon.sim can assert the director never drops the hero back in unasked (QA Q1/Q22; Inc 3 R16: after a ladder the trapdoor stays disarmed for the whole chamber world, so `ladderRefalls` is 0 by construction and stays a guard).
    */
   unplannedTrapdoorExits: number;
   /** Of those, the ones in a world the hero entered by the ladder (the ladder → trapdoor ping-pong; must be 0). */
@@ -115,8 +115,11 @@ function doorTree(l: DungeonLayout): Map<number, number[]> {
   const parent = new Map<number, number>();
   const find = (x: number): number => { let r = x; while (parent.has(r)) r = parent.get(r)!; return r; };
   const adj = new Map<number, number[]>(l.rooms.map((r) => [r.id, []]));
+  // The Vigil's arena (floor 3, GEN_VERSION 2) is not part of a floor tour: the floor ends at the antechamber's gate
+  // (the Vigil hidden: runEnd 'cleared'); the fight itself is boss.sim's (tests/balance/bossRun.ts).
+  const arena = new Set(l.rooms.filter((r) => r.role === 'boss').map((r) => r.id));
   for (const e of l.edges) {
-    if (e.kind !== 'door') continue;
+    if (e.kind !== 'door' || arena.has(e.a) || arena.has(e.b)) continue;
     const a = find(e.a), b = find(e.b);
     if (a === b) continue;
     parent.set(a, b);
@@ -181,7 +184,7 @@ export function runFloor(botName: BotName, layout: DungeonLayout, seed: number, 
   let arrival: RoomArrival = 'entry', fromDoor: number | null = null, attempt = 0;
   const res: FloorRunResult = {
     bot: botName, seed, descent: layout.descent, floor: layout.floor, heroLevel, seconds: 0, swaps: 0, deaths: 0, kills: 0,
-    done: false, timedOut: false, stuck: false, regularRooms: layout.rooms.filter((r) => r.role !== 'secret').length, roomsCleared: 0, visits: [],
+    done: false, timedOut: false, stuck: false, regularRooms: layout.rooms.filter((r) => r.role !== 'secret' && r.role !== 'boss').length, roomsCleared: 0, visits: [],
     unplannedTrapdoorExits: 0, ladderRefalls: 0,
   };
   const firstSeen = new Set<number>();

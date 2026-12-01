@@ -20,16 +20,16 @@ export const DUNGEON_PACE: DungeonPace = {
   "seeds": 64,
   "humanPace": 1.3,
   "floors": 128,
-  "botFloorSecP50": 118.6,
-  "botFloorSecP90": 141.9,
-  "swapsPerFloor": 17.7,
-  "killsPerFloor": 30.8,
-  "deathsPerFloor": 0.117,
-  "humanFloorSecP50": 154.2,
-  "humanFloorSecP90": 184.4,
+  "botFloorSecP50": 120.1,
+  "botFloorSecP90": 138.4,
+  "swapsPerFloor": 17.4,
+  "killsPerFloor": 32.4,
+  "deathsPerFloor": 0.047,
+  "humanFloorSecP50": 156.1,
+  "humanFloorSecP90": 180,
   "targetFloorSecP50": 300,
   "targetFloorSecP90": 390,
-  "lowPaceWarning": "human P50 154.2 s is under 210 s (target 300 s, ratio 1.95x): per-hour rates derived from these seconds run that much above the SPEC 1.4 / 4.12 activity profile; loot pickup and decisions are not modelled",
+  "lowPaceWarning": "human P50 156.1 s is under 210 s (target 300 s, ratio 1.92x): per-hour rates derived from these seconds run that much above the SPEC 1.4 / 4.12 activity profile; loot pickup and decisions are not modelled",
   "roles": {
     "entry": {
       "firstSec": 1.4,
@@ -38,44 +38,44 @@ export const DUNGEON_PACE: DungeonPace = {
       "n": 128
     },
     "combat": {
-      "firstSec": 11.5,
+      "firstSec": 11.6,
       "firstP90": 15,
-      "revisitSec": 2.3,
-      "n": 555
+      "revisitSec": 2.2,
+      "n": 547
     },
     "elite": {
-      "firstSec": 17,
-      "firstP90": 22.9,
-      "revisitSec": 3.9,
-      "n": 175
+      "firstSec": 17.5,
+      "firstP90": 22.7,
+      "revisitSec": 3.1,
+      "n": 168
     },
     "treasure": {
-      "firstSec": 6.2,
-      "firstP90": 10.4,
+      "firstSec": 6.4,
+      "firstP90": 10.3,
       "revisitSec": 1.3,
-      "n": 171
+      "n": 182
     },
     "transit": {
-      "firstSec": 4.3,
-      "firstP90": 7.1,
+      "firstSec": 4.4,
+      "firstP90": 7.2,
       "revisitSec": 1.8,
       "n": 370
     },
     "font": {
-      "firstSec": 1.9,
-      "firstP90": 2.4,
-      "revisitSec": 2,
-      "n": 74
+      "firstSec": 2,
+      "firstP90": 2.3,
+      "revisitSec": 1.9,
+      "n": 75
     },
     "exit": {
       "firstSec": 1.4,
-      "firstP90": 1.6,
+      "firstP90": 1.8,
       "revisitSec": 0,
       "n": 128
     },
     "secret": {
-      "firstSec": 1.7,
-      "firstP90": 2,
+      "firstSec": 5.8,
+      "firstP90": 9.5,
       "revisitSec": 0,
       "n": 76
     }

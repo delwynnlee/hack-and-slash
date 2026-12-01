@@ -15,7 +15,8 @@ describe('dungeon floor runner (B; dungeon.sim)', () => {
       const t = floorTour(l, true);
       expect(t[0]).toBe(l.entry);
       expect(t.at(-1)).toBe(l.exit);
-      for (const r of l.rooms) expect(t).toContain(r.id);
+      // Every room but the Vigil's arena (floor 3, GEN_VERSION 2: the floor ends at the antechamber; boss.sim fights it).
+      for (const r of l.rooms) if (r.role === 'boss') expect(t).not.toContain(r.id); else expect(t).toContain(r.id);
       for (let i = 1; i < t.length; i++) {
         const a = t[i - 1], b = t[i];
         expect(l.edges.some((e) => (e.a === a && e.b === b) || (e.a === b && e.b === a)), `${a} -> ${b}`).toBe(true);

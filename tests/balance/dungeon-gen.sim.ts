@@ -62,13 +62,17 @@ it(`dungeon-gen.sim: ${SMALL} seeds (validity, every template) and ${LARGE} seed
   const attempts = new Map<number, number>();
   const sums = new Map<string, { n: number; c: Record<Role, number> }>();
   const rSplit = { f1: { n: 0, r12: 0 }, f23: { n: 0, r12: 0 } };
+  // C1 per floor: exactly 1 secret; Inc 3 (GEN_VERSION 2): exactly one Vigil arena on floor 3, none elsewhere.
+  let secretsOff = 0, arenasOff = 0;
   const t1 = performance.now();
   for (let s = 1; s <= LARGE; s++) {
     for (const f of [1, 2, 3]) {
       const l = generateFloor(100000 + s, 1 + (s % 5), f);
       const a = generatorStats().lastAttempts;
       attempts.set(a, (attempts.get(a) ?? 0) + 1);
-      const R = l.rooms.filter((r) => r.role !== 'secret').length;
+      const R = l.rooms.filter((r) => r.role !== 'secret' && r.role !== 'boss').length;
+      if (l.rooms.filter((r) => r.role === 'secret').length !== 1) secretsOff++;
+      if (l.rooms.filter((r) => r.role === 'boss').length !== (f === 3 ? 1 : 0)) arenasOff++;
       const split = f === 1 ? rSplit.f1 : rSplit.f23;
       split.n++;
       if (R === 12) split.r12++;
@@ -86,7 +90,8 @@ it(`dungeon-gen.sim: ${SMALL} seeds (validity, every template) and ${LARGE} seed
   const lines = [`dungeon-gen.sim: ${SMALL} x 3 floors in ${smallSec.toFixed(1)} s, ${LARGE} x 3 floors in ${largeSec.toFixed(1)} s `
     + `(${((largeSec * 1000) / (LARGE * 3)).toFixed(2)} ms/floor); fallbacks ${fallbacks}`,
   `  attempts per floor: ${[...attempts].sort((a, b) => a[0] - b[0]).map(([k, v]) => `${k}: ${v}`).join(', ')}`,
-  `  templates used: ${used.size} / ${OSSUARY_ROOMS.length}`,
+  `  templates used: ${used.size} / ${OSSUARY_ROOMS.length} (the retired Inc 2 sealed-gate exit is never used under GEN_VERSION 2)`,
+  `  floors without exactly 1 secret: ${secretsOff}; floors with a wrong arena count: ${arenasOff}`,
   `  R split (R = 12 share, SPEC 0.500): floor 1 ${(rSplit.f1.r12 / rSplit.f1.n).toFixed(4)} (n ${rSplit.f1.n}), `
     + `floors 2-3 ${(rSplit.f23.r12 / rSplit.f23.n).toFixed(4)} (n ${rSplit.f23.n})`];
   const checks: { key: string; role: Role; got: number; want: number }[] = [];
@@ -105,7 +110,11 @@ it(`dungeon-gen.sim: ${SMALL} seeds (validity, every template) and ${LARGE} seed
   console.log(lines.join('\n'));
   expect(problems.slice(0, 5)).toEqual([]);
   expect(fallbacks).toBe(0);
-  expect(OSSUARY_ROOMS.filter((t) => !used.has(t.id)).map((t) => t.id)).toEqual([]);
+  expect([secretsOff, arenasOff]).toEqual([0, 0]);
+  // Every template is used, except `oss.exit.vigil_gate` (gate: true): GEN_VERSION 2 ends floor 3 at the antechamber; the
+  // template stays registered for its frozen id (content-ids).
+  expect(OSSUARY_ROOMS.filter((t) => !used.has(t.id) && !t.gate).map((t) => t.id)).toEqual([]);
+  expect(OSSUARY_ROOMS.filter((t) => t.gate && used.has(t.id))).toEqual([]);
   for (const s of [rSplit.f1, rSplit.f23]) {
     expect(Math.abs(s.r12 / s.n - 0.5), `R split ${s.r12} / ${s.n}`).toBeLessThanOrEqual(3 * Math.sqrt(0.25 / s.n));
   }

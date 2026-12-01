@@ -25,7 +25,7 @@ import {
 } from '../../content/dungeons/courtyard';
 import type { CourtyardMotif } from '../../content/dungeons/courtyard';
 import {
-  OSSUARY_BUDGETS, OSSUARY_ELITE_WEIGHTS, OSSUARY_KNIGHT_CAP, OSSUARY_MOTIFS, STRAGGLER_MOTIF,
+  OSSUARY_BUDGETS, OSSUARY_ELITE_WEIGHTS, OSSUARY_KEEPERS, OSSUARY_KNIGHT_CAP, OSSUARY_MOTIFS, STRAGGLER_MOTIF,
 } from '../../content/dungeons/ossuary/encounters';
 import type { OssuaryMotif } from '../../content/dungeons/ossuary/encounters';
 import { UNLIT_TAG } from '../../content/dungeons/ossuary/theme';
@@ -375,7 +375,7 @@ function splitPacks(units: readonly string[], budget: number): string[][] {
 }
 
 /**
- * The EncounterPlan of one Ossuary room (SPEC §6.7), or null (entry, exit, font, secret, an unguarded treasure room, a
+ * The EncounterPlan of one Ossuary room (SPEC §6.7), or null (entry, exit, antechamber, arena, font, a floor-1 secret — floors 2–3 hold the keepers —, an unguarded treasure room, a
  * transit room without stragglers). `rng` is the floor stream's `fork('enc:' + roomId)` (SPEC §2.7); the draws are, in
  * order: (treasure) the guard chance, (transit) the straggler count, (elite) the elite and its modifier, then the motif,
  * then the socket start. Pure.
@@ -420,6 +420,12 @@ export function planOssuaryRoom(
       if (n <= 0) return null;
       return ossuaryPlan(rng, STRAGGLER_MOTIF, n, [Array.from({ length: n }, () => FILLER_DEF)], room.spawns, null);
     }
+    case 'secret': {
+      // Inc 3: the ossuary keepers (floors 2–3; ENCOUNTER_VERSION 2).
+      if (f < OSSUARY_KEEPERS.minFloor || room.spawns.length === 0) return null;
+      const n = OSSUARY_KEEPERS.count;
+      return ossuaryPlan(rng, OSSUARY_KEEPERS.motif, n, [Array.from({ length: n }, () => FILLER_DEF)], room.spawns, null);
+    }
     default:
       return null;
   }
@@ -428,6 +434,15 @@ export function planOssuaryRoom(
 /** True if a room with this plan seals its doors (combat, elite, a guarded treasure room); transit stragglers never seal. */
 export function sealsDoors(role: RoomInstance['role'], plan: EncounterPlan | null): boolean {
   return plan !== null && (role === 'combat' || role === 'elite' || role === 'treasure');
+}
+
+/**
+ * `PlacedDoor.sealable` of a room (Inc 3): its doors seal when its encounter does (`sealsDoors`) or when it is the Vigil's
+ * arena (role 'boss': "doors seal on entry", SPEC §6.12 — the fight is the director's, not an EncounterPlan, so it never
+ * counts as a sealed encounter in `ExpeditionStats.encountersCleared`).
+ */
+export function roomSeals(role: RoomInstance['role'], plan: EncounterPlan | null): boolean {
+  return role === 'boss' || sealsDoors(role, plan);
 }
 
 /** Knights in a plan (tests: the per-floor cap). */

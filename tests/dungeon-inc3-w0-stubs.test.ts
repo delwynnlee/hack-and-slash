@@ -9,9 +9,10 @@
  *  - DECISION R1: `GEN_VERSION` stays 1 at the W0 tag; B bumps it to `VIGIL_GEN_VERSION` in the commit that lands the
  *    5 × 5 floor-3 generator (and re-baselines dungeon-gen / dungeon-dump / loot-ci and C's persist-chain "resumes exact"
  *    pin, consciously — see that file's header);
- *  - STUBS: `boss_vigil` holds its ground (enemies/behaviours/bossVigil.ts); the director has no Vigil script yet (no boss
- *    spawned, no `boss` HUD state, the antechamber's arena door is an ordinary door);
- *  - TODO for B (lead decisions of 2026-12-01): the trapdoor re-arm rule (item 6) and the gate / arena "Leave it?" exits.
+ *  - STUBS (replaced by B in Inc 3, pins updated here): `boss_vigil` is the real behaviour (an asleep Vigil holds its ground);
+ *    the director runs the Vigil script (sim/dungeon/vigil.ts); GEN_VERSION is 2;
+ *  - the W0 TODOs (lead decisions of 2026-12-01) are tests now: the trapdoor re-arm (item 6, R16) in dungeon-director, the
+ *    sealed gate and the arena's victory gate (R3, R5) in boss-script.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -23,7 +24,8 @@ import { OSSUARY_DESCENTS, vigilArea } from '../src/content/dungeons/ossuary/des
 import { OSSUARY_VIGIL_FALLBACK_FLOOR, vigilFallbackLayout } from '../src/content/dungeons/ossuary/fallback';
 import { OSSUARY_GRID, OSSUARY_VIGIL_GRID } from '../src/content/dungeons/ossuary/recipe';
 import { NAMED } from '../src/content/items/named';
-import { tickBossVigil } from '../src/sim/enemies/behaviours/bossVigil';
+import { setVigilDormant, tickBossVigil } from '../src/sim/enemies/behaviours/bossVigil';
+import { createEnemy } from '../src/sim/enemies/factory';
 import { dungeonHud, interactables } from '../src/sim/dungeon/director';
 import { GEN_VERSION, VIGIL_GEN_VERSION, dungeonVersions } from '../src/sim/dungeon/generate';
 import { ossuaryVigilKey } from '../src/sim/dungeon/keys';
@@ -70,8 +72,8 @@ describe('the Vigil content (content/dungeons/ossuary/boss.ts; FINAL, SPEC §6.1
 });
 
 describe('GEN_VERSION (decision R1) and the floor-3 grid', () => {
-  it('GEN_VERSION stays 1 at the W0 tag; B sets it to VIGIL_GEN_VERSION (2) with the 5 × 5 floor-3 generator', () => {
-    expect(GEN_VERSION).toBe(1);
+  it('B set GEN_VERSION to VIGIL_GEN_VERSION (2) in the commit of the 5 × 5 floor-3 generator (it was 1 at the W0 tag)', () => {
+    expect(GEN_VERSION).toBe(2);
     expect(VIGIL_GEN_VERSION).toBe(2);
     expect(dungeonVersions().genVersion).toBe(GEN_VERSION);
     expect([OSSUARY_GRID.cellsW, OSSUARY_GRID.cellsH]).toEqual([5, 4]);
@@ -177,22 +179,31 @@ describe('the authored Vigil floor (OSSUARY_VIGIL_FALLBACK_FLOOR = tests/fixture
   });
 });
 
-describe('W0 stubs B replaces', () => {
-  it("the director has no Vigil script yet: an arena world starts with no boss, no boss bar; the antechamber's arena door is a plain door", () => {
+describe('the W0 stubs as B replaced them (full rules: tests/boss-script.test.ts, tests/dungeon-director.test.ts)', () => {
+  it("the director runs the Vigil: the authored arena holds it (asleep) and seals into the boss bar; the antechamber's arena door follows RoomStart.vigil", () => {
     const arena = makeChamberWorld({ layout: vigilFixtureLayout(), roomId: 13, start: { arrival: 'door', fromDoor: 11, vigil: true } });
-    for (let i = 0; i < 30; i++) stepWorld(arena.w, emptyIntent(), SIM_DT);
-    expect(dungeonHud(arena.w)).toMatchObject({ roomId: 13, roomRole: 'boss', floor: 3 });
-    expect(dungeonHud(arena.w)!.boss).toBeUndefined();
-    expect(arena.w.entities.filter((e) => e.ai)).toHaveLength(0);
-    const ante = makeChamberWorld({ layout: vigilFixtureLayout(), roomId: 7, start: { vigil: false } });
-    expect(dungeonHud(ante.w)).toMatchObject({ roomId: 7, roomRole: 'antechamber' });
-    expect(interactables(ante.w).filter((v) => v.kind === 'gate')).toHaveLength(0);
-    expect(interactables(ante.w).filter((v) => v.kind === 'font')).toHaveLength(1);
+    stepWorld(arena.w, emptyIntent(), SIM_DT);
+    const boss = arena.w.entities.find((e) => e.ai?.defId === VIGIL_DEF_ID)!;
+    expect(boss).toBeDefined();
+    expect(dungeonHud(arena.w)!.boss).toBeUndefined(); // asleep until the seal
+    for (let i = 0; i < 60; i++) stepWorld(arena.w, emptyIntent(), SIM_DT);
+    expect(dungeonHud(arena.w)).toMatchObject({ roomId: 13, roomRole: 'boss', floor: 3, sealed: true, areaLevel: vigilArea(1) });
+    expect(dungeonHud(arena.w)!.boss).toEqual({ entityId: boss.id, name: VIGIL_NAME, phase: 1, phases: 2 });
+    // R3: the Vigil hidden → the sealed gate; shown → a door into the arena.
+    const hidden = makeChamberWorld({ layout: vigilFixtureLayout(), roomId: 7, start: { vigil: false } });
+    expect(dungeonHud(hidden.w)).toMatchObject({ roomId: 7, roomRole: 'antechamber' });
+    expect(interactables(hidden.w).filter((v) => v.kind === 'gate').map((v) => v.state)).toEqual(['locked']);
+    expect(interactables(hidden.w).filter((v) => v.kind === 'door' && v.to === 13)).toHaveLength(0);
+    expect(interactables(hidden.w).filter((v) => v.kind === 'font')).toHaveLength(1);
+    const shown = makeChamberWorld({ layout: vigilFixtureLayout(), roomId: 7, start: { vigil: true } });
+    expect(interactables(shown.w).filter((v) => v.kind === 'gate')).toHaveLength(0);
+    expect(interactables(shown.w).filter((v) => v.kind === 'door' && v.to === 13)).toHaveLength(1);
   });
 
-  it("'boss_vigil' (enemies/behaviours/bossVigil.ts) holds its ground and turns toward the hero; it draws no RNG", () => {
+  it("'boss_vigil' (enemies/behaviours/bossVigil.ts): asleep it holds its ground and turns toward the hero, drawing no RNG", () => {
     const { w, hero } = makeChamberWorld();
-    const boss = spawnFighter(w, { pos: { x: hero!.pos.x + 3, y: hero!.pos.y } });
+    const boss = createEnemy(w, VIGIL_DEF_ID, { x: hero!.pos.x + 3, y: hero!.pos.y }, { areaLevel: 5 });
+    setVigilDormant(boss, true);
     boss.vel.x = 2;
     boss.facing = Math.PI / 2;
     const rng = w.rng.state;
@@ -201,9 +212,8 @@ describe('W0 stubs B replaces', () => {
     expect(Math.abs(boss.facing - Math.PI)).toBeLessThan(Math.PI / 2);
     expect(w.rng.state).toBe(rng);
   });
-
-  it.todo('owner ruling 2026-12-01 item 6 (B): a trapdoor the hero climbed out of re-arms only after the hero leaves the room');
-  it.todo("B: with RoomStart.vigil unset the antechamber's arena door is the sealed gate (runEnd 'cleared'); after the defeat an open arena 'gate' sets runEnd 'victory'");
+  // The two W0 todos are tests now: R16 (the trapdoor re-arm) in tests/dungeon-director.test.ts "re-arms only once the
+  // hero LEAVES THE ROOM"; R3 / R5 (the sealed gate, the arena's open gate → victory) in tests/boss-script.test.ts.
 });
 
 describe('events and HUD state of the boss (SPEC §2.3)', () => {

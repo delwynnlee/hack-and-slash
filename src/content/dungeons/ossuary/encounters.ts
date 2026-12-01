@@ -20,7 +20,11 @@
  */
 import { ELITE_THREAT, FILLER_DEF, THREAT_COST } from '../courtyard';
 
-export const ENCOUNTER_VERSION = 1;
+/**
+ * 1 = Inc 2. 2 = Inc 3 (B): the reliquary's "ossuary keepers" pack on floors 2–3 (OSSUARY_KEEPERS; SPEC §6.9). A RunDoc of
+ * version 1 would re-plan its uncleared rooms; in practice every Inc 2 RunDoc is already 'shifted' by GEN_VERSION 2.
+ */
+export const ENCOUNTER_VERSION = 2;
 
 /** Threat cost per enemy (SPEC §6.7; the courtyard's table is the one source); an elite adds ELITE_THREAT. */
 export const OSSUARY_THREAT_COST: Readonly<Record<string, number>> = THREAT_COST;
@@ -80,6 +84,14 @@ export const OSSUARY_MOTIFS: readonly OssuaryMotif[] = [
 /** Transit stragglers' motif id (husks rising on entry; never sealed). */
 export const STRAGGLER_MOTIF = 'stragglers';
 
+/**
+ * Inc 3 (SPEC §6.9 "from Inc 3 a 3-husk 'ossuary keepers' pack on floors 2–3"; PLAN §4.9 cut item 5, done): the secret
+ * reliquary's guard — `count` husks rising in the reliquary when the hero arrives (unsealed: the reliquary has no doors;
+ * its chest opens once they are dead). Normal kills (loot sources, XP). The authored fallback floors keep an empty
+ * reliquary.
+ */
+export const OSSUARY_KEEPERS = { motif: 'ossuary_keepers', count: 3, minFloor: 2 } as const;
+
 /** The elite of an elite room (SPEC §6.7). */
 export const OSSUARY_ELITE_WEIGHTS: readonly { defId: string; weight: number }[] = [
   { defId: 'grave_knight', weight: 0.5 }, { defId: 'ash_cultist', weight: 0.2 }, { defId: 'gorehound', weight: 0.2 }, { defId: 'bone_caller', weight: 0.1 },
@@ -117,12 +129,8 @@ export const OSSUARY_ROOM_PACING = {
   hollowEverySec: 1.2,
   /** Ladder arrival: this far beside the trapdoor. */
   ladderOffset: 1.2,
-  /**
-   * Trapdoor re-arm hysteresis (QA Q1/Q22): a ladder arrival leaves the trapdoor disarmed, and a disarmed trapdoor
-   * re-arms only once the hero's centre has been farther than `hatchRadius` + this from it, so walking off the ladder
-   * spot toward any door never drops the hero straight back into the reliquary.
-   */
-  hatchRearmMargin: 1.0,
+  // Inc 3 (R16, SPEC §6.9 r2.8): the Inc 2 `hatchRearmMargin` hysteresis is gone — a trapdoor the hero climbed out of
+  // re-arms only after the hero leaves the room (sim/dungeon/ossuary.ts `trapLockRoom`); no distance constant remains.
   /** Foes appear at least this far from the hero and from every door (SPEC §6.7). */
   spawnFromHero: 4,
   spawnFromDoor: 4,

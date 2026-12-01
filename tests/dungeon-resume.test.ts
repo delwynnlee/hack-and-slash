@@ -9,7 +9,7 @@ import { Rng } from '../src/core/rng';
 import { killEntity } from '../src/sim/combat';
 import { dungeonHud, interactables, roomProgress } from '../src/sim/dungeon/director';
 import { OSSUARY_BUDGETS, OSSUARY_MOTIFS } from '../src/content/dungeons/ossuary/encounters';
-import { planOssuaryRoom, sealsDoors } from '../src/sim/dungeon/encounters';
+import { planOssuaryRoom, roomSeals } from '../src/sim/dungeon/encounters';
 import { generateFloor, layoutHash, validateLayout } from '../src/sim/dungeon/generate';
 import { floorMap, roomMap } from '../src/sim/dungeon/stamp';
 import type { DungeonLayout, RoomProgress, RoomStart } from '../src/sim/dungeon/types';
@@ -107,7 +107,7 @@ describe('ENCOUNTER_VERSION vs the layout (SPEC §6.6)', () => {
         expect(resumed.hash).toBe(saved.hash);
         expect(geometry(resumed)).toEqual(geometry(saved));
         expect(validateLayout(resumed)).toEqual([]);
-        for (const r of resumed.rooms) for (const d of r.doors) expect(d.sealable).toBe(sealsDoors(r.role, r.encounter));
+        for (const r of resumed.rooms) for (const d of r.doors) expect(d.sealable).toBe(roomSeals(r.role, r.encounter));
         // The look of a saved floor never changes on resume: the stamp is seeded from the hash only.
         expect(snap(floorMap(resumed))).toBe(snap(floorMap(saved)));
         for (const r of resumed.rooms.slice(0, 3)) expect(snap(roomMap(resumed, r.id))).toBe(snap(roomMap(saved, r.id)));
@@ -126,7 +126,7 @@ describe('ENCOUNTER_VERSION vs the layout (SPEC §6.6)', () => {
     const replanned: DungeonLayout = JSON.parse(JSON.stringify(l));
     for (const r of replanned.rooms) {
       r.encounter = planOssuaryRoom(new Rng(999).fork(`enc:${r.id}`), r, replanned.floor);
-      for (const d of r.doors) d.sealable = sealsDoors(r.role, r.encounter);
+      for (const d of r.doors) d.sealable = roomSeals(r.role, r.encounter);
     }
     expect(replanned.rooms.some((r, i) => JSON.stringify(r.encounter) !== JSON.stringify(l.rooms[i].encounter))).toBe(true);
     expect(layoutHash(replanned)).toBe(l.hash);

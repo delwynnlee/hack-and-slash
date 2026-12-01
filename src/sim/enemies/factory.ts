@@ -12,8 +12,11 @@
  *    Every new enemy also waits a short spawn grace before its first decision.
  *  - M2 (SPEC §5.5): `areaLevel` applies area scaling (source 'area') before the elite package, `rank` sets
  *    `entity.rank`; both absent in the lab, which therefore builds exactly the M1 enemies.
+ *  - Inc 3 (R15, SPEC §6.12 "Body"): a 'boss_vigil' def is never an elite, always rank 'boss', and wears the boss look
+ *    (`vis.equipment = { ...VIGIL_EQUIPMENT }`, `vis.scale = VIGIL_VIS_SCALE`).
  */
 import type { Vec2 } from '../../core/math';
+import { VIGIL_EQUIPMENT, VIGIL_VIS_SCALE } from '../../content/dungeons/ossuary/boss';
 import { ENEMIES } from '../../content/enemies';
 import type { SwarmerTuning } from '../../content/enemies';
 import { startAction } from '../actions';
@@ -95,7 +98,9 @@ export function createEnemy(w: WorldLike, defId: string, pos: Vec2, opts?: Enemy
   ensureEnemyHooks(w);
 
   const isDummy = def.behaviour === 'dummy';
-  const elite = !!o.elite && !isDummy;
+  // Inc 3 (R15, SPEC §6.12 "Body"): the Vigil is never an elite; it always has rank 'boss' and the boss look.
+  const isBoss = def.behaviour === 'boss_vigil';
+  const elite = !!o.elite && !isDummy && !isBoss;
   let moveSpeed = def.moveSpeed;
   if (def.behaviour === 'swarmer') {
     const v = tuningOf<SwarmerTuning>(def).speedVariance;
@@ -151,14 +156,15 @@ export function createEnemy(w: WorldLike, defId: string, pos: Vec2, opts?: Enemy
     vis: {
       rig: def.rig, anim: 'idle', animStart: w.time, animDur: 1, hitFlash: 0,
       tint: modifier ? ELITE_MODIFIERS[modifier].tint : null,
-      scale: (elite ? ELITE_SCALE : 1) * (o.visScale ?? 1),
-      elite, equipment: {},
+      scale: (elite ? ELITE_SCALE : 1) * (isBoss ? VIGIL_VIS_SCALE : 1) * (o.visScale ?? 1),
+      elite, equipment: isBoss ? { ...VIGIL_EQUIPMENT } : {},
     },
   });
   if (modifier) e.data[ELITE_MODIFIER_KEY] = modifier;
   if (o.summonerId !== undefined) e.data[SUMMONER_KEY] = o.summonerId;
   if (areaLevel !== undefined && !isDummy) e.data[AREA_LEVEL_KEY] = areaLevel;
   if (o.rank !== undefined) e.rank = o.rank;
+  if (isBoss) e.rank = 'boss';
   w.spawn(e);
 
   const at = { x: e.pos.x, y: e.pos.y };

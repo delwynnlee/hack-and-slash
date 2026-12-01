@@ -17,7 +17,8 @@
  *  - `tests/fixtures/saves/inc2/profile-real.json` (QA Q6): the same typical profile taken on the REAL dungeon (room
  *    ids, doors and spawn sockets from `generateFloor`, the build's real versions), written by
  *    HC_SAVES_OUT_INC2_REAL=tests/fixtures/saves/inc2/profile-real.json npx vitest run tests/persist-chain.test.ts.
- *    The real build loads it and resumes it 'exact', in a room and through a door of the regenerated floor. A DELIBERATE
+ *    The real build loaded it and resumed it 'exact', in a room and through a door of the regenerated floor, until Inc 3:
+ *    B's GEN_VERSION 2 (R1) is the first deliberate bump, and its test now asserts 'shifted' with the rescue. A DELIBERATE
  *    genVersion / contentHash bump (SPEC §6.6) makes it resume 'shifted' instead: change that assertion consciously to
  *    'shifted' with the rescue checked (as the W0 fixture's test does) — never silently re-freeze the fixture. Layout
  *    drift without a version bump is guarded by tests/dungeon-gen.test.ts (golden layout hashes) and contentHash drift by
@@ -243,35 +244,48 @@ describe('save chain (SPEC §8.3)', () => {
     fs.writeFileSync(env.HC_SAVES_OUT_INC2_REAL as string, `${JSON.stringify(out, null, 2)}\n`);
   });
 
-  it.runIf(fs.existsSync(INC2_REAL))('the frozen real-dungeon Inc 2 profile loads, equals its values and resumes \'exact\' on the regenerated floor (QA Q6)', () => {
-    const f = JSON.parse(fs.readFileSync(INC2_REAL, 'utf8')) as { heroId: string; slots: Record<string, string>; values: { account: unknown; hero: unknown; run: RunDoc } };
+  // Inc 3 (stream B, R1 — the conscious flip this test's header asks for): B's GEN_VERSION 2 (the 5 × 5 Vigil floor 3)
+  // re-seeds every floor and moves contentHash, so this frozen real-dungeon Inc 2 profile (taken under GEN_VERSION 1)
+  // now resumes 'shifted' — regenerated at its floor's entry, its ground rescued to `recovered`, nothing else touched —
+  // exactly as the W0-era fixture above does. The fixture itself is NOT re-frozen.
+  it.runIf(fs.existsSync(INC2_REAL))('the frozen real-dungeon Inc 2 profile loads, equals its values and resumes \'shifted\' under GEN_VERSION 2, its ground rescued (R1; QA Q6)', () => {
+    const f = JSON.parse(fs.readFileSync(INC2_REAL, 'utf8')) as { heroId: string; slots: Record<string, string>; values: { account: { wallet: unknown }; hero: HeroItems & { level: number }; run: RunDoc } };
     const real = dungeonVersions();
-    // See the module doc: a deliberate genVersion / contentHash bump fails HERE first — switch the assertions below to
-    // 'shifted' with the rescue checked, consciously; never re-freeze the fixture to make this pass.
-    expect({ genVersion: f.values.run.genVersion, contentHash: f.values.run.contentHash, encounterVersion: f.values.run.encounterVersion }).toEqual(real);
+    expect(f.values.run.genVersion).toBe(1);
+    expect(real.genVersion).toBe(2);
+    expect(f.values.run.contentHash).not.toBe(real.contentHash);
     const m = new MemoryStorage();
     for (const [k, v] of Object.entries(f.slots)) m.setItem(k, v);
     expect(createAccountStore({ storage: m }).load()).toEqual(f.values.account);
     expect(createHeroStore(f.heroId, { storage: m }).load()).toEqual(f.values.hero);
     expect(createRunStore(f.heroId, { storage: m }).load()).toEqual(f.values.run);
+    const ground = f.values.run.ground.map((g) => g.item.uid);
+    expect(ground.length).toBeGreaterThan(0);
     const p = createProfileService({ storage: m, seed: () => 1 });
-    expect(p.load()).toMatchObject({ source: 'stored', heroId: f.heroId, reconciled: { removed: 0, deduplicated: 0, groundDropped: 0 }, saveHealth: 'ok', run: 'exact' });
-    const r = p.resumeExpedition(real)!;
-    expect(r).toMatchObject({ kind: 'exact', notice: null, doc: f.values.run });
-    expect(r.rescue).toBeUndefined();
-    // The saved room and the door it was entered through exist in the regenerated floor (the same chamber, SPEC §8.5).
-    const { current } = r.doc;
-    const layout = generateFloor(r.doc.runSeed, r.doc.descent, r.doc.floor);
-    const room = layout.rooms.find((x) => x.id === current.roomId);
-    expect(room, `room ${current.roomId}`).toBeDefined();
-    expect(current.arrival).toBe('door');
-    expect(current.fromDoor).not.toBeNull();
-    expect(room!.doors.map((d) => d.id)).toContain(current.fromDoor);
-    expect(roomStartOf(r.doc, layout)).toMatchObject({ room: { id: current.roomId }, fromDoor: current.fromDoor, arrival: 'door' });
-    // Every ground item lies in a room of that floor; nothing was written by load, view or an exact resume.
-    expect(r.doc.ground.length).toBeGreaterThan(0);
-    for (const g of r.doc.ground) expect(layout.rooms.map((x) => x.id)).toContain(g.roomId);
+    expect(p.load()).toMatchObject({ source: 'stored', heroId: f.heroId, reconciled: { removed: 0, deduplicated: 0, groundDropped: 0 }, saveHealth: 'ok', run: 'shifted' });
+    // Load and the view write nothing.
+    expect(p.view().expedition).not.toBeNull();
     for (const [k, val] of Object.entries(f.slots)) expect(m.getItem(k), k).toBe(val);
+    const r = p.resumeExpedition(real)!;
+    expect(r).toMatchObject({ kind: 'shifted', notice: SHIFTED_NOTICE, rescue: { rescued: ground.length, lost: 0 } });
+    // The floor restarts at the regenerated floor's entry with this build's versions; run, Descent, floor and carry kept.
+    const layout = generateFloor(f.values.run.runSeed, f.values.run.descent, f.values.run.floor);
+    expect(r.doc).toMatchObject({
+      run: f.values.run.run, descent: f.values.run.descent, floor: f.values.run.floor, carry: f.values.run.carry, ...real,
+      current: { roomId: layout.entry, arrival: 'entry', fromDoor: null }, ground: [],
+    });
+    expect(roomStartOf(r.doc, layout).room.id).toBe(layout.entry);
+    // Nothing silently lost: every item the profile held is still held, the ground's items now in `recovered`; wallet and
+    // level unchanged; a reload resumes the shifted checkpoint 'exact'.
+    const q = createProfileService({ storage: m, seed: () => 1 });
+    expect(q.load()).toMatchObject({ saveHealth: 'ok', run: 'exact' });
+    for (const v of [p.view(), q.view()]) {
+      expect(v.recovered.map((i) => i.uid)).toEqual(ground);
+      expect(heldUids(v)).toEqual([...heldUids(f.values.hero), ...ground].sort());
+      expect(v.hero.level).toBe(f.values.hero.level);
+      expect(v.wallet).toEqual(f.values.account.wallet);
+    }
+    expect(q.resumeExpedition(real)).toMatchObject({ kind: 'exact', doc: r.doc });
   });
 
   it('a typical Inc 2 profile taken on the REAL dungeon round-trips through a reload (resumed exact)', () => {

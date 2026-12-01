@@ -16,6 +16,11 @@
  * 2026-11-30 (Inc 2 integration, A+B merge): re-baselined on B's 20 committed dumps (`layouts: 'dump'`, generator after
  *   the B review fix: hash and stamp free of encounter data). Every metric was already within ± 25 % of the w0-stub
  *   baseline (largest move: embers/h −11.6 %, first interesting Rare −8.3 %); this records the real-layout numbers.
+ * 2026-12-01 (Inc 3 B, GEN_VERSION 2 — R1, re-baselined by stream B for the A-lead): B's re-dump of the 20 CI layouts
+ *   (every floor re-seeded by GEN_VERSION 2; floor 3 is the 5 x 5 Vigil floor ending at the antechamber, the arena not
+ *   toured; the reliquary keepers of floors 2–3, ENCOUNTER_VERSION 2). Same harness settings (pool inc2, anchors off, no
+ *   Vigil). Every metric moved < 8 % from the Inc 2 baseline: floor P50 +3.9 %, first Rare +7.9 %, first interesting Rare
+ *   +0.2 %, Lv 10 +0.1 %, item rolls/h −2.0 %, Rares/h −0.9 %, Ash/h −2.7 %, Embers/h −3.4 %.
  */
 import { hashString64 } from '../../src/core/rng';
 import type { DungeonLayout } from '../../src/sim/dungeon/types';
@@ -40,10 +45,10 @@ export function lootCiMetrics(s: HarnessSummary): Record<LootCiKey, number | nul
 
 export const LOOT_CI_BASELINE: { layouts: 'w0-stub' | 'dump'; layoutsHash: string; date: string; metrics: Record<LootCiKey, number> } = {
   layouts: 'dump',
-  layoutsHash: '1quci0x0356isr', // ciLayoutsHash(ciLayouts()) of B's 20 committed dumps (tests/fixtures/layouts/ci)
-  date: '2026-11-30',
+  layoutsHash: '08f89xo0e9wstq', // ciLayoutsHash(ciLayouts()) of B's 20 committed dumps (tests/fixtures/layouts/ci), GEN_VERSION 2
+  date: '2026-12-01',
   metrics: {
-    floorP50: 4.93, firstRareP50: 15.82, firstInterestingRareP50: 25.23, level10P50: 59.01,
-    itemRollsPerHour: 96.33, rarePerHour: 7.16, ashPerHour: 466.2, embersPerHour: 9.67,
+    floorP50: 5.12, firstRareP50: 17.06, firstInterestingRareP50: 25.29, level10P50: 59.07,
+    itemRollsPerHour: 94.4, rarePerHour: 7.1, ashPerHour: 453.4, embersPerHour: 9.35,
   },
 };

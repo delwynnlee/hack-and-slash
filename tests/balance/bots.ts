@@ -66,7 +66,9 @@ export const REACTIVE = {
  */
 const PERFECT_ETA = 0.2;
 const PERFECT_HOLD = 0.5;
-const HEAVY_FOES: ReadonlySet<string> = new Set(['grave_knight', 'gorehound', 'ash_cultist']);
+const HEAVY_FOES: ReadonlySet<string> = new Set(['grave_knight', 'gorehound', 'ash_cultist', 'ashen_vigil']);
+/** Foes with a frontal guard the tactical bots break or flank (M2 Inc 3: the Vigil, guard 60° / 50 %, as the knight). */
+const GUARDED_FOES: ReadonlySet<string> = new Set(['grave_knight', 'ashen_vigil']);
 
 /** Loadout slots (REVENANT_DEFAULT_LOADOUT): 0 Ruinous Leap, 1 Reaping Gale, 2 Earthsplitter. */
 const SLOT_LEAP = 0, SLOT_GALE = 1, SLOT_SPLIT = 2;
@@ -342,7 +344,7 @@ function tacticalBot(cfg: TacticalConfig): Bot {
       const toFocus = unitTo(p.pos, focus.pos);
       i.aim = toFocus;
 
-      const knightUp = foes.some((e) => defId(e) === 'grave_knight');
+      const knightUp = foes.some((e) => GUARDED_FOES.has(defId(e)));
       const splitSlot = st.slots[SLOT_SPLIT]!, leapSlot = st.slots[SLOT_LEAP]!;
       const reserve = knightUp && splitSlot.cooldown < 2.5 ? SPLIT_COST : 0;
 
@@ -366,7 +368,7 @@ function tacticalBot(cfg: TacticalConfig): Bot {
       if (splitSlot.cooldown <= 0 && rage >= SPLIT_COST) {
         let dir: Vec2 | null = null;
         for (const e of foes) {
-          if (defId(e) !== 'grave_knight' || dist(p.pos, e.pos) > 6) continue;
+          if (!GUARDED_FOES.has(defId(e)) || dist(p.pos, e.pos) > 6) continue;
           if (inGuardArc(e, p.pos)) { dir = unitTo(p.pos, e.pos); break; }
         }
         if (!dir) {
@@ -421,7 +423,7 @@ function tacticalBot(cfg: TacticalConfig): Bot {
       }
 
       // ── guarded knight: circle to its back instead of hitting the shield ──
-      if (defId(focus) === 'grave_knight' && inGuardArc(focus, p.pos) && fd < 4.5) {
+      if (GUARDED_FOES.has(defId(focus)) && inGuardArc(focus, p.pos) && fd < 4.5) {
         const back = focus.facing + Math.PI;
         const rel = angleDiff(focus.facing, Math.atan2(p.pos.y - focus.pos.y, p.pos.x - focus.pos.x));
         if (Math.abs(rel) > 0.1) flankSide = rel > 0 ? 1 : -1;

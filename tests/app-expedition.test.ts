@@ -233,7 +233,9 @@ describe('ExpeditionSession: a new expedition (SPEC §6.1, §8.2)', () => {
 describe('ExpeditionSession: chamber transitions (SPEC §6.1, R8, R20)', () => {
   it('a door: suspend + fade out 160 ms, swap inside the black (clock transition), fade in 220 ms, the doc follows', () => {
     const c = cProfile();
-    const s = new ExpeditionSession(opts(c.profile));
+    // runSeed 1 (edited by stream B with GEN_VERSION 2, R1): the entry's first door leads to a room with an encounter, as
+    // runSeed 7 did under GEN_VERSION 1.
+    const s = new ExpeditionSession(opts(c.profile, { runSeed: 1 }));
     const h = fakeHost();
     s.start(h);
     frame(s, h);

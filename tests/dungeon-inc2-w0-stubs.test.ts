@@ -101,8 +101,8 @@ describe('the authored fallback floors and the layout fixtures (B; SPEC §6.5 st
     expect(generateFloor(77, 5, 3)).not.toBe(l);
     expect(generateFloor(1, 1, 9).floor).toBe(3);
     expect(fallbackLayout(3, 2, 1).areaLevel).toBe(5);
-    expect(dungeonVersions()).toEqual({ genVersion: 1, contentHash: l.contentHash, encounterVersion: ENCOUNTER_VERSION });
-    expect(ENCOUNTER_VERSION).toBe(1);
+    expect(dungeonVersions()).toEqual({ genVersion: 2, contentHash: l.contentHash, encounterVersion: ENCOUNTER_VERSION }); // Inc 3: GEN_VERSION 2 (R1)
+    expect(ENCOUNTER_VERSION).toBe(2); // Inc 3: the ossuary keepers (B)
   });
 });
 
@@ -335,7 +335,7 @@ describe('Ossuary drop keys, flow helpers and the area table (B; final)', () => 
     expect(OSSUARY_FLOORS.map((f) => f.name)).toEqual(['The Charnel Stair', 'The Niche Galleries', 'The Ember Nave']);
     expect(SEALED_GATE_TEXT).toBe('The Vigil sleeps. Its door opens in a later build.');
     expect(SHIFTED_NOTICE).toBe('The Ossuary shifted while you were away');
-    expect(OSSUARY_ROOMS).toHaveLength(30); // B, Inc 2: the registry is filled (tests/dungeon-templates.test.ts lints it)
+    expect(OSSUARY_ROOMS).toHaveLength(32); // B, Inc 2: 30 templates; Inc 3: + the antechamber and the arena (dungeon-templates lints them)
   });
 });
 

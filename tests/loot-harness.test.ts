@@ -20,8 +20,12 @@ import {
 } from './balance/lootPace';
 import { sampleItem } from './fixtures/items/sample';
 
-/** Enemies of every sealed encounter of a layout (the kills of a full clear). */
-const rosterSize = (l: DungeonLayout): number => l.rooms.reduce((a, room) => a + (room.encounter?.packs.reduce((n, p) => n + p.defs.length, 0) ?? 0), 0);
+/**
+ * Enemies of every encounter of a layout's walk (the kills of a full clear). The secret reliquary is not walked (harness
+ * `walkOrder`), so its Inc 3 keepers (B, ENCOUNTER_VERSION 2, floors 2–3) are left out — edited by stream B with the
+ * keepers; whether the harness should count them when the secret is found is the A-lead's call.
+ */
+const rosterSize = (l: DungeonLayout): number => l.rooms.reduce((a, room) => a + (room.role === 'secret' ? 0 : room.encounter?.packs.reduce((n, p) => n + p.defs.length, 0) ?? 0), 0);
 
 describe('loot harness v1', () => {
   it('is deterministic per seed and rolls through the real ledger (courtyard first, then generator Ossuary floors)', () => {

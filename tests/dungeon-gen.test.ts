@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { ENCOUNTER_VERSION, OSSUARY_BUDGETS, OSSUARY_MOTIFS } from '../src/content/dungeons/ossuary/encounters';
 import { OSSUARY_ROOMS } from '../src/content/dungeons/ossuary/rooms';
 import { UNLIT_TAG } from '../src/content/dungeons/ossuary/theme';
-import { planKnights, sealsDoors } from '../src/sim/dungeon/encounters';
+import { planKnights, roomSeals } from '../src/sim/dungeon/encounters';
 import { GEN_VERSION, dungeonVersions, floorSeed, generateFloor, generatorStats, layoutHash, validateLayout } from '../src/sim/dungeon/generate';
 import { mapDungeonInfo, roomFootprint } from '../src/sim/dungeon/layout';
 import { floorMap, roomMap } from '../src/sim/dungeon/stamp';
@@ -31,7 +31,7 @@ function withEncounterTables<T>(patch: () => void, run: () => T): T {
 }
 /** Every stamped output of a MapData (tiles, masks, variants, props, lights, spawns) as one string. */
 const mapSnap = (m: MapData): string => JSON.stringify(m, (_k, v: unknown) => (ArrayBuffer.isView(v) ? Array.from(v as Uint8Array) : v));
-const regular = (l: DungeonLayout): RoomInstance[] => l.rooms.filter((r) => r.role !== 'secret');
+const regular = (l: DungeonLayout): RoomInstance[] => l.rooms.filter((r) => r.role !== 'secret' && r.role !== 'boss');
 const byId = (l: DungeonLayout, id: number): RoomInstance => l.rooms.find((r) => r.id === id)!;
 
 /** Walkable tiles reachable from tile (sx, sy) of `m` (4-connected over `solid`). */
@@ -76,7 +76,8 @@ describe('generateFloor: seeds 1–20 × floors 1–3 × Descents I and V (SPEC 
           const tag = `seed ${seed}`;
           expect(l.hash, tag).not.toMatch(/^fallback/);
           expect(validateLayout(l), tag).toEqual([]);
-          expect([l.genVersion, l.floor, l.descent, l.cellsW, l.cellsH], tag).toEqual([GEN_VERSION, floor, descent, 5, 4]);
+          // Inc 3 (GEN_VERSION 2, R4): floor 3 is 5 x 5 with the Vigil's 2 x 2 arena beside the antechamber.
+          expect([l.genVersion, l.floor, l.descent, l.cellsW, l.cellsH], tag).toEqual([GEN_VERSION, floor, descent, 5, floor === 3 ? 5 : 4]);
           const reg = regular(l);
           expect(reg.length, tag).toBeGreaterThanOrEqual(12);
           expect(reg.length, tag).toBeLessThanOrEqual(13);
@@ -97,8 +98,21 @@ describe('generateFloor: seeds 1–20 × floors 1–3 × Descents I and V (SPEC 
           expect(reach.has(l.secret.roomId), tag).toBe(false);
           expect(graphReach(l, true).has(l.secret.roomId), tag).toBe(true);
           const exit = byId(l, l.exit);
-          if (floor === 3) expect([exit.marker, !!exit.gate, exit.stairs], tag).toEqual(['gate', true, undefined]);
-          else expect([exit.marker, !!exit.stairs, exit.gate], tag).toEqual(['stairs', true, undefined]);
+          if (floor === 3) {
+            // The main path ends at the antechamber (a regular room with a font; the floor's exit) beside the arena.
+            expect([exit.role, exit.marker, !!exit.font, exit.stairs, exit.gate, l.antechamber], tag).toEqual(['antechamber', 'font', true, undefined, undefined, l.exit]);
+            const arena = byId(l, l.boss!);
+            expect([arena.role, arena.marker, arena.cells, arena.critical, arena.encounter, l.mainPath.includes(arena.id)], tag)
+              .toEqual(['boss', 'boss', { w: 2, h: 2 }, false, null, false]);
+            expect(arena.doors.map((d) => [d.to, d.sealable]), tag).toEqual([[l.exit, true]]);
+            expect(exit.doors.find((d) => d.to === arena.id)?.sealable, tag).toBe(false);
+            expect(exit.doors, tag).toHaveLength(2);
+            expect([arena.vigil?.choir.length, !!arena.gate, arena.depth], tag).toEqual([3, true, exit.depth + 1]);
+            expect(l.rooms.filter((r) => r.role === 'boss' || r.role === 'antechamber'), tag).toHaveLength(2);
+            expect(graphReach(l).has(arena.id), tag).toBe(true);
+          } else {
+            expect([exit.marker, !!exit.stairs, exit.gate, l.antechamber, l.boss], tag).toEqual(['stairs', true, undefined, null, null]);
+          }
           expect(reg.filter((r) => r.tags.includes(UNLIT_TAG) && r.role === 'combat'), tag).toHaveLength(1);
           // Door ids are edge ids; both sides of a door name each other.
           for (const e of l.edges.filter((x) => x.kind === 'door')) {
@@ -123,6 +137,11 @@ describe('generateFloor: seeds 1–20 × floors 1–3 × Descents I and V (SPEC 
           if (r.font) expect(hit(seen, m, r.font)).toBe(true);
           const st = r.stairs ?? r.gate;
           if (st) expect(hit(seen, m, { x: st.x - 0.5, y: st.y - 0.5 })).toBe(true);
+        }
+        // The arena (floor 3): its boss start, choir alcoves and far gate are reached through the antechamber's door.
+        if (l.boss !== null) {
+          const arena = byId(l, l.boss);
+          for (const p of [arena.vigil!.start, ...arena.vigil!.choir, { x: arena.gate!.x - 0.5, y: arena.gate!.y - 0.5 }]) expect(hit(seen, m, p), `seed ${seed} arena`).toBe(true);
         }
         expect(hit(seen, m, l.secret.trapdoor)).toBe(true);
         const s = roomFootprint(l, l.secret.roomId);
@@ -184,7 +203,7 @@ describe('generateFloor: seeds 1–20 × floors 1–3 × Descents I and V (SPEC 
         const l = generateFloor(seed, 3, floor);
         for (const r of l.rooms) {
           const p = r.encounter;
-          if (!p) { expect(['entry', 'exit', 'font', 'secret', 'treasure', 'transit']).toContain(r.role); continue; }
+          if (!p) { expect(['entry', 'exit', 'font', 'secret', 'treasure', 'transit', 'antechamber', 'boss']).toContain(r.role); continue; }
           const defs = p.packs.flatMap((x) => x.defs);
           for (const d of defs) expect(r.spawns.some((s) => s.id === d.socket), `room ${r.id}`).toBe(true);
           expect(p.packs[0].trigger).toBe('enter');
@@ -246,7 +265,7 @@ describe('determinism, versions and golden layout hashes (SPEC §6.6)', () => {
       expect(got.some((l, k) => JSON.stringify(l.rooms.map((r) => r.encounter)) !== JSON.stringify(base[k].rooms.map((r) => r.encounter))), `${name} took effect`).toBe(true);
       got.forEach((l, k) => {
         expect(geometry(l), `${name} #${k}`).toEqual(geometry(base[k]));
-        for (const r of l.rooms) for (const d of r.doors) expect(d.sealable, `${name} #${k} room ${r.id}`).toBe(sealsDoors(r.role, r.encounter));
+        for (const r of l.rooms) for (const d of r.doors) expect(d.sealable, `${name} #${k} room ${r.id}`).toBe(roomSeals(r.role, r.encounter));
       });
       // The stamp (floor variants, props, lights) of every map is seeded from the hash only: identical.
       expect(stamps(got[1]), name).toBe(stamps(base[1]));
@@ -284,7 +303,11 @@ describe('determinism, versions and golden layout hashes (SPEC §6.6)', () => {
  * the retries (seed 2 floor 3 needed a retry with another R; 174 of 2 400 sweep floors and none of the loot-ci set move).]
  */
 const GOLDEN: string[][] = [
-  ['091a3pu1t86o0q', '0tjs8l40an7cgr', '1fwc46y13td1k6'],
-  ['1me7fne1hnifwn', '05yzt4q0acfat2', '13xpz86145so1u'],
-  ['1c5zvnt12hv9oq', '1mzp7yr1akqw8k', '11cdq2w1hblcfl'],
+  ['08n3o5p1k1xqvy', '06ffnbj0f17wml', '1g0hleu1ultwr9'],
+  ['1tx34du1ebw061', '0flcu8q04u2e5q', '13kpy6b0xf668a'],
+  ['0git2s40zjkkqz', '04kp8l21ctmqww', '09s88mo0l2w2wr'],
 ];
+// [Re-captured with GEN_VERSION 2 (Inc 3, B, R1): every floor's seed hashes GEN_VERSION, floor 3 is the 5 x 5 Vigil
+// floor (antechamber + arena), and the three reliquary templates gained the keepers' spawn sockets (SPEC §6.9). GEN_VERSION
+// 1 values: 091a3pu1t86o0q 0tjs8l40an7cgr 1fwc46y13td1k6 / 1me7fne1hnifwn 05yzt4q0acfat2 13xpz86145so1u / 1c5zvnt12hv9oq
+// 1mzp7yr1akqw8k 11cdq2w1hblcfl.]

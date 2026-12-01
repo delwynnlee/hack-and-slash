@@ -465,11 +465,25 @@ export function lintRoleMarks(t: ParsedTemplate): string[] {
         if (t.slots.length !== 0) out.push('a secret template has no doors');
         if (m.chest.length !== 1 || m.arrival.length !== 1 || m.ladder.length !== 1) out.push('a secret template needs one C, one A and one L');
         break;
+      // Inc 3 (GEN_VERSION 2, SPEC §6.12): the antechamber holds the floor's last Ichor Font; the arena one door, the boss
+      // start, three choir alcoves, six rim braziers (three opposite pairs: the ember lanes) and its far gate (a 2 × 2 S).
+      case 'antechamber': if (m.font.length !== 1) out.push('an antechamber template needs exactly one F'); break;
+      case 'boss':
+        if (t.slots.length !== 1) out.push('a boss template has exactly one door');
+        if (m.bossStart.length !== 1) out.push('a boss template needs exactly one K');
+        if (m.choir.length !== 3) out.push('a boss template needs three Q');
+        if (!stairsBlock(t)) out.push('a boss template needs one 2 x 2 block of S (its far gate)');
+        {
+          const b = t.props.filter((p) => p.kind === 'brazier');
+          if (b.length !== 6) out.push('a boss template needs six braziers (B)');
+          else if (!b.every((p) => b.some((q) => q.x === t.w - 1 - p.x && q.y === t.h - 1 - p.y))) out.push('the braziers of a boss template come in opposite pairs');
+        }
+        break;
       default: break;
     }
   }
   if (!t.roles.includes('secret') && t.slots.length === 0) out.push('no door slot');
-  if (t.slots.length > 1) {
+  if (t.slots.length > 1 && !t.roles.includes('boss')) {
     const all = slotCandidates(t.w, t.h, t.cells).length;
     if (t.slots.length !== all) out.push(`a multi-door template must be door-capable on every slot (${t.slots.length} of ${all})`);
   }

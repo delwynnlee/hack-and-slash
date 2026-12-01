@@ -29,12 +29,21 @@
  * and ladder set `dungeon.exit`. Floor view: doors move `current` (roomEntered); trapdoor / ladder set the exit and F
  * calls `takeInWorldExit`. Every trigger re-arms only after the hero has left its area (arrival, `cancelExit`).
  *
+ * Inc 3 (B; docs/M2_INC3_HANDOFF.md R3–R6, R16): the arena (role 'boss') runs the Vigil script (sim/dungeon/vigil.ts)
+ * instead of an EncounterPlan when `RoomStart.vigil` is set — the Vigil spawns asleep on the room's first entry, the door
+ * seal starts the fight ('enter'), the rise delay wakes it, its defeat presentation ends in the room's clear and lists the
+ * far 'gate' 'open' (its use: runEnd 'victory'); it is never cleared any other way, its area is `vigilArea(d)` (HUD
+ * included) and `roomProgress.bossPhase` is the phase REACHED. With the Vigil hidden the antechamber's arena door is the
+ * sealed gate ('locked', runEnd 'cleared', tiles solid) and an arena resumed then lists its far gate 'locked' (R3, the
+ * kill switch). A trapdoor the hero climbed out of re-arms only once the hero's room is no longer its host (R16; chamber:
+ * never in that world) — the Inc 2 `hatchRearmMargin` hysteresis is gone. Reliquaries of floors 2–3 hold the keepers'
+ * pack (an unsealed encounter: the chest unlocks at its clear).
  * Death (R7): phase 'defeat', exit null, the world intact (queued arrivals dropped); `roomProgress` reports the kills.
  * No live foe outside the active room: in a floor world, foes of a room the hero leaves are removed (not killed; they
  * re-arm on return, `standDown`). Never draws world.rng outside spawning (as the lab's arrivals); planning is the layout's.
  */
 import type { Vec2 } from '../../core/math';
-import { OSSUARY_FLOORS } from '../../content/dungeons/ossuary/descents';
+import { OSSUARY_FLOORS, vigilArea } from '../../content/dungeons/ossuary/descents';
 import { OSSUARY_BANNERS, OSSUARY_ROOM_PACING as P } from '../../content/dungeons/ossuary/encounters';
 import { UNLIT_TAG } from '../../content/dungeons/ossuary/theme';
 import { ENEMIES } from '../../content/enemies';
@@ -44,12 +53,14 @@ import { circleBlocked } from '../physics';
 import { refillPotions } from '../player/potion';
 import { SPAWN_JITTER, crowdSpotNear, freeSpotNear } from '../spawn';
 import type { DungeonHudState, Entity, WorldLike } from '../types';
-import { abortEncounter, beginEncounter, livingHostiles, sealsDoors, stepEncounter, writeEncounterCounts } from './encounters';
+import { abortEncounter, beginEncounter, livingHostiles, roomSeals, stepEncounter, writeEncounterCounts } from './encounters';
 import type { EncounterHost, EncounterRuntime } from './encounters';
 import { ossuaryChestKey, ossuarySecretKey, ossuarySpawnKey, ossuaryUrnKey } from './keys';
 import { mapDungeonInfo, roomFootprint, roomIdAt } from './layout';
 import { nearestFreeTile } from './stamp';
 import type { DungeonLayout, InteractableView, PlacedDoor, RoomArrival, RoomInstance, RoomProgress, RoomStart } from './types';
+import { abortVigil, createVigil, sealVigil, spawnVigil, standDownVigil, stepVigil, vigilViewOf, wakeVigil } from './vigil';
+import type { VigilScript, VigilView } from './vigil';
 
 type Stage = 'idle' | 'waitClear' | 'sealing' | 'rising' | 'fighting' | 'calm';
 
@@ -75,6 +86,8 @@ interface RoomRt {
   touched: boolean;
   /** Seconds since this room became the hero's (chamber intro). */
   since: number;
+  /** Inc 3: the arena's Vigil script (role 'boss' with `RoomStart.vigil` set and not yet cleared; sim/dungeon/vigil.ts). */
+  vigil: VigilScript | null;
 }
 
 interface OssWorld {
@@ -100,6 +113,11 @@ interface OssWorld {
   defeated: boolean;
   trap: InteractableView | null;
   pendingEnter: boolean;
+  /**
+   * Inc 3 (R16, SPEC §6.9 r2.8): the room whose trapdoor the hero climbed out of (ladder arrival) — it stays disarmed
+   * until the hero's room is no longer this one (chamber: never again in this world). null = no ladder lock.
+   */
+  trapLockRoom: number | null;
 }
 
 const worlds = new WeakMap<WorldLike, OssWorld>();
@@ -140,7 +158,7 @@ export function startOssuaryRoom(w: WorldLike, s: RoomStart): void {
   const hud: DungeonHudState = {
     areaId: 'ossuary', descent: l.descent, floor: l.floor, floors: OSSUARY_FLOORS.length, roomId: s.room.id, roomRole: s.room.role,
     roomsCleared: regular.filter((r) => cleared.has(r.id)).length, roomsTotal: regular.length, sealed: false, remaining: 0,
-    areaLevel: s.areaLevel, checkpointSeq: 0, exit: null,
+    areaLevel: areaOf(s, s.room), checkpointSeq: 0, exit: null,
   };
   const d = w.director;
   d.mode = 'dungeon';
@@ -158,21 +176,39 @@ export function startOssuaryRoom(w: WorldLike, s: RoomStart): void {
     start: s, layout: l, floorView, origin, hud, rooms, current: null as unknown as RoomRt, arrival: s.arrival, fromDoor: s.fromDoor,
     views, chestsOpened: [...s.chestsOpened], fontsUsed: [...s.fontsUsed], secretRevealed: s.secretRevealed, urnPending: s.urnPending,
     clearedRooms: cleared, armed: new Map(), lastExit: null, hollowAt: -Infinity, defeated: false, trap: null, pendingEnter: false,
+    trapLockRoom: null,
   };
   const kills = new Map<number, readonly number[]>((s.roomKills ?? []).map((k) => [k.roomId, k.spawns]));
   kills.set(s.room.id, s.killedSpawns);
+  const sealedGateTiles: Vec2[] = [];
   for (const room of floorView ? l.rooms : [s.room]) {
     const fp = roomFootprint(l, room.id);
     const rect = { x0: fp.x0 - origin.x, y0: fp.y0 - origin.y, x1: fp.x1 - origin.x, y1: fp.y1 - origin.y };
     const isCleared = cleared.has(room.id);
-    const seals = sealsDoors(room.role, room.encounter);
+    const arena = room.role === 'boss';
+    // The arena seals on entry although it has no EncounterPlan (SPEC §6.12); its Vigil script runs only with the flag.
+    const seals = roomSeals(room.role, room.encounter);
     const rt: RoomRt = {
       room, rect, seals, cleared: isCleared, killed: new Set(kills.get(room.id) ?? []), stage: isCleared ? 'calm' : 'idle', timer: 0,
-      enc: null, host: null, spawned: new Map(), doors: [], chests: [], urn: null, entered: false, touched: false, since: 0,
+      enc: null, host: null, spawned: new Map(), doors: [], chests: [], urn: null, entered: false, touched: false, since: 0, vigil: null,
     };
+    if (arena && s.vigil && !isCleared) {
+      rt.vigil = createVigil(w, {
+        room, origin, rect, area: vigilArea(l.descent), descent: l.descent, run: s.run, startPhase: s.bossPhase === 2 ? 2 : 1,
+      });
+    }
     const calm = isCleared || room.encounter === null;
     for (const door of room.doors) {
       const tiles = door.tiles.map(local);
+      // R3: with the Vigil hidden (`RoomStart.vigil` unset) the antechamber's door into the arena is the SEALED VIGIL GATE
+      // (kind 'gate', 'locked'; its use ends the expedition 'cleared', exactly Inc 2's floor-3 ending): no door view, the
+      // door tiles solid, the gate just inside the doorway.
+      if (!s.vigil && room.id === l.antechamber && door.to === l.boss) {
+        const { face, inward } = doorFace(tiles, door.edge);
+        views.push({ id: room.id, kind: 'gate', pos: { x: face.x + inward.x * SEALED_GATE_INSET, y: face.y + inward.y * SEALED_GATE_INSET }, state: 'locked', roomId: room.id });
+        sealedGateTiles.push(...tiles);
+        continue;
+      }
       const view: InteractableView = {
         id: door.id, kind: 'door', pos: { x: (tiles[0].x + tiles[1].x) / 2 + 0.5, y: (tiles[0].y + tiles[1].y) / 2 + 0.5 }, state: 'open',
         roomId: room.id, edge: door.edge, to: door.to,
@@ -187,10 +223,15 @@ export function startOssuaryRoom(w: WorldLike, s: RoomStart): void {
     }
     // Chamber: the one room's urn is listed from the start. Floor view: only the room whose sealed encounter activates
     // first gets one (`activate`), never every candidate room at once.
-    if (!floorView && seals && !isCleared && st.urnPending) placeUrn(w, st, rt);
+    if (!floorView && seals && !arena && !isCleared && st.urnPending) placeUrn(w, st, rt);
     if (room.font) views.push({ id: room.id, kind: 'font', pos: local(room.font), state: st.fontsUsed.includes(room.id) ? 'used' : 'idle', roomId: room.id });
     if (room.stairs) views.push({ id: room.id, kind: 'stairs', pos: local(room.stairs), state: 'idle', roomId: room.id });
-    if (room.gate) views.push({ id: room.id, kind: 'gate', pos: local(room.gate), state: 'locked', roomId: room.id });
+    if (arena) {
+      // The arena's far gate (R5): 'open' once the Vigil is broken (a cleared arena lists it at once); with the Vigil hidden
+      // (kill switch, a saved arena resumed with the flag off) it is the sealed gate (runEnd 'cleared'), so no save strands.
+      if (isCleared) views.push({ id: room.id, kind: 'gate', pos: arenaGatePos(w, room, rect, origin), state: 'open', roomId: room.id });
+      else if (!s.vigil) views.push({ id: room.id, kind: 'gate', pos: arenaGatePos(w, room, rect, origin), state: 'locked', roomId: room.id });
+    } else if (room.gate) views.push({ id: room.id, kind: 'gate', pos: local(room.gate), state: 'locked', roomId: room.id });
     if (room.id === l.secret.hostId) {
       st.trap = {
         id: room.id, kind: 'trapdoor', pos: local(l.secret.trapdoor), state: st.secretRevealed ? 'idle' : 'hidden', roomId: room.id, to: l.secret.roomId,
@@ -203,9 +244,16 @@ export function startOssuaryRoom(w: WorldLike, s: RoomStart): void {
   }
   st.current = rooms.get(s.room.id) as RoomRt;
   worlds.set(w, st);
+  if (sealedGateTiles.length > 0) {
+    const m = w.map;
+    for (const t of sealedGateTiles) if (t.x >= 0 && t.y >= 0 && t.x < m.width && t.y < m.height) m.solid[t.y * m.width + t.x] = 1;
+    invalidateRoutes(m);
+  }
   placeHero(w, st);
   for (const v of views) st.armed.set(v, !inTrigger(w, st, v));
-  if (st.arrival === 'ladder' && st.trap && s.room.id === l.secret.hostId) st.armed.set(st.trap, false); // Q1: re-armed by rearmTriggers
+  // R16 (SPEC §6.9 r2.8): a trapdoor the hero climbed out of stays disarmed until the hero leaves the room (chamber: for
+  // this whole world, the room never changes).
+  if (st.arrival === 'ladder' && st.trap && s.room.id === l.secret.hostId) { st.armed.set(st.trap, false); st.trapLockRoom = l.secret.hostId; }
   w.events.on('killed', (ev) => {
     for (const rt of st.rooms.values()) {
       const i = rt.spawned.get(ev.target);
@@ -224,6 +272,29 @@ export function startOssuaryRoom(w: WorldLike, s: RoomStart): void {
   // roomEntered (and an empty room's first-visit clear) fire on the world's first step, so the session's listeners,
   // subscribed after startDungeonRoom, see them.
   st.pendingEnter = true;
+}
+
+/** The sealed Vigil gate (R3) stands this far inside the antechamber's walled-up arena doorway. */
+const SEALED_GATE_INSET = 0.6;
+
+/** The area of a room's world: the Vigil's arena fights at `vigilArea(d)` (SPEC §5.5), every other room at the RoomStart's. */
+function areaOf(s: RoomStart, room: RoomInstance): number {
+  return room.role === 'boss' && s.layout ? vigilArea(s.layout.descent) : s.areaLevel;
+}
+
+/**
+ * The arena's far gate (map frame): its template's 2 × 2 `S` block (`RoomInstance.gate`), else — the authored fallback arena
+ * of the rectangle stamp — the point opposite its door through the room centre, 3 u inside the far wall (hand-off §5 Q1).
+ */
+function arenaGatePos(w: WorldLike, room: RoomInstance, rect: { x0: number; y0: number; x1: number; y1: number }, o: Vec2): Vec2 {
+  if (room.gate) return { x: room.gate.x - o.x, y: room.gate.y - o.y };
+  const c = { x: (rect.x0 + rect.x1) / 2, y: (rect.y0 + rect.y1) / 2 };
+  const d = room.doors[0];
+  if (!d) return nearestFreeTile(w.map, c);
+  const door = { x: (d.tiles[0].x + d.tiles[1].x) / 2 + 0.5 - o.x, y: (d.tiles[0].y + d.tiles[1].y) / 2 + 0.5 - o.y };
+  const dx = c.x - door.x, dy = c.y - door.y, len = Math.hypot(dx, dy) || 1;
+  const reach = Math.abs(dx) > Math.abs(dy) ? (rect.x1 - rect.x0) / 2 - 3 : (rect.y1 - rect.y0) / 2 - 3;
+  return nearestFreeTile(w.map, { x: c.x + (dx / len) * reach, y: c.y + (dy / len) * reach });
 }
 
 /** Place the hero from the RoomStart (R6). */
@@ -287,24 +358,29 @@ export function updateOssuary(w: WorldLike, dt: number): void {
   st.hud.sealed = stage === 'fighting' && st.current.seals || stage === 'sealing' || stage === 'rising';
   st.hud.roomId = st.current.room.id;
   st.hud.roomRole = st.current.room.role;
+  st.hud.areaLevel = areaOf(st.start, st.current.room);
   d.dungeon = st.hud;
 }
 
 /**
- * Re-arm the exit triggers the hero has left. The trapdoor uses hysteresis (QA Q1/Q22): it re-arms only once the hero
- * has been farther than `hatchRadius + hatchRearmMargin` from it, so the ladder arrival (1.2 u beside it) and a cancelled
- * trapdoor exit cannot drop the hero back in on the next steps toward a door.
+ * Re-arm the exit triggers the hero has left (each one once the hero is out of its area). The trapdoor the hero climbed
+ * out of is the exception (R16, SPEC §6.9 r2.8, replacing the Inc 2 `hatchRearmMargin` hysteresis): it re-arms only once
+ * the hero's room is no longer its host — in a chamber world never (the room never changes), in the floor view once the
+ * hero walked into another room — so walking off the ladder spot, or back across the open hatch, never drops the hero in.
  */
 function rearmTriggers(w: WorldLike, st: OssWorld, hero: Entity): void {
+  void hero;
+  if (st.trapLockRoom !== null && st.current.room.id !== st.trapLockRoom) st.trapLockRoom = null;
   for (const [v, armed] of st.armed) {
     if (armed || inTrigger(w, st, v)) continue;
-    if (v.kind === 'trapdoor' && dist(hero.pos, v.pos) <= P.hatchRadius + P.hatchRearmMargin + 1e-9) continue;
+    if (v.kind === 'trapdoor' && st.trapLockRoom === v.roomId) continue;
     st.armed.set(v, true);
   }
 }
 
 function defeat(w: WorldLike, st: OssWorld): void {
   st.defeated = true;
+  for (const rt of st.rooms.values()) if (rt.vigil) abortVigil(w, rt.vigil);
   for (const rt of st.rooms.values()) if (rt.enc) abortEncounter(rt.enc);
   w.director.phase = 'defeat';
   w.director.countdown = 0;
@@ -319,7 +395,7 @@ function stepRoom(w: WorldLike, st: OssWorld, rt: RoomRt, hero: Entity, dt: numb
       if (!st.floorView ? rt.since >= P.introSec - 1e-9 : pastDoorway(rt, hero)) activate(w, st, rt);
       break;
     case 'waitClear':
-      if (heroInside(rt, hero) && doorsClear(w, rt)) seal(w, rt);
+      if (heroInside(rt, hero) && doorsClear(w, rt)) seal(w, st, rt);
       break;
     case 'sealing':
       rt.timer -= dt;
@@ -333,6 +409,7 @@ function stepRoom(w: WorldLike, st: OssWorld, rt: RoomRt, hero: Entity, dt: numb
       if (rt.timer <= 1e-9) begin(w, st, rt);
       break;
     case 'fighting':
+      if (rt.vigil) { if (stepVigil(w, rt.vigil, st.hud)) clear(w, st, rt); break; }
       if (rt.enc && rt.host && stepEncounter(w, rt.enc, rt.host)) clear(w, st, rt);
       break;
     default:
@@ -353,6 +430,15 @@ function pastDoorway(rt: RoomRt, hero: Entity): boolean {
 function activate(w: WorldLike, st: OssWorld, rt: RoomRt): void {
   const plan = rt.room.encounter;
   if (rt.cleared) { rt.stage = 'calm'; return; }
+  if (rt.room.role === 'boss') {
+    // The arena (SPEC §6.12): only the Vigil's script fights here; a hidden Vigil leaves it calm (never cleared: only the
+    // kill clears it, so a flag turned on later still finds its Vigil).
+    if (!rt.vigil) { rt.stage = 'calm'; return; }
+    const h = w.player();
+    if (h) w.events.emit('roomEntered', { entity: h, roomId: rt.room.id });
+    rt.stage = 'waitClear';
+    return;
+  }
   if (!plan) { clear(w, st, rt); return; }
   const hero = w.player();
   if (hero) w.events.emit('roomEntered', { entity: hero, roomId: rt.room.id });
@@ -382,7 +468,7 @@ function heroInside(rt: RoomRt, hero: Entity): boolean {
  * Seal the room: portcullises down (FX + door_seal) and the door tiles solid at once (they are clear of bodies, so nobody
  * is pushed through; nobody can step or leap out during the 0.4 s drop), routes invalidated; pack 1 rises 1.0 s later.
  */
-function seal(w: WorldLike, rt: RoomRt): void {
+function seal(w: WorldLike, st: OssWorld, rt: RoomRt): void {
   for (const dr of rt.doors) {
     dr.view.state = 'locked';
     fx(w, 'door', 'seal', dr.view);
@@ -392,6 +478,8 @@ function seal(w: WorldLike, rt: RoomRt): void {
   rt.stage = 'sealing';
   rt.timer = P.sealSec;
   w.director.phase = 'fighting';
+  // The arena: the fight begins as its door drops ('enter' FX, the banner, the boss bar; SPEC §6.12, R12, R14).
+  if (rt.vigil) sealVigil(w, rt.vigil, st.hud);
 }
 
 /**
@@ -401,6 +489,7 @@ function seal(w: WorldLike, rt: RoomRt): void {
  * first sealed clear is still pending, goes with it (the next sealed room to activate lists it).
  */
 function standDown(w: WorldLike, st: OssWorld, rt: RoomRt): void {
+  if (rt.vigil) standDownVigil(w, rt.vigil);
   if (rt.stage === 'idle' || rt.stage === 'calm') return;
   for (const [e] of rt.spawned) if (e.alive && !e.remove) e.remove = true;
   if (rt.enc) abortEncounter(rt.enc);
@@ -425,6 +514,14 @@ function allKilled(plan: NonNullable<RoomInstance['encounter']>, killed: Readonl
 
 /** Start the room's encounter (pack 1 rises; transit stragglers at once). */
 function begin(w: WorldLike, st: OssWorld, rt: RoomRt): void {
+  if (rt.vigil) {
+    // The arena: no packs; the Vigil wakes (sim/dungeon/vigil.ts).
+    wakeVigil(w, rt.vigil);
+    rt.stage = 'fighting';
+    rt.touched = true;
+    w.director.phase = 'fighting';
+    return;
+  }
   const l = st.layout, run = st.start.run, room = rt.room;
   const host: EncounterHost = {
     areaLevel: st.start.areaLevel, roomId: room.id, sockets: room.spawns, cursor: { cursor: 0 },
@@ -497,6 +594,13 @@ function clear(w: WorldLike, st: OssWorld, rt: RoomRt): void {
   }
   if (encounter) w.emitFx({ type: 'sfx', id: 'wave_clear' });
   for (const c of rt.chests) if (c.state === 'locked') c.state = 'idle';
+  if (rt.vigil) {
+    // The Vigil is broken (R5): its far gate opens; its use ends the expedition in victory.
+    const gate: InteractableView = { id: rt.room.id, kind: 'gate', pos: arenaGatePos(w, rt.room, rt.rect, st.origin), state: 'open', roomId: rt.room.id };
+    st.views.push(gate);
+    st.armed.set(gate, !inTrigger(w, st, gate));
+    fx(w, 'gate', 'open', gate);
+  }
   st.hud.checkpointSeq++;
   w.director.phase = 'intermission';
 }
@@ -573,11 +677,13 @@ function trackRoom(w: WorldLike, st: OssWorld, hero: Entity): void {
  */
 function enterRoom(w: WorldLike, st: OssWorld, rt: RoomRt): void {
   rt.touched = true;
+  // The arena: the Vigil kneels at its `K` from the hero's first step in (floor view: again after a stand-down).
+  if (rt.vigil) spawnVigil(w, rt.vigil);
   if (rt.entered) return;
   rt.entered = true;
   if (rt.room.tags.includes(UNLIT_TAG) && !rt.cleared) w.emitFx({ type: 'sfx', id: 'room_bell' });
-  // A room without an encounter counts as cleared on its first visit (R12).
-  if (!rt.cleared && rt.room.encounter === null) clear(w, st, rt);
+  // A room without an encounter counts as cleared on its first visit (R12) — never the arena (only the Vigil's kill clears it).
+  if (!rt.cleared && rt.room.encounter === null && rt.room.role !== 'boss') clear(w, st, rt);
 }
 
 /** True while the hero stands in an exit trigger's area. */
@@ -648,7 +754,8 @@ function interact(w: WorldLike, st: OssWorld, hero: Entity): void {
     if (!st.armed.get(v) || !inTrigger(w, st, v)) continue;
     switch (v.kind) {
       case 'stairs': exit(w, st, v, hero, { kind: 'stairs' }); return;
-      case 'gate': exit(w, st, v, hero, { kind: 'runEnd', result: 'cleared' }); return;
+      // The sealed Vigil gate ('locked': Inc 2's ending, R3) or the arena's open far gate after the kill ('victory', R5).
+      case 'gate': exit(w, st, v, hero, { kind: 'runEnd', result: v.state === 'open' ? 'victory' : 'cleared' }); return;
       case 'trapdoor':
         if (v.state !== 'idle' || !calm) break;
         v.state = 'used';
@@ -685,10 +792,12 @@ export function ossuaryProgress(w: WorldLike): RoomProgress | null {
   if (!st || w.director.mode !== 'dungeon') return null;
   const cur = st.current;
   const sorted = (s: ReadonlySet<number>): number[] => [...s].sort((a, b) => a - b);
+  // The arena reports the phase REACHED (2 from the moment the 50 % transition starts), for C's recordBossDeath (R6).
+  const bossPhase = cur.vigil ? cur.vigil.phase : st.start.bossPhase;
   const out: RoomProgress = {
     roomId: cur.room.id, arrival: st.arrival, fromDoor: st.arrival === 'door' ? st.fromDoor : null, cleared: cur.cleared,
     killedSpawns: sorted(cur.killed), chestsOpened: [...st.chestsOpened], fontsUsed: [...st.fontsUsed], secretRevealed: st.secretRevealed,
-    visit: st.start.visit, ...(st.start.bossPhase !== undefined ? { bossPhase: st.start.bossPhase } : {}),
+    visit: st.start.visit, ...(bossPhase !== undefined ? { bossPhase } : {}),
   };
   if (st.floorView) {
     out.presentation = 'floor';
@@ -733,8 +842,16 @@ export function ossuaryInWorldExit(w: WorldLike): boolean {
     next.since = 0;
     enterRoom(w, st, next);
     for (const v of st.views) if (v.kind === 'ladder' || v.kind === 'trapdoor') st.armed.set(v, !inTrigger(w, st, v));
-    // Q1/Q22: the ladder lands 1.2 u beside the trapdoor; it stays disarmed until the hero has walked clear of it.
-    if (e.kind === 'ladder' && st.trap) { st.armed.set(st.trap, false); hero.facing = awayFromTrapdoor(st, pos); }
+    // R16: the ladder lands 1.2 u beside the trapdoor, which stays disarmed until the hero's room is no longer its host.
+    if (e.kind === 'ladder' && st.trap) { st.armed.set(st.trap, false); st.trapLockRoom = st.trap.roomId; hero.facing = awayFromTrapdoor(st, pos); }
   }
   return true;
+}
+
+/** The Vigil script of an Ossuary world's arena (its state for F's telemetry / kill booking, D, tests), or null. */
+export function ossuaryVigil(w: WorldLike): VigilView | null {
+  const st = worlds.get(w);
+  if (!st) return null;
+  for (const rt of st.rooms.values()) if (rt.vigil) return vigilViewOf(rt.vigil);
+  return null;
 }

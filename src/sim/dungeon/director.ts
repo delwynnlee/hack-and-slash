@@ -34,14 +34,25 @@
  * 'cleared' }`; (8) the floor's whisper banner (announce style 'floor', OSSUARY_FLOORS) on the first entry of a floor
  * (arrival 'entry', visit 1), and the reveal banner (style 'secret', "A hollow beneath the ash").
  *
+ * Inc 3 (B): the Ashen Vigil (sim/dungeon/vigil.ts, driven from ossuary.ts; R3–R6, R10–R15): `DungeonHudState.boss` from
+ * the arena's seal to the end of the defeat presentation; FxEvent 'boss' 'enter' / 'phase' / 'defeated', GameEvent
+ * `bossPhase`, the 'boss' banners and the sounds `boss_bell` / `boss_phase` / `boss_choir` / `ember_lane`; the far gate's
+ * exit `{ kind: 'runEnd', result: 'victory' }`; `vigilView(w)` for F (the fight's seconds for `recordVigilKill`). The
+ * trapdoor re-arm follows R16 (ossuary.ts).
+ *
  * A world never passed to startCourtyard / startDungeonRoom (the lab) is untouched by `updateDungeon`.
  */
 import type { MapData, WorldLike } from '../types';
 import {
   COURTYARD_ENCOUNTER_COUNT, courtyardInteractables, courtyardRoom as courtyardRoomOf, startCourtyardRun, updateCourtyard,
 } from './courtyard';
-import { isOssuaryWorld, ossuaryCancelExit, ossuaryInWorldExit, ossuaryProgress, ossuaryViews, startOssuaryRoom, updateOssuary } from './ossuary';
+import {
+  isOssuaryWorld, ossuaryCancelExit, ossuaryInWorldExit, ossuaryProgress, ossuaryVigil, ossuaryViews, startOssuaryRoom, updateOssuary,
+} from './ossuary';
 import type { CourtyardStart, InteractableView, RoomInstance, RoomProgress, RoomStart } from './types';
+import type { VigilView } from './vigil';
+
+export type { VigilView } from './vigil';
 import type { DungeonHudState } from '../types';
 
 /** Encounters of a Courtyard Spoils run (SPEC §6.11: budgets 5, 6, 7, elite, 8, 9). */
@@ -119,6 +130,16 @@ export function cancelExit(w: WorldLike): void {
   if (ossuaryCancelExit(w)) return;
   const d = w.director.dungeon;
   if (w.director.mode === 'dungeon' && d) d.exit = null;
+}
+
+/**
+ * Inc 3 (SPEC §6.12): the Vigil script of this world's arena — its boss entity id, the phase reached, the stage
+ * ('dormant' → 'waking' → 'fighting' ⇄ 'transition' → 'defeat' → 'done') and, after the kill, the fight's seconds from the
+ * arena's seal ('enter') to the kill (F's `recordVigilKill(descent, fightSec)`, telemetry). Null for every other world
+ * (and for an arena with the Vigil hidden or already broken).
+ */
+export function vigilView(w: WorldLike): Readonly<VigilView> | null {
+  return ossuaryVigil(w);
 }
 
 /**
