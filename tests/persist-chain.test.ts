@@ -102,6 +102,10 @@ describe('save chain (SPEC §8.3)', () => {
     expect(p.view().hero.level).toBe(3);
   });
 
+  it('every committed frozen profile fixture is present (the chain tests below are skipped, not failed, without one)', () => {
+    for (const f of [INC1, INC2, INC2_REAL]) expect(fs.existsSync(f), path.relative(REPO_ROOT, f)).toBe(true);
+  });
+
   it.runIf(!!env.HC_SAVES_OUT)('writes the Inc 1 profile fixture', () => {
     const m = new MemoryStorage();
     const p = typicalProfile(m);
