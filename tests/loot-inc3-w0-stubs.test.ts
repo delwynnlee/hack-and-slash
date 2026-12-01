@@ -6,8 +6,8 @@
  *    stubs, build-wide); `NAMED_POOL` 'inc3' and `worldLootPool(namedEnabled)` gate named drops PER WORLD through the new
  *    `LootContext.pool` (F sets it from the `named` flag; the runtime passes it to `rollDrops`). The lead flips ACTIVE_POOL
  *    to 'inc3' at the integration, with `named` 'on' — update the first case then;
- *  - `LEGENDARY_ANCHOR_MODE` = 'playedTime' (Q2's default under the owner ruling); `ANCHORS_LIVE` still false — the
- *    A-lead turns the anchors on with the harness v2 (update the pin then);
+ *  - `LEGENDARY_ANCHOR_MODE` = 'playedTime' (Q2's default under the owner ruling); `ANCHORS_LIVE` was false at W0 — the
+ *    A-lead turned the anchors on with the harness v2 (Inc 3; pin updated);
  *  - the day-2 fixture tests/fixtures/items/sampleNamed.ts (one item per named def) is legal under the real content.
  */
 import { describe, expect, it } from 'vitest';
@@ -63,9 +63,9 @@ describe('the Inc 3 pool gate (decision R2)', () => {
 });
 
 describe('anchors (SPEC §4.6; Q2 default)', () => {
-  it("LEGENDARY_ANCHOR_MODE is 'playedTime'; ANCHORS_LIVE is still false (the A-lead flips it in Inc 3)", () => {
+  it("LEGENDARY_ANCHOR_MODE is 'playedTime'; ANCHORS_LIVE is true (flipped by the A-lead with harness v2, Inc 3)", () => {
     expect(LEGENDARY_ANCHOR_MODE).toBe('playedTime');
-    expect(ANCHORS_LIVE).toBe(false);
+    expect(ANCHORS_LIVE).toBe(true);
   });
 });
 

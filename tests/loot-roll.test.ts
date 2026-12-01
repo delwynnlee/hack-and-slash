@@ -7,11 +7,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Rng, hash32, hashString } from '../src/core/rng';
+import { LEGENDARY_MIN_PLAY_SEC } from '../src/content/loot/rules';
 import { SOURCES } from '../src/content/loot/sources';
 import type { RollingSource } from '../src/content/loot/sources';
-import { cascadeProbabilities, rarityChances, rollRarity } from '../src/sim/loot/cascade';
+import { cascadeProbabilities, namedPool, rarityChances, rareMinArea, rollRarity } from '../src/sim/loot/cascade';
 import type { CascadeOpts } from '../src/sim/loot/cascade';
-import { rollDrops } from '../src/sim/loot/drops';
+import { pickNamed, rollDrops } from '../src/sim/loot/drops';
 import { createLedger } from '../src/sim/loot/ledger';
 import { baseDef } from '../src/sim/items/catalog';
 import type { Drop, LootRollCtx } from '../src/sim/loot/types';
@@ -107,10 +108,11 @@ describe('M2 areas (SPEC §4.3 gates; default pool inc1)', () => {
     expect(c).toBeLessThan(CRIT[df]);
   });
 
-  it('Ossuary area 6 with pool inc3: no Legendary before 20 min of play, then the Legendary check runs; no Mythic below 16', () => {
-    const early = rarityChances(ctxOf({ areaLevel: 6, playSec: 19 * 60 }), SOURCES.chest, createLedger(SEED), { pool: 'inc3' });
+  it('Ossuary area 6 with pool inc3: no Legendary before LEGENDARY_MIN_PLAY_SEC (25 min since the Inc 3 tuning), then the Legendary check runs; no Mythic below 16', () => {
+    expect(LEGENDARY_MIN_PLAY_SEC).toBe(25 * 60);
+    const early = rarityChances(ctxOf({ areaLevel: 6, playSec: LEGENDARY_MIN_PLAY_SEC - 60 }), SOURCES.chest, createLedger(SEED), { pool: 'inc3' });
     expect(early.legendary).toBe(0);
-    const late = ctxOf({ areaLevel: 6, playSec: 21 * 60 });
+    const late = ctxOf({ areaLevel: 6, playSec: LEGENDARY_MIN_PLAY_SEC + 60 });
     const ch = rarityChances(late, SOURCES.chest, createLedger(SEED), { pool: 'inc3' });
     expect(ch.legendary).toBeCloseTo(0.0032 * 1.5, 12);
     expect(ch.mythic).toBe(0);
@@ -268,5 +270,39 @@ describe('rollDrops end to end', () => {
       expect(it0 && it0.kind === 'item' && it0.item.rarity).toBe(r);
       expect(it0 && it0.kind === 'item' && it0.item.acquired.source).toBe('debug');
     }
+  });
+});
+
+describe('named-item selection (SPEC §3.7, §4.3; Inc 3 A-lead, pool inc3)', () => {
+  it('eligibility: a Legendary only where its M2 minArea ≤ the area; the Mythic from area 16; both only in pool inc3+', () => {
+    expect(namedPool('legendary', 3, { pool: 'inc3' }).map((n) => n.id).sort()).toEqual(['gravewalkers_treads', 'last_bastion', 'penitents_coil']);
+    expect(namedPool('legendary', 15, { pool: 'inc3' })).toHaveLength(14);
+    expect(namedPool('legendary', 15, { pool: 'inc2' })).toHaveLength(0);
+    expect(namedPool('mythic', 15, { pool: 'inc3' })).toHaveLength(0);
+    expect(namedPool('mythic', 16, { pool: 'inc3' }).map((n) => n.id)).toEqual(['last_martyr']);
+    expect([rareMinArea('ossuary'), rareMinArea('courtyard')]).toEqual([5, 4]);
+  });
+
+  it('pick weights: the Vigil weighs The Last Bastion × 4; other bosses\' sources are inert in M2; × 1.5 while not yet found', () => {
+    const pool = namedPool('legendary', 3, { pool: 'inc3' });
+    const freq = (kind: 'boss' | 'elite', found: string[]): Record<string, number> => {
+      const rng = new Rng(hash32(7, hashString(kind), found.length));
+      const n: Record<string, number> = {};
+      for (let k = 0; k < 20_000; k++) { const p = pickNamed(rng, pool, { kind, key: 'k', pos: { x: 0, y: 0 }, roomId: 0 }, found); n[p.id] = (n[p.id] ?? 0) + 1; }
+      for (const id of Object.keys(n)) n[id] /= 20_000;
+      return n;
+    };
+    // The Vigil: Bastion 4 × 1.5 against Coil and Treads 1 × 1.5 → 4 / 6.
+    expect(freq('boss', []).last_bastion).toBeCloseTo(4 / 6, 1);
+    // An elite: equal weights.
+    expect(freq('elite', []).last_bastion).toBeCloseTo(1 / 3, 1);
+    // Discovery: Coil found → 1 against 1.5 + 1.5.
+    expect(freq('elite', ['penitents_coil']).penitents_coil).toBeCloseTo(1 / 4, 1);
+    // A Legendary whose only boss source is not the Vigil (Toll: the Bellkeeper × 6) weighs its world 1 on a Vigil roll.
+    const all = namedPool('legendary', 15, { pool: 'inc3' });
+    const rng = new Rng(11);
+    let toll = 0;
+    for (let k = 0; k < 20_000; k++) if (pickNamed(rng, all, { kind: 'boss', key: 'k', pos: { x: 0, y: 0 }, roomId: 0 }, []).id === 'last_vespers') toll++;
+    expect(toll / 20_000).toBeCloseTo(1 / 17, 1); // 13 × 1 + Bastion 4 = 17
   });
 });

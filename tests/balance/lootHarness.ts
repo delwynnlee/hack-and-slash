@@ -1,25 +1,30 @@
 /**
- * Criterion-2 loot harness v1 (SPEC §4.13; M2_PLAN §3.3 "harness v1": rates and rolls/h, the §1.2 session guarantees,
- * the C7 proxy, anchors off). Owner: stream A. Deterministic per seed.
+ * Criterion-2 loot harness v2 (SPEC §4.13; M2_PLAN §4.6–4.7 C2: 1 000 simulated players, the Ossuary-only gating profile
+ * and the courtyard-first profile, first interesting Rare / first Legendary P10–P50–P90 against their ± 15 % bands, pity
+ * share, anchor fallbacks, P(interesting Rare by 30 min)). v1 (Inc 2) measured rates, the session guarantees and the C7
+ * proxy with anchors off; v2 (Inc 3, A-lead) adds the named pool (`pool: 'inc3'` passed EXPLICITLY, R2: ACTIVE_POOL stays
+ * 'inc2' until the lead flips it at integration), the live played-time anchors and the Ashen Vigil after floor 3, and
+ * renders the C2 verdict table and the tuning record. Owner: stream A (A-lead). Deterministic per seed.
  *
- * What is real: every drop is the game's own `rollDrops` (cascade, gates, TF, floors, keyed streams, the first-runs urn)
- * on the hero's real ledger (`createLedger`, `beginRun` per run); the drop keys are the game's (sim/dungeon/keys.ts);
- * Ossuary floors are GENERATOR LAYOUTS (`generateFloor`, a cache of 300 run seeds × 3 floors × 5 Descents built lazily
- * once per process, or a fixed layout list for loot-ci; until B's generator lands `generateFloor` is the W0 stub, so the
- * 300 seeds collapse to the three AUTHORED floors and every layout-driven number is provisional — the report tags its
- * verdicts) walked room by room with their encounter rosters (kills and
- * elites per plan spawn index), treasure chests, the opening urn (the expedition's first sealed-encounter clear) and the
- * secret reliquary (found with p 0.6 on a first visit of a Descent's floor, 0.85 later [est]); pickup sets the same C2
- * flags as the runtime (C's `isInterestingRare` at pickup); XP is `killXp` with C's curve; a greedy equip policy uses A's
- * equip rules and C's `estimate`; TF comes from the equipped items' stat lines. Courtyard Spoils runs use stream B's
- * encounter plans and drop keys at their real area.
+ * What is real: every drop is the game's own `rollDrops` (cascade, gates, TF, floors, keyed streams, the first-runs urn,
+ * anchors, pity, the Vigil's first-kill bonus and Tears, the named pick with its discovery weight) on the hero's real
+ * ledger (`createLedger`, `beginRun` per run); the drop keys are the game's (sim/dungeon/keys.ts, the Vigil's
+ * `ossuaryVigilKey`); Ossuary floors are GENERATOR LAYOUTS (`generateFloor`, a cache of 300 run seeds × 3 floors × 5
+ * Descents built lazily once per process, or a fixed layout list for loot-ci) walked room by room with their encounter
+ * rosters (kills and elites per plan spawn index), treasure chests, the opening urn (the expedition's first
+ * sealed-encounter clear) and the secret reliquary (found with p 0.6 on a first visit of a Descent's floor, 0.85 later
+ * [est]); pickup sets the same C2 flags as the runtime (C's `isInterestingRare` at pickup); XP is `killXp` with C's curve
+ * (the Vigil: `VIGIL_XP`); a greedy equip policy uses A's equip rules and C's `estimate`; TF comes from the equipped
+ * items' stat lines. Courtyard Spoils runs use stream B's encounter plans and drop keys at their real area.
  *
  * What is a model: the clock (lootPace.ts — per-role seconds from dungeon.sim's measured table when it exists, else the
- * SPEC §4.13 constants), the secret-find chances, deaths (5 % of floors × 1.5 time, nothing lost), items above the
- * hero's level are discarded (no bag; the `bag` sensitivity keeps them), the Descent policy (highest unlocked; the
- * `descentPolicy: 'parity'` sensitivity holds it at hero-level parity), and the C7 decision PROXY (below). Inc 2 build defaults: pool 'inc2' (no named
- * item, so no Legendary), anchors OFF (they go live with Inc 3), no Vigil (floor 3 ends at the sealed gate and completing
- * it unlocks the next Descent). `vigil: true` / `anchors: true` / pool 'inc4' preview the M2 end state (harness v2).
+ * SPEC §4.13 constants; the Vigil fight 8 s + 85 s × skill, 15 % retried × 1.6), the secret-find chances, deaths (5 % of
+ * floors × 1.5 time, nothing lost), items above the hero's level are discarded (no bag; the `bag` sensitivity keeps
+ * them), the Descent policy (highest unlocked; the `descentPolicy: 'parity'` sensitivity holds it at hero-level parity),
+ * the C7 decision PROXY (below), and the Vigil's place: it is fought after floor 3 of the generator's floors as they are
+ * in this build (until B's GEN_VERSION 2 floor 3 with its antechamber lands, floor 3 ends at its exit room), its first
+ * kill per Descent unlocks the next Descent. Defaults: pool ACTIVE_POOL, anchors `ANCHORS_LIVE`, no Vigil — loot.sim and
+ * loot-ci pass the Inc 3 settings explicitly.
  *
  * C7 decision proxy (SPEC §4.13 / §9 definition, navigation never counts), per floor: (a) an equippable picked-up item
  * whose compare against the equipped item has MIXED deltas (one axis ≥ +1 %, the other ≤ −1 %); or (b) two Magic+
@@ -27,8 +32,10 @@
  * relative sum > 0); or (c) a Rare against an equipped Legendary or the reverse with mixed deltas (inside (a)).
  */
 import { Rng, hash32 } from '../../src/core/rng';
+import { VIGIL_XP } from '../../src/content/dungeons/ossuary/boss';
 import { ENEMIES } from '../../src/content/enemies';
 import { ENHANCE_COSTS } from '../../src/content/items/rules';
+import { ACTIVE_POOL } from '../../src/content/items/pools';
 import { ANCHORS_LIVE, LEGENDARY_MIN_AREA, LEGENDARY_MIN_PLAY_SEC, URN_MAGIC_RUNS } from '../../src/content/loot/rules';
 import { REQ_LEVEL_SLACK } from '../../src/content/items/rules';
 import { expeditionSeed } from '../../src/meta/expedition';
@@ -63,13 +70,13 @@ export type LayoutSource = (runSeed: number, descent: number, floor: 1 | 2 | 3) 
 export interface HarnessOpts {
   hours: number;
   profile: HarnessProfile;
-  /** Default 'inc2' (what the Inc 2 build drops); 'inc4' = the M2 end state (every named item). */
+  /** Default ACTIVE_POOL ('inc2' until the Inc 3 integration); harness v2 passes 'inc3' (R2). */
   pool?: LootPoolId;
   /** courtyardFirst: seconds of Courtyard Spoils play before the Ossuary (default 600, SPEC §4.13). */
   courtyardSec?: number;
-  /** Played-time anchors (default: the game's `ANCHORS_LIVE`, false in Inc 2; M2_PLAN §3.3 "anchors off"). */
+  /** Played-time anchors (default: the game's `ANCHORS_LIVE`, live since Inc 3). */
   anchors?: boolean;
-  /** Model the Ashen Vigil after floor 3 (default false: Inc 2 ends at the sealed gate). */
+  /** Model the Ashen Vigil after floor 3 (default false: the Inc 2 ending at the sealed gate; harness v2 passes true). */
   vigil?: boolean;
   /** Layouts (default: the generator cache). loot-ci passes its 20 committed layouts. */
   layouts?: LayoutSource;
@@ -489,7 +496,7 @@ function expedition(p: SimPlayer, layouts: LayoutSource, vigil: boolean, pace: P
     const va = vigilArea(d);
     p.playSec += vigilSec(p.rng, p.skill);
     roll(p, { kind: 'boss', key: ossuaryVigilKey(run, d), pos, roomId: 13, descent: d },
-      { areaId: 'ossuary', area: va, descent: d, floor: 3, firstRuns }, (ENEMIES.grave_knight?.xp ?? 10) * ELITE_XP_MULT * 2);
+      { areaId: 'ossuary', area: va, descent: d, floor: 3, firstRuns }, VIGIL_XP);
     if (d < 5 && p.ledger.vigilFirstKills.includes(d)) p.unlocked = Math.max(p.unlocked, d + 1);
   } else if (d < 5) {
     // Inc 2: completing floor 3 (the sealed Vigil gate) unlocks the next Descent until the Vigil ships (M2_PLAN §3.2).
@@ -505,7 +512,7 @@ export function simulatePlayer(seed: number, opts: HarnessOpts): PlayerResult {
   const skill = drawSkill(rng);
   const p: SimPlayer = {
     seed, skill, rng, ledger: createLedger(seed), level: 1, xp: 0, equipped: { weapon: starterWeapon(`starter${seed}`) },
-    playSec: 0, runs: 0, unlocked: 1, visited: new Set(), pool: opts.pool ?? 'inc2', anchors: opts.anchors ?? ANCHORS_LIVE, c7: opts.c7 ?? true, floor: null,
+    playSec: 0, runs: 0, unlocked: 1, visited: new Set(), pool: opts.pool ?? ACTIVE_POOL, anchors: opts.anchors ?? ANCHORS_LIVE, c7: opts.c7 ?? true, floor: null,
     parity: opts.descentPolicy === 'parity', bag: opts.bag ? [] : null,
     res: {
       seed, skill, playSec: 0, firstDrop: null, firstUpgrade: null, firstRare: null, firstInterestingRare: null, firstLegendary: null,
@@ -582,7 +589,7 @@ export function summarize(results: readonly PlayerResult[], opts: HarnessOpts): 
   const share = <T>(xs: readonly T[], f: (x: T) => boolean): number => (xs.length > 0 ? xs.filter(f).length / xs.length : 0);
   const enhance1 = ENHANCE_COSTS[0].ash;
   return {
-    players: results.length, hours: opts.hours, profile: opts.profile, pool: opts.pool ?? 'inc2', anchors: opts.anchors ?? ANCHORS_LIVE, vigil: opts.vigil ?? false,
+    players: results.length, hours: opts.hours, profile: opts.profile, pool: opts.pool ?? ACTIVE_POOL, anchors: opts.anchors ?? ANCHORS_LIVE, vigil: opts.vigil ?? false,
     descentPolicy: opts.descentPolicy ?? 'highest', bag: opts.bag ?? false,
     bagKeptPerPlayer: results.length > 0 ? bagKept / results.length : 0, bagOfferedPerPlayer: results.length > 0 ? bagOffered / results.length : 0,
     descent30: percentile(results.flatMap((r) => r.descents30), 0.5),
@@ -616,6 +623,13 @@ export function summarize(results: readonly PlayerResult[], opts: HarnessOpts): 
 const fmt = (x: number | null): string => (x === null ? '> horizon' : x.toFixed(1));
 const pc = (x: number): string => `${(x * 100).toFixed(1)} %`;
 
+/** One row of the tuning record (SPEC §4.13 knob order): a knob step and what the gating profile measured after it. */
+export interface TuningStep {
+  step: string; knob: string; change: string;
+  /** First interesting Rare and first Legendary P10 / P50 / P90 (min of play); anchor fallbacks. */
+  ir: readonly [number, number, number]; leg: readonly [number, number, number]; fallbacks: number;
+}
+
 export interface ReportMeta {
   date: string; wallSec: number; paceSource: string; layoutSource: string; commit?: string;
   /**
@@ -623,6 +637,36 @@ export interface ReportMeta {
    * them (`provisionalTags`). Empty / absent = generator floors and the dungeon.sim pace.
    */
   provisional?: readonly string[];
+  /** The tuning record (harness v2): how the knobs moved the C2 numbers, and on what runs it was measured. */
+  tuning?: { rows: readonly TuningStep[]; measuredOn: string };
+}
+
+/**
+ * C2 bands (SPEC §4.13 / GAME_BALANCE §8.6 rows 1–2 ± 15 %; M2_PLAN §4.7): P10 / P50 / P90 [lo, hi] in minutes of play.
+ * The P50 bands are the PLAN's rounded 17–23 / 46–62.
+ */
+export const C2_BANDS: Readonly<Record<'firstInterestingRare' | 'firstLegendary', readonly [readonly [number, number], readonly [number, number], readonly [number, number]]>> = {
+  firstInterestingRare: [[8.4, 11.4], [17, 23], [24.3, 32.9]],
+  firstLegendary: [[23, 31], [46, 62], [59.5, 80.5]],
+};
+/** Pity must fire on fewer than this share of Legendaries; P(interesting Rare by 30 min) at least this. */
+export const C2_PITY_MAX = 0.12;
+export const C2_P30_MIN = 0.8;
+
+/** C2 verdict of one summary (the gating profile): every band, pity, fallbacks, the 30-minute guarantee. */
+export function c2Verdict(s: HarnessSummary): { pass: boolean; misses: string[] } {
+  const misses: string[] = [];
+  for (const k of ['firstInterestingRare', 'firstLegendary'] as const) {
+    const names = ['P10', 'P50', 'P90'];
+    C2_BANDS[k].forEach(([lo, hi], i) => {
+      const v = s.pct[k][i];
+      if (v === null || v < lo || v > hi) misses.push(`${k} ${names[i]} ${fmt(v)} outside ${lo}–${hi}`);
+    });
+  }
+  if (!(s.pityShareOfLegendaries < C2_PITY_MAX)) misses.push(`pity ${pc(s.pityShareOfLegendaries)} of Legendaries ≥ 12 %`);
+  if (s.anchorFallbacks !== 0) misses.push(`anchor fallbacks ${s.anchorFallbacks}`);
+  if (!(s.pInterestingBy30 >= C2_P30_MIN)) misses.push(`P(interesting Rare by 30 min) ${pc(s.pInterestingBy30)} < 80 %`);
+  return { pass: misses.length === 0, misses };
 }
 
 /** The provisional tags of a run: the W0 stub's authored floors (contentHash 'w0') and the SPEC fallback pace. */
@@ -655,19 +699,23 @@ export function modelReading(g: HarnessSummary, model: readonly HarnessSummary[]
 /** Markdown report of one or more summaries (C2 bands and the §1.2 guarantees next to the measured values). */
 export function renderReport(summaries: readonly HarnessSummary[], meta: ReportMeta): string {
   const out: string[] = [
-    '# Loot harness report v1 (M2 Increment 2)', '',
+    '# Loot harness report v2 (M2 Increment 3)', '',
     `Generated ${meta.date} by \`tests/balance/loot.sim.ts\` (\`npm run sim\`) in ${meta.wallSec.toFixed(1)} s${meta.commit ? ` at ${meta.commit}` : ''}.`, '',
-    '**What is real:** the game\'s own `rollDrops` (cascade, gates, TF, floors, keyed streams, the first-runs urn), the hero\'s',
+    '**What is real:** the game\'s own `rollDrops` (cascade, gates, TF, floors, keyed streams, the first-runs urn, the',
+    'played-time anchors, pity, the named pick with its discovery weight, the Vigil\'s first-kill bonus and Tears), the hero\'s',
     'ledger, the game\'s drop keys, C\'s `isInterestingRare` / `estimate`, A\'s equip rules, the XP curve, and the floors:',
     `${meta.layoutSource}, walked room by room with their encounter rosters, chests, the opening urn and the secret reliquary.`,
     `**What is a model:** the clock (per-role seconds: ${meta.paceSource}), skill (LogNormal 0.25), the secret-find chances`,
     '(0.6 first visit, 0.85 later [est]), deaths (5 % of floors × 1.5 time), no bag (items above the hero\'s level are',
     'discarded; the bag sensitivity keeps them), the highest-Descent policy (the parity sensitivity holds the Descent at the',
-    'hero\'s level), a greedy equip policy, and the C7 decision PROXY (mixed-delta item or two competing Magic+ upgrades for one',
-    'slot on a floor; navigation never counts). Inc 2 build: pool `inc2` (no named item exists yet, so no Legendary),',
-    'played-time anchors OFF (they go live with Inc 3), no Vigil (floor 3 ends at the sealed gate; completing it unlocks the',
-    'next Descent). C2 is decided by harness v2 (Inc 3); these rates are the Inc 2 evidence (rolls/h, Rare/h, Ash/h, the',
-    'session guarantees, the C7 proxy).', '',
+    'hero\'s level), a greedy equip policy, the C7 decision PROXY (mixed-delta item or two competing Magic+ upgrades for one',
+    'slot on a floor; navigation never counts), and **the Ashen Vigil**: fought after floor 3 (8 s + 85 s × skill, 15 % need',
+    'a second attempt × 1.6) at area min(16, area(d, 3) + 1); its drops are the game\'s (`ossuaryVigilKey`, source `boss`); its',
+    'first kill per Descent unlocks the next one. Floor 3 is this build\'s generator floor (the GEN_VERSION stated above): B\'s',
+    'GEN_VERSION 2 floor 3 with its antechamber and arena lands at the Inc 3 integration, so re-run after it.',
+    '**Settings (harness v2):** pool `inc3` passed explicitly (all 14 Legendaries and the Mythic; the build\'s ACTIVE_POOL',
+    'stays `inc2` until the lead flips it at the integration, R2), anchors live (`ANCHORS_LIVE`, LEGENDARY_ANCHOR_MODE',
+    '`playedTime`), the Vigil modelled. The powers do not matter here (eligibility and selection only).', '',
     `Pace constants (SPEC §4.13): ${JSON.stringify(PACE)}`, '',
   ];
   const tag = meta.provisional && meta.provisional.length > 0 ? `[${meta.provisional.join(', ')}] ` : '';
@@ -676,6 +724,31 @@ export function renderReport(summaries: readonly HarnessSummary[], meta: ReportM
   }
   const g = summaries[0];
   if (g) {
+    const c2 = c2Verdict(g);
+    out.push(`## C2 (M2_PLAN §4.7): profile \`${g.profile}\` · pool \`${g.pool}\` · anchors ${g.anchors ? 'live' : 'off'} · Vigil ${g.vigil ? 'modelled' : 'none'} · ${g.players} players × ${g.hours} h — **${c2.pass ? 'PASS' : 'FAIL'}**`, '');
+    out.push('| Measure (min of play) | P10 | P50 | P90 | Band P10 · P50 · P90 (± 15 %) | In band |', '|---|---|---|---|---|---|');
+    for (const k of ['firstInterestingRare', 'firstLegendary'] as const) {
+      const pv = g.pct[k], bd = C2_BANDS[k];
+      const ok = pv.every((x, i) => x !== null && x >= bd[i][0] && x <= bd[i][1]);
+      out.push(`| ${k === 'firstInterestingRare' ? 'First interesting Rare' : 'First Legendary'} | ${fmt(pv[0])} | ${fmt(pv[1])} | ${fmt(pv[2])} | ${bd.map(([lo, hi]) => `${lo}–${hi}`).join(' · ')} | ${ok ? 'yes' : '**no**'} |`);
+    }
+    out.push('');
+    out.push(`- ${tag}Pity triggers: ${pc(g.pityShareOfLegendaries)} of Legendaries (${g.pityPer10h.toFixed(2)} per 10 h) — ${g.pityShareOfLegendaries < C2_PITY_MAX ? 'meets' : '**MISSES**'} < 12 %.`);
+    out.push(`- ${tag}Anchor fallbacks ${g.anchorFallbacks} of ${g.anchorRare} interesting-Rare anchors (target 0); Legendary anchors ${g.anchorLegendary} (players ${g.players}).`);
+    out.push(`- ${tag}P(an interesting Rare by 30 min of play): ${pc(g.pInterestingBy30)} — ${g.pInterestingBy30 >= C2_P30_MIN ? 'meets' : '**MISSES**'} ≥ 80 % (SPEC §1.2).`);
+    if (!c2.pass) out.push(`- ${tag}C2 misses: ${c2.misses.join('; ')}.`);
+    const cy = summaries.find((x) => x.profile === 'courtyardFirst' && x.anchors === g.anchors && x.descentPolicy === g.descentPolicy && x.bag === g.bag);
+    if (cy) {
+      out.push(`- ${tag}Courtyard-first sensitivity (reported, does not gate C2): first interesting Rare ${cy.pct.firstInterestingRare.map(fmt).join(' / ')} min, first Legendary ${cy.pct.firstLegendary.map(fmt).join(' / ')} min, P(interesting Rare by 30 min) ${pc(cy.pInterestingBy30)}.`);
+    }
+    out.push('');
+    if (meta.tuning && meta.tuning.rows.length > 0) {
+      out.push('### Tuning record (SPEC §4.13 knob order: P10 movers, then P90, then P50)', '');
+      out.push('| Step | Knob | Change | First interesting Rare P10 / P50 / P90 | First Legendary P10 / P50 / P90 | Anchor fallbacks |', '|---|---|---|---|---|---|');
+      for (const t of meta.tuning.rows) out.push(`| ${t.step} | ${t.knob} | ${t.change} | ${t.ir.map((x) => x.toFixed(1)).join(' / ')} | ${t.leg.map((x) => x.toFixed(1)).join(' / ')} | ${t.fallbacks} |`);
+      out.push('', `Measured on: ${meta.tuning.measuredOn}`, '');
+    }
+    out.push('## Other verdicts (SPEC §1.2 session guarantees, C7 proxy, rates)', '');
     const v = (ok: boolean): string => (ok ? 'meets' : '**MISSES**');
     const flP50 = g.pct.floor[1], flP90 = g.pct.floor[2], ir = g.pct.firstInterestingRare[1];
     out.push(`## Verdicts (profile \`${g.profile}\`, anchors ${g.anchors ? 'on' : 'off'}, ${policyText(g)}; generated)`, '');
@@ -685,14 +758,14 @@ export function renderReport(summaries: readonly HarnessSummary[], meta: ReportM
     out.push(`- ${tag}C7 decision proxy: ${pc(g.floorC7)} of floors — ${v(g.floorC7 >= 0.8)} ≥ 80 %.`);
     out.push(`- ${tag}15-minute session: ≥ 2 elites ${pc(g.session2Elites)}, Enhance +1 from its own Ash ${pc(g.sessionEnhance1)} — ${v(g.session2Elites >= 0.999 && g.sessionEnhance1 >= 0.9)} (always / ≥ 90 %).`);
     out.push(`- ${tag}P(interesting Rare by 30 min): ${pc(g.pInterestingBy30)} — ${v(g.pInterestingBy30 >= 0.8)} ≥ 80 %${g.anchors ? '' : ' (anchors off; the anchors-on sensitivity below)'}.`);
-    out.push(`- ${tag}First interesting Rare P50 ${fmt(ir)} min (C2 band 17–23 with anchors, harness v2): ${v(ir !== null && ir >= 17 && ir <= 23)} the band.`);
-    out.push(`- ${tag}Items above the hero's level at pickup: ${pc(g.aboveLevelShare)} of all items (${pc(g.rares30AboveLevelShare)} of the first-30-min Rares): the highest-Descent policy (a new Descent every expedition in Inc 2) outruns the XP curve, which lowers the upgrade, interesting-Rare and C7 numbers above.`);
+    out.push(`- ${tag}First interesting Rare P50 ${fmt(ir)} min (C2 band 17–23): ${v(ir !== null && ir >= 17 && ir <= 23)} the band.`);
+    out.push(`- ${tag}Items above the hero's level at pickup: ${pc(g.aboveLevelShare)} of all items (${pc(g.rares30AboveLevelShare)} of the first-30-min Rares): the highest-Descent policy (a new Descent after every first Vigil kill) outruns the XP curve, which lowers the upgrade, interesting-Rare and C7 numbers above.`);
     out.push(`- ${tag}Grave Ash ${g.ashPerHour.toFixed(0)} per hour of play (SPEC §4.12 estimate ≈ 240; the rate is unchanged pending the owner).`);
     out.push(`- ${tag}Anchor fallbacks ${g.anchorFallbacks}${g.anchors ? '' : ' (anchors off)'}; suppressed duplicates: not modelled (the runtime counts them; expected 0).`, '');
     const same = (s: HarnessSummary): boolean => s.descentPolicy === g.descentPolicy && s.bag === g.bag;
     for (const s of summaries.slice(1)) {
       if (s.profile === g.profile && s.anchors !== g.anchors && same(s)) {
-        out.push(`${tag}Sensitivity, anchors ${s.anchors ? 'on' : 'off'} (Inc 3): P(interesting Rare by 30 min) ${pc(s.pInterestingBy30)}, first interesting Rare P50 ${fmt(s.pct.firstInterestingRare[1])} / P90 ${fmt(s.pct.firstInterestingRare[2])} min, Rare anchors ${s.anchorRare} with ${s.anchorFallbacks} fallbacks (target 0).`, '');
+        out.push(`${tag}Sensitivity, anchors ${s.anchors ? 'on' : 'off'}: P(interesting Rare by 30 min) ${pc(s.pInterestingBy30)}, first interesting Rare P10 / P50 / P90 ${s.pct.firstInterestingRare.map(fmt).join(' / ')} min, first Legendary ${s.pct.firstLegendary.map(fmt).join(' / ')} min, pity ${pc(s.pityShareOfLegendaries)} of Legendaries, Rare anchors ${s.anchorRare} with ${s.anchorFallbacks} fallbacks.`, '');
       }
     }
     const model = summaries.slice(1).filter((s) => s.profile === g.profile && s.anchors === g.anchors && !same(s));
@@ -710,7 +783,7 @@ export function renderReport(summaries: readonly HarnessSummary[], meta: ReportM
     out.push('| Measure (min of play) | P10 | P50 | P90 | Target (SPEC §1.2 / §4.13) |', '|---|---|---|---|---|');
     const band: Partial<Record<PctKey, string>> = {
       floor: 'P50 ≤ 5.0 · P90 ≤ 6.5 (dungeon.sim gates it)', firstDrop: '≤ 2 (the opening urn)', firstUpgrade: '≤ 2',
-      firstInterestingRare: 'C2: 8.4–11.4 · **17–23** · 24.3–32.9 (anchors on, harness v2)', firstLegendary: 'C2: 23–31 · **46–62** · 59.5–80.5 (Inc 3)',
+      firstInterestingRare: 'C2: 8.4–11.4 · **17–23** · 24.3–32.9', firstLegendary: 'C2: 23–31 · **46–62** · 59.5–80.5',
     };
     for (const [k, v] of Object.entries(s.pct) as [PctKey, [number | null, number | null, number | null]][]) out.push(`| ${k} | ${fmt(v[0])} | ${fmt(v[1])} | ${fmt(v[2])} | ${band[k] ?? '—'} |`);
     out.push('', '**Session guarantees (SPEC §1.2)**', '', '| Guarantee | Measured | Target |', '|---|---|---|');

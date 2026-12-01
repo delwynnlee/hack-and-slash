@@ -442,12 +442,19 @@ Each item roll checks rarities in order: Mythic → Legendary → Set → Rare �
 
 **M2 gates** (docs/M2_SPEC.md §4.3; every gate reads the AREA level, never item level, so source ilvl bonuses cannot
 open a gate early; a check is skipped when its eligible pool is empty):
-- **Rare:** `areaLevel ≥ rareMinArea` = **4** (Descent I floor 3 onward; the courtyard from hero Lv 5).
+- **Rare:** `areaLevel ≥ rareMinArea`: in the Ossuary `rareMinArea` = **5** (Descent II floor 1 onward, and Descent I's
+  Vigil, area 5); in Courtyard Spoils `rareMinArea` = **4** (from hero Lv 5, its "the ash ripens" area, SPEC §6.11).
 - **Legendary (natural):** Ossuary only, `areaLevel ≥ legendaryMinArea` = **4**, `playSec ≥ legendaryMinPlaySec` =
-  **20 min**, and at least one named item with `minArea ≤ area` in the active pool.
+  **25 min**, and at least one named item with `minArea ≤ area` in the active pool.
 - **Mythic:** Ossuary only, area ≥ 16.
 - Anchors and pity bypass the played-time gate but not the Ossuary rule; the interesting-Rare anchor bypasses the
   Rare area gate (it fires on floor ≥ 2). All three are tuning knobs (§8.7).
+- **M2 Inc 3 tuning (harness v2, docs/LOOT_REPORT.md; SPEC §4.13 knob 1, the P10 movers):** the Ossuary's `rareMinArea`
+  4 → **5** (the courtyard keeps 4: its area is capped at 4, so a global 5 would end its Rares) and `legendaryMinPlaySec`
+  20 → **25 min**. With the r2 values the harness measured the first interesting Rare at P10 / P50 /
+  P90 7.3 / 15.7 / 29.7 min (P10 and P50 below their bands: Descent I floor 3 is reached at ≈ min 6 with the measured
+  2.9-min floors) and the first Legendary at 24.4 / 45.5 / 65.2 min (P50 below 46); with the two knobs every C2 percentile
+  is inside its band (§8.6 "M2 measured"). No later knob was needed; base chances are unchanged.
 - Legendary pick weight: 1 × source weight (Vigil: Bastion × 4) × 1.5 if not yet found (the discovery weight, §8.4 #7).
 
 ### 8.3 Treasure Find (diminishing returns)
@@ -481,12 +488,16 @@ TF never affects item quantity, bad-luck protection counters, set-piece choice, 
 7. **Specific items.** The first copy of a named item is always a drop (discovery). Later copies can be targeted through The Hunt and the Reliquary Echo (MASTER_DESIGN.md §8).
 8. **Mythic.** No hard pity, because Mythics are never required. A soft ramp applies after 12 eligible hours without one: chance × (1 + 0.1 per further hour).
 
-**M2 reading of §8.4** (docs/M2_SPEC.md §4.5–4.6; owner question Q2 confirms the played-time rule):
+**M2 reading of §8.4** (docs/M2_SPEC.md §4.5–4.6; Q2 took its default `'playedTime'` under the owner ruling of
+2026-12-01; **the anchors are live from M2 Inc 3**, `ANCHORS_LIVE` true in `content/loot/rules.ts`):
 - **Played time:** every anchor, every C2 time and every `HeroDoc.firsts` entry uses `playSec` (unpaused gameplay in
   every mode; menus, inventory, Chapel and pause excluded). At hero creation the anchors are drawn once:
   `rareAnchorAtSec ~ U(22, 32) min`, `legendaryAnchorAtSec ~ U(45, 75) min`.
 - **#3 First interesting Rare anchor:** the first elite, chest or secret roll on an Ossuary floor ≥ 2 after the anchor
-  time becomes a Rare **built to pass `isInterestingRare`** (≤ 8 attempts; fallback logged). Fires once.
+  time becomes a Rare **built to pass `isInterestingRare`** (≤ 8 attempts; fallback logged). Fires once. Inc 3: its item
+  level is capped at hero level + 3 (so the hero can wear it), its bases are those of the chosen slot whose reference Rare
+  reaches the +3 % gain, and the 8th attempt builds on the best reference (its base and two useful families): the harness
+  measures 0 fallbacks (it measured 14 of 223 before).
 - **#2 First Legendary anchor:** the first **Ossuary elite, chest, secret or Vigil roll** after `legendaryAnchorAtSec`
   becomes an anchor-eligible Legendary usable with the current loadout (Coil 0.40, Treads 0.35, Bastion 0.25 with a
   one-hander) — instead of the literal "first boss kill", which would land ≈ 16 min in with 5-minute floors.
@@ -539,6 +550,14 @@ interesting share 0.5; **`tests/balance/loot.sim.ts` replaces every number**): f
 11.5 / **19.0** / 29.9 min (band 8.4–11.4 · 17–23 · 24.3–32.9); first Legendary ≈ 28.7 / **51.9** / 69.7 min (band
 23–31 · 46–62 · 59.5–80.5); P(an interesting Rare by 30 min) ≈ 0.90. The P10s sit at the upper band edge because Rares
 start on Descent I floor 3 (≈ min 10).
+
+**M2 measured** (harness v2, `tests/balance/loot.sim.ts` → docs/LOOT_REPORT.md, M2 Inc 3: 1 000 simulated players × 3 h,
+the Ossuary-only gating profile, pool `inc3`, anchors live, the Vigil modelled after floor 3; every time is `playSec`;
+the generated report holds the current numbers): first interesting Rare P10 / P50 / P90 11.1 / **19.0** / 30.4 min (band
+8.4–11.4 · 17–23 · 24.3–32.9), first Legendary 28.8 / **48.2** / 65.5 min (band 23–31 · 46–62 · 59.5–80.5), pity on
+≈ 0.1 % of Legendaries (< 12 %), anchor fallbacks 0, P(an interesting Rare by 30 min) ≈ 0.89 (≥ 0.8). The courtyard-first
+sensitivity (10 min of Courtyard Spoils first; it does not gate C2) moves the first interesting Rare to ≈ 21.6 / 26.5 /
+31.5 min. The numbers above were read from the tuning runs (2.5 h horizon, same seeds); LOOT_REPORT.md is the record.
 
 **Reading.** Category targets ("a Legendary", "a Set piece", "a Mythic") are met by random drops plus anchors. Specific-item targets are not reachable by drops alone at 120 items (P50 60 h). The Hunt and the Reliquary Echo are therefore **required systems**, not optional ones. Without pity, the campaign Legendary P90 would be 2.9 h; pity cuts it to 2.3 h without moving the median.
 

@@ -7,7 +7,7 @@
  * RNG draw): every gate reads the AREA level, never the item level.
  *  - Mythic: Ossuary, area ≥ 16, a Mythic in the pool.
  *  - Legendary: Ossuary, area ≥ 4, playSec ≥ 20 min, a Legendary with minArea ≤ area in the pool.
- *  - Rare: area ≥ 4.
+ *  - Rare: area ≥ `rareMinArea(areaId)` (the Ossuary 5 since the Inc 3 tuning; Courtyard Spoils 4).
  * `CascadeOpts.pool` / `gatesOpen` are the explicit override of the χ² test at area 40 (SPEC §4.3).
  */
 import type { Rng } from '../../core/rng';
@@ -15,7 +15,7 @@ import { ACTIVE_POOL, inPool } from '../../content/items/pools';
 import type { SourceDef } from '../../content/loot/sources';
 import {
   CASCADE_BASE, CASCADE_CAP, CASCADE_CAP_MAGIC, LEGENDARY_AREAS, LEGENDARY_MIN_AREA, LEGENDARY_MIN_PLAY_SEC,
-  MYTHIC_MIN_AREA, MYTHIC_RAMP_AFTER_SEC, MYTHIC_RAMP_PER_HOUR, PITY_SOFT_DIV, PITY_SOFT_FROM, RARE_MIN_AREA, TF_K,
+  MYTHIC_MIN_AREA, MYTHIC_RAMP_AFTER_SEC, MYTHIC_RAMP_PER_HOUR, PITY_SOFT_DIV, PITY_SOFT_FROM, RARE_MIN_AREA, RARE_MIN_AREA_BY_AREA, TF_K,
 } from '../../content/loot/rules';
 import { allNamed } from '../items/catalog';
 import type { LootPoolId, NamedItemDef, Rarity } from '../items/types';
@@ -35,6 +35,11 @@ export interface CascadeOpts {
 }
 
 type Checked = Exclude<Rarity, 'common'>;
+
+/** The Rare gate of an area (content/loot/rules.ts: its own entry, else RARE_MIN_AREA). */
+export function rareMinArea(areaId: string): number {
+  return RARE_MIN_AREA_BY_AREA[areaId] ?? RARE_MIN_AREA;
+}
 
 /** TF_eff(r) = K_r (1 − e^(−TF / K_r)), TF as a fraction (0.25 = 25 %). */
 export function tfEff(r: Exclude<Rarity, 'common'>, tf: number): number {
@@ -81,7 +86,7 @@ export function rarityChances(ctx: LootRollCtx, src: SourceDef, ledger: Pick<Loo
     legendary = cap(CASCADE_BASE.legendary * legMult * (1 + tfEff('legendary', ctx.tf)) * pityMultiplier(ledger.rollsSinceLegendary), CASCADE_CAP);
   }
   const set = opts.foldSet ? cap(CASCADE_BASE.set * legMult * (1 + tfEff('set', ctx.tf)), CASCADE_CAP) : 0;
-  const rare = open || area >= RARE_MIN_AREA ? cap(CASCADE_BASE.rare * src.mult.rare * (1 + tfEff('rare', ctx.tf)), CASCADE_CAP) : 0;
+  const rare = open || area >= rareMinArea(ctx.areaId) ? cap(CASCADE_BASE.rare * src.mult.rare * (1 + tfEff('rare', ctx.tf)), CASCADE_CAP) : 0;
   const magic = cap(CASCADE_BASE.magic * src.mult.magic * (1 + tfEff('magic', ctx.tf)), CASCADE_CAP_MAGIC);
   return { mythic, legendary, set, rare, magic };
 }

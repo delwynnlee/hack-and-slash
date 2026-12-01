@@ -25,10 +25,18 @@ export const TF_K: Readonly<Record<Exclude<Rarity, 'common'>, number>> = {
 };
 
 /** Gates (tuning knobs, SPEC §4.13 order 1). Every gate reads the AREA level, never the item level. */
+/** The Rare gate of Courtyard Spoils (its "the ash ripens" area 4, SPEC §6.11) and of any area without its own entry. */
 export const RARE_MIN_AREA = 4;
+/**
+ * Per-area Rare gates (M2 Inc 3 tuning, harness v2; GAME_BALANCE §8.2): the Ossuary's is area 5 (Descent II floor 1 on,
+ * and Descent I's Vigil). With the measured 2.9-min floors Descent I floor 3 (area 4) is reached at ≈ min 6, which put
+ * the first interesting Rare's P10 / P50 at 7.3 / 15.7 min, below C2's 8.4 / 17; the courtyard keeps area 4 (raising its
+ * gate past its cap of 4 would end its Rares).
+ */
+export const RARE_MIN_AREA_BY_AREA: Readonly<Partial<Record<string, number>>> = { ossuary: 5 };
 export const LEGENDARY_MIN_AREA = 4;
-/** No natural Legendary before 20 minutes of played time (playSec). */
-export const LEGENDARY_MIN_PLAY_SEC = 20 * 60;
+/** No natural Legendary before 25 minutes of played time (playSec). M2 Inc 3 tuning (harness v2): 20 → 25 min. */
+export const LEGENDARY_MIN_PLAY_SEC = 25 * 60;
 export const MYTHIC_MIN_AREA = 16;
 /** Areas whose drops may be Legendary or Mythic (the courtyard never rolls them, SPEC §4.1). */
 export const LEGENDARY_AREAS: readonly string[] = ['ossuary'];
@@ -51,13 +59,14 @@ export const MYTHIC_RAMP_PER_HOUR = 0.1;
 // ───────────────────────────── Anchors (SPEC §4.6; owner question Q2) ─────────────────────────────
 
 /**
- * Are the played-time anchors (the interesting-Rare and the first-Legendary anchor) live in the game? false in Inc 2:
- * M2_PLAN §0 ships "pity and played-time anchors" with Inc 3, and the Inc 2 lead ruling keeps them OFF (the Rare anchor
- * would otherwise put a Rare on Descent I floor 2, area 3, below the RARE_MIN_AREA gate). `rollDrops` reads it when the
- * caller passes no `anchors` option (the runtime never does); the harness passes `anchors` explicitly for its
- * anchors-on sensitivity run. Inc 3 flips it to true. Typed `boolean` so the flip is a one-word data change.
+ * Are the played-time anchors (the interesting-Rare and the first-Legendary anchor) live in the game? M2 Inc 3 (A-lead,
+ * with harness v2; GAME_BALANCE §8.4): TRUE. (Inc 2 kept them off: M2_PLAN §0 ships "pity and played-time anchors" with
+ * Inc 3.) `rollDrops` reads it when the caller passes no `anchors` option (the runtime never does); the harness passes it
+ * explicitly for its anchors-off sensitivity. The Legendary anchor offers only named items of the world's pool, so it
+ * stays silent in an 'inc2' world (`named` off, R2); the interesting-Rare anchor needs no named item and is live wherever
+ * the Ossuary is.
  */
-export const ANCHORS_LIVE: boolean = false;
+export const ANCHORS_LIVE: boolean = true;
 
 /** Drawn once at hero creation from `new Rng(hash32(seed, 0xA7C4))`: U(22, 32) min and U(45, 75) min of playSec. */
 export const RARE_ANCHOR_WINDOW_SEC: readonly [number, number] = [22 * 60, 32 * 60];
