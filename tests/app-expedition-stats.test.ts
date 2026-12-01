@@ -21,7 +21,7 @@ import { generateFloor } from '../src/sim/dungeon/generate';
 import { ossuaryUrnKey } from '../src/sim/dungeon/keys';
 import { itemTitle } from '../src/sim/items/describe';
 import type { ItemInstance } from '../src/sim/items/types';
-import { dropFrom, lootLedger } from '../src/sim/loot/runtime';
+import { dropFrom, lootLedger, lootView } from '../src/sim/loot/runtime';
 import { SIM_DT, stepWorld } from '../src/sim/step';
 import { emptyIntent, type FxEvent, type Rarity } from '../src/sim/types';
 import { leaveItModel, stairsRows } from '../src/ui/expedition/stairs';
@@ -30,6 +30,7 @@ import type { RunSummary, StairsSummary } from '../src/ui/types';
 import { expeditionRunSummary } from './fixtures/expeditionUi';
 import { sampleItems } from './fixtures/items/sample';
 import { makeChamberWorld } from './helpers/dungeonWorld';
+import { worldLootSink } from './helpers/worldLootSink';
 
 interface Host extends SessionHost {
   clock: number;
@@ -295,9 +296,10 @@ function chests(s: ExpeditionSession, h: Host, n: number, tag: string): void {
   }
 }
 
-/** A deterministic pickup: the item into the bag and the frame's pickup FX (as the loot runtime emits it). */
+/** A deterministic pickup: the item through the world's loot sink (what the session tallies) and the frame's pickup FX. */
 function pickup(s: ExpeditionSession, h: Host, profile: ProfileService, it: ItemInstance): void {
-  expect(profile.lootSink().tryTakeItem(it)).toBe(true);
+  expect(worldLootSink(s.world).tryTakeItem(it)).toBe(true);
+  expect(profile.view().bag.some((b) => b?.uid === it.uid)).toBe(true);
   const fx: FxEvent[] = [{ type: 'loot', phase: 'pickup', gid: 1, uid: it.uid, rarity: it.rarity, veiled: false, pos: { x: 0, y: 0 }, method: 'walk' }];
   s.afterFrame((h.clock += 16), 16, fx);
 }
@@ -496,5 +498,96 @@ describe('"Leave it?" is offered when a Rare+ item lies anywhere on the floor (S
     until(s, h, () => s.state === 'play');
     const st = toStairs(s, h);
     expect(st.leftBehind).toEqual([]);
+  });
+});
+
+/** A walkable tile centre of `s`'s world between `min` and `max` u from the hero (beyond walk-over and the magnet). */
+function awayFromHero(s: ExpeditionSession, min = 4.5, max = 7): { x: number; y: number } {
+  const w = s.world;
+  const hero = w.player()!;
+  const m = w.map;
+  for (let y = 1; y < m.height - 1; y++) {
+    for (let x = 1; x < m.width - 1; x++) {
+      const i = y * m.width + x;
+      if (m.solid[i] === 1 || m.floor[i] === 0) continue;
+      const d = Math.hypot(x + 0.5 - hero.pos.x, y + 0.5 - hero.pos.y);
+      if (d >= min && d <= max) return { x: x + 0.5, y: y + 0.5 };
+    }
+  }
+  throw new Error('no walkable tile away from the hero');
+}
+
+/** What the profile holds now: the wallet and the uids of the bag, the equipped and the recovered items. */
+function holdings(profile: ProfileService): { ash: number; embers: number; uids: Set<string> } {
+  const v = profile.view();
+  const uids = new Set<string>();
+  for (const it of v.bag) if (it) uids.add(it.uid);
+  for (const it of Object.values(v.equipped)) if (it) uids.add(it.uid);
+  for (const it of v.recovered) uids.add(it.uid);
+  return { ash: v.wallet.ash ?? 0, embers: v.wallet.embers ?? 0, uids };
+}
+
+const itemCount = (st: { itemsByRarity: Record<Rarity, number> }): number => Object.values(st.itemsByRarity).reduce((a, b) => a + b, 0);
+
+describe('ExpeditionStats count what A\'s settleLoot banks when a world is left (QA fix round, F1 verifier)', () => {
+  it('a door taken right after a clear: the gather in flight and the currency piles reach the profile and the stats alike', () => {
+    const layout = generateFloor(SEED, 1, 1);
+    const profile = realProfile();
+    const s = new ExpeditionSession(opts(profile, { runSeed: SEED }));
+    const h = fakeHost();
+    s.start(h);
+    until(s, h, () => s.state === 'play');
+    go(s, h, layout.mainPath[1]);
+    clearRoom(s, h);
+    const sealed = layout.mainPath[2];
+    go(s, h, sealed);
+    // A chest's loot lands away from the hero (no walk-over, no magnet) while the room is sealed; the clear then queues
+    // its gather (one item per 3 steps) and frees the piles — and the hero leaves at once.
+    dropFrom(s.world, { kind: 'chest', key: 'test:settle:swap', pos: awayFromHero(s), roomId: sealed });
+    for (let i = 0; i < 90; i++) frame(s, h);
+    const onGround = lootView(s.world)!;
+    expect(onGround.currency.length).toBeGreaterThan(0);
+    expect(onGround.ground.filter((g) => g.state !== 'taken').length).toBeGreaterThan(0);
+    until(s, h, () => {
+      for (const e of s.world.entities) if (e.kind === 'enemy' && e.alive && !e.remove) killEntity(s.world, e, s.world.player() ?? null, null);
+      return roomProgress(s.world)?.cleared === true;
+    });
+    frame(s, h);   // the clear's checkpoint
+    // The live checkpoint (the committed doc plus this window's tallies) against what the profile holds right now.
+    const live = s.runDoc()!;
+    const before = { held: holdings(profile), stats: structuredClone(live.stats), floor: structuredClone(live.floorStats) };
+    go(s, h, layout.mainPath[3]);
+    const after = holdings(profile);
+    const newUids = [...after.uids].filter((u) => !before.held.uids.has(u));
+    // The premise: the swap's settle banked the piles and took the gathered items (into the old world's FX queue,
+    // which nothing drains: the next world is on screen).
+    expect(after.ash).toBeGreaterThan(before.held.ash);
+    expect(newUids.length).toBeGreaterThan(0);
+    // What reached the profile is what the statistics count (the results, stairs and Chapel rows read them).
+    expect(s.doc.stats.ash - before.stats.ash).toBe(after.ash - before.held.ash);
+    expect(s.doc.stats.embers - before.stats.embers).toBe(after.embers - before.held.embers);
+    expect(itemCount(s.doc.stats) - itemCount(before.stats)).toBe(newUids.length);
+    expect(s.doc.floorStats.ash - before.floor.ash).toBe(after.ash - before.held.ash);
+    expect(itemCount(s.doc.floorStats) - itemCount(before.floor)).toBe(newUids.length);
+  });
+
+  it('the floor-3 gate: piles still on the ground are banked, and the results\' Currency row counts them', () => {
+    const profile = realProfile();
+    const s = new ExpeditionSession(opts(profile, { runSeed: 7, debug: { floor: 3 } }));
+    const h = fakeHost();
+    s.start(h);
+    until(s, h, () => s.state === 'play');
+    const start = holdings(profile);
+    dropFrom(s.world, { kind: 'chest', key: 'test:settle:gate', pos: awayFromHero(s), roomId: s.world.director.dungeon!.roomId });
+    for (let i = 0; i < 30; i++) frame(s, h);
+    expect(lootView(s.world)!.currency.length).toBeGreaterThan(0);
+    const r = toResults(s, h);
+    const end = holdings(profile);
+    expect(end.ash).toBeGreaterThan(start.ash);
+    expect(s.doc.stats.ash).toBe(end.ash - start.ash);
+    expect(s.doc.stats.embers).toBe(end.embers - start.embers);
+    const currency = [`+${end.ash - start.ash} Grave Ash`, ...(end.embers > start.embers ? [`+${end.embers - start.embers} Oath Embers`] : [])].join(' · ');
+    expect(rowText(expeditionRows(r), 'Currency')).toBe(currency);
+    expect(profile.view().lastExpedition?.itemsByRarity).toEqual(r.expedition?.itemsByRarity);
   });
 });
