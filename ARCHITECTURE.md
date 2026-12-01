@@ -506,7 +506,8 @@ section is now built unless stated otherwise here. `ossuary`, `forge` and `floor
   stairs summary uses it). An item still gathering (`state 'gathering'`) is part of the RunDoc ground snapshot (C's
   reconcile rule 3 drops the ground copy once the hero holds the uid).
 - **Loot totals:** `lootTotals.ts LootTotals` folds each world's `lootStats` once before the world is discarded; report v3's
-  Loot section, pickup counters and drop → pickup p50 (latest 256 samples) cover the whole session. 'Rare+ left' = Rare+
+  Loot section, pickup counters and drop → pickup p50 (latest 256 samples) cover the whole session; its currency line is
+  what reached the wallet (`M2Sources.currency`, fed by the sink tally; the courtyard keeps the FX count). 'Rare+ left' = Rare+
   left on floors already left by the stairs + the Rare+ ground of the live checkpoint. A Continue starts a new total.
 - **Settings:** the session keeps its own `settings` (updated by `applySettings`), so Loot settings changed mid-expedition
   hold across doors and the rise.
@@ -528,13 +529,19 @@ section is now built unless stated otherwise here. `ossuary`, `forge` and `floor
   reads the slot header seq (`saveCodec.slotHeaderSeq`) and confirms a high one with a full read (which sets `conflict`).
   ProfileService runs it on `hc.account`, `hc.hero.<id>` and `hc.run.<id>` before writing anything (writeAllDirty, the first
   pump of a queued spread, commitHero, Salvage, Enhance). **Read only refuses every document** (hero, account and run), so
-  an instance stale on one store never writes another and only the stale tab turns read only (SPEC §8.3).
+  an instance stale on one store never writes another and only the stale tab turns read only (SPEC §8.3). Exception
+  (final check): when only the run store's two slots belong to a newer build, `runLocked` refuses the checkpoint alone —
+  hero and account keep saving. `readOnlyBy` ('otherInstance' | 'newerBuild') picks the refusal text
+  (`READ_ONLY_OTHER_TAB_TEXT` / `READ_ONLY_NEWER_TEXT`).
 - **One document per frame:** a queued run write never writes two documents; when the hero changed since its own queued
   write, the run's turn writes the hero and the next frame writes the checkpoint pulled at that instant
   (`WriteQueue.retry`). A `'transition'` spread takes at most 5 frames.
 - **Checkpoint semantics:** `checkpoint(doc)` stands against an attached world that is BEHIND it (earlier run, floor or
   room-entry count — the sum of `rooms.visits`); a world level with or ahead of it is pulled at every run write, so attach
-  the new world (for its kills and ground) before the explicit checkpoint.
+  the new world (for its kills and ground) before the explicit checkpoint; when no new world follows (Rest at the stairs),
+  detach the old one first (`attachWorld(null)`), as at a death. `ExpeditionSession.fold()` (so `liveDoc()` and the
+  profile's pull) never folds a world built for another floor than the committed doc's, so the floor just left can never
+  be written into the next floor's checkpoint (final check: Rest started floor 2 pre-cleared).
 - Both run slots written by a newer build lock only the expedition, not the profile. Descend over a live saved expedition
   records it as abandoned (`HeroDoc.lastExpedition`, ground rescued) — the UI asks first (R18 / armed Descend).
 - Frozen saves: `tests/fixtures/saves/inc2/profile.json` (W0-era, contentHash 'w0') resumes 'exact' under the fixture
