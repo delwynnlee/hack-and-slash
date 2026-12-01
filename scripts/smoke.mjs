@@ -932,8 +932,10 @@ async function main() {
   let url = option('--url');
   if (!url) {
     ensureBuild(ROOT, flag('--build'));
-    const port = Number(option('--port') ?? PORT_DEFAULT);
-    if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new Error(`--port: not a port: ${option('--port')}`);
+    // A bare trailing --port must not fall back to the default (5180 is the lead's port).
+    const portArg = argv.includes('--port') ? option('--port') : String(PORT_DEFAULT);
+    const port = Number(portArg);
+    if (portArg === undefined || !Number.isInteger(port) || port <= 0 || port > 65535) throw new Error(`--port: not a port: ${portArg}`);
     server = await startPreview(ROOT, port);
     url = server.url;
   }
