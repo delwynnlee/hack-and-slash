@@ -2,7 +2,9 @@
  * Renderer preview entry (dev only: open /render-preview.html).
  *
  * Query parameters:
- *   scene=gallery|arena|anims|loot|icons|probe|room|floor   what to show (default arena); loot: see preview/loot.ts;
+ *   scene=gallery|arena|anims|loot|icons|probe|room|floor|vigil   what to show (default arena); loot: see preview/loot.ts;
+ *                               vigil: the Ashen Vigil arena, ember lanes, power FX, the reveal (preview/vigil.ts);
+ *                               gallery&vigil=1: the Grave Knight with each Vigil part and the full boss look;
  *                               room / floor: an Ossuary chamber / the floor view (preview/dungeon.ts);
  *                               icons: the 46 procedural icons beside the generated PNGs (DOM); probe: run the
  *                               Dungeon bake probe once and print its rows
@@ -90,7 +92,12 @@ async function main(): Promise<void> {
     ready: false,
     renderer,
     stepTo(t: number): void {
-      while (scene.sim.world.time < t - 1e-6) pump(1 / 60);
+      // Headless (software WebGL) screenshots: every frame's updates run, but only the last 0.5 s is drawn on the GPU.
+      while (scene.sim.world.time < t - 1e-6) {
+        renderer.skipDraw = scene.sim.world.time < t - 0.5;
+        pump(1 / 60);
+      }
+      renderer.skipDraw = false;
       pump(1 / 60);
     },
   };

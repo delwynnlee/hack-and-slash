@@ -12,6 +12,16 @@ import { dirFromAngles, pitchV3, rollV3, setV3, solveTwoBone, v3, yawV3 } from '
 import { J, resetSkeletonScalars, type Skeleton } from './skeleton';
 
 export type HumanoidStyleId = 'revenant' | 'husk' | 'knight' | 'cultist' | 'caller';
+/**
+ * Inc 3: render-only poses beside the sim's AnimName, driven by a presentation clock (never by the sim): 'kneel' sinks to
+ * one knee and plants the weapon point-down ahead, then holds (u over the kneel window: down by KNEEL_DOWN_AT); 'kneelRise'
+ * stands back up from it (the Ashen Vigil's 1.5 s transition kneel and its defeat, SPEC §6.12; render/dungeon/vigil.ts).
+ */
+export type RigAnim = AnimName | 'kneel' | 'kneelRise';
+/** Progress of a 'kneel' at which the knee is down. */
+export const KNEEL_DOWN_AT = 0.3;
+/** Crouch of the kneeling pose (waist height = hipZ − this): the right knee reaches the ground. */
+export const KNEEL_CROUCH = 0.46;
 export type Gait = 'stride' | 'shamble' | 'heavy' | 'glide';
 
 export interface HumanoidBody {
@@ -59,7 +69,7 @@ function key(t: number, e: number, p: PK): Key {
 }
 const m = (b: PK, o: Partial<PK>): PK => ({ ...b, ...o });
 
-type Tracks = Partial<Record<AnimName, Key[]>>;
+type Tracks = Partial<Record<RigAnim, Key[]>>;
 
 interface StyleTable {
   base: PK;
@@ -114,7 +124,12 @@ function genericTracks(b: PK, wind: PK, block: PK): Tracks {
   const leapAir = m(b, { crouch: -0.04, lean: -12, wAz: 0, wEl: 145, hAz: 0, hR: 0.14, hZ: 0.4, lAz: 0, lR: 0.14, lZ: 0.4 });
   const leapLand = m(b, { crouch: 0.34, lean: 40, lunge: 0.28, wAz: 0, wEl: -40, hAz: 0, hR: 0.54, hZ: -0.55, lAz: 0, lR: 0.5, lZ: -0.55 });
   const leap = [key(0, EASE_SMOOTH, b), key(0.15, EASE_OUT, leapCrouch), key(0.3, EASE_IN, leapAir), key(0.55, EASE_SMOOTH, leapAir), key(0.65, EASE_IN, leapLand), key(1, EASE_SMOOTH, leapLand)];
-  return { hit, stagger, death, dodge, windup, block: blockT, shout, summon, cast, drink, rise, recover, attack1: attack, leap };
+  // Inc 3 kneel (render-only): head bowed, the weapon planted point-down ahead in the right hand, the off hand (a shield)
+  // lowered at the left side.
+  const kneelPose = m(b, { lean: 20, crouch: KNEEL_CROUCH, twist: 0, roll: 0, lunge: 0.04, hAz: 4, hR: 0.5, hZ: -0.16, lAz: -50, lR: 0.36, lZ: -0.42, two: 0, wAz: 0, wEl: -52 });
+  const kneel = [key(0, EASE_SMOOTH, b), key(KNEEL_DOWN_AT * 0.55, EASE_OUT, m(kneelPose, { crouch: KNEEL_CROUCH * 0.7, lean: 30 })), key(KNEEL_DOWN_AT, EASE_IN, kneelPose), key(1, EASE_SMOOTH, m(kneelPose, { lean: 24 }))];
+  const kneelRise = [key(0, EASE_SMOOTH, m(kneelPose, { lean: 24 })), key(0.55, EASE_OUT, m(b, { crouch: b.crouch + 0.16, lean: b.lean + 14 })), key(1, EASE_SMOOTH, b)];
+  return { hit, stagger, death, dodge, windup, block: blockT, shout, summon, cast, drink, rise, recover, attack1: attack, leap, kneel, kneelRise };
 }
 
 // ───────────────────────── husk claw pre-tell ─────────────────────────
@@ -269,12 +284,12 @@ const TABLES: Record<HumanoidStyleId, StyleTable> = {
 };
 
 /** Anims that loop (sampled by time, not progress). */
-export function isLoopingAnim(anim: AnimName): boolean {
+export function isLoopingAnim(anim: RigAnim): boolean {
   return anim === 'idle' || anim === 'run' || anim === 'charge';
 }
 
 /** Which key track an anim resolves to for a style (exported for tests). */
-export function resolveTrack(style: HumanoidStyleId, anim: AnimName): readonly Key[] | null {
+export function resolveTrack(style: HumanoidStyleId, anim: RigAnim): readonly Key[] | null {
   const t = TABLES[style].tracks;
   const direct = t[anim];
   if (direct) return direct;
@@ -284,6 +299,12 @@ export function resolveTrack(style: HumanoidStyleId, anim: AnimName): readonly K
     case 'slam': return t.attack3 ?? t.attack1 ?? null;
     default: return null;
   }
+}
+
+/** 0..1 how far a kneel has gone down, from the crouch reached (base crouch → KNEEL_CROUCH). Pure. */
+export function kneelWeight(baseCrouch: number, crouch: number): number {
+  const k = (crouch - baseCrouch) / Math.max(1e-6, KNEEL_CROUCH - baseCrouch);
+  return k <= 0 ? 0 : k >= 1 ? 1 : k;
 }
 
 // ───────────────────────── solver ─────────────────────────
@@ -306,7 +327,7 @@ function loadPose(p: PK, out: number[]): void {
  * @param t seconds since the anim started (drives loops, breathing and tremble)
  * @param speed current ground speed in units/s (drives stride rate)
  */
-export function computeHumanoid(body: HumanoidBody, anim: AnimName, u: number, t: number, speed: number, sk: Skeleton): void {
+export function computeHumanoid(body: HumanoidBody, anim: RigAnim, u: number, t: number, speed: number, sk: Skeleton): void {
   resetSkeletonScalars(sk);
   const table = TABLES[body.style];
   const jo = sk.joints;
@@ -441,6 +462,8 @@ export function computeHumanoid(body: HumanoidBody, anim: AnimName, u: number, t
 
   // ── legs ──
   const stanceY = body.hipW + 0.04 + Math.max(0, crouch) * 0.12;
+  // Kneel (Inc 3): the right knee goes down (its foot back), the left foot steps forward; weighted by the crouch reached.
+  const kneelW = anim === 'kneel' || anim === 'kneelRise' ? kneelWeight(TABLES[body.style].base.crouch, crouch) : 0;
   for (let side = 0; side < 2; side++) {
     const sgn = side === 0 ? 1 : -1;
     const hip = jo[side === 0 ? J.hipR : J.hipL];
@@ -454,6 +477,7 @@ export function computeHumanoid(body: HumanoidBody, anim: AnimName, u: number, t
     } else {
       fx = side === 0 ? 0.06 + lunge * 1.1 : -0.08 + lunge * 0.15;
     }
+    if (kneelW > 0) fx += ((side === 0 ? -0.44 : 0.3) - fx) * kneelW;
     if (anim === 'dodge' && u < 0.8) fz = Math.max(fz, 0.12 * Math.sin(Math.min(1, u / 0.8) * Math.PI));
     if (anim === 'leap' && u > 0.2 && u < 0.62) fz = Math.max(fz, 0.28 * Math.sin((u - 0.2) / 0.42 * Math.PI));
     setV3(tmpA, fx, sgn * stanceY, fz);
