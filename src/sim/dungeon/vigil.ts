@@ -21,11 +21,10 @@
  *                Brand, the choir 2 every 10 s (≤ 4), an ember lane every 8 s.
  *   ember lane — between a pair of opposite rim braziers: a 1.2 s line Telegraph (danger 'heavy'), then a 3 s 'emberLane'
  *                FIELD (sim/fields.ts, R10: D draws it from `fieldsView`) dealing fire `dot` 8 / s × the area damage factor
- *                in 0.5 s ticks to the hero inside (no armour, no crit); `ember_lane` at the ignition. DAMAGE: the A-lead's
- *                field ticks (R10) are not in this build, so THIS SCRIPT ticks the lanes it owns (`LANE_TICKS_BY_SCRIPT`)
- *                and registers each field with `tickEvery: 0, spec: null` — a field the generic ticker would never damage
- *                twice. Moving the ticks into fields.ts is a one-line switch (`emberLaneFieldDef`), pinned by
- *                tests/boss-script.test.ts (a lane hurts exactly 6 ticks).
+ *                in 0.5 s ticks to the hero inside (no armour, no crit); `ember_lane` at the ignition. DAMAGE: ONE mechanism
+ *                (R10) — the field carries the lane spec and its 0.5 s tick and the A-lead's `updateFields` deals it
+ *                (`LANE_TICKS_BY_SCRIPT` false). The script's own ticker remains behind that switch for a build without
+ *                field ticks; tests/boss-script.test.ts pins exactly 6 ticks per lane (a second ticker would double them).
  *   kill       — FxEvent 'boss' 'defeated', one low `boss_bell`, lanes and the choir gone, the Vigil's Burn on the hero
  *                cleared; the 2.0 s defeat presentation runs with the hero in control (no time scaling); the loot burst
  *                (`dropFrom` kind 'boss', key `ossuaryVigilKey(run, d)`, + the Vigil's XP when its key had not rolled) follows
@@ -58,11 +57,11 @@ import { ossuaryVigilKey } from './keys';
 import type { RoomInstance } from './types';
 
 /**
- * R10 seam: true while the A-lead's field ticks are not in the build — the script deals the ember-lane damage itself and
- * gives each field `tickEvery: 0` / `spec: null`. Set it to false (and nothing else) once `updateFields` ticks damage:
- * the fields then carry the lane spec and the 0.5 s tick, and the script stops ticking.
+ * R10 seam. false (since the A-lead's field ticks merged): each lane's field carries the lane spec and the 0.5 s tick, and
+ * `updateFields` deals the damage. true = the script ticks the lanes itself and gives each field `tickEvery: 0` /
+ * `spec: null` (the build before the field ticks); never both.
  */
-export const LANE_TICKS_BY_SCRIPT = true;
+export const LANE_TICKS_BY_SCRIPT: boolean = false;
 
 /** The kneel of the 50 % transition (rooted, super armour; D poses it from FxEvent 'boss' 'phase'). */
 export const VIGIL_KNEEL_ACTION_ID = 'vigil.kneel';

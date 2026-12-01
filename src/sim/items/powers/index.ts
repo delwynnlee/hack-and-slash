@@ -2,13 +2,21 @@
  * Named-item powers: the install contract and the registry (SPEC §3.8; M2_PLAN §4.4). OWNER: the A-lead (M2_PLAN §4.5).
  *
  * Inc 3 W0 delta (lead). FINAL: `PowerInstallCtx`, `PowerImpl`, the registry `POWER_IMPLS` (all 15 power files wired by
- * `NamedItemDef.powerId`, so A1–A3 only ever edit their own `<id>.ts`), `powerImpl` and `powerInstallCtx`. W0 STUB:
- * `installPowers` installs nothing and `installedPowers` lists nothing — the A-lead implements them (day 2–3):
+ * `NamedItemDef.powerId`, so A1–A3 only ever edit their own `<id>.ts`), `powerImpl` and `powerInstallCtx`. Implemented by
+ * the A-lead (Inc 3; was the W0 stub), as the lead's plan said:
  *  - `installPowers(w, hero, equipped)` runs at world creation (every swap, after `createHero`) and after every equip
  *    change (the inventory flow: after `applyLoadout`); it uninstalls the registrars of items no longer worn and installs
  *    each worn named item's power once (`POWER_IMPLS[named.powerId].install(powerInstallCtx(w, hero, item))`), keyed by
  *    item uid. The clock is the hero's (`heroPowerClock`), so cooldowns survive unequip / re-equip and swaps.
  *  - A veiled item never reaches the hero (pickup reveals it), so no veil check is needed here.
+ *  - State: `hero.data['powers.installed']` (uid → the power's registrar), per world (a new world's hero is a new entity).
+ *    Uninstall = the registrar's `removeAll()` (procs, hit / cost hooks, params) + kit's `clearPowerState` (temp-mores,
+ *    `addPowerModifier` modifiers and `after` / `every` timers). Installing the same map twice registers nothing new (keyed by uid).
+ *  - It always creates the hero's PowerClock (`heroPowerClock`), so carried cooldowns import at world start (time 0) and
+ *    keep decaying in every world it runs in, worn named item or not (R9).
+ *  - `syncHeroPowers(w, hero)` = `installPowers(w, hero, <the hero's published equipped map>)` (C's `applyLoadout` publishes
+ *    it in `hero.data['hero.equipped']`): the one call the shell makes after `createHero` and after every mid-run
+ *    `applyLoadout` (F's sessions; the in-memory reveal world).
  * The 15 power files are A1 / A2 / A3's (M2_PLAN §4.5); they import this file for TYPES only (`import type`), so the
  * registry's imports below never form a runtime cycle.
  */
@@ -17,6 +25,7 @@ import type { EquipSlot, ItemInstance } from '../types';
 import type { Entity, WorldLike } from '../../types';
 import { createHookRegistrar, type HookRegistrar } from '../../hitHooks';
 import { heroPowerClock, type PowerClock } from './clock';
+import { clearPowerState } from './kit';
 import { faultline } from './faultline';
 import { girdleDrownedMonarch } from './girdleDrownedMonarch';
 import { gravewalkersTreads } from './gravewalkersTreads';
@@ -98,16 +107,62 @@ export function powerOfItem(item: Pick<ItemInstance, 'namedId'>): PowerImpl | un
   return n ? powerImpl(n.powerId) : undefined;
 }
 
-/**
- * Install the powers of `equipped` on `hero` in `w` (see the module doc). W0 STUB: installs nothing (named items have no
- * effect until the A-lead lands it).
- */
-export function installPowers(w: WorldLike, hero: Entity, equipped: Readonly<Partial<Record<EquipSlot, ItemInstance>>>): void {
-  void w; void hero; void equipped;
+/** `entity.data` key of the installed powers (uid → record; this module's). */
+export const POWERS_INSTALLED_KEY = 'powers.installed';
+/** `entity.data` key of the equipped map C's `applyLoadout` publishes (sim/loot/hero.ts HERO_EQUIPPED_KEY; one value). */
+const HERO_EQUIPPED_KEY = 'hero.equipped';
+
+interface InstalledPower { uid: string; powerId: string; hooks: HookRegistrar; w: WorldLike }
+
+function installedMap(hero: Entity, create: boolean): Map<string, InstalledPower> | undefined {
+  let m = hero.data[POWERS_INSTALLED_KEY] as Map<string, InstalledPower> | undefined;
+  if (!m && create) { m = new Map(); hero.data[POWERS_INSTALLED_KEY] = m; }
+  return m;
 }
 
-/** Uids of the items whose power is installed on `hero` in `w` (tests, report). W0 STUB: always empty. */
+function uninstall(hero: Entity, rec: InstalledPower): void {
+  rec.hooks.removeAll();
+  clearPowerState(hero, rec.uid, rec.w);
+}
+
+/**
+ * Install the powers of `equipped` on `hero` in `w` (see the module doc): uninstall the powers of items no longer worn,
+ * install each newly worn named item's power once. Deterministic (by slot order); draws no RNG itself.
+ */
+export function installPowers(w: WorldLike, hero: Entity, equipped: Readonly<Partial<Record<EquipSlot, ItemInstance>>>): void {
+  heroPowerClock(w, hero);
+  const want = new Map<string, ItemInstance>();
+  for (const item of Object.values(equipped)) {
+    if (item && powerOfItem(item) && !want.has(item.uid)) want.set(item.uid, item);
+  }
+  const map = installedMap(hero, want.size > 0);
+  if (map) {
+    for (const [uid, rec] of [...map]) {
+      if (want.has(uid) && rec.w === w) continue;
+      uninstall(hero, rec);
+      map.delete(uid);
+    }
+  }
+  for (const [uid, item] of want) {
+    if (map!.has(uid)) continue;
+    const impl = powerOfItem(item)!;
+    const ctx = powerInstallCtx(w, hero, item);
+    map!.set(uid, { uid, powerId: impl.id, hooks: ctx.hooks, w });
+    impl.install(ctx);
+  }
+}
+
+/** Uids of the items whose power is installed on `hero` in `w`, in install order (tests, report). */
 export function installedPowers(w: WorldLike, hero: Entity): readonly string[] {
-  void w; void hero;
-  return [];
+  const m = installedMap(hero, false);
+  if (!m) return [];
+  const out: string[] = [];
+  for (const rec of m.values()) if (rec.w === w) out.push(rec.uid);
+  return out;
+}
+
+/** `installPowers` with the equipped map the hero publishes (C's `applyLoadout`); none published = nothing worn. */
+export function syncHeroPowers(w: WorldLike, hero: Entity): void {
+  const eq = hero.data[HERO_EQUIPPED_KEY] as Partial<Record<EquipSlot, ItemInstance>> | undefined;
+  installPowers(w, hero, eq ?? {});
 }

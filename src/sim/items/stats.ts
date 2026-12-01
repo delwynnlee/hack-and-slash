@@ -22,7 +22,7 @@ import {
 } from '../../content/items/rules';
 import type { StatId, StatModifier } from '../types';
 import { affixRange, roundStep, tierDef, toStatValue } from './affixes';
-import { affixDef, baseDef } from './catalog';
+import { affixDef, baseDef, namedDef } from './catalog';
 import type { AffixTarget, BaseDef, EquipSlot, ItemInstance, ItemStatLine, ItemStatLines } from './types';
 
 export { toStatValue };
@@ -153,6 +153,14 @@ export function itemModifiers(item: ItemInstance, slot: EquipSlot, out: StatModi
     out.push({ stat: 'blockReduction', kind: 'flat', value: s.block.reduction, source });
   }
   for (const l of s.lines) pushLine(l, source, out);
+  // Inc 3 A-lead: a named item's static power stats (PowerSpec.stats; the tooltip shows them in the power text).
+  const named = item.namedId ? namedDef(item.namedId) : undefined;
+  if (named?.power.stats) {
+    for (const ps of named.power.stats) {
+      const v = typeof ps.value === 'number' ? ps.value : (item.powerRolls?.[ps.value.roll] ?? 0) * ps.value.scale;
+      if (v !== 0 && Number.isFinite(v)) out.push({ stat: ps.stat, kind: ps.kind, value: v, source });
+    }
+  }
 }
 
 /** The item's modifiers as a fresh list (convenience for tests and the estimator). */

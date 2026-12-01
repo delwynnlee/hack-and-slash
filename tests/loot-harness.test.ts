@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { fallbackLayout } from '../src/content/dungeons/ossuary/fallback';
 import { Rng } from '../src/core/rng';
 import {
-  fixedLayouts, generatorLayouts, itemRollsPerFloor, modelReading, parityDescent, percentile, provisionalTags, renderReport, simulatePlayer,
+  C2_BANDS, c2Verdict, fixedLayouts, generatorLayouts, itemRollsPerFloor, modelReading, parityDescent, percentile, provisionalTags, renderReport, simulatePlayer,
   summarize, tfOf, walkOrder,
 } from './balance/lootHarness';
 import type { LayoutSource } from './balance/lootHarness';
@@ -58,7 +58,8 @@ describe('loot harness v1', () => {
     // Inc 2: no Vigil; completing floor 3 unlocks the next Descent.
     expect(r.rollsBySource.boss ?? 0).toBe(0);
     if (r.expeditions > 1) expect(r.floors[3].descent).toBe(2);
-    expect(r.report.anchorRare + r.report.anchorLegendary).toBe(0); // anchors off by default (ANCHORS_LIVE)
+    // Anchors are live (ANCHORS_LIVE) but not yet due in 18 min (the Rare anchor time is ≥ 22 min); pool inc2: no Legendary one.
+    expect(r.report.anchorRare + r.report.anchorLegendary).toBe(0);
   });
 
   it('a fixed layout list (the authored floors) is walked roster for roster', () => {
@@ -68,9 +69,10 @@ describe('loot harness v1', () => {
   });
 
   it('different seeds differ; the C7 proxy and the session guarantees are computed', () => {
-    const r = [1, 2, 3, 4, 5, 6].map((s) => simulatePlayer(s, { hours: 1, profile: 'ossuary' }));
+    // pool 'inc2' explicitly: no named item (independent of the lead's ACTIVE_POOL flip at the Inc 3 integration).
+    const r = [1, 2, 3, 4, 5, 6].map((s) => simulatePlayer(s, { hours: 1, profile: 'ossuary', pool: 'inc2' }));
     expect(new Set(r.map((x) => x.skill)).size).toBe(r.length);
-    const s = summarize(r, { hours: 1, profile: 'ossuary' });
+    const s = summarize(r, { hours: 1, profile: 'ossuary', pool: 'inc2' });
     expect(s.players).toBe(6);
     expect(s.pool).toBe('inc2');
     expect(s.rollsPerHour.kill).toBeGreaterThan(10);
@@ -80,7 +82,8 @@ describe('loot harness v1', () => {
     expect(s.floorEliteAndChest).toBe(1);
     expect(s.legendaryPerHour).toBe(0); // pool inc2: no named item
     const text = renderReport([s], { date: '2026-12-04', wallSec: 0, paceSource: 'fallback', layoutSource: 'test' });
-    expect(text).toContain('report v1');
+    expect(text).toContain('report v2');
+    expect(text).toContain('## C2 (M2_PLAN §4.7)');
     expect(text).toContain('| firstInterestingRare |');
     expect(text).toContain('C7 decision candidate');
   });
@@ -128,6 +131,26 @@ describe('loot harness v1', () => {
   it('the M2 end-state preview (pool inc4, anchors and the Vigil on) still runs', () => {
     const r = simulatePlayer(3, { hours: 1.5, profile: 'ossuary', pool: 'inc4', anchors: true, vigil: true });
     expect(r.rollsBySource.boss).toBeGreaterThan(0);
+  });
+
+  it('harness v2 (pool inc3, anchors live, the Vigil): Legendaries drop, the Vigil gives Tears once, C2 verdict and tuning record render', () => {
+    const opts = { hours: 1.5, profile: 'ossuary' as const, pool: 'inc3' as const, anchors: true, vigil: true, c7: false };
+    const rs = [1, 2, 3, 4, 5, 6].map((k) => simulatePlayer(k, opts));
+    expect(rs.every((r) => (r.rollsBySource.boss ?? 0) > 0)).toBe(true);
+    expect(rs.every((r) => r.currency.tears === 2)).toBe(true); // first Vigil kill only (SPEC §4.1)
+    expect(rs.some((r) => r.firstLegendary !== null)).toBe(true);
+    const s = summarize(rs, opts);
+    const v = c2Verdict(s);
+    expect(typeof v.pass).toBe('boolean');
+    expect(C2_BANDS.firstLegendary[1]).toEqual([46, 62]);
+    const text = renderReport([s], {
+      date: 'd', wallSec: 0, paceSource: 'p', layoutSource: 'l',
+      tuning: { rows: [{ step: '1 (P10)', knob: 'rareMinArea', change: '4 → 5', ir: [1, 2, 3], leg: [4, 5, 6], fallbacks: 0 }], measuredOn: 'test' },
+    });
+    expect(text).toContain('| First Legendary |');
+    expect(text).toContain('### Tuning record');
+    expect(text).toContain('| 1 (P10) | rareMinArea | 4 → 5 | 1.0 / 2.0 / 3.0 | 4.0 / 5.0 / 6.0 | 0 |');
+    expect(text).toMatch(/— \*\*(PASS|FAIL)\*\*/);
   });
 
   it('layouts: the generator cache is keyed by run seed mod 300; a fixed list picks by floor index', () => {

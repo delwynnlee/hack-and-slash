@@ -17,9 +17,16 @@
  *  6. Resistances: 1 − (min(res, 0.75) − pen), res ≥ −1; penElemental applies to fire/cold/lightning.
  *  7. Taken multipliers: damageTaken stat × vulnerable / fortify / shock.
  *  8. Each type rounded to 0.1; total never negative.
+ *
+ * Hit hooks (M2 Inc 3, SPEC §3.8; sim/hitHooks.ts): when the source or the target has hit hooks, the hit runs with a HitCtx
+ * — the source's outgoing hooks edit the raw amounts (conversion) and add `more` / `critBonus` before step 2, `preTotal`
+ * is filled after step 3, the target's incoming hooks scale `takenMult` before step 4, and step 7 multiplies it in. A hit
+ * with no hook on either side takes the M1 path unchanged (no HitCtx, no extra arithmetic: the lab golden).
  */
 import type { Vec2 } from '../core/math';
 import { angleDiff } from '../core/math';
+import { acquireHitCtx, hasHitHooks, releaseHitCtx, runIncomingHooks, runOutgoingHooks } from './hitHooks';
+import type { HitCtx } from './hitHooks';
 import { moreMultiplier } from './stats';
 import { damageDealtFactor, damageTakenFactor } from './status';
 import { DAMAGE_TYPES } from './types';
@@ -137,31 +144,51 @@ function attackerMultiplier(
 /**
  * computeHit plus the extra `detail` (guard vs block, blocked amount, pre-mitigation total).
  * Pure apart from rolling crit/block on world.rng. Does NOT mutate the target.
+ * `ctx` (combat.ts `dealDamage`): the HitCtx it took for this hit, so its lethal / commit hooks see what the outgoing and
+ * incoming hooks wrote. Omitted: a hooked hit takes (and gives back) its own.
  */
 export function computeHitDetailed(
-  world: WorldLike, source: Entity | null, target: Entity, spec: DamageSpec, dir: Vec2 | null, detail: HitDetail,
+  world: WorldLike, source: Entity | null, target: Entity, spec: DamageSpec, dir: Vec2 | null, detail: HitDetail, ctx?: HitCtx | null,
 ): DamageResult {
-  return computeHitImpl(world, source, target, spec, dir, detail, false);
+  if (ctx) return computeHitImpl(world, source, target, spec, dir, detail, false, ctx);
+  if (!hasHitHooks(world, source, target)) return computeHitImpl(world, source, target, spec, dir, detail, false, null);
+  const c = acquireHitCtx(world, source, target, spec, dir, false);
+  try {
+    return computeHitImpl(world, source, target, spec, dir, detail, false, c);
+  } finally {
+    releaseHitCtx(world, c);
+  }
 }
 
 /**
  * Damage the hit would deal if the target were not invulnerable, WITHOUT any random roll: no crit,
  * no block roll (a frontal guard still applies). Never touches world.rng, so calling it cannot change
  * a seeded run. Used by the Riposte rule ("an enemy hit that would deal ≥ 1 damage was negated").
+ * M2 Inc 3: the outgoing and incoming hit hooks run with `preview = true` (Riposte sees the Coil and the Bastion); they
+ * are pure by contract, so nothing changes and no RNG is drawn (tests/hit-hooks.test.ts).
  */
 export function previewHitTotal(world: WorldLike, source: Entity | null, target: Entity, spec: DamageSpec, dir: Vec2 | null): number {
-  return computeHitImpl(world, source, target, spec, dir, previewDetail, true).total;
+  if (!hasHitHooks(world, source, target)) return computeHitImpl(world, source, target, spec, dir, previewDetail, true, null).total;
+  const c = acquireHitCtx(world, source, target, spec, dir, true);
+  try {
+    return computeHitImpl(world, source, target, spec, dir, previewDetail, true, c).total;
+  } finally {
+    releaseHitCtx(world, c);
+  }
 }
 
 const previewDetail: HitDetail = { guarded: false, blockedAmount: 0, preMitigation: 0 };
 
 function computeHitImpl(
   world: WorldLike, source: Entity | null, target: Entity, spec: DamageSpec, dir: Vec2 | null, detail: HitDetail, preview: boolean,
+  ctx: HitCtx | null,
 ): DamageResult {
   detail.guarded = false;
   detail.blockedAmount = 0;
   detail.preMitigation = 0;
   if (!preview && world.time < target.invulnerableUntil) return evadedResult();
+  // ── outgoing hooks (conversion → more → crit) on the raw amounts (SPEC §3.8) ──
+  if (ctx) runOutgoingHooks(world, ctx);
 
   const tags = spec.tags;
   const dot = tags.includes('dot');
@@ -176,10 +203,11 @@ function computeHitImpl(
   let pre = 0;
   for (let i = 0; i < DAMAGE_TYPES.length; i++) {
     const type = DAMAGE_TYPES[i];
-    const raw = spec.base[type];
+    const raw = ctx ? ctx.base[i] : spec.base[type];
     if (!(raw !== undefined && raw > 0)) { scaled[i] = 0; continue; }
     let amt = raw * dealt;
     if (atk) amt *= attackerMultiplier(atk, type, melee, aoe, dot, vsStaggered, vsElite, wrath);
+    if (ctx && ctx.more !== 1) amt *= Math.max(0, ctx.more);
     scaled[i] = amt;
     pre += amt;
   }
@@ -187,7 +215,7 @@ function computeHitImpl(
   // ── crit ──
   let crit = false;
   if (spec.canCrit && !dot && pre > 0 && !preview) {
-    const chance = (atk ? atk.get('critChance') : 0) + (spec.critBonus ?? 0);
+    const chance = (atk ? atk.get('critChance') : 0) + (spec.critBonus ?? 0) + (ctx ? ctx.critBonus : 0);
     if (chance >= 1) crit = true;
     else if (chance > 0) crit = world.rng.next() < chance;
     if (crit) {
@@ -197,6 +225,11 @@ function computeHitImpl(
     }
   }
   detail.preMitigation = pre;
+  // ── incoming hooks (reduce → defer), before the guard step (SPEC §3.8) ──
+  if (ctx) {
+    ctx.preTotal = pre;
+    runIncomingHooks(world, ctx);
+  }
 
   // ── guard / block ──
   const def = target.stats ?? null;
@@ -216,7 +249,8 @@ function computeHitImpl(
   const blocked = blockMult < 1 || detail.guarded;
 
   // ── defender mitigation ──
-  const takenMult = (def ? def.get('damageTaken') : 1) * damageTakenFactor(target);
+  let takenMult = (def ? def.get('damageTaken') : 1) * damageTakenFactor(target);
+  if (ctx && ctx.takenMult !== 1) takenMult *= Math.max(0, ctx.takenMult);
   const penPhys = atk ? atk.get('penPhysical') : 0;
   const penElem = atk ? atk.get('penElemental') : 0;
   const byType: Partial<Record<DamageType, number>> = {};

@@ -17,9 +17,9 @@
  */
 import { Rng, hash32, hashString } from '../../core/rng';
 import { ACTIVE_POOL, inPool } from '../../content/items/pools';
-import { SLOT_DROP_WEIGHTS } from '../../content/items/rules';
+import { REQ_LEVEL_SLACK, SLOT_DROP_WEIGHTS } from '../../content/items/rules';
 import {
-  ANCHOR_BUILD_SALT, EQUIP_SLOTS_OF, LEGENDARY_ANCHOR_ITEMS, LEGENDARY_ANCHOR_MODE, LEGENDARY_ANCHOR_SOURCES,
+  ANCHOR_BUILD_SALT, EQUIP_SLOTS_OF, INTERESTING_MIN_GAIN, LEGENDARY_ANCHOR_ITEMS, LEGENDARY_ANCHOR_MODE, LEGENDARY_ANCHOR_SOURCES,
   LEGENDARY_MIN_AREA, PITY_HARD_AT, PITY_HARD_SOURCES, RARE_ANCHOR_ATTEMPTS, RARE_ANCHOR_MIN_FLOOR, RARE_ANCHOR_SOURCES,
   RARE_ANCHOR_USEFUL, STARTER_BASELINE, USEFUL_FAMILIES,
 } from '../../content/loot/rules';
@@ -105,8 +105,14 @@ function referenceRare(b: BaseDef, ilvl: number, pool: LootPoolId, req: Omit<Rol
 
 export interface AnchorRareResult { item: ItemInstance; fallback: boolean; slot: EquipSlot }
 
-/** Build the interesting-Rare anchor item (SPEC §4.6 steps 1–2). */
-export function buildAnchorRare(ref: DropRef, ctx: LootRollCtx, ledger: LootLedger, rollIndex: number, req: Omit<RollRequest, 'rarity'>, pool: LootPoolId = ACTIVE_POOL): AnchorRareResult {
+/**
+ * Build the interesting-Rare anchor item (SPEC §4.6 steps 1–2). Inc 3 A-lead: the item level is capped at hero level +
+ * REQ_LEVEL_SLACK, so the anchor's required level never exceeds the hero's (`isInterestingRare` requires it; under the
+ * highest-Descent policy a floor-2 source of a fresh Descent could otherwise roll an item the hero cannot wear — every
+ * attempt failing, an "anchor fallback"). Below the cap the source's own item level is kept.
+ */
+export function buildAnchorRare(ref: DropRef, ctx: LootRollCtx, ledger: LootLedger, rollIndex: number, reqIn: Omit<RollRequest, 'rarity'>, pool: LootPoolId = ACTIVE_POOL): AnchorRareResult {
+  const req: Omit<RollRequest, 'rarity'> = { ...reqIn, itemLevel: Math.max(1, Math.min(reqIn.itemLevel, ctx.heroLevel + REQ_LEVEL_SLACK)) };
   const equipped: EquippedMap = ctx.equipped ?? {};
   const usable = BASE_SLOTS.filter((s) => !(s === 'offhand' && ctx.loadout.weaponHands === 2) && SLOT_DROP_WEIGHTS[s] > 0);
   // 1. Slot: the largest estimated gain of a reference Rare (ties by slot order).
@@ -121,14 +127,28 @@ export function buildAnchorRare(ref: DropRef, ctx: LootRollCtx, ledger: LootLedg
   }
   const slot: BaseSlot = bestSlot ?? 'weapon';
   const eqSlot = equipSlotFor(slot, equipped);
+  // Inc 3 A-lead: the bases of the slot whose reference Rare reaches the interesting gain (a one-handed dagger cannot beat a
+  // worn two-hander, however it rolls); none → every base of the slot (the M2 r2 rule).
+  const slotBases = allBases().filter((b) => b.slot === slot && inPool(b.pool, pool));
+  let refBest: { base: BaseDef; item: ItemInstance; gain: number } | null = null;
+  const able: BaseDef[] = [];
+  for (const b of slotBases) {
+    const ref0 = referenceRare(b, req.itemLevel, pool, req);
+    const g = anchorGain(ctx.heroLevel, equipped, eqSlot, ref0, ctx.areaLevel);
+    if (g >= INTERESTING_MIN_GAIN) able.push(b);
+    if (!refBest || g > refBest.gain) refBest = { base: b, item: ref0, gain: g };
+  }
+  const bases = able.length > 0 ? able : slotBases;
   // 2. Up to 8 constructions on the anchor stream.
   let best: ItemInstance | null = null, bestItemGain = -Infinity;
   for (let k = 0; k < RARE_ANCHOR_ATTEMPTS; k++) {
     const rng = new Rng(hash32(ledger.seed, ledger.run, hashString(ref.key), rollIndex, ANCHOR_BUILD_SALT + k));
-    const base = rollBase(rng, pool, [slot], ctx.classId);
+    // The last attempt (Inc 3 A-lead) builds on the best reference: its base and its two useful families, rolled values.
+    const last = k === RARE_ANCHOR_ATTEMPTS - 1 && refBest !== null;
+    const base = last ? refBest!.base : bases.length > 0 ? rng.weighted(bases, (b) => baseWeight(b, ctx.classId)) : rollBase(rng, pool, [slot], ctx.classId);
     const useful = eligibleFamilies(base, { itemLevel: req.itemLevel, pool }).filter((f) => USEFUL_FAMILIES.includes(f.id));
-    const picks: string[] = [];
-    for (let n = 0; n < RARE_ANCHOR_USEFUL && useful.length > 0; n++) {
+    const picks: string[] = last ? refBest!.item.affixes.map((a) => a.family) : [];
+    for (let n = 0; !last && n < RARE_ANCHOR_USEFUL && useful.length > 0; n++) {
       const f = rng.weighted(useful, (x) => familyWeight(x, base.slotCode));
       picks.push(f.id);
       useful.splice(useful.indexOf(f), 1);

@@ -19,6 +19,11 @@
  * the top HUD band. Beyond the walls the baked outer zone fades into OUTER_FAR_COLOR, the clear
  * colour. The player carries a warm flickering light and a back-light rim.
  *
+ * Inc 3 (SPEC §6.12, §3.8; hand-off R10, R12, R15): ground fields (`fieldsView`: ember lanes, rifts, motes) are drawn as
+ * state every frame (render/fx/Fields.ts; an ember lane's own Telegraph is drawn there in the danger look and skipped by
+ * Telegraphs); FxEvent 'power' bursts (render/fx/PowerFx.ts); the Ashen Vigil's presentation (render/dungeon/VigilView.ts:
+ * rim braziers banked / rekindled / guttered, −30 % brazier light during telegraphs, tolls, the boss kneel and blade).
+ *
  * WebGL context loss (iOS drops contexts under memory pressure and after long backgrounding): Pixi
  * restores the context itself, but RenderTexture contents (the baked floor) are lost, so the floor
  * is re-baked on the first frame after 'webglcontextrestored'. `onContextLost` lets the shell pause
@@ -45,6 +50,7 @@ import { paintFogTexture, paintTrailTexture, paintVignetteTexture } from './art/
 import { bakeTextures } from './art/index';
 import { Camera, defaultFramingZones, framingZonesFromLayout, motionVelocity } from './camera';
 import { InteractableLayer } from './dungeon/InteractableLayer';
+import { VigilView } from './dungeon/VigilView';
 import { EFFECTS_BUDGETS, FLOOR_STREAM_WORK_CAP_MS, ISO_Z, MAP_OVERHANG, SIM_STEP } from './constants';
 import type { ControlLayout } from '../input/math/layout';
 import { EntityLayer } from './entities/EntityLayer';
@@ -53,12 +59,14 @@ import { Atmosphere } from './fx/Atmosphere';
 import { DamageNumbers } from './fx/DamageNumbers';
 import { Decals } from './fx/Decals';
 import { Emitters } from './fx/Emitters';
+import { FieldLayer } from './fx/Fields';
 import { installFonts, uninstallFonts } from './fx/fonts';
 import { FxDirector } from './fx/FxDirector';
 import { Ghosts } from './fx/Ghosts';
 import { ImpactMarks } from './fx/ImpactMarks';
 import { ParticleLayer } from './fx/Particles';
 import { Pillars } from './fx/Pillars';
+import { PowerFx } from './fx/PowerFx';
 import { SwingTrails } from './fx/SwingTrails';
 import { TargetMarker } from './fx/TargetMarker';
 import { Telegraphs } from './fx/Telegraphs';
@@ -112,6 +120,10 @@ interface Systems {
   loot: LootLayer;
   interactables: InteractableLayer;
   pillars: Pillars;
+  /** Inc 3: ground fields, power bursts and the Vigil's presentation. */
+  fields: FieldLayer;
+  powerFx: PowerFx;
+  vigil: VigilView;
   ownedTextures: Texture[];
 }
 
@@ -223,6 +235,11 @@ export class Renderer implements CameraView, FxConsumer {
   private contextLost = false;
   private floorLost = false;
   private contextRestores = 0;
+  /**
+   * Dev tooling only (render-preview `t=`): run every per-frame update but skip the GPU passes (light map, stage). The
+   * game never sets it.
+   */
+  skipDraw = false;
   /** Called when the WebGL context is lost (the shell pauses the run). */
   onContextLost: (() => void) | null = null;
   private readonly handleContextLost = (): void => {
@@ -308,19 +325,23 @@ export class Renderer implements CameraView, FxConsumer {
     const loot = new LootLayer(bank, emitters);
     loot.setItemIcons(this.itemIcons);
     const inter = new InteractableLayer(bank, this.sorted, emitters);
+    const fields = new FieldLayer(emitters);
+    const powerFx = new PowerFx(emitters);
+    powerFx.reducedFlashes = this.settings.reducedFlashes;
+    const vigil = new VigilView();
 
     this.sorted.sortableChildren = true;
     this.floorLayer.addChild(mapView.floor);
-    this.groundLayer.addChild(atmosphere.fogLayer, inter.ground, decals.container, marks.container, loot.ground, telegraphs.gfx, target.ground);
+    this.groundLayer.addChild(atmosphere.fogLayer, inter.ground, decals.container, marks.container, loot.ground, fields.ground, telegraphs.gfx, target.ground);
     this.scene.addChild(this.floorLayer, this.groundLayer, this.shadowLayer, this.sorted, particlesNormal.container, atmosphere.ash);
-    this.emissive.addChild(this.emissiveGlow, inter.glow, loot.glow, pillars.container, telegraphs.edges, ghosts.container, trails.container, particlesAdd.container, marks.air, atmosphere.embers);
+    this.emissive.addChild(this.emissiveGlow, inter.glow, loot.glow, pillars.container, fields.edges, telegraphs.edges, ghosts.container, trails.container, particlesAdd.container, powerFx.gfx, marks.air, atmosphere.embers);
     this.readouts.addChild(loot.labels, this.overlay, numbers.container, target.chevron, loot.flights);
     this.screen.addChild(atmosphere.vignette, atmosphere.lowLife, this.readouts);
     app.stage.addChild(this.scene, lighting.sprite, this.emissive, this.screen);
 
     this.sys = {
       app, bank, lighting, particlesNormal, particlesAdd, decals, emitters, ghosts, marks, trails, numbers, telegraphs, target,
-      atmosphere, mapView, entities, fx, loot, interactables: inter, pillars, ownedTextures: [trailTex, fogTex, vignetteTex],
+      atmosphere, mapView, entities, fx, loot, interactables: inter, pillars, fields, powerFx, vigil, ownedTextures: [trailTex, fogTex, vignetteTex],
     };
     this.drawCalls.attach(app.renderer);
 
@@ -366,6 +387,9 @@ export class Renderer implements CameraView, FxConsumer {
     s.loot.clear();
     s.interactables.clear();
     s.pillars.clear();
+    s.fields.clear();
+    s.powerFx.clear();
+    s.vigil.reset();
     this.applyTheme(world);
     this.floorRoom = -1;
     this.floorLane = null;
@@ -503,6 +527,9 @@ export class Renderer implements CameraView, FxConsumer {
       s.entities.cull = this.cullRect;
     } else s.entities.cull = null;
 
+    // Inc 3: the Vigil's presentation clock (brazier overrides, cues, the boss pose) before bodies and the level.
+    s.vigil.update(world, this.simTime, dt, s.mapView, s.entities, s.emitters, this.settings.reducedFlashes);
+
     // Bodies.
     s.entities.update(world, a, this.simTime, dt, this.settings);
     const pv = player ? s.entities.view(player.id) : undefined;
@@ -534,8 +561,10 @@ export class Renderer implements CameraView, FxConsumer {
     }
     s.target.update(tgt, explicit, this.clock, dt, cam);
 
+    // Inc 3: ground fields (ember lanes, rifts, motes) as state; an ember lane's tell is drawn there, not by Telegraphs.
+    s.fields.update(world, this.simTime, this.clock, dt, cam.zoom, this.lights, this.settings.reducedFlashes);
     // Telegraphs and aim preview (also lights their area in the light map).
-    s.telegraphs.update(world.telegraphs, this.simTime, this.clock, this.aim, cam.zoom);
+    s.telegraphs.update(world.telegraphs, this.simTime, this.clock, this.aim, cam.zoom, s.fields.tellIds);
 
     // M2: interactables (urn, chest) and ground loot (beams, pips, labels, gather flights). Both are no-ops
     // in the lab (no loot view, no dungeon mode).
@@ -546,6 +575,7 @@ export class Renderer implements CameraView, FxConsumer {
 
     // Effects.
     s.fx.update(dt, this.lights);
+    s.powerFx.update(dt, this.lights);
     s.pillars.update(dt);
     s.particlesNormal.update(dt);
     s.particlesAdd.update(dt);
@@ -557,6 +587,7 @@ export class Renderer implements CameraView, FxConsumer {
     const life = player?.health ? player.health.hp / Math.max(1, player.health.max) : 1;
     s.atmosphere.update(dt, this.clock, this.viewRect, player?.alive === false ? 0 : life, this.settings.reducedFlashes);
 
+    if (this.skipDraw) return;
     s.lighting.render(s.app.renderer, cam, this.lights);
     this.drawCalls.beginFrame();
     s.app.renderer.render(s.app.stage);
@@ -707,7 +738,10 @@ export class Renderer implements CameraView, FxConsumer {
   handleFx(events: readonly FxEvent[]): void {
     if (!this.sys || events.length === 0) return;
     // Events were produced during the latest sim steps, so stamp them with the newest sim time.
-    this.sys.fx.handle(events, this.world, this.world ? this.world.time : this.simTime);
+    const stamp = this.world ? this.world.time : this.simTime;
+    this.sys.fx.handle(events, this.world, stamp);
+    this.sys.vigil.handleFx(events, stamp);
+    this.sys.powerFx.handle(events);
     const rf = this.settings.reducedFlashes;
     this.heroPoint.x = this.playerScreen.x;
     this.heroPoint.y = this.playerScreen.y;
@@ -761,6 +795,7 @@ export class Renderer implements CameraView, FxConsumer {
     s.atmosphere.setBudget(budget.fog, budget.ash);
     s.fx.maxLights = budget.lights;
     s.fx.reducedFlashes = next.reducedFlashes;
+    s.powerFx.reducedFlashes = next.reducedFlashes;
     s.numbers.enabled = next.damageNumbers;
     this.applyControlZones();
     if (this.pixelRatio() !== prevRes || next.frameRateCap !== prevCap) this.governor.reset();
@@ -856,6 +891,8 @@ export class Renderer implements CameraView, FxConsumer {
     s.trails.destroy();
     s.numbers.destroy();
     s.telegraphs.destroy();
+    s.fields.destroy();
+    s.powerFx.destroy();
     s.target.destroy();
     s.atmosphere.destroy();
     s.app.destroy({ removeView: true }, { children: true });

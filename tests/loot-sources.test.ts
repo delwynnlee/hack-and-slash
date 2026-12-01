@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { SOURCES } from '../src/content/loot/sources';
-import { ANCHORS_LIVE, RARE_MIN_AREA } from '../src/content/loot/rules';
+import { ANCHORS_LIVE, RARE_MIN_AREA, RARE_MIN_AREA_BY_AREA } from '../src/content/loot/rules';
 import { ossuaryChestKey, ossuarySecretKey, ossuarySpawnKey, ossuaryUrnKey } from '../src/sim/dungeon/keys';
 import { emptyRollReport, rollDrops } from '../src/sim/loot/drops';
 import { createLedger } from '../src/sim/loot/ledger';
@@ -109,16 +109,16 @@ describe('Ossuary sources roll their rows (keys from sim/dungeon/keys.ts)', () =
     expect([Math.min(...t.ash), Math.max(...t.ash)]).toEqual([2, 4]);
   });
 
-  it(`the Rare gate: no Rare below area ${RARE_MIN_AREA} (Descent I floors 1–2), Rares from area ${RARE_MIN_AREA} on`, () => {
-    expect(RARE_MIN_AREA).toBe(4);
-    const low = tally('chest', (k) => ossuaryChestKey(k + 1, 1, 2, 9, 1), 3000, ctx(3, { descent: 1, floor: 2 }));
+  it(`the Ossuary Rare gate (Inc 3 tuning): no Rare below area ${RARE_MIN_AREA_BY_AREA.ossuary} (Descent I floors 1–3), Rares from area ${RARE_MIN_AREA_BY_AREA.ossuary} on`, () => {
+    expect([RARE_MIN_AREA_BY_AREA.ossuary, RARE_MIN_AREA]).toEqual([5, 4]);
+    const low = tally('chest', (k) => ossuaryChestKey(k + 1, 1, 3, 9, 1), 3000, ctx(4, { descent: 1, floor: 3 }));
     expect(low.rarities.filter((r) => r === 'rare')).toHaveLength(0);
-    const high = tally('chest', (k) => ossuaryChestKey(k + 1, 1, 3, 9, 1), 3000, ctx(4, { descent: 1, floor: 3 }));
+    const high = tally('chest', (k) => ossuaryChestKey(k + 1, 2, 1, 9, 1), 3000, ctx(5, { descent: 2, floor: 1 }));
     expect(high.rarities.filter((r) => r === 'rare').length).toBeGreaterThan(100);
   });
 });
 
-describe('the anchors switch: OFF in the Inc 2 game (ANCHORS_LIVE; M2_PLAN §0 puts anchors in Inc 3)', () => {
+describe('the anchors switch: LIVE from Inc 3 (ANCHORS_LIVE true; Inc 2 kept it off; M2_PLAN §0 puts anchors in Inc 3)', () => {
   const run = (anchors: boolean | undefined) => {
     const ledger = createLedger(77);
     const report = emptyRollReport();
@@ -128,25 +128,24 @@ describe('the anchors switch: OFF in the Inc 2 game (ANCHORS_LIVE; M2_PLAN §0 p
     return { report, ledger, out };
   };
 
-  it('ANCHORS_LIVE is false, and rollDrops without an `anchors` option follows it: no anchor Rare at area 3', () => {
-    expect(ANCHORS_LIVE).toBe(false);
+  it('ANCHORS_LIVE is true, and rollDrops without an `anchors` option follows it: the anchor Rare on a floor-2 elite past its time', () => {
+    expect(ANCHORS_LIVE).toBe(true);
     const dflt = run(undefined);
-    expect(dflt.report.anchorRare).toBe(0);
-    expect(dflt.ledger.anchorFired.rare).toBe(false);
-    // Area 3 (Descent I floor 2): without the anchor no Rare can drop at all (the RARE_MIN_AREA gate).
-    expect(dflt.out.some((d) => d.kind === 'item' && d.item.rarity === 'rare')).toBe(false);
-    // The explicit false is the same roll.
-    expect(run(false).out).toEqual(dflt.out);
+    expect(dflt.report.anchorRare).toBe(1);
+    expect(dflt.ledger.anchorFired.rare).toBe(true);
+    expect(dflt.out.some((d) => d.kind === 'item' && d.item.rarity === 'rare')).toBe(true);
+    // The explicit true is the same roll.
+    expect(run(true).out).toEqual(dflt.out);
   });
 
-  it('`anchors: true` (the harness sensitivity run, Inc 3) fires the interesting-Rare anchor on a floor-2 elite past its time', () => {
-    const on = run(true);
-    expect(on.report.anchorRare).toBe(1);
-    expect(on.ledger.anchorFired.rare).toBe(true);
-    expect(on.out.some((d) => d.kind === 'item' && d.item.rarity === 'rare')).toBe(true);
+  it('`anchors: false` (the harness anchors-off sensitivity) rolls no anchor: no Rare at all at area 3 (the Rare gate)', () => {
+    const off = run(false);
+    expect(off.report.anchorRare).toBe(0);
+    expect(off.ledger.anchorFired.rare).toBe(false);
+    expect(off.out.some((d) => d.kind === 'item' && d.item.rarity === 'rare')).toBe(false);
   });
 
-  it('the runtime (dropFrom in an Ossuary world past rareAnchorAtSec) drops no anchor Rare below the Rare gate', () => {
+  it('the runtime (dropFrom in an Ossuary world past rareAnchorAtSec) drops exactly one anchor Rare below the Rare gate (it bypasses it)', () => {
     const { w } = makeDungeonWorld({ seed: 5 });
     const ledger = createLedger(77);
     const at3: LootContext = { ...OSS, areaLevel: 3, descent: 1, floor: 2, playSecAtWorldStart: ledger.rareAnchorAtSec + 5 };
@@ -155,9 +154,10 @@ describe('the anchors switch: OFF in the Inc 2 game (ANCHORS_LIVE; M2_PLAN §0 p
     dropFrom(w, { kind: 'chest', key: ossuaryChestKey(1, 1, 2, 9, 1), pos: { x: 6, y: 6 }, roomId: 9 });
     const stats = lootStats(w)!;
     expect(stats.roll.rolls).toBeGreaterThan(0);
-    expect(stats.roll.anchorRare).toBe(0);
-    expect(lootLedger(w)!.anchorFired.rare).toBe(false);
-    expect(lootView(w)!.ground.some((g) => g.item.rarity === 'rare')).toBe(false);
+    expect(stats.roll.anchorRare).toBe(1);
+    expect(stats.roll.anchorFallbacks).toBe(0);
+    expect(lootLedger(w)!.anchorFired.rare).toBe(true);
+    expect(lootView(w)!.ground.filter((g) => g.item.rarity === 'rare')).toHaveLength(1);
   });
 });
 

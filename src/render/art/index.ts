@@ -8,6 +8,7 @@
  *  - Inc 2 Ossuary (render/dungeon/ossuaryArt.ts, ossuaryInteractables.ts): ash walls with skull niches, bone props,
  *    portcullis, trapdoor, ladder, stairs, font, the sealed gate and door markers on the sprite pages; ash flagstones,
  *    slate and bone decals on the floor atlas (the rock plan's textures are bake-time only)
+ *  - Inc 3 the Ashen Vigil's parts (art/vigil.ts: crested helm, banner cape, ember blade) on the sprite pages
  */
 import { paintOssuaryFloor, paintOssuaryProps, paintOssuaryWalls } from '../dungeon/ossuaryArt';
 import { paintOssuaryInteractables } from '../dungeon/ossuaryInteractables';
@@ -23,6 +24,7 @@ import { paintLoot } from './loot';
 import { paintProps } from './props';
 import { paintRevenant } from './revenant';
 import { paintRobed } from './robed';
+import { paintVigil } from './vigil';
 import { paintWalls } from './walls';
 
 export function bakeTextures(): TextureBank {
@@ -31,6 +33,7 @@ export function bakeTextures(): TextureBank {
   paintRevenant(sprites);
   paintHusk(sprites);
   paintKnight(sprites);
+  paintVigil(sprites);
   paintRobed(sprites);
   paintBeasts(sprites);
   paintWalls(sprites);

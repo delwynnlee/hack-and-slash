@@ -20,6 +20,11 @@
  * 2.3 ahead; poise damage × `staggerMult`; the slam's hit-stop + `hitstopMs`; move multiplier while swinging =
  * `moveMult`; melee magnetism range × reach / 2.3; the sweep ribbon follows `swing` (sweep / thrust / overhead / spin).
  * The greatsword row reproduces every M1 number bit for bit (weapon-feel test, lab golden).
+ *
+ * M2 Inc 3 (A-lead; SPEC §3.8 ability parameters, sim/hitHooks.ts): every swing reads `abilityParam(caster,
+ * 'grave_cleave', 'coefficient', step coefficient)` and `abilityParam(caster, 'grave_cleave', 'stagger', step stagger)` at
+ * its hit marker — exactly the tuning values without a parameter op (the lab). No M2 power sets them yet; they are the
+ * primary's seam for a power that needs one (a request to the A-lead, never an edit here by A1–A3).
  */
 import type { Vec2 } from '../../../core/math';
 import { easeOutCubic } from '../../../core/math';
@@ -29,6 +34,7 @@ import { RAGE_PER_EXTRA_TARGET, RAGE_SWING_CAP_MULT, REVENANT_BASE_STATS } from 
 import { advancePlannedMove, planMove } from '../../player/motion';
 import { weaponFeelOf } from '../../hero/feel';
 import type { WeaponFeel } from '../../items/types';
+import { abilityParam } from '../../hitHooks';
 import { applyRiposte, spendRiposte } from '../../player/riposte';
 import { nextSwingId } from '../../player/runtime';
 import type { AbilityContext, AbilityDef, ActionInstance, ActionSpec, DamageResult, Entity, Tag, WorldLike } from '../../types';
@@ -200,8 +206,9 @@ function resolveHit(w: WorldLike, self: Entity, inst: ActionInstance): void {
   const facing = self.facing;
   const spec = makeHitSpec({
     abilityId: ABILITY_IDS.graveCleave, tags: cleaveStepTags(step),
-    stagger: sh.stagger, knockback: s.knockback, hitstopMs: sh.hitstopMs, shake: s.shake,
+    stagger: abilityParam(self, ABILITY_IDS.graveCleave, 'stagger', sh.stagger), knockback: s.knockback, hitstopMs: sh.hitstopMs, shake: s.shake,
   });
+  const coefficient = abilityParam(self, ABILITY_IDS.graveCleave, 'coefficient', s.coefficient);
   const riposte = applyRiposte(w, self, spec);
   let landed: number;
   if (s.shape === 'cone') {
@@ -209,7 +216,7 @@ function resolveHit(w: WorldLike, self: Entity, inst: ActionInstance): void {
     center.y = self.pos.y;
     const targets = queryCone(w, center, facing, sh.radius, sh.halfAngle, self.team);
     sweepKills = 0;
-    landed = strikeAll(w, self, targets, spec, s.coefficient, inst.data.swing, center, facing, countKill);
+    landed = strikeAll(w, self, targets, spec, coefficient, inst.data.swing, center, facing, countKill);
     sweepKillStop(w, self);
     emitStrikeResolved(w, self, ABILITY_IDS.graveCleave, spec.tags, center.x, center.y, landed);
   } else {
@@ -219,7 +226,7 @@ function resolveHit(w: WorldLike, self: Entity, inst: ActionInstance): void {
     w.emitFx({ type: 'impact', pos: { x: center.x, y: center.y }, radius: r, style: 'slam', dir: facing });
     w.emitFx({ type: 'sfx', id: 'slam', pos: { x: center.x, y: center.y } });
     const targets = queryCircle(w, center, r, self.team);
-    landed = strikeAll(w, self, targets, spec, s.coefficient, inst.data.swing, center, facing);
+    landed = strikeAll(w, self, targets, spec, coefficient, inst.data.swing, center, facing);
     emitStrikeResolved(w, self, ABILITY_IDS.graveCleave, spec.tags, center.x, center.y, landed);
   }
   if (riposte && landed > 0) spendRiposte(w, self);

@@ -2,6 +2,7 @@
  * Preview scenes: a rig gallery (every rig and revenant tier), an animation sheet for one rig, and a
  * scripted arena fight that exercises map baking, lighting, telegraphs and every FX event type.
  */
+import { VIGIL_EQUIPMENT, VIGIL_VIS_SCALE } from '../../content/dungeons/ossuary/boss';
 import type { AnimName, EquipmentVisuals, RigId } from '../../sim/types';
 import { emptyMap } from '../../sim/world';
 import type { Renderer } from '../Renderer';
@@ -9,6 +10,7 @@ import { buildArena } from './arena';
 import { buildDungeon } from './dungeon';
 import { buildLoot } from './loot';
 import { buildRealLoot } from './realLoot';
+import { buildVigil } from './vigil';
 import { playAnim, PreviewSim } from './sim';
 
 export interface Scene { title: string; sim: PreviewSim; tick?: (dt: number) => void; setup?: (r: Renderer) => void }
@@ -50,7 +52,14 @@ function gallery(q: URLSearchParams): Scene {
   const u = q.has('u') ? Number(q.get('u')) : null;
   const face = (Number(q.get('face') ?? 45) * Math.PI) / 180;
   const spin = q.get('spin') === '1';
-  const rigs: { rig: RigId; eq?: EquipmentVisuals; elite?: boolean; tint?: number }[] = q.get('gear') === '1'
+  const rigs: { rig: RigId; eq?: EquipmentVisuals; elite?: boolean; tint?: number; scale?: number }[] = q.get('vigil') === '1'
+    // Inc 3: the Grave Knight, then each Vigil part alone, then the full Vigil look at visScale 1.6 (SPEC §6.12).
+    ? [
+      { rig: 'grave_knight' }, { rig: 'grave_knight', eq: { helm: 'vigil_crest' } }, { rig: 'grave_knight', eq: { chest: 'vigil_cape' } },
+      { rig: 'grave_knight', eq: { weapon: 'vigil_ember_blade' } }, { rig: 'grave_knight', eq: { helm: 'unknown_part' } },
+      { rig: 'grave_knight', eq: { ...VIGIL_EQUIPMENT }, scale: VIGIL_VIS_SCALE },
+    ]
+    : q.get('gear') === '1'
     // M2 Inc 2 rig parts (SPEC §11.2): the Hollow look, then each new part, then the two full sets.
     ? [
       { rig: 'revenant', eq: TIERS[0] }, { rig: 'revenant', eq: { ...TIERS[0], weapon: 'grave_maul' } }, { rig: 'revenant', eq: { ...TIERS[0], weapon: 'watch_halberd' } },
@@ -69,7 +78,7 @@ function gallery(q: URLSearchParams): Scene {
     const col = row === 0 ? i - 2 : i - 7;
     const x = cx + col * 1.75 + (row - 0.5) * 2.6, y = cy - col * 1.75 + (row - 0.5) * 2.6;
     const kind = r.rig === 'dummy' ? 'dummy' : 'enemy';
-    sim.spawn(kind, 'enemy', x, y, { rig: r.rig, equipment: r.eq ?? {}, elite: !!r.elite, tint: r.tint ?? null }, { facing: face, name: r.elite ? 'Frenzied Husk' : '' });
+    sim.spawn(kind, 'enemy', x, y, { rig: r.rig, equipment: r.eq ?? {}, elite: !!r.elite, tint: r.tint ?? null, scale: r.scale ?? 1 }, { facing: face, name: r.elite ? 'Frenzied Husk' : '' });
   });
   // Projectiles orbiting the gallery so their bodies, glows and trails can be judged.
   const kinds = ['firebolt', 'bone_shard', 'blood_orb', 'spectral_blade'] as const;
@@ -146,6 +155,7 @@ export function buildScene(q: URLSearchParams): Scene {
     case 'realloot': return buildRealLoot(q);
     case 'room': return buildDungeon(q, 'chamber');
     case 'floor': return buildDungeon(q, 'floor');
+    case 'vigil': return buildVigil(q);
     default: return buildArena(q);
   }
 }

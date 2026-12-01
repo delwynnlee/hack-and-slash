@@ -14,10 +14,23 @@
  *
  * Inc 3 W0 delta (lead). FINAL: the types, `addField`, `fieldsView`, `inField` and the step hook's place —
  * `updateFields(w, dt)` runs in step 6 right after `updateStatuses` (sim/step.ts), a no-op for worlds without fields
- * (the lab). W0 STUB: `updateFields` only expires fields (removes them at `startAt + duration`); it deals NO damage and
- * pulls nothing — the A-lead adds the ticks (`dealDamage(w, owner, e, spec)` per `tickEvery` to each living entity of
- * the hurt team inside the shape; a power's spec carries 'proc' and its procDepth) and the pull.
+ * (the lab).
+ *
+ * Inc 3 A-lead (replaces the W0 stub's "expiry only"), per step, oldest field first, for each LIVE field
+ * (`startAt ≤ w.time < until`):
+ *  - damage ticks: at `startAt`, `startAt + tickEvery`, … (< `until`), `dealDamage(w, owner, e, copy of spec)` to every
+ *    living entity of team `hurts` whose body overlaps the shape (`inField(f, e.pos, e.radius)`), in entity order; the
+ *    candidates are listed before the first hit (a kill or a spawn inside a tick never changes who that tick hits). The
+ *    spec is the caller's: a power's carries 'proc' and its procDepth (kit `dealPowerDamage` rules), an ember lane is
+ *    unscaled 'dot'. A field whose owner is gone deals its damage as environmental (source null);
+ *  - pull ('circle' + `pull`): each living entity of `hurts` within `pull.radius` of the centre (and > 0.05 u from it) gets
+ *    a push toward the centre of at least `pull.speed / max(1, √mass)` u/s for the next physics step (physics.ts adds
+ *    `push` to the velocity, resolves walls and decays it), so the pull never moves anything through a wall;
+ *  - expiry: removed at `until` (as at W0), then its `onEnd` (if any) runs once — oldest first.
+ * Draws no RNG of its own (a tick's dealDamage may roll block / crit / statuses as any hit does).
+ * Also here (Inc 3 A-lead): the SIM TIMERS of the named powers (`addSimTimer`; kit `after` / `every`), run first in step 6.
  */
+import { dealDamage } from './combat';
 import type { Handle } from './hitHooks';
 import type { DamageSpec, Entity, EntityId, Team, Vec2, WorldLike } from './types';
 
@@ -46,6 +59,11 @@ export interface FieldDef {
   spec: DamageSpec | null;
   /** 'circle' only: pull speed (u/s) toward the centre of entities within `pullRadius` (a mote: 3 u). Absent = none. */
   pull?: { speed: number; radius: number };
+  /**
+   * Inc 3 A-lead (additive, optional): called once when the field EXPIRES (at `until`, in step 6 after its last tick; never
+   * when its handle removes it) — a Void Mote explodes here. It may add fields and deal damage (power hits: kit rules).
+   */
+  onEnd?(w: WorldLike, f: FieldView): void;
 }
 
 /** A field as render and tests read it (FINAL). */
@@ -110,17 +128,120 @@ export function inField(f: Pick<FieldView, 'shape'>, pos: Vec2, r = 0): boolean 
   return across <= s.width / 2 + r;
 }
 
+const TICK_EPS = 1e-6;
+const scratch: Entity[] = [];
+
+/** Living members of team `team` overlapping the field (into `out`). */
+function membersIn(w: WorldLike, f: FieldRec, team: Team, out: Entity[]): Entity[] {
+  out.length = 0;
+  for (const e of w.entities) {
+    if (e.team !== team || !e.alive || e.remove || !e.health) continue;
+    if (inField(f, e.pos, e.radius)) out.push(e);
+  }
+  return out;
+}
+
+function tick(w: WorldLike, f: FieldRec): void {
+  const def = f.def;
+  if (!def.spec) return;
+  const victims = membersIn(w, f, def.hurts, scratch).slice();
+  const owner = def.owner && !def.owner.remove ? def.owner : null;
+  for (const e of victims) {
+    if (!e.alive || e.remove) continue;
+    dealDamage(w, owner, e, { ...def.spec, base: { ...def.spec.base } });
+  }
+}
+
+function pull(w: WorldLike, f: FieldRec): void {
+  const p = f.def.pull;
+  if (!p || f.shape.kind !== 'circle' || !(p.speed > 0) || !(p.radius > 0)) return;
+  const c = f.shape.center;
+  for (const e of w.entities) {
+    if (e.team !== f.def.hurts || !e.alive || e.remove) continue;
+    const dx = c.x - e.pos.x, dy = c.y - e.pos.y;
+    const d = Math.hypot(dx, dy);
+    if (d > p.radius + e.radius || d < 0.05) continue;
+    const ux = dx / d, uy = dy / d;
+    const want = p.speed / Math.max(1, Math.sqrt(e.mass > 0 && Number.isFinite(e.mass) ? e.mass : 1));
+    const along = e.push.x * ux + e.push.y * uy;
+    if (along < want) { e.push.x += ux * (want - along); e.push.y += uy * (want - along); }
+  }
+}
+
+// ───────────────────────────── sim timers (Inc 3 A-lead) ─────────────────────────────
+
+interface TimerRec { at: number; every: number; fn: (w: WorldLike) => void; source: string; live: boolean }
+const timers = new WeakMap<WorldLike, TimerRec[]>();
+
 /**
- * Step hook (step 6, after `updateStatuses`; sim/step.ts). W0 STUB: removes expired fields only — no damage, no pull
- * (see the module doc). A no-op for worlds without fields.
+ * Run `fn(w)` once at `w.time + delay` (or every `every` seconds from then, when given) in step 6, before the fields —
+ * the clock of the named powers that need one (the Treads' 2 s of move speed, the Martyrdom drain over 5 s), kit `after` /
+ * `every`. Sim time only (never wall time); never draws RNG itself; a timer added while timers run first fires on a later
+ * step. `source` (convention: powerSource(uid), 'pw:<uid>') lets `clearSimTimers` cancel a power's timers on uninstall.
+ */
+export function addSimTimer(w: WorldLike, delay: number, fn: (w: WorldLike) => void, opts: { every?: number; source?: string } = {}): Handle {
+  let list = timers.get(w);
+  if (!list) { list = []; timers.set(w, list); }
+  const rec: TimerRec = { at: w.time + Math.max(0, delay), every: Math.max(0, opts.every ?? 0), fn, source: opts.source ?? '', live: true };
+  list.push(rec);
+  return { remove(): void { rec.live = false; } };
+}
+
+/** Cancel every timer of `w` added with `source`. */
+export function clearSimTimers(w: WorldLike, source: string): void {
+  const list = timers.get(w);
+  if (list) for (const t of list) if (t.source === source) t.live = false;
+}
+
+/** Live timers of `w` (tests). */
+export function simTimerCount(w: WorldLike): number {
+  const list = timers.get(w);
+  return list ? list.filter((t) => t.live).length : 0;
+}
+
+function runTimers(w: WorldLike): void {
+  const list = timers.get(w);
+  if (!list || list.length === 0) return;
+  const due = list.slice();
+  for (const t of due) {
+    if (!t.live || w.time < t.at - TICK_EPS) continue;
+    if (t.every > 0) t.at += t.every; else t.live = false;
+    t.fn(w);
+  }
+  let n = 0;
+  for (const t of list) if (t.live) list[n++] = t;
+  list.length = n;
+}
+
+/**
+ * Step hook (step 6, after `updateStatuses`; sim/step.ts): the sim timers, then damage ticks, pull and expiry of every
+ * field (see the module doc). A no-op for worlds without timers or fields.
  */
 export function updateFields(w: WorldLike, dt: number): void {
   void dt;
+  runTimers(w);
   const st = states.get(w);
   if (!st || st.list.length === 0) return;
-  let changed = false;
-  for (let i = st.list.length - 1; i >= 0; i--) {
-    if (w.time >= st.list[i].until) { st.list.splice(i, 1); changed = true; }
+  const now = w.time;
+  for (const f of st.list.slice()) {
+    if (now < f.startAt - TICK_EPS || now >= f.until) continue;
+    if (st.list.indexOf(f) < 0) continue;
+    const every = f.def.tickEvery;
+    if (every > 0 && f.def.spec) {
+      while (f.nextTickAt <= now + TICK_EPS && f.nextTickAt < f.until - TICK_EPS) {
+        f.nextTickAt += every;
+        tick(w, f);
+      }
+    }
+    pull(w, f);
   }
-  if (changed) st.view = st.list.slice();
+  let ended: FieldRec[] | null = null;
+  for (let i = st.list.length - 1; i >= 0; i--) {
+    const f = st.list[i];
+    if (w.time >= f.until) { st.list.splice(i, 1); (ended ??= []).unshift(f); }
+  }
+  if (ended) {
+    st.view = st.list.slice();
+    for (const f of ended) if (f.def.onEnd) f.def.onEnd(w, f);
+  }
 }

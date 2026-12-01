@@ -72,9 +72,14 @@ export class Telegraphs {
     this.edges.blendMode = 'add';
   }
 
-  update(list: readonly Telegraph[], simTime: number, clock: number, aim: AimPreview | null, zoom: number): void {
+  /**
+   * @param skip Inc 3: ids drawn elsewhere (an ember lane's tell is drawn by the field layer in the danger look, never in
+   *   the warm tell hue — render/fx/fieldLook.ts `isLaneTell`); null / empty = none.
+   */
+  update(list: readonly Telegraph[], simTime: number, clock: number, aim: AimPreview | null, zoom: number, skip: ReadonlySet<number> | null = null): void {
     const g = this.gfx;
     const gl = this.glow;
+    if (skip && skip.size > 0 && list.length > 0 && list.every((t) => skip.has(t.id))) list = [];
     if (list.length === 0 && !aim) {
       if (this.drewLast) { g.clear(); gl.clear(); this.edges.clear(); this.drewLast = false; }
       return;
@@ -84,9 +89,10 @@ export class Telegraphs {
     this.edges.clear();
     this.drewLast = true;
     const lw = 1 / zoom;
-    for (const t of list) if (t.danger !== 'heavy') this.drawTelegraph(t, simTime, clock, lw);
+    const sk = skip && skip.size > 0 ? skip : null;
+    for (const t of list) if (t.danger !== 'heavy' && !(sk && sk.has(t.id))) this.drawTelegraph(t, simTime, clock, lw);
     // Heavy telegraphs draw last so their rim reads on top of overlapping normal ones.
-    for (const t of list) if (t.danger === 'heavy') this.drawTelegraph(t, simTime, clock, lw);
+    for (const t of list) if (t.danger === 'heavy' && !(sk && sk.has(t.id))) this.drawTelegraph(t, simTime, clock, lw);
     if (aim) this.drawAim(aim, lw * 1.6, clock);
   }
 

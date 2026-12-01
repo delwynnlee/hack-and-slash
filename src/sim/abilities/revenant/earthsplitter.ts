@@ -11,12 +11,17 @@
  * `entity.data['revenant.fissures']`): it completes even if the slam is interrupted. The fissure
  * stops at the first wall along its path. A slam interrupted BEFORE the eruption refunds its 35
  * Rage (the cooldown still runs).
+ *
+ * M2 Inc 3 (SPEC §3.8): ability parameter `length` (`abilityParam(caster, 'earthsplitter', 'length', 8)`; Faultline adds 4)
+ * sets the fissure's reach; the refund gives back `abilityCost` in the kind it was paid (Rage, or Life under the Sanguine
+ * Pact). Without a parameter op or a cost hook every number is the M1 one.
  */
 import type { Vec2 } from '../../../core/math';
 import { startAction } from '../../actions';
 import { queryLine } from '../../combat';
 import { sweepTo } from '../../physics';
-import { effectiveCost } from '../cost';
+import { abilityCost } from '../cost';
+import { abilityParam } from '../../hitHooks';
 import { beginRageSwing, endRageSwing, nextSwingId } from '../../player/runtime';
 import type { AbilityContext, AbilityDef, ActionInstance, ActionSpec, DamageSpec, Entity, EntityId, Tag, WorldLike } from '../../types';
 import { areaScale, emitSfx, emitStrikeResolved, makeHitSpec, num, pct, strikeOne } from './shared';
@@ -141,7 +146,9 @@ function stepFissure(w: WorldLike, e: Entity, f: Fissure): void {
 export function startFissure(w: WorldLike, e: Entity, dx: number, dy: number): void {
   const l = Math.hypot(dx, dy);
   const ux = l > 1e-9 ? dx / l : Math.cos(e.facing), uy = l > 1e-9 ? dy / l : Math.sin(e.facing);
-  const end = sweepTo(w, e.pos, { x: e.pos.x + ux * E.length, y: e.pos.y + uy * E.length }, FISSURE_PROBE_RADIUS);
+  // M2 Inc 3: the fissure's length is an ability parameter (Faultline: + 4 u); exactly E.length without one.
+  const reach = abilityParam(e, ABILITY_IDS.earthsplitter, 'length', E.length);
+  const end = sweepTo(w, e.pos, { x: e.pos.x + ux * reach, y: e.pos.y + uy * reach }, FISSURE_PROBE_RADIUS);
   const length = Math.max(MIN_FISSURE_LENGTH, Math.hypot(end.x - e.pos.x, end.y - e.pos.y));
   const f = acquire(e);
   f.active = true;
@@ -179,8 +186,14 @@ function onMarker(w: WorldLike, self: Entity, id: string, inst: ActionInstance):
  */
 function onEnd(_w: WorldLike, self: Entity, inst: ActionInstance, interrupted: boolean): void {
   if (!interrupted || inst.data.erupted === 1 || !self.alive) return;
+  // M2 Inc 3: refund what was paid, in the kind it was paid in (the Sanguine Pact's cost hook pays Life).
+  const paid = abilityCost(self, EARTHSPLITTER_DEF);
   const r = self.resource;
-  if (r && r.kind === 'rage') r.current = Math.min(r.max, r.current + effectiveCost(self, EARTHSPLITTER_DEF));
+  if (paid.kind === 'rage') {
+    if (r && r.kind === 'rage') r.current = Math.min(r.max, r.current + paid.amount);
+  } else if (paid.kind === 'life' && self.health && paid.amount > 0) {
+    self.health.hp = Math.min(self.health.max, self.health.hp + paid.amount);
+  }
 }
 
 function activate(w: WorldLike, caster: Entity, ctx: AbilityContext): boolean {

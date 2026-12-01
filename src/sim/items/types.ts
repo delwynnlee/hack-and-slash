@@ -111,6 +111,14 @@ export interface PowerSpec {
   cooldowns: Record<string, number | { roll: string }>;
   /** Proc recursion depth (default 1). */
   maxDepth: number;
+  /**
+   * Inc 3 A-lead (additive, optional): the power's STATIC stat bonuses — always on while the item is worn — applied by
+   * `itemModifiers` (sim/items/stats.ts) with the item's equip source, so `applyLoadout` adds them before a carry is
+   * clamped (the Girdle's + 1 flask survives a world swap) and the compare / estimate see them. A value `{ roll, scale }`
+   * reads the item's power roll × scale. The tooltip shows them through the power `text` (not as stat lines). Conditional
+   * or temporary bonuses (the Bastion's block while ready, the Treads' move speed) stay in the power's code.
+   */
+  stats?: readonly { stat: StatId; kind: ModifierKind; value: number | { roll: string; scale: number } }[];
 }
 
 /** A Legendary or Mythic (ITEM_DESIGN §8; M2 rules SPEC §3.7). */

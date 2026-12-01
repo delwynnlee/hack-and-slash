@@ -1,8 +1,9 @@
 /**
- * loot-ci (SPEC §4.13 "CI guard", §12.3; M2_PLAN §3.8): the loot harness v1 on the 20 COMMITTED layouts
+ * loot-ci (SPEC §4.13 "CI guard", §12.3; M2_PLAN §3.8, §4.7): the loot harness on the 20 COMMITTED layouts
  * (`tests/fixtures/layouts/ci`, `ciLayouts()`; never the 4 500-floor generator cache), 200 players × 2 h of play, fixed
- * seeds, the Inc 2 build's settings (pool inc2, anchors off, no Vigil), ≤ 10 s. Every P50 (and rate) stays within ±25 %
- * of the committed baseline `tests/balance/lootCiBaseline.ts`; a drift beyond that is a loot-rate change that must be
+ * seeds, ≤ 10 s. Since M2 Inc 3 (A-lead, harness v2) it runs the C2 settings — pool 'inc3' EXPLICITLY (R2), the anchors
+ * live, the Vigil modelled — and also guards the first Legendary P50. Every P50 (and rate) stays within ±25 % of the
+ * committed baseline `tests/balance/lootCiBaseline.ts`; a drift beyond that is a loot-rate change that must be
  * re-baselined on purpose (with the reason in the commit and docs/LOOT_REPORT.md re-run).
  *
  * Until stream B's dump lands, `ciLayouts()` falls back to the generator stub (the three authored floors): the baseline
@@ -50,7 +51,7 @@ describe('loot-ci: 200 players × 2 h on the 20 committed layouts', () => {
     const layouts = ciLayouts();
     expect(layouts).toHaveLength(20);
     // The fixed calibration of the baseline (the SPEC constants), so B's dungeon.sim table cannot move this guard.
-    const opts: HarnessOpts = { hours: HOURS, profile: 'ossuary', pool: 'inc2', anchors: false, vigil: false, layouts: fixedLayouts(layouts), pace: FALLBACK_PACE, c7: false };
+    const opts: HarnessOpts = { hours: HOURS, profile: 'ossuary', pool: 'inc3', anchors: true, vigil: true, layouts: fixedLayouts(layouts), pace: FALLBACK_PACE, c7: false };
     const t0 = performance.now();
     const s = summarize(Array.from({ length: PLAYERS }, (_, k) => simulatePlayer(1 + k, opts)), opts);
     const sec = (performance.now() - t0) / 1000;

@@ -315,8 +315,10 @@ describe('ember lanes (phase 2; SPEC §6.12, R10)', () => {
     step(f, sec(VIGIL_LANE.telegraphSec + VIGIL_LANE.burnSec + 0.3), { each: () => { put(f.hero, mid.x, mid.y); keepAway(); } });
     const ticks = f.hits.slice(before).filter((h) => h.id === 'vigil.ember_lane');
     expect(sfxCount(f, 'ember_lane')).toBe(1);
-    expect(LANE_TICKS_BY_SCRIPT).toBe(true);
-    // Exactly 6 ticks (3 s / 0.5 s): a second ticker (the A-lead's field ticks) would double them — switch the R10 seam.
+    // R10: one mechanism — the field ticks (sim/fields.ts updateFields), the script does not.
+    expect(LANE_TICKS_BY_SCRIPT).toBe(false);
+    expect(fieldsView(f.w).length).toBe(0); // (the lane has ended)
+    // Exactly 6 ticks (3 s / 0.5 s): a second ticker would double them.
     expect(ticks).toHaveLength(VIGIL_LANE.burnSec / VIGIL_LANE.tickSec);
     const area = vigilArea(1);
     const want = emberLaneSpec(area).base.fire! * resistMultiplier(f.hero.stats!.get('resFire'), 0);
