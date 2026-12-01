@@ -119,5 +119,70 @@ describe('player slides around round props', () => {
       expect(p.pos.x).toBeCloseTo(15 - 0.42, 6);
       expect(p.pos.y).toBeCloseTo(9 + 5 * 1.5, 1);
     });
+
+    // QA Q4 verifier: pushing diagonally INTO the wall at such a prop. The wall-forced rounding drifted off the prop's
+    // surface (a tangent step leaves a round surface) and let go before it came round; the stick then carried the hero
+    // straight back into the corner, and it shuttled ~1 u back and forth at full speed for as long as the stick was held
+    // (the M1 slide stood still there). It must end past the prop or at rest, never shuttling.
+    const diagonal = [
+      { radius: 0.5, gap: 0, degs: [10, 15, 20] },
+      { radius: 0.35, gap: 0.2, degs: [15] },
+      { radius: 0.5, gap: 0.3, degs: [25, 30] },
+      { radius: 0.6, gap: 0.1, degs: [20, 25] },
+      { radius: 0.8, gap: 0.7, degs: [60, 65] },
+    ];
+    for (const c of diagonal) {
+      for (const dir of [1, -1] as const) {
+        it(`r ${c.radius}, ${c.gap} u off the face: pushing ${c.degs.join(' / ')}° into the wall while walking ${dir > 0 ? 'down' : 'up'} it never shuttles`, () => {
+          for (const deg of c.degs) {
+            const a = (deg * Math.PI) / 180;
+            const { w, p, prop } = setup(c.radius, c.gap, 12.5 - dir * (c.radius + 0.42 + 0.6));
+            let path = 0, flips = 0, lastSx = 0;
+            for (let i = 0; i < Math.round(3 / DT); i++) {
+              const x0 = p.pos.x, y0 = p.pos.y;
+              push(w, p, Math.cos(a), dir * Math.sin(a), DT);
+              expect(Math.hypot(p.pos.x - prop.pos.x, p.pos.y - prop.pos.y)).toBeGreaterThanOrEqual(prop.radius + p.radius - 1e-6);
+              if (i < Math.round(2 / DT)) continue;
+              path += Math.hypot(p.pos.x - x0, p.pos.y - y0);
+              const sx = Math.sign(Math.round((p.pos.x - x0) * 1e4));
+              if (sx !== 0 && lastSx !== 0 && sx !== lastSx) flips++;
+              if (sx !== 0) lastSx = sx;
+            }
+            const past = (p.pos.y - prop.pos.y) * dir > prop.radius + p.radius;
+            expect(past || path < 0.05, `${deg}°: last 1 s path ${path.toFixed(2)} u, end ${p.pos.x.toFixed(2)},${p.pos.y.toFixed(2)}`).toBe(true);
+            expect(flips, `${deg}°: x reversals in the last 1 s`).toBeLessThan(2);
+          }
+        });
+      }
+    }
+
+    // QA Q4 verifier: a prop wedged in a room corner (niche_gallery has one in each corner) is a dead end. Each wall on
+    // the way round forced the other side, so the hero ran round and round it (~4 u/s) instead of coming to rest.
+    for (const [name, mx, my, sx, sy] of [
+      ['down the east wall', 0, 1, 15 - 0.42, 11],
+      ['right along the south wall', 1, 0, 11, 14 - 0.42],
+    ] as const) {
+      it(`a prop in the corner, walking ${name} into it (stick along and 30° / 60° into the wall): the hero comes to rest`, () => {
+        for (const deg of [0, 30, 60]) {
+          const a = (deg * Math.PI) / 180;
+          const w = makeWorld(30, 30);
+          solidRect(w, 15, 0, 29, 29);
+          solidRect(w, 0, 14, 29, 29);
+          const prop = pillar(14.5, 13.5, 0.5);
+          w.map.props.push(prop);
+          const p = spawnPlayer(w, { pos: { x: sx, y: sy } });
+          // The stick: along the wall, tilted `deg` toward it (the east wall is +x, the south wall +y).
+          const ix = mx * Math.cos(a) + my * Math.sin(a), iy = my * Math.cos(a) + mx * Math.sin(a);
+          let path = 0;
+          for (let i = 0; i < Math.round(3 / DT); i++) {
+            const x0 = p.pos.x, y0 = p.pos.y;
+            push(w, p, ix, iy, DT);
+            expect(Math.hypot(p.pos.x - prop.pos.x, p.pos.y - prop.pos.y)).toBeGreaterThanOrEqual(prop.radius + p.radius - 1e-6);
+            if (i >= Math.round(2 / DT)) path += Math.hypot(p.pos.x - x0, p.pos.y - y0);
+          }
+          expect(path, `${deg}°: moved in the last 1 s, end ${p.pos.x.toFixed(2)},${p.pos.y.toFixed(2)}`).toBeLessThan(0.05);
+        }
+      });
+    }
   });
 });
