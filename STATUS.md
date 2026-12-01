@@ -2,16 +2,17 @@
 
 **Updated:** 2026-12-01, M2 Increment 2 ("The Ossuary") **integrated**: streams A–F merged and wired by the lead, then an
 integrated adversarial QA round, a verified fix round and a final whole-tree check (see "M2 progress"). Everything new
-except a few courtyard changes is behind the `ossuary` / `forge` / `floorView` preview flags. **Nothing of Inc 2 has been
-on an iPhone, and it is not deployed:** it stays on the session branch, off `main`, until after the owner's Inc 1
-playtest (2026-12-02). Before it: the Inc 2 W0 delta (2026-11-30, docs/M2_INC2_HANDOFF.md) and M2 Increment 1
+except a few courtyard changes is behind the `ossuary` / `forge` / `floorView` preview flags. **Merged to `main` and
+deployed to Pages on the owner's request (2026-12-01), ahead of the planned order, for an iPhone playtest; nothing of
+Inc 2 has been on an iPhone yet.** To play it: Settings → Device tests → Preview features → The Ossuary and The Forge
+(Floor view optional). The Inc 1 playtest now runs on this build (its courtyard changes are in the CHANGELOG). Before it: the Inc 2 W0 delta (2026-11-30, docs/M2_INC2_HANDOFF.md) and M2 Increment 1
 ("Courtyard Spoils"), deployed (build 2066288), with the first owner iPhone session logged (PLAYTEST_LOG 2026-11-29: two
 UI bugs reported and fixed in the following build).
 **Milestone:** M1 Combat Laboratory, **In progress**. Its code is complete. Device and human
 evidence has started: four short Hollow sessions on the owner's iPhone (PLAYTEST_LOG.md). The M1 closure tasks ride
 along with every M2 owner playtest (docs/M2_PLAN.md §1.6).
 **Milestone:** M2 First Treasure Hunt, **In progress** — specified in docs/M2_SPEC.md (r2), planned in docs/M2_PLAN.md
-(5 increments; Increment 1 on the owner's phone 2026-12-02; Increment 2 integrated and checked headless, preview only).
+(5 increments; Increment 1 on the owner's phone 2026-12-02; Increment 2 deployed behind preview flags 2026-12-01, owner playtest next).
 
 ## How each claim was checked
 
@@ -391,11 +392,11 @@ The W0 record, kept as written: every "W0 stub" below has since been replaced by
 
 ## Next objective
 
-1. **Owner's Inc 1 iPhone playtest (2026-12-02)** on the deployed Inc 1 build (M2_PLAN §2.9; the chamber bake probe feeds
-   the floor-view go/no-go). Inc 2 waits for it: nothing goes to `main` or Pages before.
-2. **Then Inc 2 on the phone:** merge the session branch to `main` with `ossuary` / `forge` / `floorView` still `preview`,
-   and the owner turns them on in Device tests for an Inc 2 playtest — kill / reboot / update resume (C6), floor times,
-   a preview session's report v3 for the SPEC §6.1 floor-view gate, and how the Chapel, Forge and stairs read.
+1. **Owner's iPhone playtest of Inc 2** (deployed 2026-12-01 with `ossuary` / `forge` / `floorView` still `preview`; the
+   owner turns them on in Device tests): kill / reboot / update resume (C6), floor times, a preview session's report v3
+   for the SPEC §6.1 floor-view gate, and how the Chapel, Forge and stairs read. The Inc 1 checks (M2_PLAN §2.9, the
+   chamber bake probe) run on the same build.
+2. **Fix what the phone finds** before any flag leaves `preview`.
 3. **Owner decisions** (Inc 2 section above): the C7 proxy, the Grave Ash rate, floor length, P(interesting Rare by 30 min),
    the floor-3 "Leave it?", the trapdoor re-arm, the expedition lock under a newer build, and when `ossuary` leaves preview.
 4. **Increment 3 "The Ashen Vigil"** (docs/M2_PLAN.md §4; plan: phone 2026-12-16; Inc 2's planned phone date is

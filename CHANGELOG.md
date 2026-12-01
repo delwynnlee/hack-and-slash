@@ -12,8 +12,8 @@ branch, then merged and wired by the lead, then put through an integrated advers
 checked by a skeptic: 32 findings confirmed, ~22 distinct, 6 major, none critical), a fix round in which every fix was
 verified again by a skeptic, and a final whole-tree check (QA probes re-run, cross-module invariants over 96 walked
 expeditions, a cross-branch critic) whose findings were fixed and verified the same way. **The Ossuary, the Forge and the floor view stay `preview`** (Device tests → Preview
-features): a normal player sees only the courtyard changes listed below. Not deployed; nothing here has been on the
-iPhone. This supersedes the W0 entry's "no effect until stream A's Inc 2 work" sentence: those stats are live now.
+features): a normal player sees only the courtyard changes listed below. Merged to `main` and deployed on the owner's
+request (2026-12-01); nothing here has been on the iPhone yet. This supersedes the W0 entry's "no effect until stream A's Inc 2 work" sentence: those stats are live now.
 
 ### Changed (visible in the courtyard, with the preview flags off)
 - **Per-weapon feel:** Grave Cleave takes reach, arc, stagger, move speed and hit-stop from the equipped weapon's family
