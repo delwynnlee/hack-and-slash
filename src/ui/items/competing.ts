@@ -15,6 +15,9 @@
  *  - "Beats the item worn when the first of them arrived": the harness compares against the loadout at the floor's
  *    start; the view only knows the current loadout, so both are compared against the item worn at the moment of the
  *    equip (before it).
+ *  - Found one by one (`replacedCompetitor`; the harness's greedy policy wears the first upgrade before the second
+ *    drops): the second beats the first, which the InventoryScreen equipped earlier THIS SESSION as an upgrade over
+ *    what it replaced; the equip moves the first to the bag. An upgrade equipped before an app reload does not pair.
  */
 import { RARITY_LABELS } from '../../content/items/names';
 import type { CompareModel, ProfileView } from '../../meta/types';
@@ -58,6 +61,27 @@ export function competingFind(v: ProfileView, item: ItemInstance, c: CompareMode
     if (score > bestScore) { best = { other, otherCompare: oc }; bestScore = score; }
   }
   return best;
+}
+
+/**
+ * The same decision found ONE BY ONE (the harness's greedy equip: the first upgrade is worn before the second drops).
+ * `item` (a bag item about to be equipped, `c` its compare) beats a worn item that was itself equipped from the bag as
+ * an upgrade (Magic+, beating what it replaced) found on the same Descent floor: that worn item is the other upgrade,
+ * and the equip moves it to the bag (kept, or salvaged later). `upgrades` holds those earlier equips (uid → slot).
+ * Approximation: "both beat the item worn when the first arrived" reads as the chain item > other > the item the
+ * other replaced (the Strike + Toughness test); the first item's own predecessor is no longer comparable.
+ */
+export function replacedCompetitor(item: ItemInstance, c: CompareModel, upgrades: ReadonlyMap<string, EquipSlot>): ItemInstance | null {
+  if (item.rarity === 'common' || !beatsWorn(c)) return null;
+  for (const worn of c.replaces) {
+    if (upgrades.get(worn.uid) === c.slot && worn.rarity !== 'common' && sameFloorFinds(item, worn)) return worn;
+  }
+  return null;
+}
+
+/** True when equipping `item` from the bag (compare `c`) is an upgrade that can start a one-by-one pair. */
+export function floorUpgrade(item: ItemInstance, c: CompareModel): boolean {
+  return item.rarity !== 'common' && item.acquired.areaId === 'ossuary' && item.acquired.floor !== undefined && beatsWorn(c);
 }
 
 /** Order-free key of a pair (one 'competing' equip per pair). */

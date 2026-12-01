@@ -24,7 +24,8 @@
  * item after viewing a mixed compare, or closing with one viewed and kept, logs a C7 `decision` (kind 'mixed').
  * Equipping a bag item while another bag item for the same slot from the same Descent floor also beats the worn one
  * logs kind 'competing' (SPEC §9 (b), `items/competing.ts`; once per pair, 'mixed' wins when both apply), and a later
- * Salvage / Junk all of that other item logs 'competing' / 'salvage' (QA Q12).
+ * Salvage / Junk all of that other item logs 'competing' / 'salvage' (QA Q12). Found one by one, the pair is the bag
+ * item and the worn same-floor upgrade it replaces, when this screen equipped that one as an upgrade this session.
  */
 import type { CompareModel, ProfileView } from '../../meta/types';
 import { BAG_SIZE } from '../../meta/types';
@@ -39,7 +40,7 @@ import {
   SLOT_LABELS, targetSlot, type CellModel,
 } from '../items/grid';
 import { IconHub, makeIconTarget, type IconTarget } from '../items/icons';
-import { competingFind, competingText, pairKey } from '../items/competing';
+import { competingFind, competingText, floorUpgrade, pairKey, replacedCompetitor } from '../items/competing';
 import { CHIP_IDS, contains, inventoryLayout, type ChipId, type InventoryLayout, type Rect } from '../items/layout';
 import { tooltipModel, type TooltipLine } from '../items/tooltip';
 import type { InventoryActions, OpResult, UiMetric } from '../types';
@@ -125,6 +126,8 @@ export class InventoryScreen extends Screen {
    */
   private readonly competingPairs = new Set<string>();
   private readonly competingOthers = new Map<string, { equipped: ItemInstance; slot: EquipSlot }>();
+  /** Magic+ Ossuary finds equipped from the bag as upgrades this session (uid → slot): the first of a pair found one by one. */
+  private readonly floorUpgrades = new Map<string, EquipSlot>();
   /** Duration of the last open() (ms; report v3 "first open"). */
   lastOpenMs = 0;
   opens = 0;
@@ -616,17 +619,20 @@ export class InventoryScreen extends Screen {
     const loc = locate(v, uid);
     if (!loc) return;
     const c = v.compare(uid, slot);
-    // Read before the equip: the competing find is judged against the item worn now.
-    const comp = loc.where === 'bag' && c ? competingFind(v, loc.item, c) : null;
+    // Read before the equip: the competing find is judged against the item worn now — another bag item, or (found one
+    // by one) the worn upgrade this equip replaces.
+    const fromBag = loc.where === 'bag' && c !== null;
+    const other = fromBag && c ? competingFind(v, loc.item, c)?.other ?? replacedCompetitor(loc.item, c, this.floorUpgrades) : null;
     const r = this.host.actions.equip(uid, slot);
     if (r.ok && c && isDecision(c)) { this.logDecision('equip', loc.item, c); this.viewedMixed.delete(uid); }
-    else if (r.ok && c && comp && !this.competingPairs.has(pairKey(uid, comp.other.uid))) {
-      this.logCompeting('equip', loc.item, comp.other, c.slot, c.strikeDelta, c.toughnessDelta);
+    else if (r.ok && c && other && !this.competingPairs.has(pairKey(uid, other.uid))) {
+      this.logCompeting('equip', loc.item, other, c.slot, c.strikeDelta, c.toughnessDelta);
     }
-    if (r.ok && c && comp) {
-      this.competingPairs.add(pairKey(uid, comp.other.uid));
-      this.competingOthers.set(comp.other.uid, { equipped: loc.item, slot: c.slot });
+    if (r.ok && c && other) {
+      this.competingPairs.add(pairKey(uid, other.uid));
+      this.competingOthers.set(other.uid, { equipped: loc.item, slot: c.slot });
     }
+    if (r.ok && fromBag && c && floorUpgrade(loc.item, c)) this.floorUpgrades.set(uid, c.slot);
     this.run(r, `Equipped ${itemTitle(loc.item)}${c && c.replaces.length > 0 ? `; ${c.replaces.map(wornName).join(', ')} went to the bag` : ''}`, true);
   }
 

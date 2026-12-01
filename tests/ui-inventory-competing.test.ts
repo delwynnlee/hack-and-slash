@@ -13,7 +13,7 @@ import type { CompareModel, ProfileView } from '../src/meta/types';
 import { droppableBases, rollItem } from '../src/sim/items/roll';
 import type { EquipSlot, ItemInstance, Rarity } from '../src/sim/items/types';
 import {
-  beatsWorn, COMPETING_FLOOR_WINDOW_SEC, competingFind, competingText, pairKey, sameFloorFinds,
+  beatsWorn, COMPETING_FLOOR_WINDOW_SEC, competingFind, competingText, floorUpgrade, pairKey, replacedCompetitor, sameFloorFinds,
 } from '../src/ui/items/competing';
 import { IconHub } from '../src/ui/items/icons';
 import { InventoryScreen, type InventoryHost } from '../src/ui/screens/InventoryScreen';
@@ -159,6 +159,14 @@ function rig(initialBag: ItemInstance[], deltas: Record<string, [number, number]
     screen, root, metrics, decisions, byM, select, twoPress,
     equip: (uid: string): void => { select(uid); byM('equip').fire('click'); },
     unequipHelm: (): void => { actions.unequip('helm'); screen.prepare('pause'); },
+    /** A later drop: into the first free cell, then the bag is opened again. */
+    give: (it: ItemInstance): void => {
+      const i = bag.findIndex((c) => c === null);
+      if (i >= 0) bag[i] = it; else bag.push(it);
+      refresh();
+      screen.prepare('pause');
+    },
+    wornHelm: (): ItemInstance | undefined => equipped.helm,
   };
 }
 
@@ -216,5 +224,66 @@ describe('the InventoryScreen logs C7 (b) competing upgrades', () => {
     r.select(b.uid);
     r.twoPress(r.byM('salvage'));
     expect(r.decisions().map((d) => [d.kind, d.action])).toEqual([['mixed', 'equip'], ['competing', 'salvage']]);
+  });
+});
+
+// ─────────── found one by one (verifier, QA Q12): the harness's greedy policy wears the first upgrade at once ───────────
+
+describe('competing upgrades found one by one (the first is worn before the second drops)', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const a = find({ key: 'a', playSec: 300 });
+  const b = find({ key: 'bb', playSec: 420 });
+  const cmp = (uid: string, replaces: ItemInstance[], s: number, t: number, blocked: string | null = null): CompareModel => ({
+    uid, slot: 'helm', replaces, strikeDelta: s, toughnessDelta: t, verdict: 'upgrade', unequips: null, blocked,
+  });
+
+  it('pure rule: the worn item replaced is the other upgrade only when it was equipped as a same-floor Magic+ upgrade', () => {
+    const ups = new Map<string, EquipSlot>([[a.uid, 'helm']]);
+    expect(replacedCompetitor(b, cmp(b.uid, [a], 0.05, 0.01), ups)?.uid).toBe(a.uid);
+    expect(replacedCompetitor(b, cmp(b.uid, [a], 0.05, 0.01), new Map())).toBeNull();                      // not equipped as an upgrade here
+    expect(replacedCompetitor(b, cmp(b.uid, [a], 0.05, 0.01), new Map([[a.uid, 'gloves' as EquipSlot]]))).toBeNull();
+    expect(replacedCompetitor(b, cmp(b.uid, [a], -0.05, 0.01), ups)).toBeNull();                           // b does not beat a
+    expect(replacedCompetitor(b, cmp(b.uid, [a], 0.05, 0.01, 'Requires Lv 9'), ups)).toBeNull();
+    const far = find({ key: 'far', floor: 3 });
+    expect(replacedCompetitor(far, cmp(far.uid, [a], 0.05, 0.01), ups)).toBeNull();                         // another floor
+    const common = find({ key: 'cmn', rarity: 'common' });
+    expect(replacedCompetitor(common, cmp(common.uid, [a], 0.05, 0.01), ups)).toBeNull();
+    expect(floorUpgrade(a, cmp(a.uid, [worn], 0.01, 0))).toBe(true);
+    expect(floorUpgrade(a, cmp(a.uid, [worn], -0.01, 0))).toBe(false);
+    expect(floorUpgrade(find({ key: 'cy', area: 'courtyard' }), cmp('x', [worn], 0.5, 0))).toBe(false);
+    expect(floorUpgrade(common, cmp(common.uid, [worn], 0.5, 0))).toBe(false);
+  });
+
+  it('A worn at once as an upgrade, then B drops and beats A: equipping B logs competing/equip over A; salvaging A logs competing/salvage', () => {
+    const r = rig([a], { [a.uid]: [0.04, 0.01], [b.uid]: [0.05, 0.02] });
+    r.equip(a.uid);
+    expect(r.wornHelm()?.uid).toBe(a.uid);
+    expect(r.decisions()).toEqual([]);                    // alone on its floor so far: no decision yet
+    r.give(b);
+    r.equip(b.uid);
+    expect(r.wornHelm()?.uid).toBe(b.uid);
+    expect(r.decisions()).toEqual([expect.objectContaining({
+      kind: 'competing', action: 'equip', uid: b.uid, otherUid: a.uid, slot: 'helm', strikeDelta: 0.05, toughnessDelta: 0.02,
+    })]);
+    r.select(a.uid);                                      // A went to the bag
+    r.twoPress(r.byM('salvage'));
+    expect(r.decisions().map((d) => [d.kind, d.action, d.uid, d.otherUid])).toEqual([
+      ['competing', 'equip', b.uid, a.uid], ['competing', 'salvage', a.uid, b.uid],
+    ]);
+  });
+
+  it('no pair when A was not an upgrade over what it replaced, or B is from another floor', () => {
+    const notUp = rig([a], { [a.uid]: [-0.04, 0], [b.uid]: [0.05, 0.02] });   // a clear downgrade (no mixed decision)
+    notUp.equip(a.uid);
+    notUp.give(b);
+    notUp.equip(b.uid);
+    expect(notUp.decisions()).toEqual([]);
+    const far = find({ key: 'farther', floor: 3, playSec: 420 });
+    const other = rig([a], { [a.uid]: [0.04, 0.01], [far.uid]: [0.05, 0.02] });
+    other.equip(a.uid);
+    other.give(far);
+    other.equip(far.uid);
+    expect(other.decisions()).toEqual([]);
   });
 });
