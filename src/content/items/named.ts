@@ -12,6 +12,12 @@
  * at the highest tier its item level unlocks (T4 at ilvl ≥ 12), not T1. Boss sources other than the Vigil are
  * inert in M2. `PowerSpec.rolls` ranges are [worst, best]; `{name}` in `text` is filled by the tooltip with the
  * rolled value and its range. Lore lines are unchanged from ITEM_DESIGN.
+ *
+ * Inc 3 A-lead: `power.stats` holds the STATIC part of four powers, applied as item modifiers while worn (sim/items/stats.ts
+ * `itemModifiers`; SPEC §3.8 "potionCharges +1 modifier"): Ninefold Hunger bleedChance +25 %, Toll of the Last Vespers
+ * staggerPower +25 %, Girdle of the Drowned Monarch + 1 flask charge, Pyre-Penitent's Grasp burnChance = its `burn` roll
+ * (combat.ts ITEM_STATUS_CHANCES: Burn 3 s at 15 % of the hit per second, exactly the power text). The power files never
+ * add these again; they implement only the triggered parts.
  */
 import type { NamedItemDef } from '../../sim/items/types';
 
@@ -81,6 +87,7 @@ export const NAMED: readonly NamedItemDef[] = [
     power: {
       text: 'Every Sundering Slam tolls: enemies within 5 u are Stunned for 0.6 s; bosses are Shocked for 3 s instead. Slam hits deal +{more}% more to Stunned enemies. staggerPower +25%.',
       rolls: { more: r(25, 35) }, cooldowns: { stun: 6 }, maxDepth: 1,
+      stats: [{ stat: 'staggerPower', kind: 'increased', value: 0.25 }],
     },
     fixedAffixes: [], randomAffixes: 2, sockets: 0,
     lore: 'The bell rang for the dead. Now it rings for you.',
@@ -92,6 +99,7 @@ export const NAMED: readonly NamedItemDef[] = [
     power: {
       text: "bleedChance +25%. Each of your Bleed applications onto a target that already has 5 stacks adds +20% to that Bleed's magnitude, up to +80%. Hitting a target at the +80% cap consumes the Bleed: it deals all remaining Bleed damage instantly x{burst}.",
       rolls: { burst: r(1.2, 1.4, 0.01) }, cooldowns: { consume: 1 }, maxDepth: 1,
+      stats: [{ stat: 'bleedChance', kind: 'flat', value: 0.25 }],
     },
     fixedAffixes: [], randomAffixes: 2, sockets: 0,
     lore: 'Eight mouths were fed. The ninth is still waiting.',
@@ -125,6 +133,7 @@ export const NAMED: readonly NamedItemDef[] = [
     power: {
       text: 'Converts 50% of attack physical damage to fire. Attack hits have {burn}% chance to Burn (3 s, 15% of the hit per second). Burning enemies you kill erupt in r 1.8 for 20% of their max life as fire.',
       rolls: { burn: r(20, 30) }, cooldowns: { eruption: 0.3 }, maxDepth: 1,
+      stats: [{ stat: 'burnChance', kind: 'flat', value: { roll: 'burn', scale: 0.01 } }],
     },
     fixedAffixes: [], randomAffixes: 2, sockets: 0,
     lore: 'He asked the fire for forgiveness. It answered.',
@@ -158,6 +167,7 @@ export const NAMED: readonly NamedItemDef[] = [
     power: {
       text: "+1 Ichor Flask charge. Drinking grants Barrier equal to {barrier}% of the flask's heal for 6 s, and Fortify for 2 s.",
       rolls: { barrier: r(25, 40) }, cooldowns: {}, maxDepth: 1,
+      stats: [{ stat: 'potionCharges', kind: 'flat', value: 1 }],
     },
     fixedAffixes: [], randomAffixes: 2, sockets: 0,
     lore: 'The king drank the sea to save his city. Both were lost.',

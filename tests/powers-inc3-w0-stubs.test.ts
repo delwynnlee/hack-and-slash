@@ -10,7 +10,8 @@
  *    registered hook changes no hit); `installPowers` installs nothing; `tempMore` has no effect; `updateFields` only
  *    expires fields (no damage, no pull).
  * Inc 3 A-lead: each stub case below is FLIPPED as its stub is replaced (the full proofs live in tests/hit-hooks.test.ts and
- * tests/powers-safety.test.ts): the hook pipeline is wired (step 1).
+ * tests/powers-safety.test.ts): the hook pipeline is wired (step 1); `installPowers` / `installedPowers`, `tempMore` and
+ * the field damage ticks and pull are implemented (step 2).
  */
 import { describe, expect, it } from 'vitest';
 import { NAMED } from '../src/content/items/named';
@@ -143,7 +144,7 @@ describe('powers/clock.ts (FINAL)', () => {
   });
 });
 
-describe('powers/index.ts (FINAL registry; installPowers is the W0 stub)', () => {
+describe('powers/index.ts (FINAL registry; installPowers implemented by the A-lead)', () => {
   it('one PowerImpl per NamedItemDef.powerId, its id matching; unknown ids give undefined', () => {
     expect(Object.keys(POWER_IMPLS).sort()).toEqual(NAMED.map((n) => n.powerId).sort());
     for (const n of NAMED) expect(powerImpl(n.powerId)?.id, n.id).toBe(n.powerId);
@@ -166,9 +167,12 @@ describe('powers/index.ts (FINAL registry; installPowers is the W0 stub)', () =>
     expect(abilityParam(hero, 'earthsplitter', 'length', 8)).toBe(8);
   });
 
-  it('W0 STUB: installPowers installs nothing (named items have no effect yet)', () => {
+  it('IMPLEMENTED (was the W0 stub): installPowers installs each worn named item by uid and makes the clock; {} uninstalls', () => {
     const { w, hero } = world();
     installPowers(w, hero, { ring1: sampleNamedItem('penitentsCoil'), boots: sampleNamedItem('gravewalkersTreads') });
+    expect([...installedPowers(w, hero)].sort()).toEqual([sampleNamedItem('penitentsCoil').uid, sampleNamedItem('gravewalkersTreads').uid].sort());
+    expect(hero.data[POWER_CLOCK_KEY]).toBeDefined();
+    installPowers(w, hero, {});
     expect(installedPowers(w, hero)).toEqual([]);
     expect(hitHooksOf(w, hero)).toHaveLength(0);
   });
@@ -198,7 +202,7 @@ describe('powers/kit.ts', () => {
     expect(seen!).toMatchObject({ tags: ['proc'], procDepth: 2, fromStatus: 'bleed', unscaled: true });
   });
 
-  it('fortify, addBarrier, isBehind, weaponAverage; tempMore is the W0 stub (no effect)', () => {
+  it('fortify, addBarrier, isBehind, weaponAverage; tempMore (implemented: × (1 + value) on direct hits until it expires)', () => {
     const { w, hero, foe } = world();
     fortify(w, hero, 2);
     expect(hasStatus(hero, 'fortify')).toBe(true);
@@ -212,15 +216,25 @@ describe('powers/kit.ts', () => {
     expect(isBehind(hero, foe)).toBe(true);
     expect(BEHIND_FRONT_HALF_ANGLE).toBeCloseTo(Math.PI / 3, 9);
     expect(weaponAverage(hero)).toBe((hero.stats!.get('weaponMin') + hero.stats!.get('weaponMax')) / 2);
-    const before = dealDamage(w, hero, foe, hit())!.total;
+    // Rage (Wrath) reset before every hit so only tempMore changes the numbers.
+    const strike = (over: Partial<DamageSpec> = {}): number => { hero.resource!.current = 0; return dealDamage(w, hero, foe, hit(over))!.total; };
+    const before = strike();
+    const procBefore = strike({ tags: ['attack', 'melee', 'proc'], procDepth: 1 });
     const h = tempMore(w, hero, 1, 5, 'pw:x');
-    expect(dealDamage(w, hero, foe, hit())!.total).toBe(before);
+    expect(strike()).toBeCloseTo(before * 2, 6);
+    expect(strike({ tags: ['attack', 'melee', 'proc'], procDepth: 1 })).toBe(procBefore);
     h.remove();
+    expect(strike()).toBe(before);
+    expect(hitHooksOf(w, hero)).toHaveLength(0);
+    tempMore(w, hero, 0.5, 0.5, 'pw:x');
+    for (let i = 0; i < 31; i++) stepWorld(w, emptyIntent(), SIM_DT);
+    expect(strike()).toBe(before);
+    expect(hitHooksOf(w, hero)).toHaveLength(0);
   });
 });
 
-describe('sim/fields.ts (FINAL view; W0: expiry only, no damage) and sim/stealth.ts (FINAL)', () => {
-  it('addField lists a field (pending before startAt), inField geometry, the step hook expires it; no damage at W0', () => {
+describe('sim/fields.ts (FINAL view; damage ticks and pull by the A-lead) and sim/stealth.ts (FINAL)', () => {
+  it('addField lists a field (pending before startAt), inField geometry, the step hook ticks it and expires it', () => {
     const { w, hero, foe } = world();
     const lane: FieldShape = { kind: 'lane', from: { x: foe.pos.x - 2, y: foe.pos.y }, dir: { x: 1, y: 0 }, length: 4, width: 1.4 };
     const spec: DamageSpec = { base: { fire: 4 }, tags: ['dot'], canCrit: false, stagger: 0, knockback: 0, unscaled: true };
@@ -236,7 +250,8 @@ describe('sim/fields.ts (FINAL view; W0: expiry only, no damage) and sim/stealth
     expect(fieldsView(w)).toHaveLength(1);
     for (let i = 0; i < 40; i++) stepWorld(w, emptyIntent(), SIM_DT);
     expect(fieldsView(w)).toHaveLength(0);
-    expect(foe.health!.hp).toBe(life);
+    // IMPLEMENTED (was "no damage at W0"): live from 0.5 s for 1 s, a tick every 0.5 s → 2 ticks of 4 fire (unscaled dot).
+    expect(foe.health!.hp).toBeCloseTo(life - 8, 6);
     h.remove();
     const g = addField(w, { kind: 'rift', owner: hero, hurts: 'enemy', shape: { kind: 'circle', center: foe.pos, radius: 1 }, duration: 3, tickEvery: 0.5, spec: null });
     g.remove();
