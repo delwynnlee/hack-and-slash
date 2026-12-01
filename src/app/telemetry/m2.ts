@@ -219,13 +219,13 @@ function expeditionLive(s: M2Sources): { floorSec: number[] | null; secretsFound
 }
 const r1 = (v: number): number => Math.round(v * 10) / 10;
 
-/** Median of a list (null when empty). */
 /** The chamber bake timings of a sample made since `seen` bakes (the tail of its recent list; a restarted counter: none). */
 function newBakes(r: M2RenderStats, seen: number): number[] {
   const d = r.bakes - seen;
   return d > 0 ? r.recentMs.slice(-Math.min(d, r.recentMs.length)) : [];
 }
 
+/** Median of a list (null when empty). */
 export function median(xs: readonly number[]): number | null {
   if (xs.length === 0) return null;
   const s = xs.slice().sort((a, b) => a - b);
