@@ -19,7 +19,7 @@
  * M2 (stream E; preview data from ui/previewData.ts: real rollItem items, real compares, a stand-in profile):
  *   screen   inventory | cytitle | cyresults | cydefeat | cyhud | cypause | loot (Settings → Loot) | devtests
  *   bag=N    items in the bag (default 34);  chip=worn|weapons|armour|jewellery;  sel=K select bag cell K
- *   via=pause|bag (inventory; default bag = newest unseen Magic+ preselected);  failing=1 saves failing;  readonly=1 read-only profile
+ *   via=pause|bag (inventory; default bag = newest unseen Magic+ preselected);  failing=1 saves failing;  readonly=1 read-only profile (readonly=tab: changed in another tab)
  *   icons=0  no icon provider (category silhouettes);  iconDelay=MS  icons arrive late (cold-cache check)
  *   lv=N     hero level (default 6);  nohero=1  title without a hero;  recovered=N  recovered items
  *   toasts=1 (cyhud) sample pickup toasts;  sealed=0 (cyhud) between encounters
@@ -202,7 +202,8 @@ if (flag('install')) {
 
 // M2 preview profile and feature rows.
 const profile = previewProfile({
-  level: num('lv', 6), bag: num('bag', 34), saveHealth: flag('failing') ? 'failing' : flag('readonly') ? 'readOnly' : 'ok', recovered: num('recovered', 0),
+  level: num('lv', 6), bag: num('bag', 34), saveHealth: flag('failing') ? 'failing' : flag('readonly') || q.get('readonly') === 'tab' ? 'readOnly' : 'ok', recovered: num('recovered', 0),
+  readOnlyCause: q.get('readonly') === 'tab' ? 'otherInstance' : undefined,
   fill: (q.get('fill') as Rarity | null) ?? undefined,
   ossuary: q.get('ossuary') === '0' ? undefined : {
     descentsUnlocked: num('descents', 2),

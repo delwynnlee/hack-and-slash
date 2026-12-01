@@ -23,7 +23,7 @@ import { INTERESTING_GAIN, compareBefore, compareDeltas, compareSlot, compareVer
 import type { CurrencyId, EquipSlot, ItemInstance } from '../sim/items/types';
 import { enhanceQuoteOf, forgeActionAvailable, salvageQuoteOf } from './forge';
 import { bagFree, locateItem } from './profile';
-import type { AccountDoc, CellMarkers, CompareModel, ExpeditionResumeView, HeroDoc, ProfileView, SaveHealth } from './types';
+import type { AccountDoc, CellMarkers, CompareModel, ExpeditionResumeView, HeroDoc, ProfileView, ReadOnlyCause, SaveHealth } from './types';
 import { visibleGlyphs, visibleWallet } from './wallet';
 
 /** Compare / marker cache shared by successive views (cleared when the loadout version changes). */
@@ -51,6 +51,8 @@ export interface ViewInput {
   hero: Readonly<HeroDoc>;
   account: Readonly<AccountDoc>;
   saveHealth: SaveHealth;
+  /** Why saveHealth is 'readOnly' (ProfileView.readOnlyCause; null otherwise). Omitted = the view leaves the member out. */
+  readOnlyCause?: ReadOnlyCause | null;
   isDebug: boolean;
   /** Changes whenever the equipped items or the level change (and with anything a compare depends on). */
   loadoutVersion: number;
@@ -153,6 +155,7 @@ export function buildProfileView(input: ViewInput): ProfileView {
     stash: null,
     journal: null,
     saveHealth: input.saveHealth,
+    ...(input.readOnlyCause !== undefined ? { readOnlyCause: input.readOnlyCause } : {}),
     loadoutVersion: input.loadoutVersion,
     isDebug: input.isDebug,
     compare,

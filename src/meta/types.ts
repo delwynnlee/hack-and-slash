@@ -74,6 +74,13 @@ export const FULL_CHARGES = 99;
 export type SaveHealth = 'ok' | 'failing' | 'readOnly';
 
 /**
+ * Why saveHealth is 'readOnly' (ProfileView.readOnlyCause): 'otherInstance' = another instance (a second tab) wrote the
+ * save since this one loaded it (a reload continues); 'newerBuild' = a newer build owns both slots of the account, the
+ * hero or the expedition checkpoint (the run lock).
+ */
+export type ReadOnlyCause = 'otherInstance' | 'newerBuild';
+
+/**
  * Currency and glyphs picked up in a world but not yet BANKED into AccountDoc.wallet / glyphs (C, Inc 1
  * addition to SPEC §8.2; exactly-once rule of SPEC §8.4). The batch is written in the same HeroDoc write as
  * the ledger whose `rolledKeys` produced it; the next account write adds every batch the stored hero holds
@@ -346,6 +353,11 @@ export interface ProfileView {
   /** Inc 4; null before. */
   readonly journal: JournalSummary | null;
   readonly saveHealth: SaveHealth;
+  /**
+   * Why `saveHealth` is 'readOnly' (null otherwise), so the lock texts name the cause: another tab (reload) or a newer
+   * build. Optional (additive, no save field). Absent = 'newerBuild' while read only (the r2.3 wording).
+   */
+  readonly readOnlyCause?: ReadOnlyCause | null;
   /** Changes whenever equipped items or the level change (compare cache key). */
   readonly loadoutVersion: number;
   /** In-memory debug hero (SPEC §8.7): the UI shows "Debug — not saved". */

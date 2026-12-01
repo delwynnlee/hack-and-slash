@@ -187,6 +187,22 @@ describe('a read-only (stale) instance writes nothing, so the live instance stay
     expect(b.actions.salvage(['q5rare0000001'])).toEqual({ ok: false, reason: READ_ONLY_OTHER_TAB_TEXT });
     liveStaysOk(s, a, b, from);
   });
+
+  it('another tab writes the account after the stale check passed: the Salvage account write is refused with the other-tab reason', () => {
+    const { s, a, b } = twoTabs();
+    let from = -1;
+    const get = s.getItem.bind(s);
+    // B's stale check reads the account first, then the hero: tab A writes the account (only) in between.
+    s.getItem = (k: string): string | null => {
+      if (from < 0 && k.startsWith('hc.hero.')) { from = 0; aWritesAccountOnly(s, a); from = s.log.length; }
+      return get(k);
+    };
+    expect(b.actions.salvage(['q5rare0000001'])).toEqual({ ok: false, reason: READ_ONLY_OTHER_TAB_TEXT });
+    s.getItem = get;
+    expect(from).toBeGreaterThan(0);
+    expect(b.view().readOnlyCause).toBe('otherInstance');
+    liveStaysOk(s, a, b, from);
+  });
 });
 
 /** The account names hero X but X has no document (registration landed, the hero write was refused). */

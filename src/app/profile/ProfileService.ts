@@ -61,7 +61,7 @@ import { foldBestiary, recordGlyphFound, recordItemFound } from '../../meta/jour
 import { FIRST_RUNS, beginRunDoc, bagFree, countRunStart, heroItems, heroSpecOf, newAccountDoc, newHeroDoc, newHeroId, recordFirsts, syncAccountHero, syncHeroLevel, takeIntoBag, withHero, type RunMode } from '../../meta/profile';
 import { equipItem, markFavourite, markJunk, markSeen, salvageItems, sortBag, takeRecovered, unequipSlot, type InvResult } from '../../meta/inventory';
 import { reconcileProfile } from '../../meta/reconcile';
-import type { AccountDoc, DungeonVersions, ExpeditionStats, HeroDoc, PresentationMode, ProfileView, RunDoc, SaveHealth } from '../../meta/types';
+import type { AccountDoc, DungeonVersions, ExpeditionStats, HeroDoc, PresentationMode, ProfileView, ReadOnlyCause, RunDoc, SaveHealth } from '../../meta/types';
 import { CompareCache, buildProfileView } from '../../meta/view';
 import { addToBatch, bankBatches, bankedSeq, nextBatchSeq, pruneBanked } from '../../meta/wallet';
 import { accountKey, createAccountStore } from '../../persist/account';
@@ -220,7 +220,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
   let heroCore = false;
   /** Read only: EVERY document is refused (QA Q5) until a reload. `readOnlyBy` says why (the refused actions' text). */
   let readOnly = false;
-  let readOnlyBy: 'newerBuild' | 'otherInstance' = 'newerBuild';
+  let readOnlyBy: ReadOnlyCause = 'newerBuild';
   /**
    * Both `hc.run` slots were written by a newer build and a checkpoint write was refused: only the expedition is locked
    * (the store refuses every checkpoint and never removes those slots; the hero and the account keep saving). saveHealth
@@ -240,7 +240,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
   let loadoutVersion = 0;
   const compareCache = new CompareCache();
   const compareKey = { area: -1, full: false };
-  let viewCache: { version: number; loadout: number; health: SaveHealth; view: ProfileView } | null = null;
+  let viewCache: { version: number; loadout: number; health: SaveHealth; cause: ReadOnlyCause | null; view: ProfileView } | null = null;
   let known: { version: number; set: Set<string> } | null = null;
   const stats = { autosaves: 0, writes: 0, failures: 0, maxWriteMs: 0, heroChars: 0, accountChars: 0, runChars: 0, suppressedDuplicates: 0, overBudget: 0, rescuedItems: 0, rescueLostItems: 0 };
   /** The build's dungeon versions (a build constant; computed once, on first need). */
@@ -259,14 +259,18 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
 
   const health = (): SaveHealth => (readOnly || runLocked ? 'readOnly' : failing.size > 0 ? 'failing' : 'ok');
   /** Turn read only (every document refused); the first cause names it. */
-  const lockAll = (by: 'newerBuild' | 'otherInstance'): void => {
+  const lockAll = (by: ReadOnlyCause): void => {
     if (readOnly) return;
     readOnly = true;
     readOnlyBy = by;
   };
+  /** Why saveHealth is 'readOnly' (ProfileView.readOnlyCause; null = not read only). The run lock is a newer build's. */
+  const readOnlyCause = (): ReadOnlyCause | null => (readOnly ? readOnlyBy : runLocked ? 'newerBuild' : null);
   /** Why an action is refused on a read-only profile (null = writable). */
-  const readOnlyText = (): string | null =>
-    readOnly ? (readOnlyBy === 'otherInstance' ? READ_ONLY_OTHER_TAB_TEXT : READ_ONLY_NEWER_TEXT) : runLocked ? READ_ONLY_NEWER_TEXT : null;
+  const readOnlyText = (): string | null => {
+    const cause = readOnlyCause();
+    return cause === null ? null : cause === 'otherInstance' ? READ_ONLY_OTHER_TAB_TEXT : READ_ONLY_NEWER_TEXT;
+  };
   /**
    * A refused write: retried at every later safe point (the doc stays dirty); read only when it can never work — another
    * instance's newer record (`conflict`) or a newer build's hero / account slots lock everything, a newer build's run
@@ -734,17 +738,18 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       const full = bagFree(hero) === 0;
       if (area !== compareKey.area || full !== compareKey.full) { compareKey.area = area; compareKey.full = full; loadoutVersion++; }
       const h = health();
-      if (viewCache && viewCache.version === stateVersion && viewCache.loadout === loadoutVersion && viewCache.health === h) return viewCache.view;
+      const cause = readOnlyCause();
+      if (viewCache && viewCache.version === stateVersion && viewCache.loadout === loadoutVersion && viewCache.health === h && viewCache.cause === cause) return viewCache.view;
       const doc = liveRunDoc();
       const heroNow = hero;
       const view = buildProfileView({
-        hero: heroNow, account, saveHealth: h, isDebug, loadoutVersion, areaLevel: area, cache: compareCache,
+        hero: heroNow, account, saveHealth: h, readOnlyCause: cause, isDebug, loadoutVersion, areaLevel: area, cache: compareCache,
         inc2: {
           expedition: () => (doc ? expeditionResumeView(doc, layoutOf(doc.runSeed, doc.descent, doc.floor), versions()) : null),
           spendable: bankedAccount().wallet,
         },
       });
-      viewCache = { version: stateVersion, loadout: loadoutVersion, health: h, view };
+      viewCache = { version: stateVersion, loadout: loadoutVersion, health: h, cause, view };
       return view;
     },
     actions,

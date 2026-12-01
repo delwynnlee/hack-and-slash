@@ -9,10 +9,11 @@
  * disables Salvage and Enhance, read-only locks both, and the wallet seal names the state.
  */
 import { describe, expect, it } from 'vitest';
+import { READ_ONLY_NEWER_TEXT, READ_ONLY_OTHER_TAB_TEXT } from '../src/app/profile/ProfileService';
 import { ENHANCE_COSTS, ENHANCE_MAX } from '../src/content/items/rules';
 import type { ProfileView } from '../src/meta/types';
 import {
-  commonSelection, costText, ENHANCE_FAILING, enhanceAlternative, enhanceDetail, enhanceLadder, enhanceRows, FORGE_READ_ONLY, forgeCells, forgeSeal,
+  commonSelection, costText, ENHANCE_FAILING, enhanceAlternative, enhanceDetail, enhanceLadder, enhanceRows, FORGE_READ_ONLY, FORGE_READ_ONLY_OTHER_TAB, forgeCells, forgeSeal,
   gainText, junkSelection, pruneSelection, SALVAGE_FAILING, salvageBar, salvageDecisions, salvageSummary, shortCost, toggleSelection, walletText,
 } from '../src/ui/expedition/forge';
 import { forgeControls, forgeLayout } from '../src/ui/expedition/layout';
@@ -253,6 +254,20 @@ describe('Forge model: save health is the UI\'s own guard (SPEC §7.13), whateve
     const inc1 = { ...sampleProfileView(), saveHealth: 'readOnly' as const };
     expect(salvageBar(inc1, pick(inc1)).disabled).toBe(true);
     expect(enhanceDetail(inc1, inc1.equipped.weapon!).note).toBe(FORGE_READ_ONLY);
+  });
+
+  it('read only because another tab wrote the save: both locks say so and ask for a reload (ProfileView.readOnlyCause)', () => {
+    const tab: ProfileView = { ...permissive(chapelProfileView({ saveHealth: 'readOnly' })), readOnlyCause: 'otherInstance' };
+    expect(salvageBar(tab, pick(tab))).toMatchObject({ disabled: true, note: FORGE_READ_ONLY_OTHER_TAB });
+    expect(enhanceDetail(tab, tab.equipped.weapon!)).toMatchObject({ disabled: true, note: FORGE_READ_ONLY_OTHER_TAB, button: 'Enhance' });
+    // A newer build's lock, or a view without the member, keeps the newer-version words.
+    for (const readOnlyCause of ['newerBuild', null, undefined] as const) {
+      const v: ProfileView = { ...permissive(chapelProfileView({ saveHealth: 'readOnly' })), readOnlyCause };
+      expect(salvageBar(v, pick(v)).note).toBe(FORGE_READ_ONLY);
+      expect(enhanceDetail(v, v.equipped.weapon!).note).toBe(FORGE_READ_ONLY);
+    }
+    // The same words as the refused action's own reason (app/profile/ProfileService.ts).
+    expect([FORGE_READ_ONLY_OTHER_TAB, FORGE_READ_ONLY]).toEqual([READ_ONLY_OTHER_TAB_TEXT, READ_ONLY_NEWER_TEXT]);
   });
 
   it('the wallet seal: "Not saved" while failing, "Read only", "Debug, not saved"; none when saving works', () => {

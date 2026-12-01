@@ -66,7 +66,12 @@ export type InventoryVia = 'bag' | 'pause' | 'chapel';
 const CHIP_LABELS: Readonly<Record<ChipId, string>> = { all: 'All', weapons: 'Weapons', armour: 'Armour', jewellery: 'Jewels', worn: 'Worn' };
 /** Text of a save failure (SPEC §7.13). */
 export const SAVE_FAILED_TEXT = 'Could not save — storage is full or blocked. Nothing was changed.';
-const READ_ONLY_TEXT = 'A newer version of the game owns this save';
+/** Why every action is locked on a read-only profile (the seal says "Read only"): a newer build owns the save … */
+export const READ_ONLY_TEXT = 'A newer version of the game owns this save';
+/** … or another tab wrote it since this one loaded it (ProfileView.readOnlyCause 'otherInstance'). */
+export const READ_ONLY_TAB_TEXT = 'This save was changed in another tab. Reload to continue.';
+/** The lock text of a read-only view, by its cause (absent = a newer build, the r2.3 wording). */
+export const readOnlyText = (v: ProfileView | null): string => (v?.readOnlyCause === 'otherInstance' ? READ_ONLY_TAB_TEXT : READ_ONLY_TEXT);
 
 interface CellEl { el: HTMLButtonElement; icon: IconTarget; mark: HTMLElement; sig: string }
 interface DollEl { el: HTMLButtonElement; icon: IconTarget; sig: string }
@@ -519,7 +524,7 @@ export class InventoryScreen extends Screen {
     // The status line explains a disabled Primary (level, bag full …) unless a result message is showing. Looking at
     // the worn weapon (doll square or Worn chip) is not a failed attempt: its "never empty" note is neutral, not red.
     if (!this.statusSticky) {
-      const reason = lockAll ? READ_ONLY_TEXT : failing && inBag ? SAVE_FAILED_TEXT : it ? (p.reason ?? '') : '';
+      const reason = lockAll ? readOnlyText(v) : failing && inBag ? SAVE_FAILED_TEXT : it ? (p.reason ?? '') : '';
       const note = !lockAll && sel?.where === 'worn' && sel.slot === 'weapon' && reason === p.reason;
       this.writeStatus(reason, reason && !note ? 'warn' : '');
     }
