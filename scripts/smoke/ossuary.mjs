@@ -524,7 +524,8 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
   await page.evaluate(() => { window.__hc.world.director.dungeon.exit = { kind: 'stairs' }; });
   const atStairs = await waitExp(() => window.__hc.game.expeditionDiag().state === 'stairs', undefined, 5000);
   s = await state();
-  check('ossuary: the stairs hold the sim (suspended) for the summary', atStairs && s.exp.suspended === 'stairs', s.exp);
+  // The label says the exit is scaffolded, so the printed results never read as a walked stairs trigger.
+  check('ossuary: the stairs (exit written by the pass: scaffolding, see the header) hold the sim (suspended) for the summary', atStairs && s.exp.suspended === 'stairs', s.exp);
   const stairsShown = await visible('.hc-screen--stairs', 3000);
   if (stairsShown) await shot(page, 'ossuary-07-stairs');
   // Descend; a Rare+ left on the floor asks "Leave it?" first (E's StairsScreen), answered Leave it.
@@ -557,7 +558,9 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
   await page.waitForFunction(() => window.__hc && window.__hc.game.mode === 'title' && document.querySelector('.hc-screen--title.is-open'), null, { timeout: 30000 });
   const saved = await page.evaluate(storedRun);
   check('ossuary: the reload stored the live expedition through the pagehide flush (newest hc.dev.run slot holds the life marker)',
-    !!saved && saved.floor === 2 && saved.room === roomBefore && saved.lifeFrac !== null && Math.abs(saved.lifeFrac - marker) <= 0.01,
+    // Regeneration (1 life/s) only raises it between the marker and the flush: the window is the resume check's (+0.05
+    // covers a slow frame under load); a slot the flush never wrote holds the door's life, ≥ 0.1 from the marker.
+    !!saved && saved.floor === 2 && saved.room === roomBefore && saved.lifeFrac !== null && saved.lifeFrac >= marker - 0.01 && saved.lifeFrac <= marker + 0.05,
     { saved, before: savedBefore, marker, live });
   // The boot veil covers the title until the game is ready (as openTitle waits for it).
   await page.waitForFunction(() => !document.getElementById('boot'), null, { timeout: 10000 }).catch(() => undefined);
