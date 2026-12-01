@@ -31,6 +31,15 @@ export function heroKey(heroId: string, prefix: ProfilePrefix = 'hc.'): string {
 
 const strList = (v: unknown, max: number): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(-max) : []);
 const numList = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => typeof x === 'number' && Number.isFinite(x)) : []);
+/** Longest `progress.vigilKills` kept (one entry per Descent; M2 has 5, room left for later builds). */
+const VIGIL_KILLS_MAX = 64;
+/**
+ * `progress.vigilKills` (Inc 3 repair): POSITIONAL — index = Descent − 1 — so a bad entry reads 0 in place instead of being
+ * dropped (dropping it would move every later Descent's count down one Descent); whole counts ≥ 0.
+ */
+const vigilKillList = (v: unknown): number[] => (Array.isArray(v)
+  ? v.slice(0, VIGIL_KILLS_MAX).map((n) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0))
+  : []);
 const counts = <K extends string>(v: unknown): Partial<Record<K, number>> => {
   const o = obj(v) ?? {};
   const out: Partial<Record<K, number>> = {};
@@ -141,7 +150,7 @@ export function sanitizeHeroDoc(raw: unknown, expectHeroId?: string, dropped?: {
     equipped, bag, recovered, loadout,
     ledger: sanitizeLedger(o.ledger, heroId),
     progress: {
-      descentsUnlocked: int(pr.descentsUnlocked, 1, 1, 5), vigilKills: numList(pr.vigilKills).map((n) => Math.max(0, Math.floor(n))),
+      descentsUnlocked: int(pr.descentsUnlocked, 1, 1, 5), vigilKills: vigilKillList(pr.vigilKills),
       floorsCleared: int(pr.floorsCleared, 0, 0, 1e9), runs: int(pr.runs, 0, 0, 1e9), deaths: int(pr.deaths, 0, 0, 1e9),
     },
     firsts,

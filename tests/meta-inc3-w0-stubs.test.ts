@@ -7,8 +7,12 @@
  *    journal.bosses (AccountDoc v1), RunDoc.current.bossPhase / phaseCarry and HeroCarry.powerCooldowns (RunDoc v1);
  *  - the PowerClock carry seam: `heroCarry` takes the hero's clock export (sim/items/powers/clock.ts);
  *  - W0 bodies of the Vigil ops in meta/expedition.ts: `recordBossPhase`, `recordBossDeath`, `vigilKillProgress`;
- *  - STUB: `ProfileService.recordVigilKill` is an OPTIONAL member the real service does not implement yet (F
- *    feature-detects it; C implements it in Inc 3: replace that case);
+ *    REFINED by C in Inc 3 (cases below): phases only advance, a death retries in the room the folded checkpoint is in
+ *    (a floor world's too), a cleared arena drops its phase state, `startCarryOf`, `withoutVigil` (the kill switch with a
+ *    checkpoint inside the arena), non-finite Descents read as I;
+ *  - `ProfileService.recordVigilKill`: was an OPTIONAL member the real service did not implement (the W0 stub case);
+ *    C implemented it in Inc 3 — the case below now pins the real booking (F feature-detects it; the whole service flow
+ *    with crashes and reloads is tests/persist-vigil.test.ts);
  *  - DECISION R1 (GEN_VERSION): the frozen Inc 2 floor-3 save tests/fixtures/saves/inc2/profile-floor3.json resumes 'exact'
  *    while GEN_VERSION is 1 and 'shifted' once B bumps it — regenerated at floor 3's entry, its ground moved to `recovered`,
  *    nothing else lost (SPEC §8.5 "restarts at its entry; nothing you carry is lost"). Frozen: never re-write it.
@@ -19,7 +23,10 @@ import { Rng } from '../src/core/rng';
 import { createProfileService } from '../src/app/profile/ProfileService';
 import { SHIFTED_NOTICE } from '../src/content/dungeons/ossuary/descents';
 import { vigilFallbackLayout } from '../src/content/dungeons/ossuary/fallback';
-import { emptyExpeditionStats, enterRoom, recordBossDeath, recordBossPhase, recordRoom, roomStartOf, vigilKillProgress } from '../src/meta/expedition';
+import {
+  completeFloorProgress, emptyExpeditionStats, enterRoom, recordBossDeath, recordBossPhase, recordRoom, roomStartOf, startCarryOf, vigilKillProgress,
+  vigilKillsOn, withoutVigil,
+} from '../src/meta/expedition';
 import { newHeroDoc } from '../src/meta/profile';
 import type { HeroDoc, RunDoc } from '../src/meta/types';
 import { createAccountStore, sanitizeAccountDoc } from '../src/persist/account';
@@ -92,6 +99,87 @@ describe('Vigil RunDoc ops (meta/expedition.ts; W0 bodies C refines)', () => {
   });
 });
 
+describe('Vigil RunDoc ops: C\'s Inc 3 refinements (SPEC §5.6, §6.12 "Checkpoint")', () => {
+  it('recordBossPhase: phases only advance — a repeated arena-entry call after a retry or resume at phase 2 changes nothing', () => {
+    const p2 = recordBossPhase(recordBossPhase(arenaDoc(), 1, carry({ lifeFrac: 1 })), 2, carry({ lifeFrac: 0.4 }));
+    expect(recordBossPhase(p2, 1, carry({ lifeFrac: 1 }))).toBe(p2);
+    // The same phase again replaces the carry (a retry's world starts with that carry anyway).
+    expect(recordBossPhase(p2, 2, carry({ lifeFrac: 0.3 })).current.phaseCarry!.lifeFrac).toBe(0.3);
+  });
+
+  it('recordBossDeath: the phase reached is the higher of the world\'s and the saved one; the saved phase carry is kept', () => {
+    const doc = recordBossPhase(arenaDoc(), 2, carry({ lifeFrac: 0.5 }));
+    // A world that (wrongly) reports phase 1 cannot put the Vigil back to full life.
+    const dead = recordBossDeath(doc, arenaProgress({ bossPhase: 1 }), []);
+    expect(dead.current).toMatchObject({ roomId: 13, bossPhase: 2, phaseCarry: carry({ lifeFrac: 0.5 }) });
+    // Kills and ground of the arena stay (the room of death keeps them).
+    const drop = { ...sampleRunDoc().ground[0].item, uid: 'arenadrop00001' };
+    const g = recordBossDeath(doc, arenaProgress({ bossPhase: 2, killedSpawns: [0] }), [{ item: drop, x: 65, y: 67, roomId: 13 }]);
+    expect(g.current.killedSpawns).toEqual([0]);
+    expect(g.ground.map((x) => x.roomId)).toContain(13);
+  });
+
+  it('recordBossDeath in a FLOOR world: the retry is in the room the hero died in (the folded checkpoint\'s), not the doc\'s lagging room', () => {
+    const l = vigilFixtureLayout();
+    // The floor world's committed doc still stands in the antechamber; the hero crossed the arena door inside that world.
+    const ante = enterRoom(arenaDoc(), l.antechamber!, 'door', 6);
+    const p = arenaProgress({ presentation: 'floor', bossPhase: 1 });
+    const dead = recordBossDeath(ante, p, []);
+    expect(dead.current).toMatchObject({ roomId: 13, arrival: 'door', fromDoor: 11, bossPhase: 1 });
+    expect(dead.current.phaseCarry).toEqual(ante.carry);
+    expect(roomStartOf(dead, l)).toMatchObject({ room: { id: 13 }, bossPhase: 1, arrival: 'door', fromDoor: 11 });
+  });
+
+  it('the arena cleared (the Vigil broken) ends its phase checkpoint: recordRoom drops it, roomStartOf gives none, startCarryOf is RunDoc.carry', () => {
+    const l = vigilFixtureLayout();
+    const doc = recordBossPhase(arenaDoc(), 2, carry({ lifeFrac: 0.5 }));
+    expect(startCarryOf(doc)).toEqual(carry({ lifeFrac: 0.5 }));
+    expect(startCarryOf(doc)).not.toBe(doc.current.phaseCarry);
+    const live = carry({ lifeFrac: 0.2, potions: 0 });
+    const won = recordRoom(doc, arenaProgress({ cleared: true, bossPhase: 2 }), [], live);
+    expect(won.current.bossPhase).toBeUndefined();
+    expect(won.current.phaseCarry).toBeUndefined();
+    expect(roomStartOf(won, l)).toMatchObject({ room: { id: 13 }, cleared: true });
+    expect(roomStartOf(won, l).bossPhase).toBeUndefined();
+    expect(startCarryOf(won)).toEqual(live);
+    // A defensive check of roomStartOf alone: a cleared arena never starts a fight, whatever the doc holds.
+    const odd: RunDoc = { ...doc, rooms: { ...doc.rooms, cleared: [...doc.rooms.cleared, 13] } };
+    expect(roomStartOf(odd, l).bossPhase).toBeUndefined();
+    // A death after the kill re-enters the cleared arena without a phase.
+    const late = recordBossDeath(won, arenaProgress({ cleared: true }), []);
+    expect(late.current).toMatchObject({ roomId: 13, arrival: 'door', fromDoor: 11 });
+    expect(late.current.bossPhase).toBeUndefined();
+    expect(startCarryOf(late)).toEqual(live);
+  });
+
+  it('withoutVigil (the `vigil` kill switch, R3): a checkpoint inside the arena moves to the antechamber through the arena door, phase dropped', () => {
+    const l = vigilFixtureLayout();
+    const doc = recordBossPhase(recordBossPhase(arenaDoc(), 1, carry({ lifeFrac: 1 })), 2, carry({ lifeFrac: 0.45 }));
+    const out = withoutVigil(doc, l);
+    expect(out.current).toMatchObject({ roomId: l.antechamber!, arrival: 'door', fromDoor: 11, killedSpawns: [] });
+    expect(out.current.bossPhase).toBeUndefined();
+    expect(out.carry).toEqual(carry({ lifeFrac: 0.45 }));
+    expect([out.stats, out.ground, out.rooms.cleared]).toEqual([doc.stats, doc.ground, doc.rooms.cleared]);
+    expect(roomStartOf(out, l)).toMatchObject({ room: { id: l.antechamber! }, arrival: 'door', fromDoor: 11 });
+    // Anywhere else (or a floor without an arena) it is the doc itself.
+    const ante = enterRoom(arenaDoc(), l.antechamber!, 'door', 11);
+    expect(withoutVigil(ante, l)).toBe(ante);
+    expect(withoutVigil(doc, { ...l, boss: null })).toBe(doc);
+  });
+
+  it('a non-finite Descent never reaches the saved progress (reads as Descent I); vigilKills stays positional', () => {
+    const h = newHeroDoc('h3', 9, 0);
+    expect(vigilKillProgress(h, Number.NaN).progress).toMatchObject({ vigilKills: [1], descentsUnlocked: 2 });
+    expect(completeFloorProgress(h, Number.NaN, 3).progress.descentsUnlocked).toBe(2);
+    const holey: HeroDoc = { ...h, progress: { ...h.progress, vigilKills: [2, Number.NaN, 1] } };
+    expect(vigilKillProgress(holey, 2).progress.vigilKills).toEqual([2, 1, 1]);
+    expect([vigilKillsOn(holey, 1), vigilKillsOn(holey, 2), vigilKillsOn(holey, 3), vigilKillsOn(holey, 4)]).toEqual([2, 0, 1, 0]);
+    // The sanitizer repairs a bad entry in place (index = Descent − 1), never shifting the later Descents.
+    const back = sanitizeHeroDoc({ ...JSON.parse(JSON.stringify(h)), progress: { ...h.progress, vigilKills: [1, null, 'x', -2, 3.7] } }, 'h3')!;
+    expect(back.progress.vigilKills).toEqual([1, 0, 0, 0, 3]);
+  });
+});
+
 describe('Inc 3 save shapes are FINAL in v1 (no migration needed)', () => {
   it('RunDoc v1 keeps bossPhase, phaseCarry and the power cooldowns through the sanitizer', () => {
     const doc = recordBossPhase(arenaDoc(), 2, carry({ powerCooldowns: { 'u1:penance': 3.5, 'u2:lastRite': 88 } }));
@@ -130,10 +218,58 @@ describe('Inc 3 save shapes are FINAL in v1 (no migration needed)', () => {
     expect([clock2.ready('u1:penance', 7.9), clock2.ready('u1:penance', 8)]).toEqual([false, true]);
   });
 
-  it('STUB: ProfileService.recordVigilKill is optional and not implemented yet (F feature-detects it until C lands it)', () => {
-    const p = createProfileService({ storage: new MemoryStorage(), now: () => 0, clock: () => 0, seed: () => 5 });
+  it('the carried cooldowns decay by the world\'s time where a clock runs; without a clock they are carried unchanged (R9)', () => {
+    const a = makeChamberWorld();
+    const clock = heroPowerClock(a.w, a.hero!);
+    clock.arm('u1:penance', 0, 8);
+    clock.arm('u2:toll', 0, 2);
+    a.w.time = 3;
+    // At w.time 3: 5 s left on the first, the second has run out and is not carried.
+    expect(heroCarry(a.w, a.hero!).powerCooldowns).toEqual({ 'u1:penance': 5 });
+    // A world that never made a clock (no named item worn) passes the carried map on as it came in.
+    const b = makeChamberWorld({ heroSpec: { carry: { ...carry(), powerCooldowns: { 'u1:penance': 5, 'u3:rite': 12 } } } });
+    b.w.time = 40;
+    expect(heroCarry(b.w, b.hero!).powerCooldowns).toEqual({ 'u1:penance': 5, 'u3:rite': 12 });
+  });
+
+  it('ProfileService.recordVigilKill (C, Inc 3; was the W0 stub): HeroDoc progress + journal.bosses, once per expedition, nothing written', () => {
+    const m = new MemoryStorage();
+    let sec = 0;
+    const p = createProfileService({ storage: m, now: () => 0, clock: () => 0, seed: () => 5 });
     p.load();
-    expect('recordVigilKill' in p).toBe(false);
+    expect(typeof p.recordVigilKill).toBe('function');
+    p.savePoint('menu');
+    const heroId = p.view().heroId;
+    const stored = (): HeroDoc => createHeroStore(heroId, { storage: m }).load()!;
+    const journal = () => createAccountStore({ storage: m }).load()!.journal.bosses;
+    // Descent I, first kill ever: the live playSec (the attached world's) is the journal's firstAtSec.
+    p.beginRun('ossuary');
+    p.attachWorld({ ledger: () => null, hero: () => null, playSec: () => sec });
+    sec = 960.5;
+    expect(p.recordVigilKill(1, 92.25)).toEqual({ descentsUnlocked: 2, firstOnDescent: true, firstEver: true });
+    // Booked in memory only: F's safe point writes it.
+    expect(stored().progress.vigilKills).toEqual([]);
+    expect(p.view().progress).toMatchObject({ descentsUnlocked: 2, floorsCleared: 1 });
+    // The same expedition again (a repeated 'defeated' event): nothing booked twice.
+    expect(p.recordVigilKill(1, 50)).toEqual({ descentsUnlocked: 2, firstOnDescent: true, firstEver: true });
+    p.savePoint('runEnd');
+    expect(stored().progress).toMatchObject({ vigilKills: [1], descentsUnlocked: 2, floorsCleared: 1 });
+    expect(journal()).toEqual({ vigil: { kills: 1, firstAtSec: 960.5, bestSec: 92.25 } });
+    // A later expedition on Descent I: not the first on it, a faster fight is the best.
+    p.beginRun('ossuary');
+    sec = 2000;
+    expect(p.recordVigilKill(1, 71.5)).toEqual({ descentsUnlocked: 2, firstOnDescent: false, firstEver: false });
+    // Then Descent II: the first there unlocks III; a fight time that is not a number > 0 leaves the best alone.
+    p.beginRun('ossuary');
+    expect(p.recordVigilKill(2, Number.NaN)).toEqual({ descentsUnlocked: 3, firstOnDescent: true, firstEver: false });
+    p.flushNow('pagehide');
+    expect(stored().progress).toMatchObject({ vigilKills: [2, 1], descentsUnlocked: 3, floorsCleared: 3 });
+    expect(journal()).toEqual({ vigil: { kills: 3, firstAtSec: 960.5, bestSec: 71.5 } });
+    // The in-memory debug hero books the same but writes nothing.
+    const d = createProfileService({ mode: 'debug', now: () => 0, clock: () => 0, seed: () => 6 });
+    d.load();
+    expect(d.recordVigilKill(5, 80)).toEqual({ descentsUnlocked: 5, firstOnDescent: true, firstEver: true });
+    expect(d.view().progress).toMatchObject({ descentsUnlocked: 5 });
   });
 });
 
