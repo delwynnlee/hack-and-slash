@@ -218,6 +218,20 @@ describe('Inc 3 save shapes are FINAL in v1 (no migration needed)', () => {
     expect([clock2.ready('u1:penance', 7.9), clock2.ready('u1:penance', 8)]).toEqual([false, true]);
   });
 
+  it('the carried cooldowns decay by the world\'s time where a clock runs; without a clock they are carried unchanged (R9)', () => {
+    const a = makeChamberWorld();
+    const clock = heroPowerClock(a.w, a.hero!);
+    clock.arm('u1:penance', 0, 8);
+    clock.arm('u2:toll', 0, 2);
+    a.w.time = 3;
+    // At w.time 3: 5 s left on the first, the second has run out and is not carried.
+    expect(heroCarry(a.w, a.hero!).powerCooldowns).toEqual({ 'u1:penance': 5 });
+    // A world that never made a clock (no named item worn) passes the carried map on as it came in.
+    const b = makeChamberWorld({ heroSpec: { carry: { ...carry(), powerCooldowns: { 'u1:penance': 5, 'u3:rite': 12 } } } });
+    b.w.time = 40;
+    expect(heroCarry(b.w, b.hero!).powerCooldowns).toEqual({ 'u1:penance': 5, 'u3:rite': 12 });
+  });
+
   it('ProfileService.recordVigilKill (C, Inc 3; was the W0 stub): HeroDoc progress + journal.bosses, once per expedition, nothing written', () => {
     const m = new MemoryStorage();
     let sec = 0;
