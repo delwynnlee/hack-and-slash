@@ -555,9 +555,9 @@ start on Descent I floor 3 (≈ min 10).
 the Ossuary-only gating profile, pool `inc3`, anchors live, the Vigil modelled after floor 3; every time is `playSec`;
 the generated report holds the current numbers): first interesting Rare P10 / P50 / P90 11.1 / **19.0** / 30.4 min (band
 8.4–11.4 · 17–23 · 24.3–32.9), first Legendary 28.8 / **48.2** / 65.5 min (band 23–31 · 46–62 · 59.5–80.5), pity on
-≈ 0.1 % of Legendaries (< 12 %), anchor fallbacks 0, P(an interesting Rare by 30 min) ≈ 0.89 (≥ 0.8). The courtyard-first
+0.3 % of Legendaries (< 12 %), anchor fallbacks 0, P(an interesting Rare by 30 min) 0.886 (≥ 0.8). The courtyard-first
 sensitivity (10 min of Courtyard Spoils first; it does not gate C2) moves the first interesting Rare to ≈ 21.6 / 26.5 /
-31.5 min. The numbers above were read from the tuning runs (2.5 h horizon, same seeds); LOOT_REPORT.md is the record.
+31.5 min. Measured by `npm run sim` on 2026-12-01 (C2 PASS; identical to the 2.5 h tuning runs, same seeds); LOOT_REPORT.md is the record.
 
 **Reading.** Category targets ("a Legendary", "a Set piece", "a Mythic") are met by random drops plus anchors. Specific-item targets are not reachable by drops alone at 120 items (P50 60 h). The Hunt and the Reliquary Echo are therefore **required systems**, not optional ones. Without pity, the campaign Legendary P90 would be 2.9 h; pity cuts it to 2.3 h without moving the median.
 

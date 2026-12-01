@@ -751,7 +751,7 @@ export function renderReport(summaries: readonly HarnessSummary[], meta: ReportM
     out.push('## Other verdicts (SPEC §1.2 session guarantees, C7 proxy, rates)', '');
     const v = (ok: boolean): string => (ok ? 'meets' : '**MISSES**');
     const flP50 = g.pct.floor[1], flP90 = g.pct.floor[2], ir = g.pct.firstInterestingRare[1];
-    out.push(`## Verdicts (profile \`${g.profile}\`, anchors ${g.anchors ? 'on' : 'off'}, ${policyText(g)}; generated)`, '');
+    out.push(`### Verdicts (profile \`${g.profile}\`, anchors ${g.anchors ? 'on' : 'off'}, ${policyText(g)}; generated)`, '');
     out.push(`- ${tag}Floor time P50 ${fmt(flP50)} / P90 ${fmt(flP90)} min: ${v(flP50 !== null && flP50 <= 5 && flP90 !== null && flP90 <= 6.5)} ≤ 5.0 / ≤ 6.5 (pace model; dungeon.sim owns this gate).`);
     out.push(`- ${tag}2-minute guarantee (drop + equipped upgrade ≤ 120 s): ${pc(g.pDropAndUpgradeBy2Min)} — ${v(g.pDropAndUpgradeBy2Min >= 0.999)} every player.`);
     out.push(`- ${tag}5-minute floor, ≥ 1 elite and ≥ 1 chest: ${pc(g.floorEliteAndChest)} — ${v(g.floorEliteAndChest >= 0.999)} every floor.`);
