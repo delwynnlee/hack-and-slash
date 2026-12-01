@@ -298,6 +298,26 @@ describe('SaveStore rollback safety (a newer build\'s save is never destroyed)',
     expect(mk().load()).toEqual({ name: 'none', score: 0 });
   });
 
+  it('remove() then invalidate() (onVisible): the next save still writes above every seq seen, so a stale instance conflicts', () => {
+    const ls = new FakeLocalStorage();
+    const mk = (): SaveStore<Doc> => new SaveStore<Doc>({
+      key: 'test.doc', version: 1, defaults: () => ({ name: 'none', score: 0 }), validate: validateDoc, storage: ls, refuseExternalWrites: true,
+    });
+    const a = mk();
+    a.load();
+    for (let i = 1; i <= 5; i++) expect(a.save({ name: `a${i}`, score: i })).toBe(true);
+    const b = mk();
+    expect(b.load()).toEqual({ name: 'a5', score: 5 });
+    expect(a.remove()).toBe(true);
+    a.invalidate();
+    expect(a.save({ name: 'a new', score: 6 })).toBe(true);
+    expect(decodeSlot(ls.map.get(`test.doc.${a.lastLoad.slot}`)!)?.seq).toBe(6);
+    // B loaded seq 5: A's new record is above it, so B sees the external write and may not overwrite it.
+    expect(b.hasExternalWrite()).toBe(true);
+    expect(b.save({ name: 'b stale', score: 0 })).toBe(false);
+    expect(mk().load()).toEqual({ name: 'a new', score: 6 });
+  });
+
   it('lab records: a rollback never wipes a newer build\'s lifetime record', () => {
     const ls = new FakeLocalStorage();
     const newer = encodeSlot(7, 2, JSON.stringify({ ...defaultRecords(), totalKills: 5000, runs: 120 }));

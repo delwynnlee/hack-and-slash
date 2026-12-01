@@ -196,7 +196,10 @@ export class SaveStore<T> {
       this.lastLoad = readReport ?? { source: 'defaults', slot: null, seq: 0, migratedFrom: null, rejectedSlots: newerSlots, newerSlots };
       return this.refuse(json);
     }
-    const seq = c.maxSeq + 1;
+    // Never below a sequence number this instance has seen or written: after remove() + invalidate() the slots are
+    // empty (a full read finds maxSeq 0), yet another instance may still hold the removed record's seq (remove()'s
+    // "the sequence carries on"; QA fix-round verify C).
+    const seq = Math.max(c.maxSeq, this.knownSeq ?? 0) + 1;
     const record = encodeSlot(seq, this.version, json);
     const ok = safeSet(this.storage, this.slotKey(target), record);
     if (!ok) {
