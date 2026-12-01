@@ -81,6 +81,8 @@ export interface ExpeditionReportInfo {
 export interface M2RenderStats {
   bakes: number; lastMs: number; maxMs: number; recentMs: readonly number[]; residentRtMB: number; lruDrops: number;
   // ── Inc 2 (D's BakeStats; optional so older sources compile) ──
+  /** Every floor bake performed (chamber and floor-view entry; BakeStats.seq): a room row's bake happened since the last. */
+  seq?: number;
   /** `floorBakeKey` of the bake on screen ('' before the first). */
   key?: string;
   /** 'floor' while the floor view's sparse bake is on screen. */
@@ -217,6 +219,12 @@ function expeditionLive(s: M2Sources): { floorSec: number[] | null; secretsFound
 }
 const r1 = (v: number): number => Math.round(v * 10) / 10;
 
+/** The chamber bake timings of a sample made since `seen` bakes (the tail of its recent list; a restarted counter: none). */
+function newBakes(r: M2RenderStats, seen: number): number[] {
+  const d = r.bakes - seen;
+  return d > 0 ? r.recentMs.slice(-Math.min(d, r.recentMs.length)) : [];
+}
+
 /** Median of a list (null when empty). */
 export function median(xs: readonly number[]): number | null {
   if (xs.length === 0) return null;
@@ -278,6 +286,15 @@ export class M2Telemetry {
   /** Floor view (Inc 2): D's stream / burst counters of the bakes already left, and the open bake's latest sample. */
   private floorTotals: FloorViewRender = emptyFloor();
   private floorCur: FloorSample | null = null;
+  /**
+   * Expedition (QA Q16): the renderer's lifetime counters when the expedition began (`setRenderBase`, taken before its
+   * first launch), the chamber bake timings since then (folded from every sample) and the bake count folded so far. The
+   * Render line prints bakes, LRU drops and bake p50/max since the base: the title / Chapel backdrop and an earlier
+   * expedition stay out of this one's report. Null: lifetime counters (the courtyard).
+   */
+  private renderBase: { bakes: number; lruDrops: number } | null = null;
+  private baseBakeMs: number[] = [];
+  private baseBakesSeen = 0;
   private prompt: PromptAnswer | null = null;
   private probe: BakeProbeResult | null = null;
   // expedition (Inc 2)
@@ -485,6 +502,31 @@ export class M2Telemetry {
     const f = foldFloor(this.floorTotals, this.floorCur, r ?? null);
     this.floorTotals = f.totals;
     this.floorCur = f.cur;
+    if (r && this.renderBase) {
+      this.baseBakeMs.push(...newBakes(r, this.baseBakesSeen));
+      this.baseBakesSeen = r.bakes;
+    }
+  }
+
+  /**
+   * Expedition: the renderer's bake statistics right BEFORE the expedition's first world launch (QA Q16). From then on the
+   * report's bakes, LRU drops and chamber bake p50/max count from this base, not over the renderer's lifetime.
+   */
+  setRenderBase(r: M2RenderStats | null | undefined): void {
+    this.renderBase = r ? { bakes: r.bakes, lruDrops: r.lruDrops } : null;
+    this.baseBakeMs = [];
+    this.baseBakesSeen = r ? r.bakes : 0;
+  }
+
+  /** The report's render statistics: since the expedition's base when one was set, else the renderer's lifetime. */
+  private renderSince(r: M2RenderStats): M2RenderStats & { bakeP50: number | null } {
+    const b = this.renderBase;
+    if (!b) return { ...r, recentMs: r.recentMs.slice(), bakeP50: median(r.recentMs) };
+    const ms = [...this.baseBakeMs, ...newBakes(r, this.baseBakesSeen)];
+    return {
+      ...r, bakes: Math.max(0, r.bakes - b.bakes), lruDrops: Math.max(0, r.lruDrops - b.lruDrops),
+      maxMs: ms.length ? Math.max(...ms) : 0, recentMs: ms.slice(-32), bakeP50: median(ms),
+    };
   }
 
   // ───────────── UI metrics (SPEC §9) ─────────────
@@ -619,7 +661,7 @@ export class M2Telemetry {
       droppedNavigation: this.droppedNavigation,
       saves: saves ? { ...saves, storageChars: storage ? storage.totalChars : null, estimateBytes: storage ? storage.estimateBytes : null, quotaBytes: storage ? storage.quotaBytes : null } : null,
       render: render ? {
-        ...render, recentMs: render.recentMs.slice(), swapMaxMs: this.swapMax >= 0 ? r1(this.swapMax) : null, bakeP50: median(render.recentMs),
+        ...this.renderSince(render), swapMaxMs: this.swapMax >= 0 ? r1(this.swapMax) : null,
         floor: this.floorView(render),
       } : null,
       audio,

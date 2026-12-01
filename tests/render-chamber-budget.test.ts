@@ -14,7 +14,7 @@ import { createArenaMap } from '../src/sim/arena';
 import { roomMap } from '../src/sim/dungeon/stamp';
 import { fixtureLayout } from './fixtures/layouts';
 
-interface E { key: string; bytes: number }
+interface E { key: string; bytes: number; countsDrop?: boolean }
 
 function lruWithLog(budgetMB = CHAMBER_RT_BUDGET_MB): { lru: BakeLru<E>; log: string[] } {
   const log: string[] = [];
@@ -60,6 +60,22 @@ describe('chamber bake LRU', () => {
     expect(l.lru.drops).toBe(1);
     // Resident bytes never exceed the budget at any point (the new bake is created after the eviction).
     expect(l.lru.bytes).toBeLessThanOrEqual(CHAMBER_RT_BUDGET_MB * MB);
+  });
+
+  it('only a chamber pair counts a drop: the backdrop arena (countsDrop false) evicted for a chamber, or a chamber for it, does not (QA Q16)', () => {
+    const l = lruWithLog();
+    l.lru.reserve(27 * MB, false);
+    l.lru.add({ key: 'arena', bytes: 27 * MB, countsDrop: false });
+    bake(l, 'big', 26.4);
+    expect(l.log).toEqual(['destroy arena', 'create big']);
+    expect(l.lru.drops).toBe(0);
+    expect(l.lru.evictions).toBe(1);
+    l.lru.reserve(27 * MB, false);                        // back to the title: the arena evicts the chamber
+    expect(l.log[l.log.length - 1]).toBe('destroy big');
+    expect(l.lru.drops).toBe(0);
+    // Two chambers over budget still count.
+    bake(l, 'A', 26.4); bake(l, 'B', 26.4);
+    expect(l.lru.drops).toBe(1);
   });
 
   it('a bake larger than the whole budget evicts everything and is still made (the Vigil probe measures it, Inc 3)', () => {

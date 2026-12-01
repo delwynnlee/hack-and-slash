@@ -52,7 +52,8 @@ const PROP_SHADOW: Partial<Record<PropDef['kind'], number>> = {
 
 interface Chunk { sprite: Sprite; rt: RenderTexture; x0: number; y0: number }
 /** One baked floor (a chamber LRU entry, render/map/bakeLru.ts): its chunks in their own container. */
-interface Baked { key: string; bytes: number; root: Container; chunks: Chunk[]; ritualCenters: { x: number; y: number; r: number }[]; chunkStats: { full: number; far: number }; capped: boolean }
+/** `countsDrop`: an Ossuary chamber bake (the arena / lab bake shares the LRU but never counts a drop, bakeLru.ts). */
+interface Baked { key: string; bytes: number; countsDrop: boolean; root: Container; chunks: Chunk[]; ritualCenters: { x: number; y: number; r: number }[]; chunkStats: { full: number; far: number }; capped: boolean }
 interface Wall { sprite: Sprite; ix: number; iy: number; depth: number; full: boolean; alpha: number; roomId: number }
 interface Flame { sprite: Sprite; base: number; phase: number }
 interface Prop { def: PropDef; sprite: Sprite | null; ix: number; iy: number; flames: Flame[]; glow: Sprite | null; phase: number; emberT: number; roomId: number; active: boolean }
@@ -122,7 +123,7 @@ export class MapView {
   private walls: Wall[] = [];
   private props: Prop[] = [];
   private lights: MapLight[] = [];
-  /** Number of floor bakes performed (diagnostics / tests of the cache). */
+  /** Number of floor bakes performed, chamber and floor-view entry (diagnostics / tests of the cache; BakeStats.seq). */
   floorBakes = 0;
   get ritualCenters(): readonly { x: number; y: number; r: number }[] { return this.live ? this.live.ritualCenters : NO_RITUALS; }
   /** Outer-zone layout of the baked map (cached with the floor key). */
@@ -131,8 +132,12 @@ export class MapView {
   private smoulders: { x: number; y: number; t: number }[] = [];
   /** Floor chunks of the floor on screen at full / reduced resolution (diagnostics). */
   get chunkStats(): { full: number; far: number } { return this.live ? this.live.chunkStats : { full: 0, far: 0 }; }
-  /** M2 bake timings (ms, wall clock) of floor bakes: last, worst, and the last ≤ 32 (report v3 "Render"). */
-  readonly bakeTiming = { lastMs: 0, maxMs: 0, recent: [] as number[] };
+  /**
+   * M2 bake timings (ms, wall clock) of whole-map (chamber / arena) bakes: how many, last, worst, and the last ≤ 32 (report
+   * v3 "Render" "chamber bake p50/max"). Floor-view entry bakes are kept apart in `sparseTiming` (QA Q13); `floorBakes`
+   * counts both kinds (BakeStats.seq).
+   */
+  readonly bakeTiming = { count: 0, lastMs: 0, maxMs: 0, recent: [] as number[] };
   /**
    * M2 bake-probe hook (render/probe): RenderTexture byte budget of the NEXT floor bake. Chunks that would exceed
    * it are not created and `lastBakeCapped` is set; null = unlimited (the game never sets it).
@@ -238,6 +243,7 @@ export class MapView {
       this.showBaked(baked);
       this.floorBakes++;
       const bt = this.bakeTiming;
+      bt.count++;
       bt.lastMs = ms;
       bt.maxMs = Math.max(bt.maxMs, ms);
       bt.recent.push(ms);
@@ -386,13 +392,14 @@ export class MapView {
     const fr = this.buildFloorRoot(m);
     if (!fr) return null;
     const cells = chamberChunkPlan(m, fr.plan, res);
-    const baked: Baked = { key, bytes: 0, root: new Container(), chunks: [], ritualCenters: fr.ritualCenters, chunkStats: { full: 0, far: 0 }, capped: false };
+    const chamber = mapDungeonInfo(m) !== undefined;
+    const baked: Baked = { key, bytes: 0, countsDrop: chamber, root: new Container(), chunks: [], ritualCenters: fr.ritualCenters, chunkStats: { full: 0, far: 0 }, capped: false };
     let planned = 0;
     for (const c of cells) {
       if (this.rtBudgetBytes !== null && planned + c.bytes > this.rtBudgetBytes) { baked.capped = true; continue; }
       planned += c.bytes;
     }
-    this.lru.reserve(planned);
+    this.lru.reserve(planned, chamber);
     for (const c of cells) {
       const { cx, cy } = c;
       if (this.rtBudgetBytes !== null && baked.bytes + c.bytes > this.rtBudgetBytes) continue;
@@ -716,9 +723,6 @@ export class MapView {
     this.floorBakes++;
     const st = this.sparseTiming;
     st.entryMs = ms; st.entryChunks = n; st.liveMax = Math.max(st.liveMax, sf.chunks.size);
-    const bt = this.bakeTiming;
-    bt.lastMs = ms; bt.maxMs = Math.max(bt.maxMs, ms); bt.recent.push(ms);
-    if (bt.recent.length > 32) bt.recent.shift();
     return ms;
   }
 

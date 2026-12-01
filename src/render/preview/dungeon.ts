@@ -56,6 +56,11 @@ export function buildDungeon(q: URLSearchParams, presentation: 'chamber' | 'floo
     secretRevealed: q.get('revealed') === '1' || q.get('used') === '1', clearedRooms: q.get('used') === '1' ? [room.id] : [], urnPending: false, visit: 1,
   };
   startDungeonRoom(w, start);
+  if (presentation === 'floor' && room.id !== layout.entry) {
+    // B's placeHero puts an 'entry' arrival on the floor map's playerSpawn (the floor's entry room) unless the room has an
+    // entryPoint: put the hero back in the requested room (QA Q17), so the floor view frames room <id> as titled.
+    P.pos.x = P.prevPos.x = cx; P.pos.y = P.prevPos.y = cy + 1.5;
+  }
   if (q.get('tour') === '1' && presentation === 'floor') {
     const pts = tourPath(layout, room.id);
     const speed = 4.5;

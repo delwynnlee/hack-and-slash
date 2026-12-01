@@ -117,7 +117,10 @@ interface Systems {
 
 /** M2 bake statistics (SPEC §9 report v3 "Render" row; F's telemetry reads them). */
 export interface BakeStats {
-  /** Floor bakes performed and their timings (ms; the last ≤ 32 kept). */
+  /**
+   * Whole-map floor bakes performed (chamber, arena) and their timings (ms; the last ≤ 32 kept). A floor-view entry bake
+   * is not one of them (`entryBakeMs`; QA Q13): report v3's "chamber bake p50/max" reads chamber bakes only.
+   */
   bakes: number;
   lastMs: number;
   maxMs: number;
@@ -150,6 +153,12 @@ export interface BakeStats {
   entryBakeMs: number;
   /** Live floor chunks: floor view the sparse chunks (≤ 16, SPEC §6.10); else the chamber bake's chunk count (full + far). */
   liveChunks: number;
+  /**
+   * Every floor bake performed so far — whole-map and floor-view entry (a context-loss rebake included), never a reuse
+   * from the LRU. A report row's "bake ms" is its bake only when `seq` advanced since the previous row (QA Q13). Optional
+   * (added after W0) so older stubs still type-check.
+   */
+  seq?: number;
 }
 
 export class Renderer implements CameraView, FxConsumer {
@@ -622,7 +631,8 @@ export class Renderer implements CameraView, FxConsumer {
     const mv = s?.mapView;
     const key = mv ? mv.bakedKey : '';
     return {
-      bakes: mv ? mv.floorBakes : 0,
+      bakes: mv ? mv.bakeTiming.count : 0,
+      seq: mv ? mv.floorBakes : 0,
       lastMs: mv ? mv.bakeTiming.lastMs : 0,
       maxMs: mv ? mv.bakeTiming.maxMs : 0,
       recentMs: mv ? mv.bakeTiming.recent.slice() : [],
