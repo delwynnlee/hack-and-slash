@@ -11,13 +11,13 @@
  *
  * Two profiles: C's real ProfileService (createProfileService: all nine Inc 2 members) and a fake over it that records
  * the call ORDER stream C published for F (attachWorld before checkpoint; death: detach → noteDeath → runInfo →
- * attachWorld → checkpoint; stairs: completeFloor → checkpoint).
+ * attachWorld → checkpoint; stairs: completeFloor → checkpoint; Rest: completeFloor → detach → checkpoint).
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS } from '../src/app/contracts';
 import { createProfileService } from '../src/app/profile/ProfileService';
 import type { ExpeditionResumeInfo, ExpeditionStartInfo, ProfileService, ProfileWorldSource, SavePointReason } from '../src/app/profile/types';
-import { EXPEDITION_MEMBERS, expeditionOps, MissingExpeditionMembers } from '../src/app/session/expeditionOps';
+import { EXPEDITION_MEMBERS, expeditionOps, MissingExpeditionMembers, type ExpeditionOps } from '../src/app/session/expeditionOps';
 import {
   ExpeditionSession, FADE_IN_MS, FADE_OUT_MS, IN_WORLD_FADE_MS, NoExpeditionToResume, NOTICE_MAX_CHARS, noticeBanners, RISE_DELAY_MS,
 } from '../src/app/session/ExpeditionSession';
@@ -28,7 +28,7 @@ import { RunTelemetry } from '../src/app/telemetry/RunTelemetry';
 import { OSSUARY_RECIPE } from '../src/content/dungeons/ossuary/recipe';
 import { SEALED_GATE_TEXT, SHIFTED_NOTICE } from '../src/content/dungeons/ossuary/descents';
 import { GROUND_CAP, GROUND_CAP_FLOOR } from '../src/content/loot/rules';
-import { rescueNotice } from '../src/meta/expedition';
+import { emptyExpeditionStats, rescueNotice } from '../src/meta/expedition';
 import type { RunDoc } from '../src/meta/types';
 import { MemoryStorage } from '../src/persist/storage';
 import { killEntity } from '../src/sim/combat';
@@ -505,11 +505,15 @@ describe('ExpeditionSession: stairs, Rest and Continue (SPEC §1.4, §6.1, §8.5
     frame(s, h);
     setExit(s.world, { kind: 'stairs' });
     frame(s, h);
+    c.calls.length = 0;
     s.rest();
     expect(h.chapel).toEqual([{ highlightForge: true }]);
     expect(h.detached).toEqual([s]);
     expect(c.doc()).toMatchObject({ floor: 2, current: { arrival: 'entry' } });
-    expect(c.calls).toContain('checkpoint:stairs');
+    // Final QA: no world of floor 2 is built before the Chapel, so floor 1's is DETACHED before floor 2's checkpoint
+    // (C's order: a new world attached before an explicit checkpoint, else the old one detached first, as at a death).
+    // Attached, it was pulled at that run write and folded over floor 2's entry. The session's end detaches again.
+    expect(c.calls).toEqual(['completeFloor:1:1', 'enterFloor:1:2', 'detach', 'checkpoint:stairs', 'detach']);
     // Continue (the Chapel): same run, floor 2's entry, measured from the tap.
     const h2 = fakeHost();
     h2.clock = 5000;
@@ -691,6 +695,177 @@ describe('ExpeditionSession: stairs, Rest and Continue (SPEC §1.4, §6.1, §8.5
     r.afterFrame(4990, 16, r.world.drainFx());        // the frame's rAF timestamp precedes the tap
     expect(r.resumeMs).toBe(650);
     expect(h.telemetry!.report().m2?.expedition?.resumeMs).toBe(650);
+  });
+});
+
+describe('ExpeditionSession: the floor left is never folded into the next floor\'s doc (final QA: Rest)', () => {
+  // Rest ran toNextFloor (the committed doc = floor 2's entry) and checkpointed it while floor 1's world was still
+  // attached: that run write pulled ProfileWorldSource.runDoc, and liveDoc folded floor 1's rooms, chests, secret, ground
+  // and statistics over floor 2's entry (the same checkpoint position, so the pin let it through). Continue then started
+  // floor 2 partly cleared (chamber) or fully cleared (floor view).
+
+  /** The chest's loot stays on floor 1's ground (no gather, no walk-over pickup). */
+  const keep = { ...DEFAULT_SETTINGS, lootGather: false, autoPickup: false };
+
+  /** Rooms from `from` to `to` through doors (breadth first). */
+  function doorPath(layout: DungeonLayout, from: number, to: number): number[] {
+    const prev = new Map<number, number>([[from, -1]]);
+    const queue = [from];
+    while (queue.length > 0) {
+      const id = queue.shift()!;
+      for (const d of layout.rooms.find((r) => r.id === id)!.doors) if (!prev.has(d.to)) { prev.set(d.to, id); queue.push(d.to); }
+    }
+    const path: number[] = [];
+    for (let id = to; id !== -1; id = prev.get(id)!) path.unshift(id);
+    return path;
+  }
+
+  /** The first regular room with a chest (never the reliquary). */
+  const chestRoom = (layout: DungeonLayout) => layout.rooms.find((r) => r.chests.length > 0 && r.role !== 'secret')!;
+  const chestIn = (s: ExpeditionSession, roomId: number) => interactables(s.world).find((v) => v.kind === 'chest' && v.roomId === roomId)!;
+  const foes = (s: ExpeditionSession) => s.world.entities.filter((e) => e.kind === 'enemy' && e.alive).length;
+
+  /**
+   * Put the hero beside the chest of `roomId`: a chamber walks there door by door (each door exit raised by hand, where
+   * the director would raise it); the floor view's director follows the hero into the room.
+   */
+  function toChest(s: ExpeditionSession, h: Host, roomId: number): void {
+    if (s.presentation === 'chamber') {
+      for (const id of doorPath(s.layout, s.doc.current.roomId, roomId).slice(1)) {
+        const door = s.layout.rooms.find((r) => r.id === s.doc.current.roomId)!.doors.find((d) => d.to === id)!;
+        const n = s.transitions;
+        setExit(s.world, { kind: 'door', doorId: door.id, to: id });
+        until(s, h, () => s.transitions === n + 1 && s.state === 'play');
+      }
+    }
+    const hero = s.world.player()!;
+    const c = chestIn(s, roomId);
+    hero.pos.x = c.pos.x + 0.9;
+    hero.pos.y = c.pos.y;
+    for (let i = 0; i < 60; i++) frame(s, h);
+  }
+
+  /** Floor 1 walked: the hero opens the first chest room's chest (its guard killed), the loot left on the ground. */
+  function openChest(s: ExpeditionSession, h: Host): number {
+    const room = chestRoom(s.layout).id;
+    toChest(s, h, room);
+    const hero = s.world.player()!;
+    for (let i = 0; i < 60 && chestIn(s, room).state !== 'open'; i++) {
+      for (const e of s.world.entities) if (e.kind === 'enemy' && e.alive) killEntity(s.world, e, hero, null);
+      hero.pos.x = chestIn(s, room).pos.x + 0.9;
+      hero.pos.y = chestIn(s, room).pos.y;
+      for (let k = 0; k < 10; k++) frame(s, h);
+    }
+    expect(chestIn(s, room).state).toBe('open');
+    return room;
+  }
+
+  /** At floor 1's stairs: what a fold would carry over (a cleared room past the entry, a chest, the secret, ground). */
+  function atStairs(s: ExpeditionSession, h: Host): RunDoc {
+    const room = openChest(s, h);
+    setExit(s.world, { kind: 'stairs' });
+    frame(s, h);
+    expect(s.state).toBe('stairs');
+    const floor1 = s.liveDoc();
+    expect(floor1.floor).toBe(1);
+    expect(floor1.rooms.cleared).toContain(room);
+    expect(floor1.rooms.chestsOpened.length).toBeGreaterThan(0);
+    expect(floor1.rooms.secretRevealed).toBe(true);
+    expect(floor1.ground.length).toBeGreaterThan(0);
+    return floor1;
+  }
+
+  /** nextFloor's doc: floor 2's entry and nothing else of floor 2 (its floor statistics empty). */
+  function expectFloor2Entry(doc: Readonly<RunDoc>, entry: number): void {
+    expect(doc).toMatchObject({
+      floor: 2, ground: [],
+      current: { roomId: entry, fromDoor: null, arrival: 'entry', visit: 1, killedSpawns: [] },
+      rooms: { cleared: [], visited: [entry], chestsOpened: [], fontsUsed: [], secretRevealed: false, killed: [] },
+    });
+    expect(doc.floorStats).toEqual(emptyExpeditionStats());
+  }
+
+  for (const presentation of ['chamber', 'floor'] as const) {
+    it(`Rest stores floor 2's entry as nextFloor made it; Continue starts floor 2 fresh (${presentation}, C's real ProfileService)`, () => {
+      const storage = new MemoryStorage();
+      const s = new ExpeditionSession(opts(realProfile(storage), { presentation, settings: keep, debug: { revealSecret: true } }));
+      const h = fakeHost();
+      s.start(h);
+      frame(s, h);
+      const floor1 = atStairs(s, h);
+      s.rest();
+      expect(h.chapel).toEqual([{ highlightForge: true }]);
+      const entry = s.layout.entry;
+      expect(s.layout.floor).toBe(2);
+      expectFloor2Entry(s.doc, entry);
+      // The expedition's statistics: floor 1's as folded at the stairs plus the floor cleared — nothing counted twice.
+      for (const k of ['roomsCleared', 'encountersCleared', 'chestsOpened', 'secretsFound', 'kills', 'deaths'] as const) expect(s.doc.stats[k], k).toBe(floor1.stats[k]);
+      expect(s.doc.stats.floorsCleared).toBe(floor1.stats.floorsCleared + 1);
+      // What the profile stored (a reload reads it): exactly the session's floor-2 entry doc.
+      const stored = realProfile(storage).expedition();
+      expect(stored).toEqual(s.doc);
+
+      // Continue (the Chapel): floor 2 at its entry, nothing of floor 1 on it.
+      const r = new ExpeditionSession(opts(realProfile(storage), { start: { kind: 'continue' }, presentation, settings: keep }));
+      const h2 = fakeHost();
+      r.start(h2);
+      frame(r, h2);
+      expect(r.startKind).toBe('exact');
+      expect(r.floor).toBe(2);
+      const hud = dungeonHud(r.world)!;
+      expect(hud.roomId).toBe(entry);
+      expect(hud.roomsCleared).toBeLessThanOrEqual(1);               // only the entry, cleared on its first step (R12)
+      expect(r.doc.rooms.cleared.filter((id) => id !== entry)).toEqual([]);
+      expect(r.doc.current).toMatchObject({ roomId: entry, arrival: 'entry' });
+      expect(lootView(r.world)!.ground).toEqual([]);
+      expect(interactables(r.world).filter((v) => v.kind === 'trapdoor').map((v) => v.state)).not.toContain('idle');
+      // Floor 2's guarded chest: still locked, the room seals and its guard rises to fight.
+      const room = chestRoom(r.layout);
+      expect(room.encounter).not.toBeNull();
+      toChest(r, h2, room.id);
+      expect(chestIn(r, room.id).state).toBe('locked');
+      expect(dungeonHud(r.world)).toMatchObject({ roomId: room.id, sealed: true });
+      until(r, h2, () => foes(r) > 0, 300);
+    });
+  }
+
+  it('from the floor change on, liveDoc never folds the floor-1 world into floor 2\'s doc (a run write inside it, Descend and Rest)', () => {
+    // The defensive half: whatever detaches the world or sets the phase, a world of another floor than the committed
+    // doc's is never folded. Inside toNextFloor (C's enterFloor runs with the doc already floor 2's and floor 1's world
+    // still attached) a run write — a flush stands for any — pulls the session's runDoc.
+    for (const action of ['descend', 'rest'] as const) {
+      const storage = new MemoryStorage();
+      const profile = realProfile(storage);
+      const base = expeditionOps(profile);
+      let s: ExpeditionSession | null = null;
+      const seen: { live: RunDoc; run: RunDoc | null; doc: RunDoc; stored: RunDoc | null }[] = [];
+      const ops: ExpeditionOps = {
+        ...base,
+        enterFloor: (d, f, a) => {
+          base.enterFloor(d, f, a);
+          if (!s || f !== 2) return;
+          profile.flushNow('pagehide');
+          seen.push({ live: s.liveDoc(), run: s.runDoc(), doc: s.doc as RunDoc, stored: profile.expedition() as RunDoc | null });
+        },
+      };
+      s = new ExpeditionSession(opts(profile, { presentation: 'floor', settings: keep, debug: { revealSecret: true }, ops }));
+      const h = fakeHost();
+      s.start(h);
+      frame(s, h);
+      atStairs(s, h);
+      if (action === 'rest') s.rest();
+      else {
+        s.stairsDescend();
+        until(s, h, () => s!.state === 'play' && s!.transitions === 1);
+      }
+      expect(seen, action).toHaveLength(1);
+      const [w] = seen;
+      expectFloor2Entry(w.doc, s.layout.entry);
+      expect(w.live, action).toBe(w.doc);
+      expect(w.run, action).toBe(w.doc);
+      expect(w.stored, action).toEqual(w.doc);
+      s.end('stopped');
+    }
   });
 });
 

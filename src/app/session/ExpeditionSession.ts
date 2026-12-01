@@ -26,8 +26,10 @@
  *    when Rare+ is left anywhere on the floor; spoils = this floor's only). A pause there (backgrounding, rotation, a
  *    context loss) replaces the summary: `resume()` shows it again. `stairsDescend()` (UiCallbacks.onStairsDescend): `completeFloor` →
  *    `nextFloor` → `enterFloor` → a fade to the next floor's entry with `checkpoint(doc, 'stairs')` and `stairs_descend`.
- *    `rest()` (onRest): the same checkpoint at the next floor's entry, then the session ends ('rest') and the shell opens
- *    the Chapel with the Forge highlighted. `leaveIt('goBack')`: `cancelExit` and play resumes.
+ *    `rest()` (onRest): the floor left is detached (`attachWorld(null)`), then the same checkpoint at the next floor's
+ *    entry, then the session ends ('rest') and the shell opens the Chapel with the Forge highlighted. From `toNextFloor`
+ *    on, the floor-1 world is never folded into the floor-2 doc (`fold` judges the world's floor). `leaveIt('goBack')`:
+ *    `cancelExit` and play resumes.
  *  - The sealed Vigil gate (`exit.kind 'runEnd'`, floor 3): `settleLoot` → `completeFloor(d, 3)` (unlocks the next
  *    Descent) → `ops.end('gate', stats)` → expedition results after RESULTS_DELAY_MS. From `ops.end` on, nothing writes
  *    or hands out a checkpoint (`runDoc()` null, onHidden writes nothing): an ended expedition never comes back. Pause →
@@ -514,7 +516,15 @@ export class ExpeditionSession implements GameSession {
   rest(): void {
     const host = this.host;
     if (!host || this.phase !== 'stairs') return;
-    if (this.floor < OSSUARY_FLOORS.length) this.toNextFloor();
+    if (this.floor < OSSUARY_FLOORS.length) {
+      this.toNextFloor();
+      // No world of the next floor is built before the Chapel: detach the floor just left (its last snapshot: ledger,
+      // level, kills) BEFORE the next floor's checkpoint. Attached, it was pulled at that run write
+      // (ProfileWorldSource.runDoc, level with the pin) and folded over the next floor's entry: Continue then started
+      // floor 2 with floor 1's cleared rooms, opened chests, secret and ground (final QA). C's order is the new world
+      // attached before an explicit checkpoint; with no new world, the old one is detached first (as at a death).
+      this.profile.attachWorld?.(null);
+    }
     this.ops.checkpoint(this.docValue, 'stairs');
     this.stairsValue = null;
     this.endResult = null;
@@ -618,7 +628,8 @@ export class ExpeditionSession implements GameSession {
    */
   liveDoc(): RunDoc {
     // Between the stairs and the next floor's world the committed doc is already the next floor's entry; from a death to
-    // the rise it is the death checkpoint; once the expedition has ended nothing live is left to fold.
+    // the rise it is the death checkpoint; once the expedition has ended nothing live is left to fold. Whatever the
+    // phase, a world of another floor than the doc's is never folded (`fold`: the floor just left, from toNextFloor on).
     if (this.pending?.kind === 'floor' || this.phase === 'over' || this.dead || this.endResult !== null) return this.docValue;
     return this.fold(false);
   }
@@ -914,9 +925,15 @@ export class ExpeditionSession implements GameSession {
     return groundSnapshots(w).map((g) => ({ item: g.item, x: g.x + o.x, y: g.y + o.y, roomId: g.roomId }));
   }
 
-  /** Fold the live world into the committed doc (the room, its ground, the carry, statistics, playSec). */
+  /**
+   * Fold the live world into the committed doc (the room, its ground, the carry, statistics, playSec). A world built for
+   * another floor than the doc's — the floor just left, from `toNextFloor` until the next floor's world launches (or the
+   * session ends at Rest) — has nothing of that floor: the doc is returned as committed, never the old floor's rooms,
+   * chests, secret, ground and statistics folded over the next floor's entry (final QA: a Rest wrote them).
+   */
   private fold(commit: boolean): RunDoc {
     const w = this.worldValue;
+    if (!this.worldOnDocFloor()) return this.docValue;
     const p = roomProgress(w);
     const hero = w.player();
     const carry = hero ? heroCarry(w, hero) : this.docValue.carry;
@@ -932,6 +949,12 @@ export class ExpeditionSession implements GameSession {
   }
 
   private foldLive(): RunDoc { return this.fold(true); }
+
+  /** The live world was built for the committed doc's floor (its map's layout; an unregistered map is not judged). */
+  private worldOnDocFloor(): boolean {
+    const l = mapDungeonInfo(this.worldValue.map)?.layout;
+    return !l || l.floor === this.docValue.floor;
+  }
 
   /** Commit `doc` and queue its checkpoint. */
   private commit(doc: RunDoc, reason: 'roomClear' | 'transition' | 'runEnd'): void {
