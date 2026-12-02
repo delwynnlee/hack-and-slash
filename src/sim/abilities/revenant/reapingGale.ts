@@ -120,7 +120,7 @@ function payDrain(self: Entity, inst: ActionInstance, r: NonNullable<Entity['res
   }
   if (cost.kind === 'life') {
     const h = self.health;
-    if (!h || !(h.hp > cost.amount)) return null;
+    if (!h || h.hp <= 1 || !(h.hp > cost.amount)) return null;
     h.hp = Math.max(1, h.hp - cost.amount);
     return 'life';
   }
@@ -131,13 +131,13 @@ function payDrain(self: Entity, inst: ActionInstance, r: NonNullable<Entity['res
 function payableWithoutRage(self: Entity): boolean {
   const cost = drainCost(self, G.drainPerSecond / 60);
   if (cost.kind === 'rage') return canDrainLife(self, 1 / 60);
-  if (cost.kind === 'life') return !!self.health && self.health.hp > cost.amount;
+  if (cost.kind === 'life') return !!self.health && self.health.hp > 1 && self.health.hp > cost.amount;
   return true;
 }
 
 const center: Vec2 = { x: 0, y: 0 };
 
-function spinHit(w: WorldLike, self: Entity, inst: ActionInstance, tap: boolean): void {
+function spinHit(w: WorldLike, self: Entity, inst: ActionInstance, tap: boolean, paidWithLife: boolean): void {
   center.x = self.pos.x;
   center.y = self.pos.y;
   let r = G.radius * areaScale(self);
@@ -145,6 +145,7 @@ function spinHit(w: WorldLike, self: Entity, inst: ActionInstance, tap: boolean)
   const spec = makeHitSpec(tap
     ? { abilityId: ABILITY_IDS.reapingGale, tags: TAP_TAGS, stagger: G.tapStagger, knockback: G.tapKnockback }
     : { abilityId: ABILITY_IDS.reapingGale, tags: TICK_TAGS, stagger: G.tickStagger, knockback: G.tickKnockback });
+  spec.paidWithLife = paidWithLife;
   emitSwing(w, self, 'spin', self.facing, Math.PI, r, SWEEP_SPIN);
   const ticks = inst.data.ticks ?? 0;
   if (tap || ticks % 2 === 1) emitSfx(w, self, 'spin', tap ? 1 : 0.8);
@@ -177,9 +178,9 @@ function onMarker(w: WorldLike, self: Entity, id: string, inst: ActionInstance):
     inst.data.windowStart = w.time;
     inst.data.channelAt = w.time;
     inst.data.tick = galeTickInterval(self);
-    spinHit(w, self, inst, false);
+    spinHit(w, self, inst, false, inst.paidCost?.kind === 'life');
   } else {
-    spinHit(w, self, inst, true);
+    spinHit(w, self, inst, true, inst.paidCost?.kind === 'life');
   }
 }
 
@@ -202,7 +203,7 @@ function onUpdate(w: WorldLike, self: Entity, dt: number, inst: ActionInstance):
       inst.data.swing = nextSwingId(self);
       inst.data.windowStart = w.time;
     }
-    spinHit(w, self, inst, false);
+    spinHit(w, self, inst, false, paid === 'life');
     flushDrain(w, self, inst);
     inst.data.tick += galeTickInterval(self);
     if (self.action !== inst) return;

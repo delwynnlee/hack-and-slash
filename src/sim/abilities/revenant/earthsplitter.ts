@@ -13,14 +13,13 @@
  * Rage (the cooldown still runs).
  *
  * M2 Inc 3 (SPEC §3.8): ability parameter `length` (`abilityParam(caster, 'earthsplitter', 'length', 8)`; Faultline adds 4)
- * sets the fissure's reach; the refund gives back `abilityCost` in the kind it was paid (Rage, or Life under the Sanguine
+ * sets the fissure's reach; the refund gives back the recorded payment in its original kind (Rage, or Life under the Sanguine
  * Pact). Without a parameter op or a cost hook every number is the M1 one.
  */
 import type { Vec2 } from '../../../core/math';
 import { startAction } from '../../actions';
 import { queryLine } from '../../combat';
 import { sweepTo } from '../../physics';
-import { abilityCost } from '../cost';
 import { abilityParam } from '../../hitHooks';
 import { beginRageSwing, endRageSwing, nextSwingId } from '../../player/runtime';
 import type { AbilityContext, AbilityDef, ActionInstance, ActionSpec, DamageSpec, Entity, EntityId, Tag, WorldLike } from '../../types';
@@ -143,7 +142,7 @@ function stepFissure(w: WorldLike, e: Entity, f: Fissure): void {
 }
 
 /** Erupt a fissure from the caster along unit (dx, dy); the first segment resolves immediately. */
-export function startFissure(w: WorldLike, e: Entity, dx: number, dy: number): void {
+export function startFissure(w: WorldLike, e: Entity, dx: number, dy: number, paidWithLife = false): void {
   const l = Math.hypot(dx, dy);
   const ux = l > 1e-9 ? dx / l : Math.cos(e.facing), uy = l > 1e-9 ? dy / l : Math.sin(e.facing);
   // M2 Inc 3: the fissure's length is an ability parameter (Faultline: + 4 u); exactly E.length without one.
@@ -151,6 +150,7 @@ export function startFissure(w: WorldLike, e: Entity, dx: number, dy: number): v
   const end = sweepTo(w, e.pos, { x: e.pos.x + ux * reach, y: e.pos.y + uy * reach }, FISSURE_PROBE_RADIUS);
   const length = Math.max(MIN_FISSURE_LENGTH, Math.hypot(end.x - e.pos.x, end.y - e.pos.y));
   const f = acquire(e);
+  f.spec.paidWithLife = paidWithLife;
   f.active = true;
   f.ox = e.pos.x; f.oy = e.pos.y;
   f.dx = ux; f.dy = uy;
@@ -176,7 +176,7 @@ export function updateFissures(w: WorldLike, e: Entity): void {
 function onMarker(w: WorldLike, self: Entity, id: string, inst: ActionInstance): void {
   if (id !== 'erupt') return;
   inst.data.erupted = 1;
-  startFissure(w, self, inst.aim.x, inst.aim.y);
+  startFissure(w, self, inst.aim.x, inst.aim.y, inst.paidCost?.kind === 'life');
 }
 
 /**
@@ -187,7 +187,8 @@ function onMarker(w: WorldLike, self: Entity, id: string, inst: ActionInstance):
 function onEnd(_w: WorldLike, self: Entity, inst: ActionInstance, interrupted: boolean): void {
   if (!interrupted || inst.data.erupted === 1 || !self.alive) return;
   // M2 Inc 3: refund what was paid, in the kind it was paid in (the Sanguine Pact's cost hook pays Life).
-  const paid = abilityCost(self, EARTHSPLITTER_DEF);
+  const paid = inst.paidCost;
+  if (!paid) return;
   const r = self.resource;
   if (paid.kind === 'rage') {
     if (r && r.kind === 'rage') r.current = Math.min(r.max, r.current + paid.amount);

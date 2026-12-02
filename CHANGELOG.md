@@ -4,6 +4,12 @@ All notable changes to Hollow Covenant. Dates are build dates; "headless" means 
 Chromium with software WebGL, not on an iPhone. Nothing listed here has been tested on a physical
 iPhone yet unless it says so.
 
+## 2026-12-02 — First five named powers (development branch)
+
+- Implemented Penitent’s Coil, Gravewalker’s Treads, The Last Bastion, The Sanguine Pact and Pyre-Penitent’s Grasp.
+- The Courtyard and Ossuary apply the hero’s equipped powers on entry and after inventory changes. Item cooldowns
+  continue through chamber swaps and saved expeditions. Named drops await the remaining Increment 3 work.
+
 ## [m2-inc3 contract step W0] — 2026-12-01 — M2 Increment 3 "The Ashen Vigil", W0 delta
 
 Contracts, documented stubs and fixtures for Increment 3 (docs/M2_PLAN.md §4.4; hand-off docs/M2_INC3_HANDOFF.md, rulings

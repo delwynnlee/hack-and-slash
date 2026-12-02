@@ -36,6 +36,8 @@ import { dungeonHud, interactables } from '../src/sim/dungeon/director';
 import { dungeonVersions, generateFloor } from '../src/sim/dungeon/generate';
 import { mapDungeonInfo } from '../src/sim/dungeon/layout';
 import type { DungeonLayout } from '../src/sim/dungeon/types';
+import { installedPowers } from '../src/sim/items/powers';
+import { heroPowerClock, powerKey } from '../src/sim/items/powers/clock';
 import type { ItemInstance } from '../src/sim/items/types';
 import { dropFrom, lootLedger, lootStats, lootView } from '../src/sim/loot/runtime';
 import { WORLDS } from '../src/sim/loot/state';
@@ -44,6 +46,7 @@ import { emptyIntent, type FxEvent } from '../src/sim/types';
 import type { World } from '../src/sim/world';
 import type { ChapelOpenOpts, NavigationLog, RunSummary, StairsSummary } from '../src/ui/types';
 import { sampleItems } from './fixtures/items/sample';
+import { sampleNamedItem } from './fixtures/items/sampleNamed';
 import { worldLootSink } from './helpers/worldLootSink';
 
 interface Host extends SessionHost {
@@ -231,6 +234,44 @@ describe('ExpeditionSession: a new expedition (SPEC §6.1, §8.2)', () => {
 });
 
 describe('ExpeditionSession: chamber transitions (SPEC §6.1, R8, R20)', () => {
+  it('carries a named power cooldown through an unequipped chamber, a reload and re-equipping', () => {
+    const storage = new MemoryStorage();
+    const profile = realProfile(storage);
+    const coil = sampleNamedItem('penitentsCoil');
+    profile.syncHero(coil.requiredLevel, 0);
+    expect(profile.lootSink().tryTakeItem(coil)).toBe(true);
+    expect(profile.actions.equip(coil.uid, 'ring1').ok).toBe(true);
+    const s = new ExpeditionSession(opts(profile));
+    const h = fakeHost();
+    s.start(h);
+    const entry = s.world;
+    const hero = entry.player()!;
+    expect(installedPowers(entry, hero)).toEqual([coil.uid]);
+
+    const key = powerKey(coil.uid, 'penance');
+    heroPowerClock(entry, hero).arm(key, entry.time, 8);
+    expect(profile.actions.unequip('ring1').ok).toBe(true);
+    s.inventoryChanged(true);
+    expect(installedPowers(entry, hero)).toEqual([]);
+    toSecondRoom(s, h);
+    const remaining = s.liveDoc().carry.powerCooldowns[key];
+    expect(remaining).toBeCloseTo(8 - entry.time - s.world.time, 6);
+    expect(remaining).toBeGreaterThan(0);
+    s.end('abandoned');
+
+    const restored = realProfile(storage);
+    const resumed = new ExpeditionSession(opts(restored, { start: { kind: 'continue' } }));
+    resumed.start(fakeHost());
+    expect(resumed.startKind).toBe('exact');
+    const w = resumed.world;
+    const wearer = w.player()!;
+    expect(resumed.liveDoc().carry.powerCooldowns[key]).toBeCloseTo(remaining, 6);
+    expect(restored.actions.equip(coil.uid, 'ring1').ok).toBe(true);
+    resumed.inventoryChanged(true);
+    expect(installedPowers(w, wearer)).toEqual([coil.uid]);
+    expect(heroPowerClock(w, wearer).ready(key, w.time)).toBe(false);
+  });
+
   it('a door: suspend + fade out 160 ms, swap inside the black (clock transition), fade in 220 ms, the doc follows', () => {
     const c = cProfile();
     // runSeed 1 (edited by stream B with GEN_VERSION 2, R1): the entry's first door leads to a room with an encounter, as

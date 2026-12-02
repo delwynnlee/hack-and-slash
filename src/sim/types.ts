@@ -44,6 +44,8 @@ export interface DamageSpec {
   knockback: number;
   statuses?: { id: StatusId; chance: number; duration: number; magnitude: number }[];
   abilityId?: string;
+  /** True on direct ability hits whose cast (or channel tick) was paid in Life. */
+  paidWithLife?: boolean;
   /** Proc recursion depth: 0 for direct actions; procs set parent depth + 1. */
   procDepth?: number;
   /** Requested global hit-stop on landing (ms). Clamped by World. Typical: light 0, heavy 45, slam 70. */
@@ -167,6 +169,8 @@ export interface ActionSpec {
 
 export interface ActionInstance {
   spec: ActionSpec;
+  /** Cost actually deducted for this cast, retained for its hit markers and interruption refunds. */
+  paidCost?: { kind: AbilityDef['costKind']; amount: number };
   /** Elapsed seconds. */
   t: number;
   /** Scaled duration in seconds (spec.duration / speed). */
@@ -354,7 +358,8 @@ export interface GameEvents {
   critHit: { source: Entity; target: Entity; spec: DamageSpec; result: DamageResult };
   damageTaken: { target: Entity; source: Entity | null; spec: DamageSpec; result: DamageResult };
   damageBlocked: { target: Entity; source: Entity | null; amountBlocked: number };
-  killed: { target: Entity; killer: Entity | null; spec: DamageSpec | null };
+  /** wasBurning is set when Burn was present before death cleared the target's statuses. */
+  killed: { target: Entity; killer: Entity | null; spec: DamageSpec | null; wasBurning?: boolean };
   staggered: { target: Entity; source: Entity | null };
   resourceSpent: { entity: Entity; amount: number };
   resourceGained: { entity: Entity; amount: number };

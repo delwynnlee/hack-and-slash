@@ -25,6 +25,7 @@ import { RunTelemetry } from '../src/app/telemetry/RunTelemetry';
 import { MemoryStorage } from '../src/persist/storage';
 import { courtyardStage } from '../src/sim/dungeon/courtyard';
 import { dungeonHud } from '../src/sim/dungeon/director';
+import { installedPowers } from '../src/sim/items/powers';
 import { lootStats, lootView } from '../src/sim/loot/runtime';
 import { SIM_DT, stepWorld } from '../src/sim/step';
 import { applyStatus } from '../src/sim/status';
@@ -33,6 +34,7 @@ import type { World } from '../src/sim/world';
 import { courtyardEncounters } from '../src/ui/screens/ResultsScreen';
 import type { RunSummary } from '../src/ui/types';
 import { skilledBot, withRoomNav } from './balance/bots';
+import { sampleNamedItem } from './fixtures/items/sampleNamed';
 
 interface FakeHost extends SessionHost {
   launches: LaunchOpts[];
@@ -135,6 +137,26 @@ describe('CourtyardSession (SPEC §6.11)', () => {
     // A second run advances the run counter.
     const s2 = new CourtyardSession({ profile, settings: settings(), runSeed: 7, debugDrops: false });
     expect(s2.info.run).toBe(2);
+  });
+
+  it('installs the worn named power on entry and follows mid-run equip changes', () => {
+    const profile = createProfileService({ mode: 'normal', storage: new MemoryStorage() });
+    profile.load();
+    const coil = sampleNamedItem('penitentsCoil');
+    profile.syncHero(coil.requiredLevel, 0);
+    expect(profile.lootSink().tryTakeItem(coil)).toBe(true);
+    expect(profile.actions.equip(coil.uid, 'ring1').ok).toBe(true);
+    const s = new CourtyardSession({ profile, settings: settings(), runSeed: 7, debugDrops: false });
+    s.start(fakeHost(true, profile));
+    const hero = s.world.player()!;
+    expect(installedPowers(s.world, hero)).toEqual([coil.uid]);
+
+    expect(profile.actions.unequip('ring1').ok).toBe(true);
+    s.inventoryChanged(true);
+    expect(installedPowers(s.world, hero)).toEqual([]);
+    expect(profile.actions.equip(coil.uid, 'ring2').ok).toBe(true);
+    s.inventoryChanged(true);
+    expect(installedPowers(s.world, hero)).toEqual([coil.uid]);
   });
 
   it('a full bot run: clears are safe points, the run end gathers, flushes and shows the courtyard results', () => {

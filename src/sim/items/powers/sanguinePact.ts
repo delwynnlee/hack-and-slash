@@ -1,21 +1,37 @@
-/**
- * The Sanguine Pact — power `sanguine_pact` (NamedItemDef.powerId, content/items/named.ts; SPEC §3.7–3.8, ITEM_DESIGN §8). OWNER: A1
- * (M2_PLAN §4.5: this file and tests/powers/sanguinePact.test.ts).
- *
- * Seams (SPEC §3.8 table): cost hook (life at [0.5–0.7] % max life per Rage point; never below 1 life; unaffordable = not started) + `more` / conversion hook + temporary lifeSteal.
- *
- * Inc 3 W0 STUB (lead): `install` registers nothing, so the item has no effect yet. Implement it against the W0
- * signatures (ctx.hooks: procs, hit / cost hooks, params — all removed together on uninstall; ctx.clock keyed
- * `powerKey(ctx.uid, name)`; ctx.rolls = the item's power rolls; helpers in ./kit). Item powers set `icd: 0` on procs and
- * gate on the clock (SPEC §3.8 "Cooldowns"). A needed seam is a request to the A-lead; never edit hitHooks.ts or kit.ts.
- * Replace the W0 pin in tests/powers/sanguinePact.test.ts with the SPEC §3.8 power test (trigger, each ICD, ICD across swap /
- * unequip / resume, recursion guard, clean unequip, rolls in range, RNG draws counted).
- */
+import { clamp } from '../../../core/math';
+import { HOOK_ORDER } from '../../hitHooks';
+import { DAMAGE_TYPES } from '../../types';
 import type { PowerImpl } from './index';
+
+const BLOOD = DAMAGE_TYPES.indexOf('blood');
 
 export const sanguinePact: PowerImpl = {
   id: 'sanguine_pact',
-  install(ctx): void {
-    void ctx; // W0 stub: no effect
+  install({ hooks, rolls }): void {
+    const lifePerPoint = clamp(rolls.cost ?? 0.7, 0.5, 0.7) / 100;
+    const more = 1 + clamp(rolls.more ?? 30, 30, 40) / 100;
+    hooks.cost({
+      id: 'sanguine_pact',
+      resolve(_w, owner, _ability, cost) {
+        if (!owner.health || (cost.kind !== 'rage' && cost.kind !== 'mana')) return;
+        cost.kind = 'life';
+        cost.amount *= owner.health.max * lifePerPoint;
+      },
+    });
+    hooks.hit({
+      id: 'sanguine_pact', order: HOOK_ORDER.conversion,
+      outgoing(_w, _owner, hit) {
+        const spec = hit.spec;
+        if (!spec.paidWithLife || spec.unscaled || spec.procDepth || spec.tags.includes('dot') || spec.tags.includes('proc')) return;
+        for (let i = 0; i < hit.base.length; i++) {
+          if (i === BLOOD) continue;
+          const converted = 0.3 * hit.base[i];
+          hit.base[i] -= converted;
+          hit.base[BLOOD] += converted;
+        }
+        hit.more *= more;
+        hit.lifeStealBonus += 0.06;
+      },
+    });
   },
 };

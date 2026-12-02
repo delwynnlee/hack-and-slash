@@ -682,3 +682,19 @@ the rest exists at the `m2-inc3-contracts` tag. Nothing of Inc 3 is reachable: `
   Descent unlocked, journal bosses); with the Vigil on F never calls `completeFloor(d, 3)`.
 - UI: `UiCallbacks.onTryReveal(rarity)` (required, stubbed; F builds the in-memory reveal world, E the Device-tests button).
 
+
+### Increment 3 named powers in combat (2026-12-02)
+
+The Courtyard and Expedition sessions call `syncHeroPowers` after creating a hero or changing its loadout. Each
+world initializes the hero's power clock from its carry, including worlds where the item is in the bag. A power's
+item UID identifies its cooldown through a room change, re-equip and Continue.
+
+- `HitHook.appliedIncoming` runs once a defender's hit is confirmed, before lethal hooks or gameplay events.
+  Penitent's Coil reserves its cooldown here. A nested hit therefore sees the cooldown, and the original hit's
+  commit grants the resource and applies Weaken. Damage previews only run the pure calculation hooks.
+- `ActionInstance.paidCost` stores the resource kind and amount deducted for a successful cast. Earthsplitter
+  uses it for interruption refunds. Its fissure and Reaping Gale's spins carry `DamageSpec.paidWithLife` on
+  qualifying hits. The Pact adds to `HitCtx.lifeStealBonus` for that hit's normal attacker sustain.
+- `GameEvents.killed.wasBurning` is true when the victim had Burn before death cleared its statuses.
+  Pyre-Penitent's Grasp uses this snapshot and the killer's identity to trigger its radius damage. Eruptions
+  carry proc depth, which prevents an eruption kill from triggering another.

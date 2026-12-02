@@ -93,8 +93,8 @@ function evadedResult(): DamageResult {
   return { total: 0, byType: {}, crit: false, blocked: false, mitigated: 0, killed: false, staggered: false, overkill: 0, evaded: true };
 }
 
-/** Direction (unit) from target toward the attack origin, or null if unknown. */
-function attackOriginDir(source: Entity | null, target: Entity, spec: DamageSpec, dir: Vec2 | null, out: Vec2): boolean {
+/** Write the unit direction from target to attack origin into out. Returns false when the origin is unknown. */
+export function attackOriginDir(source: Entity | null, target: Entity, spec: DamageSpec, dir: Vec2 | null, out: Vec2): boolean {
   const fromProjectile = dir !== null && spec.tags.includes('projectile');
   if (source && !fromProjectile && source !== target) {
     const dx = source.pos.x - target.pos.x, dy = source.pos.y - target.pos.y;

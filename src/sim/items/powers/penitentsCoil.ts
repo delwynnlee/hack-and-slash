@@ -1,21 +1,39 @@
-/**
- * Penitent's Coil — power `penitents_coil` (NamedItemDef.powerId, content/items/named.ts; SPEC §3.7–3.8, ITEM_DESIGN §8). OWNER: A1
- * (M2_PLAN §4.5: this file and tests/powers/penitentsCoil.test.ts).
- *
- * Seams (SPEC §3.8 table): incoming reduce hook + commit (ICD 8 s, +15 Rage, Weaken 4 s if pre-reduction ≥ 20 % max life).
- *
- * Inc 3 W0 STUB (lead): `install` registers nothing, so the item has no effect yet. Implement it against the W0
- * signatures (ctx.hooks: procs, hit / cost hooks, params — all removed together on uninstall; ctx.clock keyed
- * `powerKey(ctx.uid, name)`; ctx.rolls = the item's power rolls; helpers in ./kit). Item powers set `icd: 0` on procs and
- * gate on the clock (SPEC §3.8 "Cooldowns"). A needed seam is a request to the A-lead; never edit hitHooks.ts or kit.ts.
- * Replace the W0 pin in tests/powers/penitentsCoil.test.ts with the SPEC §3.8 power test (trigger, each ICD, ICD across swap /
- * unequip / resume, recursion guard, clean unequip, rolls in range, RNG draws counted).
- */
+import { gainResource } from '../../combat';
+import { HOOK_MAX_NESTING, HOOK_ORDER, hitNesting, type HitCtx } from '../../hitHooks';
+import { applyStatus } from '../../status';
+import { powerKey } from './clock';
 import type { PowerImpl } from './index';
 
 export const penitentsCoil: PowerImpl = {
   id: 'penitents_coil',
-  install(ctx): void {
-    void ctx; // W0 stub: no effect
+  install({ owner, rolls, clock, hooks, uid }): void {
+    const key = powerKey(uid, 'penance');
+    const reduction = Math.min(60, Math.max(40, rolls.reduction ?? 40)) / 100;
+    const protects = (hit: HitCtx, time: number): boolean =>
+      hit.target === owner && hit.source !== owner && hit.preTotal > 0 &&
+      !hit.spec.tags.includes('dot') && clock.ready(key, time);
+
+    let protectedHit: HitCtx | undefined;
+    hooks.hit({
+      id: 'penitents_coil', order: HOOK_ORDER.reduce,
+      incoming(w, _owner, hit) {
+        if (protects(hit, w.time)) hit.takenMult *= 1 - reduction;
+      },
+      appliedIncoming(w, _owner, hit) {
+        if (!protects(hit, w.time)) return;
+        clock.arm(key, w.time, 8);
+        // Commit rewards only at depths where combat will dispatch the matching commit.
+        if (hitNesting(w) <= HOOK_MAX_NESTING) protectedHit = hit;
+      },
+      commit(w, _owner, hit) {
+        if (hit !== protectedHit) return;
+        protectedHit = undefined;
+        const resource = owner.resource;
+        if (resource) gainResource(w, owner, resource.kind === 'mana' ? resource.max * 0.1 : 15);
+        if (hit.source && owner.health && hit.preTotal >= owner.health.max * 0.2) {
+          applyStatus(w, hit.source, owner, 'weaken', 4, 0);
+        }
+      },
+    });
   },
 };

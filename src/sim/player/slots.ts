@@ -45,7 +45,7 @@ export { abilityCost };
 /** Can `e` pay `cost` now? Life: it must stay above 0 (a payment never drops it below 1). */
 function affordable(e: Entity, cost: { kind: CostKind; amount: number }): boolean {
   if (cost.kind === 'none' || !(cost.amount > 0)) return true;
-  if (cost.kind === 'life') return !!e.health && e.health.hp > cost.amount;
+  if (cost.kind === 'life') return !!e.health && e.health.hp > 1 && e.health.hp > cost.amount;
   const r = e.resource;
   return !!r && r.kind === cost.kind && r.current + 1e-9 >= cost.amount;
 }
@@ -56,15 +56,13 @@ export function canAfford(e: Entity, def: AbilityDef): boolean {
   return affordable(e, abilityCost(e, def));
 }
 
-function payCost(w: WorldLike, e: Entity, def: AbilityDef): void {
-  if (!(def.cost > 0) || def.costKind === 'none') return;
-  const cost = abilityCost(e, def);
+function payCost(w: WorldLike, e: Entity, cost: { kind: CostKind; amount: number }): void {
   if (cost.kind === 'none' || !(cost.amount > 0)) return;
-  if (cost.kind === 'life') {
-    if (e.health) e.health.hp = Math.max(1, e.health.hp - cost.amount);
-    return;
-  }
-  spendResource(w, e, cost.amount);
+  if (cost.kind === 'life' && e.health) cost.amount = Math.min(cost.amount, e.health.hp - 1);
+  // resourceSpent listeners can interrupt the caster synchronously.
+  if (e.action) e.action.paidCost = cost;
+  if (cost.kind === 'life' && e.health) e.health.hp -= cost.amount;
+  else spendResource(w, e, cost.amount);
 }
 
 /** Off cooldown and affordable (the HUD's "usable" state for slot 0..2). */
@@ -95,9 +93,10 @@ export function castSlot(w: WorldLike, e: Entity, slot: number, rawAim: Vec2 | n
   const s = st?.slots[slot];
   const def = abilityInSlot(e, slot);
   if (!st || !s || !def || !e.alive) return 'rejected';
-  if (s.cooldown > 0 || !canAfford(e, def) || !canStartAction(e, false, w.time)) return 'blocked';
+  const cost = abilityCost(e, def);
+  if (s.cooldown > 0 || !affordable(e, cost) || !canStartAction(e, false, w.time)) return 'blocked';
   if (!def.activate(w, e, abilityContext(e, def, rawAim, target))) return 'blocked';
-  payCost(w, e, def);
+  payCost(w, e, cost);
   s.cooldownMax = effectiveCooldown(def, e.stats);
   s.cooldown = s.cooldownMax;
   w.events.emit('abilityCast', { caster: e, abilityId: def.id, tags: def.tags });

@@ -32,6 +32,7 @@ import { createArenaMap } from '../../sim/arena';
 import { courtyardPlans } from '../../sim/dungeon/courtyard';
 import { courtyardArea, dungeonHud, startCourtyard } from '../../sim/dungeon/director';
 import { createHero } from '../../sim/hero/create';
+import { syncHeroPowers } from '../../sim/items/powers';
 import { applyLoadout } from '../../sim/hero/loadout';
 import { itemTitle } from '../../sim/items/describe';
 import type { ItemInstance } from '../../sim/items/types';
@@ -156,7 +157,8 @@ export class CourtyardSession implements GameSession {
     this.runSeed = (opts.runSeed ?? hash32(info.ledger.seed, info.run, 0xc0a7)) >>> 0;
     const w = new World(createArenaMap(), hash32(this.runSeed, 0, 1, 0, 0, info.ledger.attempt));
     this.world = w;
-    createHero(w, { x: w.map.playerSpawn.x, y: w.map.playerSpawn.y }, profile.heroSpec(null));
+    const hero = createHero(w, { x: w.map.playerSpawn.x, y: w.map.playerSpawn.y }, profile.heroSpec(null));
+    syncHeroPowers(w, hero);
     startCourtyard(w, { runSeed: this.runSeed, run: info.run, heroLevel: info.heroLevel, areaLevel: this.areaLevel });
     const s = opts.settings;
     installLoot(w, {
@@ -304,6 +306,7 @@ export class CourtyardSession implements GameSession {
     const st = hero?.player;
     if (!hero || !st) return;
     applyLoadout(hero, this.profile.heroSpec(null).equipped, st.level);
+    syncHeroPowers(this.world, hero);
   }
 
   /** Settings → Loot changed mid-run: the filter and the pickup toggles apply at once. */

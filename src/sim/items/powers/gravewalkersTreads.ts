@@ -1,21 +1,44 @@
-/**
- * Gravewalker's Treads — power `gravewalkers_treads` (NamedItemDef.powerId, content/items/named.ts; SPEC §3.7–3.8, ITEM_DESIGN §8). OWNER: A1
- * (M2_PLAN §4.5: this file and tests/powers/gravewalkersTreads.test.ts).
- *
- * Seams (SPEC §3.8 table): `dodged` arms 1.5 s; outgoing `more` + stagger hook consumed on the next `strikeResolved`.
- *
- * Inc 3 W0 STUB (lead): `install` registers nothing, so the item has no effect yet. Implement it against the W0
- * signatures (ctx.hooks: procs, hit / cost hooks, params — all removed together on uninstall; ctx.clock keyed
- * `powerKey(ctx.uid, name)`; ctx.rolls = the item's power rolls; helpers in ./kit). Item powers set `icd: 0` on procs and
- * gate on the clock (SPEC §3.8 "Cooldowns"). A needed seam is a request to the A-lead; never edit hitHooks.ts or kit.ts.
- * Replace the W0 pin in tests/powers/gravewalkersTreads.test.ts with the SPEC §3.8 power test (trigger, each ICD, ICD across swap /
- * unequip / resume, recursion guard, clean unequip, rolls in range, RNG draws counted).
- */
+import { clamp } from '../../../core/math';
+import { HOOK_ORDER, type Handle } from '../../hitHooks';
 import type { PowerImpl } from './index';
+import { addPowerModifier, after } from './kit';
 
+/** One empowered strike per dodge, including every target hit by that strike. */
 export const gravewalkersTreads: PowerImpl = {
   id: 'gravewalkers_treads',
-  install(ctx): void {
-    void ctx; // W0 stub: no effect
+  install(ctx) {
+    const multiplier = 1 + clamp(ctx.rolls.more ?? 50, 50, 70) / 100;
+    let armedUntil = -Infinity;
+    let speed: Handle | undefined;
+    let speedExpiry: Handle | undefined;
+
+    ctx.hooks.proc({
+      id: 'gravewalkers_treads.dodge', event: 'dodged', icd: 0,
+      effect(w) {
+        armedUntil = w.time + 1.5;
+        speed ??= addPowerModifier(ctx, 'moveSpeed', 'increased', 0.15);
+        speedExpiry?.remove();
+        speedExpiry = after(ctx, 2, () => {
+          speed?.remove();
+          speed = undefined;
+        });
+      },
+    });
+    ctx.hooks.hit({
+      id: 'gravewalkers_treads.strike', order: HOOK_ORDER.more,
+      outgoing(w, _owner, hit) {
+        const { spec } = hit;
+        if (w.time >= armedUntil || spec.unscaled || (spec.procDepth ?? 0) > 0 ||
+          spec.tags.includes('proc') || spec.tags.includes('dot')) return;
+        if (!spec.abilityId && !spec.tags.includes('attack') && !spec.tags.includes('spell')) return;
+        hit.more *= multiplier;
+        hit.stagger += 40;
+      },
+    });
+    ctx.hooks.proc({
+      id: 'gravewalkers_treads.spend', event: 'strikeResolved', icd: 0,
+      condition: (w) => w.time < armedUntil,
+      effect() { armedUntil = -Infinity; },
+    });
   },
 };

@@ -52,6 +52,8 @@ export interface HitCtx {
   base: Float64Array;
   /** Extra attacker multiplier (vs Stunned, vs elites, Gravewalker's). Starts at 1. */
   more: number;
+  /** Added to attacker lifeSteal for this direct hit only. */
+  lifeStealBonus: number;
   /** Added to `spec.critBonus` (King's Betrayal). Starts at 0. */
   critBonus: number;
   /** Defender-side multiplier (Bastion, Coil, the Martyrdom deferral). Starts at 1. */
@@ -89,6 +91,9 @@ export interface HitHook {
   outgoing?(w: WorldLike, owner: Entity, c: HitCtx): void;
   /** The owner is the hit's TARGET. Pure. */
   incoming?(w: WorldLike, owner: Entity, c: HitCtx): void;
+  /** Reserve defender-side effects for a confirmed hit, before lethal hooks or events can start another hit.
+   * Only update this hook’s own state here. Emit effects in commit, after damage has been applied. */
+  appliedIncoming?(w: WorldLike, owner: Entity, c: HitCtx): void;
   /** After the hit and its events (either side); never in a preview. */
   commit?(w: WorldLike, owner: Entity, c: HitCtx, r: DamageResult): void;
   /** The owner would die from this hit: true = survive at 1 life (the Last Martyr's Last Rite). Never in a preview. */
@@ -237,6 +242,7 @@ class HitScratch implements HitCtx {
   dir: Vec2 | null = null;
   readonly base = new Float64Array(DAMAGE_TYPES.length);
   more = 1;
+  lifeStealBonus = 0;
   critBonus = 0;
   takenMult = 1;
   preTotal = 0;
@@ -261,7 +267,7 @@ export function acquireHitCtx(w: WorldLike, source: Entity | null, target: Entit
     const raw = spec.base[DAMAGE_TYPES[i]];
     c.base[i] = raw !== undefined && raw > 0 ? raw : 0;
   }
-  c.more = 1; c.critBonus = 0; c.takenMult = 1; c.preTotal = 0; c.stagger = spec.stagger;
+  c.more = 1; c.lifeStealBonus = 0; c.critBonus = 0; c.takenMult = 1; c.preTotal = 0; c.stagger = spec.stagger;
   return c;
 }
 
@@ -291,6 +297,12 @@ export function runOutgoingHooks(w: WorldLike, c: HitCtx): void {
 export function runIncomingHooks(w: WorldLike, c: HitCtx): void {
   const hooks = liveHitHooks(w, c.target);
   for (let i = 0; i < hooks.length; i++) { const h = hooks[i]; if (h.incoming) h.incoming(w, c.target, c); }
+}
+
+/** Called only by dealDamage on a confirmed hit, after the calculation and before any gameplay event. */
+export function runAppliedIncomingHooks(w: WorldLike, c: HitCtx): void {
+  const hooks = liveHitHooks(w, c.target);
+  for (const h of hooks) h.appliedIncoming?.(w, c.target, c);
 }
 
 /** Hooks whose commit / lethal is running (the re-entrancy guard). */

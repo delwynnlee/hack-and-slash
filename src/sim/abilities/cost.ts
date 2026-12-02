@@ -4,14 +4,12 @@
  *
  * `effectiveCost(e, def)` = `def.cost × (1 − r)` with r = the entity's `resourceCostReduction` (stats.ts clamps it to
  * 0..0.8). It is read by `player/slots.ts canAfford / payCost` — the only Inc 2 consumer: activation costs only;
- * Reaping Gale's per-second Rage drain is not a cost in Inc 2 (the Inc 3 Mantle's CostHook decides that) — and by
- * Earthsplitter's refund of an interrupted slam (it gives back what was paid). Without the stat (the lab) it returns
- * `def.cost` itself, so nothing changes. Pure; no RNG.
+ * Reaping Gale's channel drain resolves separately. Without the stat (the lab), it returns `def.cost`.
  *
  * M2 Inc 3 (A-lead): `abilityCost(e, def)` is what is actually paid — `effectiveCost` in the ability's own kind, then
  * rewritten by the owner's cost hooks (sim/hitHooks.ts `resolveCost`; SPEC §3.8: the Sanguine Pact pays Life instead of
- * Rage). Read by `player/slots.ts canAfford / payCost` and Earthsplitter's refund. Reaping Gale's per-step channel drain
- * resolves through the same hooks (reapingGale.ts). Without cost hooks it is `{ kind: def.costKind, amount:
+ * Rage). The slot records the payment for Earthsplitter's interruption refund. Reaping Gale resolves its channel drain
+ * through the same hooks (reapingGale.ts). Without cost hooks it is `{ kind: def.costKind, amount:
  * effectiveCost(e, def) }` (the lab).
  */
 import { resolveCost } from '../hitHooks';

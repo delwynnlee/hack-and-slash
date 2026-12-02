@@ -1,21 +1,14 @@
 # Hollow Covenant: Status
 
-**Updated:** 2026-12-01, **M2 Increment 3 ("The Ashen Vigil") W0 delta** on its branch (docs/M2_INC3_HANDOFF.md): contracts,
-documented stubs, fixtures and per-stream stub tests for the boss, the 15 named powers, pity / anchors and the reveal —
-nothing of Inc 3 is reachable (`vigil` / `named` off, pool 'inc2', GEN_VERSION 1); see "M2 progress". Before it, the
-same day: M2 Increment 2 ("The Ossuary") **integrated**: streams A–F merged and wired by the lead, then an
-integrated adversarial QA round, a verified fix round and a final whole-tree check (see "M2 progress"). Everything new
-except a few courtyard changes is behind the `ossuary` / `forge` / `floorView` preview flags. **Merged to `main` and
-deployed to Pages on the owner's request (2026-12-01), ahead of the planned order, for an iPhone playtest; nothing of
-Inc 2 has been on an iPhone yet.** To play it: Settings → Device tests → Preview features → The Ossuary and The Forge
-(Floor view optional). The Inc 1 playtest now runs on this build (its courtyard changes are in the CHANGELOG). Before it: the Inc 2 W0 delta (2026-11-30, docs/M2_INC2_HANDOFF.md) and M2 Increment 1
-("Courtyard Spoils"), deployed (build 2066288), with the first owner iPhone session logged (PLAYTEST_LOG 2026-11-29: two
-UI bugs reported and fixed in the following build).
-**Milestone:** M1 Combat Laboratory, **In progress**. Its code is complete. Device and human
-evidence has started: four short Hollow sessions on the owner's iPhone (PLAYTEST_LOG.md). The M1 closure tasks ride
-along with every M2 owner playtest (docs/M2_PLAN.md §1.6).
-**Milestone:** M2 First Treasure Hunt, **In progress** — specified in docs/M2_SPEC.md (r2), planned in docs/M2_PLAN.md
-(5 increments; Increment 1 on the owner's phone 2026-12-02; Increment 2 deployed behind preview flags 2026-12-01, owner playtest next).
+**Updated 2026-12-02.** M2 Increment 3, “The Ashen Vigil”, is in progress on the development branch.
+The Vigil encounter, version-2 floor generator, kill persistence, boss presentation and loot harness v2 are in the tree.
+The Courtyard and Ossuary now install equipped named powers at world creation and refresh them when equipment changes.
+
+Five powers have combat implementations and automated tests: Penitent’s Coil, Gravewalker’s Treads, The Last Bastion,
+The Sanguine Pact and Pyre-Penitent’s Grasp. Session tests exercise an equipped power through a chamber transition,
+save reload and re-equip. On CI’s Node 22, all 3,286 active tests passed (6 skipped, 2 todo), along with
+typechecking and both production builds. The other ten power files are stubs. The public loot pool is still `inc2`, and the
+`vigil` and `named` flags are off while Increment 3 integration continues.
 
 ## Owner ruling (2026-12-01): no further playtests
 
@@ -451,10 +444,8 @@ The W0 record, kept as written: every "W0 stub" below has since been replaced by
 
 ## Next objective
 
-1. **Increment 3 "The Ashen Vigil"** (docs/M2_PLAN.md §4, no dates under the owner ruling): the six streams build against
-   the `m2-inc3-contracts` tag (docs/M2_INC3_HANDOFF.md) — the A-lead's hook wiring first (critical path: hooks → powers →
-   harness tuning), B's boss and the 5 × 5 floor 3 with the `GEN_VERSION` bump, C's persistence of the kill, D / E / F's
-   presentation, BossBar, reveal and boss flow.
+1. **Finish the remaining Increment 3 streams** in docs/M2_INC3_HANDOFF.md. A2 and A3 own five powers each. Stream F
+   still needs to connect the Vigil and reveal flows to the session, audio, telemetry and browser smoke test.
 2. **Inc 3 integration** (lead): merge A-lead → A1–A3 → B → C → D → E → F, `ACTIVE_POOL` 'inc3', `vigil` / `named` 'on' if
    green, the full headless gate (tests ×3, builds, sim incl. harness v2 for C2, smoke with the "vigil" pass), the
    `inc3` save fixtures, then merge to `main`.

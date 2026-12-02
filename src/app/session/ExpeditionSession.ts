@@ -79,6 +79,7 @@ import { mapDungeonInfo } from '../../sim/dungeon/layout';
 import { floorMap, roomMap } from '../../sim/dungeon/stamp';
 import type { DungeonLayout, PresentationMode, RoomProgress } from '../../sim/dungeon/types';
 import { createHero, heroCarry } from '../../sim/hero/create';
+import { syncHeroPowers } from '../../sim/items/powers';
 import { applyLoadout } from '../../sim/hero/loadout';
 import type { HeroCarry } from '../../sim/hero/types';
 import { itemTitle } from '../../sim/items/describe';
@@ -619,6 +620,7 @@ export class ExpeditionSession implements GameSession {
     const st = hero?.player;
     if (!hero || !st) return;
     applyLoadout(hero, this.profile.heroSpec(null).equipped, st.level);
+    syncHeroPowers(this.worldValue, hero);
   }
 
   applySettings(s: Settings): void {
@@ -660,7 +662,8 @@ export class ExpeditionSession implements GameSession {
     if (ledger.rolledKeys.includes(ossuaryUrnKey(doc.run, doc.descent))) start.urnPending = false;
     const map = this.presentation === 'floor' ? floorMap(layout) : roomMap(layout, start.room.id);
     const w = new World(map, chamberSeed(layout, start.room.id, start.visit, ledger.attempt));
-    createHero(w, { x: map.playerSpawn.x, y: map.playerSpawn.y }, this.profile.heroSpec(carry));
+    const hero = createHero(w, { x: map.playerSpawn.x, y: map.playerSpawn.y }, this.profile.heroSpec(carry));
+    syncHeroPowers(w, hero);
     startDungeonRoom(w, start);
     const origin = mapDungeonInfo(map)?.origin ?? { x: 0, y: 0 };
     const saved = this.presentation === 'floor' ? doc.ground : doc.ground.filter((g) => g.roomId === start.room.id);

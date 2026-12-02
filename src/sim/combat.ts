@@ -38,10 +38,10 @@ import { angleDiff, fromAngle } from '../core/math';
 import { interruptAction, setAnim, startAction } from './actions';
 import { computeHitDetailed } from './damage';
 import type { HitDetail } from './damage';
-import { acquireHitCtx, hasHitHooks, releaseHitCtx, runCommitHooks, runLethalHooks } from './hitHooks';
+import { acquireHitCtx, hasHitHooks, releaseHitCtx, runAppliedIncomingHooks, runCommitHooks, runLethalHooks } from './hitHooks';
 import type { HitCtx } from './hitHooks';
 import { applyKnockback } from './physics';
-import { applyStatus } from './status';
+import { applyStatus, hasStatus } from './status';
 import type {
   ActionSpec, DamageResult, DamageSpec, DamageType, Entity, FxEvent, RigId, SfxId, StatusId, Team, WorldLike,
 } from './types';
@@ -253,6 +253,8 @@ function applyHit(w: WorldLike, source: Entity | null, target: Entity, spec: Dam
   const total = result.total;
   const hitDir = hitDirection(source, target, dir);
 
+  if (ctx) runAppliedIncomingHooks(w, ctx);
+
   // ── barrier, then life ──
   let rest = total;
   if (h.barrier > 0 && rest > 0) {
@@ -336,7 +338,7 @@ function applyHit(w: WorldLike, source: Entity | null, target: Entity, spec: Dam
 
   // ── attacker sustain (on-hit: never from a proc hit, as on-hit Rage, player/rage.ts) ──
   if (!isDot && (spec.procDepth ?? 0) === 0 && source && source !== target && source.alive && source.stats && source.health) {
-    const amount = source.stats.get('lifeOnHit') + source.stats.get('lifeSteal') * total;
+    const amount = source.stats.get('lifeOnHit') + (source.stats.get('lifeSteal') + (ctx?.lifeStealBonus ?? 0)) * total;
     if (amount > 0) heal(w, source, amount);
   }
 
@@ -435,6 +437,7 @@ export function killEntity(w: WorldLike, target: Entity, killer: Entity | null, 
   interruptAction(w, target);
   setAnim(w, target, 'death', 0.9);
   target.removeAt = target.kind === 'player' ? Infinity : w.time + CORPSE_SECONDS;
+  const wasBurning = hasStatus(target, 'burn');
   target.statuses.length = 0;
   target.vel.x = 0; target.vel.y = 0;
 
@@ -462,7 +465,7 @@ export function killEntity(w: WorldLike, target: Entity, killer: Entity | null, 
       if (onKill > 0) heal(w, killer, onKill);
     }
   }
-  w.events.emit('killed', { target, killer, spec });
+  w.events.emit('killed', wasBurning ? { target, killer, spec, wasBurning } : { target, killer, spec });
 }
 
 /** Heal up to max life. Returns the amount applied; emits 'heal' fx and a 'healed' event (with overheal). */
