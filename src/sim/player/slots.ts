@@ -96,10 +96,11 @@ export function castSlot(w: WorldLike, e: Entity, slot: number, rawAim: Vec2 | n
   const cost = abilityCost(e, def);
   if (s.cooldown > 0 || !affordable(e, cost) || !canStartAction(e, false, w.time)) return 'blocked';
   if (!def.activate(w, e, abilityContext(e, def, rawAim, target))) return 'blocked';
+  const action = e.action ?? undefined;
   payCost(w, e, cost);
   s.cooldownMax = effectiveCooldown(def, e.stats);
   s.cooldown = s.cooldownMax;
-  w.events.emit('abilityCast', { caster: e, abilityId: def.id, tags: def.tags });
+  w.events.emit('abilityCast', { caster: e, abilityId: def.id, tags: def.tags, action });
   if (def.tags.includes('attack')) w.events.emit('attackStarted', { source: e, actionId: e.action ? e.action.spec.id : def.id, tags: def.tags });
   return 'done';
 }

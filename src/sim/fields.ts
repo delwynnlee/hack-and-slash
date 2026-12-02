@@ -43,6 +43,8 @@ export type FieldShape =
 
 /** What a field is (FINAL). */
 export interface FieldDef {
+  /** A power's source (pw:<uid>) for removing its active fields on unequip. */
+  source?: string;
   kind: FieldKind;
   /** Damage source (the boss for ember lanes, the hero for rifts and motes); null = environmental. */
   owner: Entity | null;
@@ -108,6 +110,14 @@ export function addField(w: WorldLike, def: FieldDef): FieldHandle {
       if (i >= 0) { state.list.splice(i, 1); state.view = state.list.slice(); }
     },
   };
+}
+
+/** Remove fields placed by this source without firing their expiry effects. */
+export function clearFields(w: WorldLike, source: string): void {
+  const st = states.get(w);
+  if (!st || !st.list.some((f) => f.def.source === source)) return;
+  st.list = st.list.filter((f) => f.def.source !== source);
+  st.view = st.list.slice();
 }
 
 const EMPTY: readonly FieldView[] = Object.freeze([]) as readonly FieldView[];

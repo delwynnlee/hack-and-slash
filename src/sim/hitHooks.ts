@@ -58,6 +58,8 @@ export interface HitCtx {
   critBonus: number;
   /** Defender-side multiplier (Bastion, Coil, the Martyrdom deferral). Starts at 1. */
   takenMult: number;
+  /** Requested by an incoming hook. Damage resolution fills amount with the mitigated damage held back. */
+  deferral?: { fraction: number; capacity: number; amount: number };
   /** The scaled total before defender mitigation; filled before the incoming hooks run. */
   preTotal: number;
   /**
@@ -81,6 +83,14 @@ export const HOOK_ORDER = {
   reduce: 100,
   /** incoming: deferral (the Last Martyr's Martyrdom). */
   defer: 200,
+} as const;
+
+/** Each conversion acts on the remaining base damage. Fixed slot order makes a loadout identical after re-equip or reload. */
+export const CONVERSION_ORDER = {
+  weapon: HOOK_ORDER.conversion,
+  gloves: HOOK_ORDER.conversion + 1,
+  amulet: HOOK_ORDER.conversion + 2,
+  ring: HOOK_ORDER.conversion + 3,
 } as const;
 
 /** A hit hook of one owner (SPEC §3.8; FINAL). `id` names it in tests and reports; `order` sorts it (HOOK_ORDER). */
@@ -245,6 +255,7 @@ class HitScratch implements HitCtx {
   lifeStealBonus = 0;
   critBonus = 0;
   takenMult = 1;
+  deferral?: HitCtx['deferral'];
   preTotal = 0;
   stagger = 0;
 }
@@ -267,6 +278,7 @@ export function acquireHitCtx(w: WorldLike, source: Entity | null, target: Entit
     const raw = spec.base[DAMAGE_TYPES[i]];
     c.base[i] = raw !== undefined && raw > 0 ? raw : 0;
   }
+  c.deferral = undefined;
   c.more = 1; c.lifeStealBonus = 0; c.critBonus = 0; c.takenMult = 1; c.preTotal = 0; c.stagger = spec.stagger;
   return c;
 }

@@ -1,14 +1,31 @@
 # Hollow Covenant: Status
 
-**Updated 2026-12-02.** M2 Increment 3, “The Ashen Vigil”, is in progress on the development branch.
-The Vigil encounter, version-2 floor generator, kill persistence, boss presentation and loot harness v2 are in the tree.
-The Courtyard and Ossuary now install equipped named powers at world creation and refresh them when equipment changes.
+**Updated 2026-12-02.** M2 Increment 3, “The Ashen Vigil”, is implemented on the development branch.
+The floor-three boss and the `inc3` loot pool are enabled by default. Fourteen Legendary items and one Mythic have
+working powers. The whole-floor view remains opt-in. M2 also includes the forthcoming Forge and Vault increment
+and final balance calibration.
 
-Five powers have combat implementations and automated tests: Penitent’s Coil, Gravewalker’s Treads, The Last Bastion,
-The Sanguine Pact and Pyre-Penitent’s Grasp. Session tests exercise an equipped power through a chamber transition,
-save reload and re-equip. On CI’s Node 22, all 3,286 active tests passed (6 skipped, 2 todo), along with
-typechecking and both production builds. The other ten power files are stubs. The public loot pool is still `inc2`, and the
-`vigil` and `named` flags are off while Increment 3 integration continues.
+### Increment 3 verification on the development branch
+
+- On Node 22, three consecutive unit-suite runs each passed 3,342 tests across 245 files, with seven skips and two
+  todos. TypeScript, the production PWA build and the single-file HTML build passed.
+- Session tests cover the arena door, both phase checkpoints, retries and Continue with saved vitals. They cover
+  the open gate, the “Leave it?” prompt for Rare+ drops, victory and first-kill Tears. Fault-injection tests cover
+  repeated kill booking and recovery from interrupted profile writes. Each named power has combat tests.
+- The isolated Vigil browser pass completed **13/13 checks** in headless Chromium. It exercised Legendary and
+  Mythic pickup, phase-two lane telegraphs, Continue, death and retry, and a killing blow through the victory screen.
+- In `boss.sim` the skilled bot won 16/16 fights on each of Descents I and V. Median kill times were 77.2 s and
+  74.6 s respectively, within the 60–100 s band. The reactive bot won 14/16 and 12/16. The growth curve passed its
+  four checks. The combat laboratory passed all 54 time-to-kill checks.
+- Generator simulation built 30,000 floors with zero fallbacks. The dungeon traversal simulation finished 128/128
+  floors with no stuck runs. Its human-paced median floor times were 153.8 s and 157.3 s on Descents I and V
+  (bot time × 1.3).
+- **C2 passed** for 1,000 simulated Ossuary players over three hours each. First interesting Rare P10/P50/P90
+  were 11.3/20.1/30.0 minutes, and first Legendary 29.2/48.0/66.1. **C7 remains open**.
+  A mixed item comparison or two competing upgrades occurred on 41.6% of floors against an 80% target. Increment 5
+  owns calibration. [Loot report](docs/LOOT_REPORT.md)
+- Earlier physical sessions cover the laboratory and Courtyard Spoils. Increment 3 has headless evidence only.
+  Device-only and human-only criteria are waived under the owner ruling below.
 
 ## Owner ruling (2026-12-01): no further playtests
 
@@ -39,7 +56,7 @@ Each line below says how it was checked. Nothing is marked done unless it was ch
 | **iPhone** | On the owner's physical iPhone (402×874 pt screen, DPR 3; model and iOS not stated), Home Screen app, build c5c35d2. The 0.1.0-m1.3 fixes have **not** been re-checked there yet. |
 | **Planned** | Not built. |
 
-## Pipeline (M2 Inc 3 W0 delta, lead, 2026-12-01)
+## Historical pipeline at the M2 Increment 3 W0 contract step (2026-12-01)
 
 - `npx tsc --noEmit`: clean.
 - `CI=true npx vitest run` ×2 (4 shared CPUs): 231 files, 2 997 tests passed, 6 skipped, 5 todo, on each run (22 new
@@ -158,7 +175,7 @@ Run by the lead on the final tree, not by the fixers:
 | Device playtest tooling: Copy playtest report, recent reports, performance soak, build id | Implemented · auto-tested · headless browser · **iPhone: Copy playtest report works** (3 reports pasted). Soak not yet run on the phone |
 | Backgrounding | iPhone: the run stayed paused through a 41-minute background; audio resumed within 2 s |
 | Balance harness (naive, reactive, skilled bots) | Implemented · it is itself the simulation evidence |
-| Loot, items, inventory, crafting, dungeons (M2) | **In progress.** Increment 1 "Courtyard Spoils" is implemented, auto-tested and played end to end in a headless browser. Increment 2 "The Ossuary" (generated floors, expedition loop, Forge Salvage / Enhance, floor view) is implemented, auto-tested, walked by bots and smoke-tested headless, **behind preview flags and not on an iPhone** (see "M2 progress"). Boss, Legendaries, stash: planned (Inc 3–4) |
+| Loot, inventory, Forge, dungeons and named powers (M2) | Courtyard Spoils, the Ossuary, Forge Salvage/Enhance and the Ashen Vigil are playable. See Increment 3 verification above for the current branch. Stash, glyphs, Verses and journal screens are planned for Increment 4. |
 | Classes 2–4, regions, endgame | **Planned** (M3–M6) |
 | Generated item icons | **Generated (OpenRouter, logged), shipped with the Inc 1 build (2026-11-29), not yet seen on the iPhone.** 46 tier-I base icons (ASSET_MANIFEST `icons.items.base`) in `public/icons/items/base/`, drawn by ManifestIcons behind flag `manifestIcons` (on, owner Q1 = yes) in the inventory, results and gather flights; procedural icons (placeholders) are the per-key fallback and the only icons in the single-file build. Seen in headless screenshots only. Known issues: #14 Hunting Bow faint, #11 / #17 silhouettes close, #24 flame recoloured, no tier II/III |
 | Other generated art, music | **Planned.** Every other visual and every sound is procedural. |
@@ -169,16 +186,9 @@ The detailed matrix is in ROADMAP.md (M1).
 - **Met by automated evidence:** 1, 3, 4, 5, 7, 11, 12.
 - **Logic tested, feel not judged:** 2 and 6.
 - **Simulated, plus partial human evidence:** 8. Hollow wave 4 cost 74 % and 8 % of life in two
-  sessions (careful at least once); 3 sessions per tier are still needed, and Risen / Ascendant are
-  untested by a person.
-- **Need the iPhone:** 9 and 10.
-
-M1 cannot be marked Done until a person runs TEST_PLAN.md §3.2 on the reference iPhone:
-- 3 sessions per tier;
-- a 5 min High soak and a 30 min Medium soak;
-- the platform steps;
-
-and logs them in PLAYTEST_LOG.md.
+  sessions (careful at least once). Only Hollow has recorded human evidence.
+- **Device and human criteria.** C8–C10 are recorded as **not verifiable — waived by the owner**. Existing sessions
+  remain the evidence for the device observations above. The owner ruling supersedes the original playtest schedule.
 
 ## Known issues, most important first
 
@@ -224,10 +234,11 @@ and logs them in PLAYTEST_LOG.md.
 
 ## M2 progress
 
-### Increment 3 "The Ashen Vigil" — W0 delta (2026-12-01, lead; docs/M2_INC3_HANDOFF.md)
+### Historical Increment 3 W0 contract snapshot (2026-12-01)
 
-Contracts for the six Inc 3 streams (A-lead, A1, A2, A3, B, C, D, E, F), built on Inc 2 as merged plus the owner ruling.
-**Nothing of Inc 3 is reachable in this build** (`vigil` and `named` 'off', `ACTIVE_POOL` 'inc2', `GEN_VERSION` 1).
+The table records the starting contracts and stubs at W0. At that revision `vigil` and `named` were off,
+`ACTIVE_POOL` was `inc2` and `GEN_VERSION` was 1. Current branch behavior and verification are at the top of this file.
+
 
 | Area | Status |
 |---|---|
@@ -253,8 +264,7 @@ Built by six streams against the W0 contracts (docs/M2_INC2_HANDOFF.md), each re
 wired by the lead, then an integrated adversarial QA round (7 reviewers, each checked by a skeptic: 32 findings
 confirmed, ~22 distinct, 6 major), a fix round (7 fixers, each re-verified by a skeptic that also repaired what it found),
 and a final whole-tree check (73 QA probes re-run, cross-module invariants over 96 walked expeditions, a cross-branch
-critic) whose findings were fixed and verified the same way. **Everything below except the "Courtyard" row is behind the
-`ossuary` / `forge` / `floorView` preview flags** (Device tests → Preview features). **None of it has been on an iPhone.**
+critic) whose findings were fixed and verified the same way. At that integration, Ossuary, Forge and floor view were preview features. The owner subsequently enabled Ossuary and Forge. Floor view remains opt-in.
 
 | Area | Status |
 |---|---|
@@ -444,11 +454,10 @@ The W0 record, kept as written: every "W0 stub" below has since been replaced by
 
 ## Next objective
 
-1. **Finish the remaining Increment 3 streams** in docs/M2_INC3_HANDOFF.md. A2 and A3 own five powers each. Stream F
-   still needs to connect the Vigil and reveal flows to the session, audio, telemetry and browser smoke test.
-2. **Inc 3 integration** (lead): merge A-lead → A1–A3 → B → C → D → E → F, `ACTIVE_POOL` 'inc3', `vigil` / `named` 'on' if
-   green, the full headless gate (tests ×3, builds, sim incl. harness v2 for C2, smoke with the "vigil" pass), the
-   `inc3` save fixtures, then merge to `main`.
-Still open from before (Q2 / Q3 took their defaults and Q4 / Q5 lapsed under the owner ruling):
-the courtyard breath (SPEC §6.11); the manual tooltip checklist (TEST_PLAN §3.4); M1 feel scores and a re-test of the
-0.1.0-m1.4 build on the phone.
+Complete the Increment 3 branch verification record with the repeated unit suite, both production builds, balance
+simulations and full browser smoke suite. The branch's enabled defaults are `vigil` and `named` on and
+`ACTIVE_POOL = 'inc3'`.
+
+The next gameplay increment is **M2 Increment 4, Forge and Vault**. Its first contract step covers glyphs, socketing
+and sealing Verses, the stash, journal and their save migrations. Increment 5 owns the C7 decision-rate and Grave Ash
+calibration. [M2 plan](docs/M2_PLAN.md)

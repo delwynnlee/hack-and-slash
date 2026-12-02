@@ -165,7 +165,7 @@ export const NAMED: readonly NamedItemDef[] = [
     id: 'drowned_monarch', name: 'Girdle of the Drowned Monarch', rarity: 'legendary', tag: 'universal',
     baseId: 'girdle', designBaseTier: 2, powerId: 'drowned_monarch',
     power: {
-      text: "+1 Ichor Flask charge. Drinking grants Barrier equal to {barrier}% of the flask's heal for 6 s, and Fortify for 2 s.",
+      text: "+1 Ichor Flask charge. Drinking grants Barrier equal to {barrier}% of the flask's heal, and Fortify for 2 s.",
       rolls: { barrier: r(25, 40) }, cooldowns: {}, maxDepth: 1,
       stats: [{ stat: 'potionCharges', kind: 'flat', value: 1 }],
     },

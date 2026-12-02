@@ -46,6 +46,7 @@ export interface ProcHandle { remove(): void }
 
 /** Who "owns" each event for participant filtering. */
 const PARTICIPANT: { [K in keyof GameEvents]: (ev: GameEvents[K]) => Entity | null } = {
+  fissureOpened: (ev) => ev.source,
   attackStarted: (ev) => ev.source,
   hitLanded: (ev) => ev.source,
   critHit: (ev) => ev.source,

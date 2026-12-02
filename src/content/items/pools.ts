@@ -13,16 +13,8 @@
  */
 import type { LootPoolId } from '../../sim/items/types';
 
-/**
- * The pool of the current build's drops. Inc 3 W0 (lead): stays 'inc2'. Flipping it to 'inc3' would make the 14
- * Legendaries and the Mythic drop while their powers are still the W0 no-op stubs (a placeholder presented as finished,
- * AGENTS.md), and it is the build-wide pool, so it could not be hidden per device. Named drops are instead gated per WORLD
- * (`LootContext.pool` from `worldLootPool`, below, keyed on the `named` flag); the lead flips ACTIVE_POOL to 'inc3' at the
- * Inc 3 integration, when every power is implemented and `named` goes 'on'. The harness, the χ² tests and the fixtures
- * pass `pool: 'inc3'` explicitly; `?forceDrop=legendary|mythic` and Device tests → "Try a reveal" pick from the whole
- * named catalogue (debugForce), whatever the pool.
- */
-export const ACTIVE_POOL: LootPoolId = 'inc2';
+/** Per-world feature selection caps this pool at inc2 when named drops are disabled. */
+export const ACTIVE_POOL: LootPoolId = 'inc3';
 
 /** Inc 3 W0: the first pool that holds named items (all 14 Legendaries and the Mythic are pool 'inc3'). */
 export const NAMED_POOL: LootPoolId = 'inc3';

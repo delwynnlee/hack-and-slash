@@ -28,18 +28,34 @@ import { makeChamberWorld } from './helpers/dungeonWorld';
 import { FakeLootSink } from './helpers/fakeLootSink';
 
 describe('the Inc 3 pool gate (decision R2)', () => {
-  it("ACTIVE_POOL stays 'inc2' at the W0 tag; every named item is pool 'inc3' = NAMED_POOL", () => {
-    expect(ACTIVE_POOL).toBe('inc2');
+  it("ACTIVE_POOL includes named items; every named item is pool 'inc3' = NAMED_POOL", () => {
+    expect(ACTIVE_POOL).toBe('inc3');
     expect(NAMED_POOL).toBe('inc3');
     expect(new Set(NAMED.map((n) => n.pool))).toEqual(new Set(['inc3']));
     expect(POOL_ORDER).toEqual(['inc1', 'inc2', 'inc3', 'inc4']);
   });
 
   it('worldLootPool: the active pool with named items enabled, else capped below NAMED_POOL', () => {
-    expect([worldLootPool(true), worldLootPool(false)]).toEqual(['inc2', 'inc2']);
+    expect([worldLootPool(true), worldLootPool(false)]).toEqual(['inc3', 'inc2']);
     expect([worldLootPool(true, 'inc3'), worldLootPool(false, 'inc3')]).toEqual(['inc3', 'inc2']);
     expect([worldLootPool(true, 'inc4'), worldLootPool(false, 'inc4')]).toEqual(['inc4', 'inc2']);
     expect(worldLootPool(false, 'inc1')).toBe('inc1');
+  });
+
+  it('rolls the Vigil at its arena area without raising other drops in the floor world', () => {
+    const { w, hero } = makeChamberWorld({ heroLevel: 6 });
+    installLoot(w, {
+      ledger: createLedger(42), ctx: {
+        areaId: 'ossuary', areaLevel: 4, descent: 1, floor: 3, classId: 'revenant',
+        playSecAtWorldStart: 0, knownVerses: [], firstRuns: false,
+      },
+      sink: new FakeLootSink(40), filter: { commonBelow: 0, magicBelow: 0 }, gather: false, autoPickup: false,
+    });
+    dropFrom(w, { kind: 'boss', key: 'vigil', descent: 1, pos: hero!.pos, roomId: 13 });
+    dropFrom(w, { kind: 'chest', key: 'chest', pos: hero!.pos, roomId: 4 });
+    const drops = lootView(w)!.ground.map(g => g.item.acquired);
+    expect(drops.find(a => a.source === 'boss')?.areaLevel).toBe(5);
+    expect(drops.find(a => a.source === 'chest')?.areaLevel).toBe(4);
   });
 
   it('LootContext.pool reaches rollDrops: a hard-pity elite roll at area 4 is a named Legendary only in an inc3 world', () => {
@@ -58,7 +74,7 @@ describe('the Inc 3 pool gate (decision R2)', () => {
     };
     expect(run('inc3')[0]).toBe('legendary');
     expect(run('inc2')).not.toContain('legendary');
-    expect(run()).not.toContain('legendary');
+    expect(run()[0]).toBe('legendary');
   });
 });
 

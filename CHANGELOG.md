@@ -4,19 +4,29 @@ All notable changes to Hollow Covenant. Dates are build dates; "headless" means 
 Chromium with software WebGL, not on an iPhone. Nothing listed here has been tested on a physical
 iPhone yet unless it says so.
 
-## 2026-12-02 — First five named powers (development branch)
+## 2026-12-02 — The Ashen Vigil (development branch)
 
-- Implemented Penitent’s Coil, Gravewalker’s Treads, The Last Bastion, The Sanguine Pact and Pyre-Penitent’s Grasp.
-- The Courtyard and Ossuary apply the hero’s equipped powers on entry and after inventory changes. Item cooldowns
-  continue through chamber swaps and saved expeditions. Named drops await the remaining Increment 3 work.
+- The Ossuary's third floor now leads through an antechamber into the two-phase Vigil fight. Death and Continue
+  restore the hero's vitals from the start of the phase. The first kill grants two Martyr's Tears. The far gate
+  leads to victory and asks before abandoning Rare+ items elsewhere on the floor.
+- Fourteen Legendary relics and the Mythic Armour of the Last Martyr have working powers. Equipping and removing
+  an item updates combat immediately in the Courtyard and Ossuary. Cooldowns persist through room changes and
+  saved expeditions. Settings → Device tests offers Legendary and Mythic reveals with a temporary hero.
+- The branch enables `vigil` and `named`, selects loot pool `inc3` and uses generator version 2. On Continue,
+  an older generator-version checkpoint restarts at the regenerated floor's entry, with eligible rescued drops sent
+  to Recovered. Disabling the Vigil returns a saved arena hero to the antechamber.
+- Kill receipts handle interrupted saves and repeated kill-booking calls for the same expedition. The expedition
+  report records the boss fight, and the presentation adds boss, field and item-reveal sound and feedback.
+- The loot simulation met the first-Rare and first-Legendary timing bands. The floor decision proxy measured
+  41.6% against its 80% target and carries into Increment 5. [Loot report](docs/LOOT_REPORT.md)
 
 ## [m2-inc3 contract step W0] — 2026-12-01 — M2 Increment 3 "The Ashen Vigil", W0 delta
 
 Contracts, documented stubs and fixtures for Increment 3 (docs/M2_PLAN.md §4.4; hand-off docs/M2_INC3_HANDOFF.md, rulings
 R1–R18), on top of Inc 2 as merged and the lead's owner-ruling edits of 2026-12-01 (`ossuary` and `forge` on, the floor
-view preview). **Nothing of Inc 3 is reachable:** `vigil` and `named` stay `off`, the loot pool stays `'inc2'` and
-`GEN_VERSION` stays 1, so the game plays exactly as the Inc 2 build. The lab is unchanged (lab golden hashes). Not on the
-phone.
+view preview). At the W0 revision, `vigil` and `named` were off, the loot pool was `inc2` and the generator version was 1.
+The following entries describe that contract step.
+
 
 ### Added
 - Sim contract (SPEC §2.3 Inc 3 delta): enemy behaviour `boss_vigil` (a stub that holds its ground), `DamageSpec.fromStatus`,

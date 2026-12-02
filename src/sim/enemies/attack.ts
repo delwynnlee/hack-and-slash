@@ -13,7 +13,8 @@
  * telegraph always completes before its hit lands. An interrupt (stagger, stun, death) removes
  * telegraphs that have not resolved yet and releases the token through `onEnd`.
  */
-import { setAnim, startAction } from '../actions';
+import { interruptAction, setAnim, startAction } from '../actions';
+import { isUnseen } from '../stealth';
 import type { ActionInstance, ActionSpec, AnimName, Entity, SfxId, Tag, Telegraph, WorldLike } from '../types';
 import { releaseToken } from './tokens';
 
@@ -102,6 +103,13 @@ export function startEnemyAttack(w: WorldLike, e: Entity, o: EnemyAttackOptions)
     if (inst.data[PHASE_KEY] === 0) {
       if (t0 + 1e-9 < inst.data[WINDUP_END_KEY]) {
         o.onWindup?.(w, self, inst, tgs, dt);
+        return;
+      }
+      // A kill earlier in this action step can hide the target after the AI already checked visibility.
+      const target = inst.targetId !== null ? w.get(inst.targetId) : undefined;
+      if (target && isUnseen(w, target, self)) {
+        if (self.ai) self.ai.targetId = null;
+        interruptAction(w, self);
         return;
       }
       inst.data[PHASE_KEY] = 1;

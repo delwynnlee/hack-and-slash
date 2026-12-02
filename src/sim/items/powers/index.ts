@@ -20,7 +20,7 @@
  * The 15 power files are A1 / A2 / A3's (M2_PLAN §4.5); they import this file for TYPES only (`import type`), so the
  * registry's imports below never form a runtime cycle.
  */
-import { namedDef } from '../catalog';
+import { namedDef, powerRollValue } from '../catalog';
 import type { EquipSlot, ItemInstance } from '../types';
 import type { Entity, WorldLike } from '../../types';
 import { createHookRegistrar, type HookRegistrar } from '../../hitHooks';
@@ -94,9 +94,14 @@ export const powerSource = (uid: string): string => `pw:${uid}`;
  * The install context of `item`'s power on `owner` in `w` (FINAL): a fresh registrar ('pw:<uid>'), the hero's clock,
  * the item's rolls. Tests of a single power build their ctx with it; `installPowers` does too.
  */
-export function powerInstallCtx(w: WorldLike, owner: Entity, item: Pick<ItemInstance, 'uid' | 'powerRolls'>): PowerInstallCtx {
+export function powerInstallCtx(w: WorldLike, owner: Entity, item: Pick<ItemInstance, 'uid' | 'powerRolls' | 'namedId'>): PowerInstallCtx {
+  const named = item.namedId ? namedDef(item.namedId) : undefined;
+  const rolls = { ...item.powerRolls };
+  if (named) {
+    for (const key of Object.keys(named.power.rolls)) rolls[key] = powerRollValue(item, named, key);
+  }
   return {
-    w, owner, uid: item.uid, rolls: { ...(item.powerRolls ?? {}) },
+    w, owner, uid: item.uid, rolls,
     clock: heroPowerClock(w, owner), hooks: createHookRegistrar(w, owner, powerSource(item.uid)),
   };
 }

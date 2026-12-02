@@ -1,21 +1,46 @@
-/**
- * Ninefold Hunger — power `ninefold_hunger` (NamedItemDef.powerId, content/items/named.ts; SPEC §3.7–3.8, ITEM_DESIGN §8). OWNER: A2
- * (M2_PLAN §4.5: this file and tests/powers/ninefoldHunger.test.ts).
- *
- * Seams (SPEC §3.8 table): `statusApplied` (bleed, 5 stacks) magnitude ramp; consume on `hitLanded`, per-target ICD 1 s (kit `PerTargetCooldown`); unscaled `dot` burst (`fromStatus: 'bleed'`).
- *
- * Inc 3 W0 STUB (lead): `install` registers nothing, so the item has no effect yet. Implement it against the W0
- * signatures (ctx.hooks: procs, hit / cost hooks, params — all removed together on uninstall; ctx.clock keyed
- * `powerKey(ctx.uid, name)`; ctx.rolls = the item's power rolls; helpers in ./kit). Item powers set `icd: 0` on procs and
- * gate on the clock (SPEC §3.8 "Cooldowns"). A needed seam is a request to the A-lead; never edit hitHooks.ts or kit.ts.
- * Replace the W0 pin in tests/powers/ninefoldHunger.test.ts with the SPEC §3.8 power test (trigger, each ICD, ICD across swap /
- * unequip / resume, recursion guard, clean unequip, rolls in range, RNG draws counted).
- */
+import { clamp } from '../../../core/math';
+import { DOT_TICK_INTERVAL, getStatus, removeStatus } from '../../status';
+import type { StatusInstance } from '../../types';
 import type { PowerImpl } from './index';
+import { dealPowerDamage, targetCooldown } from './kit';
+
+/** An enhancement belongs to this particular Bleed. Expiry, consumption and death discard it. */
+const enhancements = new WeakMap<StatusInstance, { base: number; extra: number }>();
 
 export const ninefoldHunger: PowerImpl = {
   id: 'ninefold_hunger',
-  install(ctx): void {
-    void ctx; // W0 stub: no effect
+  install(ctx) {
+    const multiplier = clamp(ctx.rolls.burst ?? 1.2, 1.2, 1.4);
+    const consume = targetCooldown(ctx, 'consume');
+    ctx.hooks.proc({
+      id: 'ninefold_hunger.ramp', event: 'statusApplied', icd: 0,
+      condition: (_w, _owner, ev) => ev.status === 'bleed' && ev.previousStacks === 5,
+      effect(_w, _owner, ev) {
+        const bleed = getStatus(ev.target, 'bleed');
+        if (!bleed) return;
+        const previous = enhancements.get(bleed);
+        const base = previous ? Math.max(previous.base, ev.appliedMagnitude ?? 0) : bleed.magnitude;
+        const extra = Math.min(4, (previous?.extra ?? 0) + 1);
+        enhancements.set(bleed, { base, extra });
+        bleed.magnitude = base * (1 + 0.2 * extra);
+      },
+    });
+    ctx.hooks.proc({
+      id: 'ninefold_hunger.consume', event: 'hitLanded', icd: 0,
+      condition(w, owner, { target, spec, result }) {
+        if (result.killed || spec.tags.includes('proc') || !consume.ready(target, w.time)) return false;
+        const bleed = getStatus(target, 'bleed');
+        return !!bleed && bleed.sourceId === owner.id && enhancements.get(bleed)?.extra === 4;
+      },
+      effect(w, owner, { target }, depth) {
+        const bleed = getStatus(target, 'bleed')!;
+        // Match the remaining scheduled half-second ticks, including one exactly at expiry.
+        const ticks = Math.max(0, 1 + Math.floor((bleed.remaining - bleed.tickTimer + 1e-6) / DOT_TICK_INTERVAL));
+        const damage = bleed.stacks * bleed.magnitude * ticks * DOT_TICK_INTERVAL * multiplier;
+        consume.arm(target, w.time, 1);
+        removeStatus(w, target, 'bleed');
+        if (damage > 0) dealPowerDamage(w, owner, target, { physical: damage }, ['dot'], depth, { unscaled: true, fromStatus: 'bleed' });
+      },
+    });
   },
 };

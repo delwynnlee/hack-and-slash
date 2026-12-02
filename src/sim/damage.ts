@@ -250,6 +250,8 @@ function computeHitImpl(
 
   // ── defender mitigation ──
   let takenMult = (def ? def.get('damageTaken') : 1) * damageTakenFactor(target);
+  // Martyrdom already went through defender mitigation when the debt was incurred.
+  if (spec.fromStatus === 'martyrdom') takenMult = 1;
   if (ctx && ctx.takenMult !== 1) takenMult *= Math.max(0, ctx.takenMult);
   const penPhys = atk ? atk.get('penPhysical') : 0;
   const penElem = atk ? atk.get('penElemental') : 0;
@@ -273,6 +275,23 @@ function computeHitImpl(
     total += v;
   }
   total = Math.max(0, Math.round(total * 10) / 10);
+  if (ctx?.deferral && total > 0) {
+    const d = ctx.deferral;
+    d.amount = Math.min(Math.round(total * d.fraction * 10), Math.floor(d.capacity * 10 + 1e-9)) / 10;
+    if (d.amount > 0) {
+      const ratio = (total - d.amount) / total;
+      // Round cumulatively so the per-type amounts still sum to the immediate damage.
+      let original = 0, immediate = 0;
+      for (const type of DAMAGE_TYPES) {
+        if (byType[type] === undefined) continue;
+        original += byType[type]!;
+        const next = Math.round(original * ratio * 10) / 10;
+        byType[type] = Math.round((next - immediate) * 10) / 10;
+        immediate = next;
+      }
+      total = immediate;
+    }
+  }
   detail.blockedAmount = Math.max(0, pre - afterBlock);
 
   return {

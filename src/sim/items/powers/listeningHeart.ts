@@ -1,21 +1,54 @@
-/**
- * The Listening Heart — power `listening_heart` (NamedItemDef.powerId, content/items/named.ts; SPEC §3.7–3.8, ITEM_DESIGN §8). OWNER: A3
- * (M2_PLAN §4.5: this file and tests/powers/listeningHeart.test.ts).
- *
- * Seams (SPEC §3.8 table): conversion hook; `killed` proc on `byType.void > 0`; motes in `fields.ts` (kind 'mote'), max 3, ICD 0.25 s, mote kills flagged (FxEvent 'power' 'moteBurst').
- *
- * Inc 3 W0 STUB (lead): `install` registers nothing, so the item has no effect yet. Implement it against the W0
- * signatures (ctx.hooks: procs, hit / cost hooks, params — all removed together on uninstall; ctx.clock keyed
- * `powerKey(ctx.uid, name)`; ctx.rolls = the item's power rolls; helpers in ./kit). Item powers set `icd: 0` on procs and
- * gate on the clock (SPEC §3.8 "Cooldowns"). A needed seam is a request to the A-lead; never edit hitHooks.ts or kit.ts.
- * Replace the W0 pin in tests/powers/listeningHeart.test.ts with the SPEC §3.8 power test (trigger, each ICD, ICD across swap /
- * unequip / resume, recursion guard, clean unequip, rolls in range, RNG draws counted).
- */
+import { clamp } from '../../../core/math';
+import { addField, fieldsView } from '../../fields';
+import { CONVERSION_ORDER } from '../../hitHooks';
+import { DAMAGE_TYPES } from '../../types';
+import { isHostile } from '../../world';
+import { powerKey } from './clock';
 import type { PowerImpl } from './index';
+import { dealPowerDamage } from './kit';
+
+const VOID = DAMAGE_TYPES.indexOf('void');
+const PULL_RADIUS = 3;
+const BURST_RADIUS = 2;
 
 export const listeningHeart: PowerImpl = {
   id: 'listening_heart',
-  install(ctx): void {
-    void ctx; // W0 stub: no effect
+  install({ hooks, rolls, uid, clock }) {
+    const fraction = clamp(rolls.convert ?? 35, 35, 50) / 100;
+    const key = powerKey(uid, 'mote');
+    hooks.hit({
+      id: 'listening_heart.convert', order: CONVERSION_ORDER.amulet,
+      outgoing(_w, _owner, hit) {
+        for (let i = 0; i < hit.base.length; i++) {
+          if (i === VOID) continue;
+          const converted = hit.base[i] * fraction;
+          hit.base[i] -= converted;
+          hit.base[VOID] += converted;
+        }
+      },
+    });
+    hooks.proc({
+      id: 'listening_heart.mote', event: 'killed', icd: 0,
+      condition(w, owner, ev) {
+        return (ev.result?.byType.void ?? 0) > 0 && isHostile(owner.team, ev.target.team) &&
+          clock.ready(key, w.time) && fieldsView(w).filter(f => f.kind === 'mote' && f.ownerId === owner.id && f.until > w.time).length < 3;
+      },
+      effect(w, owner, { target, result }, depth) {
+        clock.arm(key, w.time, 0.25);
+        const center = { ...target.pos };
+        const damage = { void: result!.total * 0.25 };
+        addField(w, {
+          kind: 'mote', owner, source: `pw:${uid}`, hurts: target.team, startAt: w.time, duration: 0.8,
+          shape: { kind: 'circle', center, radius: PULL_RADIUS },
+          tickEvery: 0, spec: null, pull: { speed: 4, radius: PULL_RADIUS },
+          onEnd(world) {
+            world.emitFx({ type: 'power', fx: 'moteBurst', ownerId: owner.id, pos: center, radius: BURST_RADIUS });
+            for (const enemy of world.queryRadius(center, BURST_RADIUS, owner.team)) {
+              dealPowerDamage(world, owner, enemy, damage, ['aoe'], depth, { unscaled: true, abilityId: 'listening_heart.mote' });
+            }
+          },
+        });
+      },
+    });
   },
 };

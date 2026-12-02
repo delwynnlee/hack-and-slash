@@ -17,6 +17,7 @@ import { RIPOSTE_SOUNDS } from './recipes/riposte';
 import { M2_STUB_SOUNDS } from './recipes/m2stubs';
 import { LOOT_SOUNDS } from './recipes/loot';
 import { DUNGEON_SOUNDS } from './recipes/dungeon';
+import { BOSS_SOUNDS } from './recipes/boss';
 import { FORGE_SOUNDS } from './recipes/forge';
 
 export const SOUNDS: Readonly<Record<BankId, SoundDef>> = {
@@ -32,6 +33,7 @@ export const SOUNDS: Readonly<Record<BankId, SoundDef>> = {
   ...LOOT_SOUNDS,
   ...DUNGEON_SOUNDS,
   ...FORGE_SOUNDS,
+  ...BOSS_SOUNDS,
   ...M2_STUB_SOUNDS,
 };
 

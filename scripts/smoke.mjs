@@ -7,7 +7,7 @@
  *   npm run smoke -- --url <base>     test an already running server instead (e.g. the dev server)
  *   npm run smoke -- --port 5186      serve dist/ on another port (default 5180; one per agent running in parallel)
  *   npm run smoke -- --headed         show the browser
- *   npm run smoke -- --only staged,soak   run only these passes (mobile, staged, soak, rotate, desktop, spoils, ossuary; development aid)
+ *   npm run smoke -- --only staged,soak   run only these passes (mobile, staged, soak, rotate, desktop, spoils, ossuary, vigil; development aid)
  *
  * Every page is opened with `?noGovernor` (the renderer's adaptive-resolution governor would otherwise
  * step the resolution down under software WebGL and make screenshots blurry and runs incomparable).
@@ -52,6 +52,9 @@
  *      a life marker → reload with no explicit flush → the pagehide flush stored it → Continue → the same chamber with
  *      that life within 2 s, a context loss in a chamber.
  *
+ *   5. M2 "vigil" (SPEC §12.5 #3): Legendary and Mythic reveal demos, phase-2 lane, persisted
+ *      checkpoint, death and retry, killing blow and gate exit.
+ *
  * Screenshots: test-results/smoke/*.png. Frame-time statistics (rAF deltas and the shell's own
  * per-frame CPU work) are printed; headless Chromium renders WebGL in software (SwiftShader), so
  * frame intervals are far slower than on a phone GPU — the CPU work numbers are the useful part.
@@ -67,6 +70,7 @@ import { ensureBuild, loadPlaywright, startPreview } from './smoke/server.mjs';
 import { TouchScreen } from './smoke/touch.mjs';
 import { spoilsPass } from './smoke/spoils.mjs';
 import { ossuaryPass } from './smoke/ossuary.mjs';
+import { vigilPass } from './smoke/vigil.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'test-results', 'smoke');
@@ -167,6 +171,60 @@ async function finishFissure(page, device, r, onTick, taken) {
   if (earthAt < 0 || r.last.time - earthAt > 1.2) return r;
   const more = await fight(page, device, { seconds: 2, onTick, until: () => taken.has('fissure'), usedBefore: r.used });
   return { ...more, travelled: r.travelled + more.travelled, playerStalls: r.playerStalls + more.playerStalls, stuckEnemies: r.stuckEnemies + more.stuckEnemies, used: r.used };
+}
+
+/**
+ * A missed combat photo gets a separate lab run, after the measured runs. Stage the existing
+ * training dummy in an open lane, earn the cost with primary attacks and drag the real ability
+ * button through the dummy. Only the recorder's emitted fissure impacts can satisfy the photo.
+ */
+async function filmPracticeFissure(page, url, filmTick) {
+  console.log('      staging the missing fissure photograph in a fresh Ascendant target-practice run');
+  await openTitle(page, url);
+  await page.tap('.hc-tier[data-tier="ascendant"]');
+  await page.tap('.hc-title__enter');
+  await waitMode(page, 'playing');
+  await page.evaluate(installRecorders);
+  await page.evaluate(wantMoments, ['fissure']);
+  const touch = await TouchScreen.attach(page);
+  const device = new TouchDevice(touch, await page.evaluate(layoutRects));
+  await page.evaluate(teleportTo, { x: 14, y: 13 });
+  await page.evaluate(() => {
+    const w = window.__hc.world;
+    const dummy = w.entities.find(e => e.kind === 'dummy');
+    dummy.pos.x = dummy.prevPos.x = 12.4;
+    dummy.pos.y = dummy.prevPos.y = 13;
+    w.player().facing = Math.PI;
+    w.rebuildSpatial();
+  });
+  try {
+    await page.evaluate(releaseFreeze);
+    await device.setAttack(true);
+    await touch.flush();
+    // Ascendant primary hits earn enough Rage for the 35-point cast in a few swings.
+    await page.waitForFunction(() => window.__hc.world.player().resource.current >= 35, null, { timeout: 45000 });
+    await device.setAttack(false);
+    await touch.flush();
+    await page.waitForFunction(() => !window.__hc.world.player().action, null, { timeout: 15000 });
+    // Reset the stance after the combo's forward movement; the eight-unit line west from here
+    // is clear of the arena pillars, braziers and walls.
+    await page.evaluate(teleportTo, { x: 14, y: 13 });
+    const aim = await page.evaluate(() => {
+      const r = window.__hc.game.renderer;
+      const from = r.worldToScreen({ x: 14, y: 13 });
+      const to = r.worldToScreen({ x: 12.4, y: 13 });
+      const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy);
+      return { x: dx / len, y: dy / len };
+    });
+    await page.evaluate(releaseFreeze);
+    await device.ability(2, aim);
+    await page.waitForFunction(() => window.__smoke.frozen === 'fissure', null, { timeout: 20000 });
+    await filmTick(await page.evaluate(snapshot));
+  } catch (err) {
+    console.log(`      target-practice fissure capture failed: ${String(err)}`);
+  } finally {
+    await device.releaseAll();
+  }
 }
 
 // ───────────────────────── pass 1: iPhone touch ─────────────────────────
@@ -350,6 +408,7 @@ async function mobilePass(browser, baseUrl, errors) {
   const sw = await page.evaluate(async () => !!(navigator.serviceWorker && (await navigator.serviceWorker.getRegistration())));
   check('service worker registered (production build)', sw);
   await touch.releaseAll();
+  if (!taken.has('fissure')) await filmPracticeFissure(page, url, filmTick);
 
   // Wave 4 at The Hollow (`?startWave=4`): the Grave Knight's heavy Overhead Cleave telegraph, then
   // the Revenant stops fighting, falls, and the results screen follows.
@@ -396,9 +455,16 @@ async function mobilePass(browser, baseUrl, errors) {
   // Device-playtest tooling (D9): the results screen copies the run's report with the build id.
   let clip = '';
   try {
-    await page.getByRole('button', { name: 'Copy playtest report' }).tap({ timeout: 5000 });
-    await sleep(400);
-    clip = await page.evaluate(() => navigator.clipboard.readText());
+    const point = await page.waitForFunction(() => {
+      const btn = document.querySelector('.hc-screen--results.is-open .hc-results__copy');
+      if (btn?.textContent.trim() !== 'Copy playtest report') return false;
+      const r = btn.getBoundingClientRect();
+      const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      return btn.contains(document.elementFromPoint(x, y)) && { x, y };
+    }, null, { timeout: 15000 }).then(handle => handle.jsonValue());
+    await page.touchscreen.tap(point.x, point.y);
+    clip = await page.waitForFunction(() => navigator.clipboard.readText(), null, { timeout: 10000 })
+      .then(handle => handle.jsonValue());
   } catch (err) {
     clip = `(copy failed: ${err})`;
   }
@@ -944,7 +1010,7 @@ async function main() {
   const errors = [];
   let summary = null;
   try {
-    const only = (option('--only') ?? 'mobile,staged,soak,rotate,desktop,spoils,ossuary').split(',');
+    const only = (option('--only') ?? 'mobile,staged,soak,rotate,desktop,spoils,ossuary,vigil').split(',');
     if (only.includes('mobile')) summary = await mobilePass(browser, url, errors);
     if (only.includes('staged')) await stagedPass(browser, url, errors);
     if (only.includes('soak')) await soakPass(browser, url, errors);
@@ -952,6 +1018,7 @@ async function main() {
     if (only.includes('desktop')) await desktopPass(browser, url, errors);
     if (only.includes('spoils')) await spoilsPass(browser, url, errors, { check, shot, withQuery, MOBILE, collectErrors, openTitle, waitMode });
     if (only.includes('ossuary')) await ossuaryPass(browser, url, errors, { check, shot, withQuery, MOBILE, collectErrors, openTitle, waitMode, darkFraction, decodePng });
+    if (only.includes('vigil')) await vigilPass(browser, url, errors, { check, shot, withQuery, MOBILE, collectErrors, openTitle, waitMode });
   } catch (err) {
     check('smoke run completed without exceptions', false, String(err && err.stack ? err.stack : err));
   } finally {

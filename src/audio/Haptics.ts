@@ -56,7 +56,7 @@ export const PRESS_MAX_PER_SECOND = 16;
 const PRESS_PATTERN: Readonly<Record<PressKind, HapticPattern>> = {
   attack: 'light', ability: 'medium', dodge: 'medium', potion: 'light', pause: 'light',
   // M2: single-pulse patterns only (see press()).
-  bag: 'light', loot: 'medium',
+  bag: 'light', loot: 'heavy',
 };
 
 const defaultNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -111,7 +111,7 @@ export class Haptics implements FxConsumer {
   press(kind: PressKind): boolean {
     if (!this.enabled || this.driver.kind === 'none') return false;
     if (!this.pressLimiter.tryAcquire(this.now(), 1)) return false;
-    this.driver.play(PRESS_PATTERN[kind]);
+    this.driver.play(PRESS_PATTERN[kind], true);
     return true;
   }
 

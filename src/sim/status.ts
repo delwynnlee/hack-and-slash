@@ -72,6 +72,7 @@ export function applyStatus(
   const addStacks = Math.max(1, Math.floor(stacks));
 
   let inst = getStatus(target, id);
+  const previousStacks = inst?.stacks ?? 0;
   if (inst) {
     inst.stacks = Math.min(maxStacks, inst.stacks + (maxStacks > 1 ? addStacks : 0));
     inst.remaining = Math.max(inst.remaining, duration);
@@ -89,7 +90,9 @@ export function applyStatus(
   if (id === 'stun' && target.action) interruptAction(w, target);
 
   w.emitFx({ type: 'status', entityId: target.id, status: id, applied: true });
-  w.events.emit('statusApplied', { target, source, status: id });
+  w.events.emit('statusApplied', id === 'bleed'
+    ? { target, source, status: id, previousStacks, appliedMagnitude: magnitude }
+    : { target, source, status: id });
   return inst;
 }
 

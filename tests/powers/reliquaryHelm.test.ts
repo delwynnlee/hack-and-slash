@@ -1,34 +1,95 @@
-/**
- * Reliquary Helm of the Iron Saint — power `iron_saint` (SPEC §3.7–3.8). OWNER: A3 (M2_PLAN §4.5: this file and src/sim/items/powers/reliquaryHelm.ts).
- *
- * Inc 3 W0 pin (lead): the power is a registered stub that installs nothing. Replace this file with the SPEC §3.8 power
- * test (C3): the trigger fires on the right event and condition; each ICD holds (two triggers inside it give one effect);
- * the ICD survives a world swap, unequip / re-equip and resume (PowerClock export / import); the recursion guard ('proc'
- * tag, procDepth, no self-retrigger, the 64-per-step budget); unequip leaves no handler or modifier (entity hash back to
- * baseline); rolls stay in range; RNG draws counted for determinism. Harness: tests/helpers/powers.ts.
- */
 import { describe, expect, it } from 'vitest';
-import { NAMED } from '../../src/content/items/named';
-import { hitHooksOf } from '../../src/sim/hitHooks';
-import { POWER_IMPLS } from '../../src/sim/items/powers';
-import { reliquaryHelm } from '../../src/sim/items/powers/reliquaryHelm';
+import { dealDamage } from '../../src/sim/combat';
+import { heroCarry } from '../../src/sim/hero/create';
+import { installPowers } from '../../src/sim/items/powers';
+import { getStatus, removeStatus } from '../../src/sim/status';
 import { sampleNamedItem } from '../fixtures/items/sampleNamed';
-import { countingCtx, powerWorld } from '../helpers/powers';
+import { spawnFighter, spec } from '../helpers/combatHarness';
+import { makeChamberWorld } from '../helpers/dungeonWorld';
+import { powerWorld } from '../helpers/powers';
 
-describe('Reliquary Helm of the Iron Saint (W0 stub, A3)', () => {
-  it('is the registry entry of its named item', () => {
-    const def = NAMED.find((n) => n.powerId === 'iron_saint');
-    expect(def).toBeDefined();
-    expect(reliquaryHelm.id).toBe('iron_saint');
-    expect(POWER_IMPLS[def!.powerId]).toBe(reliquaryHelm);
+const helm = sampleNamedItem('ironSaint');
+
+describe('Reliquary Helm of the Iron Saint', () => {
+  it.each([0.8, 1.2])('breaking enemy poise grants Fortify and refunds %s s on slotted cooldowns', recover => {
+    const { w, hero, foe } = powerWorld();
+    const slots = hero.player!.slots;
+    slots[0]!.cooldown = 5;
+    slots[1]!.cooldown = 0.7;
+    hero.player!.dodgeRecharge = 2;
+    const completed: string[] = [];
+    w.events.on('cooldownCompleted', e => completed.push(e.abilityId));
+    installPowers(w, hero, { helm: { ...helm, powerRolls: { recover } } });
+    w.events.emit('staggered', { source: foe, target: hero });
+    w.events.emit('staggered', { source: hero, target: hero });
+    expect(slots[0]!.cooldown).toBe(5);
+    expect(getStatus(hero, 'fortify')).toBeUndefined();
+
+    const rng = w.rng.state;
+    dealDamage(w, hero, foe, spec({ stagger: 1000 }));
+    expect(slots.map(s => s?.cooldown)).toEqual([5 - recover, 0, 0]);
+    expect(completed).toEqual([slots[1]!.abilityId]);
+    expect(hero.player!.dodgeRecharge).toBe(2);
+    expect(getStatus(hero, 'fortify')).toMatchObject({ remaining: 3 });
+    expect(w.rng.state).toBe(rng);
   });
 
-  it('W0 stub: install registers nothing (no proc, hit or cost hook, no ability param)', () => {
-    const { w, hero } = powerWorld();
-    const { ctx, counts } = countingCtx(w, hero, sampleNamedItem('ironSaint'));
-    reliquaryHelm.install(ctx);
-    expect(counts).toEqual({ procs: 0, hits: 0, costs: 0, params: 0 });
-    expect(hitHooksOf(w, hero)).toHaveLength(0);
-    ctx.hooks.removeAll();
+  it.each(['normal', 'boss'] as const)('separates Fortify and recovery, including on a %s and after re-equipping', rank => {
+    const { w, hero, foe } = powerWorld();
+    const slot = hero.player!.slots[0]!;
+    slot.cooldown = 10;
+    foe.rank = rank;
+    const stagger = () => w.events.emit('staggered', { source: hero, target: foe });
+    installPowers(w, hero, { helm });
+    stagger();
+    removeStatus(w, hero, 'fortify');
+    installPowers(w, hero, {});
+    w.time = 0.5;
+    stagger();
+    installPowers(w, hero, { helm });
+    const recoveryIcd = rank === 'boss' ? 3 : 1;
+    w.time = recoveryIcd - 0.01;
+    stagger();
+    expect(slot.cooldown).toBe(9);
+    expect(getStatus(hero, 'fortify')).toBeUndefined();
+    w.time = recoveryIcd;
+    stagger();
+    expect(slot.cooldown).toBe(8);
+    expect(getStatus(hero, 'fortify')).toBeUndefined();
+    w.time = 4;
+    stagger();
+    expect(getStatus(hero, 'fortify')).toMatchObject({ remaining: 3 });
+    installPowers(w, hero, {});
+    removeStatus(w, hero, 'fortify');
+    const before = slot.cooldown;
+    w.time = 10;
+    stagger();
+    expect(slot.cooldown).toBe(before);
+    expect(getStatus(hero, 'fortify')).toBeUndefined();
+  });
+
+  it.each([false, true])('carries both cooldowns to another chamber (save reloaded = %s)', reload => {
+    const a = powerWorld();
+    a.foe.rank = 'boss';
+    installPowers(a.w, a.hero, { helm });
+    a.w.events.emit('staggered', { source: a.hero, target: a.foe });
+    a.w.time = 1;
+    const carry = heroCarry(a.w, a.hero);
+    const { w, hero } = makeChamberWorld({ heroSpec: { carry: reload ? JSON.parse(JSON.stringify(carry)) : carry } });
+    const foe = spawnFighter(w);
+    installPowers(w, hero!, { helm });
+    const slot = hero!.player!.slots[0]!;
+    slot.cooldown = 5;
+    const stagger = () => w.events.emit('staggered', { source: hero, target: foe });
+    w.time = 1.99;
+    stagger();
+    expect(slot.cooldown).toBe(5);
+    w.time = 2;
+    stagger();
+    expect(slot.cooldown).toBe(4);
+    expect(getStatus(hero!, 'fortify')).toBeUndefined();
+    w.time = 3;
+    stagger();
+    expect(getStatus(hero!, 'fortify')).toBeDefined();
   });
 });

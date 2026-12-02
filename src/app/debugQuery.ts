@@ -5,7 +5,7 @@
  *    (LootContext.debugForce; gates ignored); `?courtyardSeed=N`: fixed courtyard plans and world seed;
  *    `?heroLevel=N`: the in-memory hero's level. Inc 2: `?dungeonSeed=N` (the expedition's runSeed), `?descent=1..5`
  *    (Descend's default Descent), `?floor=1..3` (start floor), `?revealSecret=1` (the floor's trapdoor starts revealed);
- *    `?bossPhase` (Inc 3) is recognised (it selects the in-memory hero) but not parsed yet.
+ *    `?bossPhase=1|2` starts a new expedition in that phase of the Vigil arena.
  *  - Any debug parameter runs on an IN-MEMORY hero (profile mode 'debug': nothing is ever written, the owner's
  *    `hc.*` hero is never read), with the "Debug — not saved" banner and the report flag "debug drops: yes".
  *  - `?devSave=1` keeps real persistence under the `hc.dev.` prefix (profile mode 'devSave'), so smoke can
@@ -24,6 +24,7 @@ export interface DebugQuery {
   descent?: number;
   floor?: 1 | 2 | 3;
   revealSecret?: boolean;
+  bossPhase?: 1 | 2;
   /** The report flag "debug drops: yes". */
   debugDrops: boolean;
 }
@@ -56,6 +57,8 @@ export function debugFromQuery(search: string): DebugQuery {
   if (de !== null && /^[1-5]$/.test(de)) out.descent = Number(de);
   const fl = param(search, 'floor');
   if (fl !== null && /^[1-3]$/.test(fl)) out.floor = Number(fl) as 1 | 2 | 3;
+  const phase = param(search, 'bossPhase');
+  if (phase === '1' || phase === '2') out.bossPhase = phase === '1' ? 1 : 2;
   if (param(search, 'revealSecret') === '1') out.revealSecret = true;
   out.debugDrops = out.mode === 'debug' || out.forceDrop !== undefined;
   return out;

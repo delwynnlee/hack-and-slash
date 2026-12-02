@@ -12,7 +12,7 @@
 import { describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/rng';
 import { AFFIXES } from '../src/content/items/affixes';
-import { ACTIVE_POOL } from '../src/content/items/pools';
+import { ACTIVE_POOL, inPool } from '../src/content/items/pools';
 import { ENHANCE_COSTS, ENHANCE_MAX } from '../src/content/items/rules';
 import { GROUND_CAP, GROUND_CONVERT_ASH, GROUND_SAVED_PER_FLOOR, GROUND_SAVED_PER_ROOM } from '../src/content/loot/rules';
 import { affixRange, tierDef } from '../src/sim/items/affixes';
@@ -40,8 +40,8 @@ const snap = (uid: string, rarity: ItemInstance['rarity'], roomId: number): Grou
   ({ item: { ...common(uid), rarity }, x: 1, y: 1, roomId });
 
 describe('the Inc 2 pool (M2_PLAN §3.2, §3.4 row 1)', () => {
-  it('ACTIVE_POOL is inc2: all 46 bases drop, the Inc 2 affix families are eligible, family 66 never below ilvl 24', () => {
-    expect(ACTIVE_POOL).toBe('inc2');
+  it('the current pool includes all 46 bases, the Inc 2 affix families are eligible, family 66 never below ilvl 24', () => {
+    expect(inPool('inc2', ACTIVE_POOL)).toBe(true);
     expect(droppableBases('inc2')).toHaveLength(46);
     expect(droppableBases(ACTIVE_POOL)).toHaveLength(46);
     const inc2 = AFFIXES.filter((a) => a.pool === 'inc2').map((a) => a.doc);

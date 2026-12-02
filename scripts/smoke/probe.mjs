@@ -55,15 +55,10 @@ export function installRecorders() {
         && w.entities.some((e) => e.kind === 'enemy' && e.alive && Math.hypot(e.pos.x - p.pos.x, e.pos.y - p.pos.y) < 3),
       leap: (w, p) => !!p.action && p.action.spec.anim === 'leap' && p.action.t / p.action.duration > 0.25 && p.action.t / p.action.duration < 0.55,
       gale: (w, p) => !!p.action && p.action.spec.anim === 'spin' && p.action.t > 0.12,
-      // The fissure as its far segments erupt (eruption from 0.5 s, segments over 0.3 s).
-      // Only an Earthsplitter that hit something (one cast into a wall leaves almost no fissure).
-      // (The eruption marker scales with attack speed — Wrath makes it ~0.42–0.5 s — then 0.3 s of
-      // segments.) Only a fissure with room to run: one cast into a nearby wall is a stub.
-      fissure: (w, p) => {
-        if (s.earthWorld !== w || s.earthAt < 0 || w.time - s.earthAt < 0.62 || w.time - s.earthAt > 0.95) return false;
-        const list = p.data['revenant.fissures'];
-        return Array.isArray(list) && list.some((f) => f.segLen * 4 >= 3);
-      },
+      // Film the real fissure as its segments travel. A cancelled cast emits no impacts, and a
+      // cast directly into a wall never reaches three units.
+      fissure: (w) => s.earthWorld === w && s.fissureLength >= 3 &&
+        w.time - s.fissureAt < 0.15,
       // A wave close-up: two or more foes within reach of the Revenant while fighting.
       // (One foe in reach, another closing in; wave 2 is the fallback when wave 1 never bunches up.)
       close: (w, p) => {
@@ -158,7 +153,8 @@ export function installRecorders() {
     s.casts = [];
     s.kills = [];
     s.earthAt = -1;
-    s.earthHitAt = -1;
+    s.fissureAt = -Infinity;
+    s.fissureLength = 0;
     s.frozen = null; // a freeze left pending in the previous run belongs to that run
     s.playerHitAt = -1;
     s.slamHitAt = -1;
@@ -167,12 +163,21 @@ export function installRecorders() {
     w.emitFx = function (ev) {
       if (ev && ev.type === 'riposte') s.ripostes.push({ phase: ev.phase, t: w.time, until: ev.until, world: w });
       if (ev && ev.type === 'text' && /^riposte!?$/i.test(ev.text || '')) s.riposteTexts++;
+      if (ev.type === 'impact' && ev.style === 'fissure' && s.earthWorld === w && s.earthAt >= 0) {
+        s.fissureAt = w.time;
+        s.fissureLength += ev.length;
+      }
       return emit.call(this, ev);
     };
     const firstHit = new Map();
     w.events.on('abilityCast', (e) => {
       s.casts.push({ id: e.abilityId, t: w.time });
-      if (e.abilityId === 'earthsplitter') { s.earthAt = w.time; s.earthWorld = w; }
+      if (e.abilityId === 'earthsplitter') {
+        s.earthAt = w.time;
+        s.earthWorld = w;
+        s.fissureAt = -Infinity;
+        s.fissureLength = 0;
+      }
     });
     w.events.on('hitLanded', (e) => {
       if (e.target.kind === 'player' && e.result && e.result.total > 0) { s.playerHitAt = w.time; s.playerHitWorld = w; }
@@ -183,7 +188,6 @@ export function installRecorders() {
         if (s.cleaveHits.length > 64) s.cleaveHits.shift();
       }
       if (!firstHit.has(e.target.id)) firstHit.set(e.target.id, w.time);
-      if (s.earthWorld === w && w.time - s.earthAt > 0.3 && w.time - s.earthAt < 0.95) s.earthHitAt = w.time;
     });
     w.events.on('killed', (e) => {
       if (e.target.kind !== 'enemy') return;

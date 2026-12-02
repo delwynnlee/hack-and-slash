@@ -21,7 +21,7 @@ import { HAPTIC_PATTERNS, PULSE_GAP_MS, type HapticPattern } from './patterns';
 
 export interface HapticDriver {
   readonly kind: 'vibrate' | 'ios-switch' | 'none';
-  play(pattern: HapticPattern): void;
+  play(pattern: HapticPattern, singlePulse?: boolean): void;
   dispose(): void;
 }
 
@@ -36,9 +36,10 @@ export class VibrateDriver implements HapticDriver {
 
   constructor(private readonly nav: Navigator) {}
 
-  play(pattern: HapticPattern): void {
+  play(pattern: HapticPattern, singlePulse = false): void {
     try {
-      this.nav.vibrate(HAPTIC_PATTERNS[pattern].vibrate);
+      const pulse = HAPTIC_PATTERNS[pattern].vibrate;
+      this.nav.vibrate(singlePulse && Array.isArray(pulse) ? pulse[0] : pulse);
     } catch {
       // Blocked without user activation or by permissions policy: haptics are optional.
     }
@@ -62,8 +63,9 @@ export class IosSwitchDriver implements HapticDriver {
 
   constructor(private readonly doc: Document) {}
 
-  play(pattern: HapticPattern): void {
+  play(pattern: HapticPattern, singlePulse = false): void {
     this.tick();
+    if (singlePulse) return;
     const extra = HAPTIC_PATTERNS[pattern].pulses - 1;
     if (extra > 0) {
       this.pending = Math.min(MAX_PENDING, this.pending + extra);

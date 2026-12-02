@@ -67,10 +67,10 @@ const reveal: Recipe = function* (out, sr, rng) {
   addModal(out, sr, rng, { freq: 196, partials: BELL, gain: 0.75, decayScale: 0.5, strike: 0.3, strikeFreq: 1100, darken: 2200 });
   yield;
   for (const [f, g] of [[392, 0.12], [493.88, 0.1], [587.33, 0.1]] as const) {
-    addTone(out, sr, { at: 0.12, env: { a: 0.55, h: 0.35, d: 0.6, shape: 'smooth' }, wave: 'saw', detune: 11, freq: f, lp: [0, 700, 0.7, 2600, 1.5, 900], q: 0.8, vibrato: [5, 0.06], gain: g });
+    addTone(out, sr, { at: 0.12, env: { a: 0.38, h: 0.22, d: 0.48, shape: 'smooth' }, wave: 'saw', detune: 11, freq: f, lp: [0, 700, 0.55, 2600, 1.08, 900], q: 0.8, vibrato: [5, 0.06], gain: g });
     yield;
   }
-  addNoise(out, sr, rng, { at: 0.1, env: { a: 0.5, d: 0.8, shape: 'smooth' }, color: 'pink', filter: 'bp', freq: [0, 1200, 0.7, 3400], q: 1.4, gain: 0.07 });
+  addNoise(out, sr, rng, { at: 0.1, env: { a: 0.4, d: 0.7, shape: 'smooth' }, color: 'pink', filter: 'bp', freq: [0, 1200, 0.7, 3400], q: 1.4, gain: 0.07 });
 };
 
 const currency: Recipe = (out, sr, rng, v) => {
@@ -114,7 +114,7 @@ export const LOOT_SOUNDS = {
   loot_drop_mythic: sound(dropMythic, { ...loot, duration: 1.9, rate: RATE_LO, level: -5, maxVoices: 1, priority: PRIORITY.critical, pitchJitter: 0, spatial: false }),
   loot_pickup: sound(pickup, { ...loot, duration: 0.16, variations: 2, rate: RATE_HI, level: -12, maxVoices: 3, spatial: false }),
   loot_gather: sound(gather, { ...loot, duration: 0.14, rate: RATE_HI, level: -14, maxVoices: 4, pitchJitter: 0, volumeJitter: 0.3, spatial: false }),
-  loot_reveal: sound(reveal, { ...loot, duration: 1.5, rate: RATE_MID, level: -4, maxVoices: 1, priority: PRIORITY.critical, pitchJitter: 0, spatial: false }),
+  loot_reveal: sound(reveal, { ...loot, duration: 1.2, rate: RATE_LO, level: -4, maxVoices: 1, priority: PRIORITY.critical, pitchJitter: 0, spatial: false }),
   currency_pickup: sound(currency, { ...loot, duration: 0.28, variations: 2, rate: RATE_HI, level: -14, maxVoices: 2, spatial: false }),
   ui_bag_full: sound(bagFull, { ...loot, duration: 0.3, rate: RATE_MID, level: -10, maxVoices: 1, priority: PRIORITY.critical, pitchJitter: 0, spatial: false }),
   ui_equip: sound(equip, { ...loot, duration: 0.32, rate: RATE_HI, level: -10, maxVoices: 2, priority: PRIORITY.critical, spatial: false }),

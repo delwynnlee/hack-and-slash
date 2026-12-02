@@ -1,4 +1,4 @@
-import { HOOK_ORDER } from '../../hitHooks';
+import { CONVERSION_ORDER } from '../../hitHooks';
 import { DAMAGE_TYPES } from '../../types';
 import { isHostile } from '../../world';
 import { powerKey } from './clock';
@@ -15,7 +15,7 @@ export const pyrePenitentsGrasp: PowerImpl = {
   install({ uid, hooks, clock }) {
     hooks.hit({
       id: 'pyre_penitent.convert',
-      order: HOOK_ORDER.conversion,
+      order: CONVERSION_ORDER.gloves,
       outgoing(_w, _owner, hit) {
         if (!hit.spec.tags.includes('attack')) return;
         const converted = hit.base[PHYSICAL] * 0.5;

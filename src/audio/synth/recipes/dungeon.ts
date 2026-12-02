@@ -17,7 +17,7 @@
 import { addCrack, addGrains, addNoise } from '../layers/noise';
 import { addModal, BELL, KNOCK, PLATE, RING } from '../layers/modal';
 import { addBubbles, addThump, addTone } from '../layers/tonal';
-import { PRIORITY, RATE_LO, RATE_MID, sound, type Recipe, type SoundDef } from '../types';
+import { PRIORITY, RATE_LO, sound, type Recipe, type SoundDef } from '../types';
 
 const urnBreak: Recipe = function* (out, sr, rng, v) {
   addCrack(out, sr, rng, { dur: 0.03, hp: 1800, gain: 0.7 });
@@ -107,12 +107,12 @@ const roomBell: Recipe = function* (out, sr, rng) {
 const thing = { pitchJitter: 0.3, volumeJitter: 0.8, priority: PRIORITY.cue, spatial: true } as const;
 
 export const DUNGEON_SOUNDS = {
-  urn_break: sound(urnBreak, { ...thing, duration: 0.6, variations: 2, rate: RATE_MID, level: -6, maxVoices: 1 }),
-  chest_open: sound(chestOpen, { ...thing, duration: 0.95, rate: RATE_MID, level: -6, maxVoices: 1, pitchJitter: 0 }),
+  urn_break: sound(urnBreak, { ...thing, duration: 0.6, variations: 2, rate: RATE_LO, level: -6, maxVoices: 1 }),
+  chest_open: sound(chestOpen, { ...thing, duration: 0.95, rate: RATE_LO, level: -6, maxVoices: 1, pitchJitter: 0 }),
   // Inc 2 (the Ossuary).
   door_seal: sound(doorSeal, { ...thing, duration: 0.75, rate: RATE_LO, level: -5, maxVoices: 2, pitchJitter: 0.2 }),
   door_open: sound(doorOpen, { ...thing, duration: 0.7, rate: RATE_LO, level: -8, maxVoices: 2, pitchJitter: 0.2 }),
-  trapdoor_reveal: sound(trapdoorReveal, { ...thing, duration: 0.8, rate: RATE_MID, level: -4, maxVoices: 1, pitchJitter: 0, priority: PRIORITY.critical }),
+  trapdoor_reveal: sound(trapdoorReveal, { ...thing, duration: 0.8, rate: RATE_LO, level: -4, maxVoices: 1, pitchJitter: 0, priority: PRIORITY.critical }),
   trapdoor_hollow: sound(trapdoorHollow, { ...thing, duration: 0.3, variations: 2, rate: RATE_LO, level: -14, maxVoices: 1, pitchJitter: 0.1 }),
   stairs_descend: sound(stairsDescend, { duration: 1.2, rate: RATE_LO, level: -7, maxVoices: 1, priority: PRIORITY.critical, pitchJitter: 0, volumeJitter: 0, spatial: false }),
   font_drink: sound(fontDrink, { ...thing, duration: 0.9, rate: RATE_LO, level: -8, maxVoices: 1, pitchJitter: 0.1 }),

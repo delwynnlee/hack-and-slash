@@ -25,10 +25,12 @@ import { angleDiff } from '../../../core/math';
 import { dealDamage } from '../../combat';
 import { refreshDerived } from '../../hero/derive';
 import { applyStatus } from '../../status';
+import { REGISTRY } from '../../loot/state';
+import { createPowerClock, powerKey, type PowerClock } from './clock';
 import type { DamageResult, DamageSpec, DamageType, Entity, EntityId, ModifierKind, StatId, Tag, Vec2, WorldLike } from '../../types';
 import { HOOK_ORDER, addHitHook } from '../../hitHooks';
 import type { Handle } from '../../hitHooks';
-import { addSimTimer, clearSimTimers } from '../../fields';
+import { addSimTimer, clearFields, clearSimTimers } from '../../fields';
 import type { PowerInstallCtx } from './index';
 
 /** Prune dead targets from a PerTargetCooldown once it holds more than this many. */
@@ -63,6 +65,32 @@ export class PerTargetCooldown {
   clear(): void { this.at.clear(); }
 
   get size(): number { return this.at.size; }
+}
+
+/** Unregistered foes have no identity beyond this world. Their clocks disappear with the entity. */
+const transientCooldowns = new WeakMap<Entity, PowerClock>();
+
+/** A registered spawn keeps its target-specific cooldown through re-equip, room rebuilds and resume. */
+export function targetCooldown(ctx: PowerInstallCtx, name: string): Pick<PerTargetCooldown, 'ready' | 'arm'> {
+  const key = powerKey(ctx.uid, name);
+  const spawnKey = (target: Entity): string | undefined => {
+    // The Vigil has a delayed loot burst, so it carries its key without registering for on-kill loot.
+    const source = REGISTRY.get(target)?.key ?? target.data['dungeon.vigilKey'];
+    return typeof source === 'string' ? key + ':' + source : undefined;
+  };
+  return {
+    ready(target, now) {
+      const id = spawnKey(target);
+      return id === undefined ? transientCooldowns.get(target)?.ready(key, now) ?? true : ctx.clock.ready(id, now);
+    },
+    arm(target, now, seconds) {
+      const id = spawnKey(target);
+      if (id !== undefined) { ctx.clock.arm(id, now, seconds); return; }
+      let local = transientCooldowns.get(target);
+      if (!local) { local = createPowerClock(); transientCooldowns.set(target, local); }
+      local.arm(key, now, seconds);
+    },
+  };
 }
 
 /** Optional parts of a power hit's DamageSpec (defaults: no crit, no stagger, no knockback, scaled). */
@@ -193,7 +221,10 @@ export function every(ctx: Pick<PowerInstallCtx, 'w' | 'uid'>, seconds: number, 
  */
 export function clearPowerState(owner: Entity, uid: string, w?: WorldLike): void {
   const src = `pw:${uid}`;
-  if (w) clearSimTimers(w, src);
+  if (w) {
+    clearSimTimers(w, src);
+    clearFields(w, src);
+  }
   const st = tempMores.get(owner);
   if (st) dropTempMore(owner, st, (x) => x.source !== src);
   const set = powerMods.get(owner)?.get(uid);

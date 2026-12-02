@@ -12,14 +12,9 @@
 import type { SfxId } from '../../../sim/types';
 import { PRIORITY, RATE_LO, sound, type Recipe, type SoundDef } from '../types';
 
-/**
- * The M2 sound ids that still use a stub recipe (Inc 1: the 15 loot / urn / chest / equip / level / salvage ids
- * have real recipes in recipes/{loot,dungeon,forge}.ts; Inc 2 (F): the doors, trapdoor, hollow step, stairs, font,
- * room bell and Enhance in recipes/{dungeon,forge}.ts; these arrive with Inc 3–4: the Vigil's bell, phase, choir and
- * ember lane (Inc 3, F's recipes/boss.ts; the Inc 3 W0 delta added `boss_choir` and `ember_lane`), Socket and Seal (Inc 4)).
- */
+/** Socket and Seal get their recipes in Increment 4. */
 export const M2_STUB_IDS = [
-  'boss_bell', 'boss_phase', 'forge_socket', 'forge_seal', 'boss_choir', 'ember_lane',
+  'forge_socket', 'forge_seal',
 ] as const satisfies readonly SfxId[];
 
 /**

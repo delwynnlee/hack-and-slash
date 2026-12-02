@@ -129,6 +129,7 @@ import { allTierOneRequests } from '../render/icons/iconRequest';
 import { createItemIcons, type AppItemIcons } from './icons';
 import type { InventoryActions, OpResult, StorageUsage } from '../ui/types';
 import type { BakeProbeResult } from './contracts';
+import { RevealSession } from './session/RevealSession';
 import { debugFromQuery, type DebugQuery } from './debugQuery';
 import { createProfileService, type RealProfileService } from './profile/ProfileService';
 import type { ProfileLoadReport } from './profile/types';
@@ -210,7 +211,10 @@ export class Game {
   /** M2 debug URL parameters (SPEC §8.7). */
   private readonly debugQuery: DebugQuery;
   /** M2 profile (stream C's ProfileService). Loaded lazily; only courtyard sessions see it through the host. */
-  private readonly profile: RealProfileService;
+  private readonly savedProfile: RealProfileService;
+  private get profile(): RealProfileService {
+    return this.session instanceof RevealSession ? this.session.memoryProfile : this.savedProfile;
+  }
   private profileLoad: ProfileLoadReport | null = null;
   /** A courtyard run started since boot (the title's hero chip shows a hero from then on). */
   private runStarted = false;
@@ -249,7 +253,7 @@ export class Game {
     this.audio = new AudioEngine(settings);
     this.haptics = new Haptics(settings);
     this.debugQuery = debugFromQuery(win.location?.search ?? '');
-    this.profile = createProfileService({
+    this.savedProfile = createProfileService({
       mode: this.debugQuery.mode,
       ...(this.debugQuery.heroLevel !== undefined ? { debugHeroLevel: this.debugQuery.heroLevel } : {}),
     });
@@ -444,6 +448,7 @@ export class Game {
     const session = new CourtyardSession({
       profile: this.profile,
       settings: this.settings,
+      namedEnabled: this.features.enabled('named'),
       ...(q.courtyardSeed !== undefined ? { runSeed: q.courtyardSeed } : {}),
       ...(q.forceDrop !== undefined ? { debugForce: q.forceDrop } : {}),
       debugDrops: q.debugDrops,
@@ -455,6 +460,7 @@ export class Game {
 
   /** Load the profile once (SPEC §8.4 reconcile runs inside). */
   private ensureProfile(): ProfileLoadReport {
+    if (this.session instanceof RevealSession) return this.session.loadReport;
     if (!this.profileLoad) {
       try {
         this.profileLoad = this.profile.load();
@@ -532,10 +538,12 @@ export class Game {
         settings: this.settings,
         start,
         presentation: expeditionPresentation(this.features),
+        vigilEnabled: this.features.enabled('vigil'),
+        namedEnabled: this.features.enabled('named'),
         ...(q.dungeonSeed !== undefined ? { runSeed: q.dungeonSeed } : {}),
         ...(q.forceDrop !== undefined ? { debugForce: q.forceDrop } : {}),
         debugDrops: q.debugDrops,
-        debug: { ...(q.floor !== undefined ? { floor: q.floor } : {}), ...(q.revealSecret ? { revealSecret: true } : {}) },
+        debug: { ...(q.bossPhase ? { bossPhase: q.bossPhase } : {}), ...(q.floor !== undefined ? { floor: q.floor } : {}), ...(q.revealSecret ? { revealSecret: true } : {}) },
         report: { storage: () => this.storageUsage(), prepareMs, probe: () => this.probeResult },
         ops: this.ops(),
         tapAt,
@@ -552,7 +560,7 @@ export class Game {
 
   /** Live playSec (the profile's, while a courtyard world runs it advances per frame). */
   private livePlaySec(): number {
-    return this.profileLoad ? this.profile.playSec() : -1;
+    return this.session instanceof RevealSession || this.profileLoad ? this.profile.playSec() : -1;
   }
 
   /**
@@ -962,6 +970,7 @@ export class Game {
   private readonly callbacks: UiCallbacks = {
     ...m2CallbackStubs(),
     // M2 (SPEC §2.4): every courtyard-facing callback is wired; the Chapel / Ossuary ones come from expeditionCallbacks below (Inc 2).
+    onTryReveal: (rarity) => this.beginSession(new RevealSession(rarity, this.settings)),
     onEnterCourtyard: () => this.startCourtyardRun(),
     onOpenInventory: () => {
       // The pause menu's Inventory: the sim is already paused.

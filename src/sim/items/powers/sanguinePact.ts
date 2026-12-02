@@ -1,5 +1,5 @@
 import { clamp } from '../../../core/math';
-import { HOOK_ORDER } from '../../hitHooks';
+import { CONVERSION_ORDER } from '../../hitHooks';
 import { DAMAGE_TYPES } from '../../types';
 import type { PowerImpl } from './index';
 
@@ -19,7 +19,7 @@ export const sanguinePact: PowerImpl = {
       },
     });
     hooks.hit({
-      id: 'sanguine_pact', order: HOOK_ORDER.conversion,
+      id: 'sanguine_pact', order: CONVERSION_ORDER.ring,
       outgoing(_w, _owner, hit) {
         const spec = hit.spec;
         if (!spec.paidWithLife || spec.unscaled || spec.procDepth || spec.tags.includes('dot') || spec.tags.includes('proc')) return;

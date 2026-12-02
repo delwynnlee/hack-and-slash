@@ -454,7 +454,7 @@ open a gate early; a check is skipped when its eligible pool is empty):
   20 → **25 min**. With the r2 values the harness measured the first interesting Rare at P10 / P50 /
   P90 7.3 / 15.7 / 29.7 min (P10 and P50 below their bands: Descent I floor 3 is reached at ≈ min 6 with the measured
   2.9-min floors) and the first Legendary at 24.4 / 45.5 / 65.2 min (P50 below 46); with the two knobs every C2 percentile
-  is inside its band (§8.6 "M2 measured"). No later knob was needed; base chances are unchanged.
+  was inside its band on the tuning layouts. Section 8.6 records the rerun on generator version 2.
 - Legendary pick weight: 1 × source weight (Vigil: Bastion × 4) × 1.5 if not yet found (the discovery weight, §8.4 #7).
 
 ### 8.3 Treasure Find (diminishing returns)
@@ -551,13 +551,11 @@ interesting share 0.5; **`tests/balance/loot.sim.ts` replaces every number**): f
 23–31 · 46–62 · 59.5–80.5); P(an interesting Rare by 30 min) ≈ 0.90. The P10s sit at the upper band edge because Rares
 start on Descent I floor 3 (≈ min 10).
 
-**M2 measured** (harness v2, `tests/balance/loot.sim.ts` → docs/LOOT_REPORT.md, M2 Inc 3: 1 000 simulated players × 3 h,
-the Ossuary-only gating profile, pool `inc3`, anchors live, the Vigil modelled after floor 3; every time is `playSec`;
-the generated report holds the current numbers): first interesting Rare P10 / P50 / P90 11.1 / **19.0** / 30.4 min (band
-8.4–11.4 · 17–23 · 24.3–32.9), first Legendary 28.8 / **48.2** / 65.5 min (band 23–31 · 46–62 · 59.5–80.5), pity on
-0.3 % of Legendaries (< 12 %), anchor fallbacks 0, P(an interesting Rare by 30 min) 0.886 (≥ 0.8). The courtyard-first
-sensitivity (10 min of Courtyard Spoils first; it does not gate C2) moves the first interesting Rare to ≈ 21.6 / 26.5 /
-31.5 min. Measured by `npm run sim` on 2026-12-01 (C2 PASS; identical to the 2.5 h tuning runs, same seeds); LOOT_REPORT.md is the record.
+**M2 measured on generator version 2.** On 2026-12-02 the loot harness simulated 1,000 players for three hours of play per profile, using the Increment 3 loot pool and played-time guarantees. The Ossuary-only profile passed C2. Its first interesting Rare arrived at 11.3 / **20.1** / 30.0 minutes (P10 / P50 / P90), and its first Legendary at 29.2 / **48.0** / 66.1 minutes. By 30 minutes, 89.8% of players had found an interesting Rare. Pity supplied 0.4% of Legendaries, and the Rare guarantee used zero fallbacks.
+
+The same profile averaged 166.4 item rolls per hour, including 14.86 Rares and 1.47 Legendaries. Players earned 913.3 Grave Ash, 30.83 Oath Embers and 0.65 Martyr's Tears per hour. The C7 item-decision proxy identified a choice on 41.6% of floors against its 80% target. In the courtyard-first profile, the first interesting Rare arrived at 21.8 / 26.7 / 31.7 minutes, with 79.0% of players finding one within 30 minutes.
+
+The harness counts the floor-3 arena once, models the boss fight duration and budgets 11 seconds for a discovered secret detour, including its keeper fight. The generated report records all six activity profiles and the clock assumptions. [Loot harness report](docs/LOOT_REPORT.md)
 
 **Reading.** Category targets ("a Legendary", "a Set piece", "a Mythic") are met by random drops plus anchors. Specific-item targets are not reachable by drops alone at 120 items (P50 60 h). The Hunt and the Reliquary Echo are therefore **required systems**, not optional ones. Without pity, the campaign Legendary P90 would be 2.9 h; pity cuts it to 2.3 h without moving the median.
 

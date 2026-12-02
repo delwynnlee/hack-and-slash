@@ -305,8 +305,9 @@ function placeHero(w: WorldLike, st: OssWorld): void {
   const room = st.current.room;
   let pos: Vec2 = { x: w.map.playerSpawn.x, y: w.map.playerSpawn.y };
   let facing = hero.facing;
-  const door = s.arrival === 'door' ? st.current.doors.find((d) => d.door.id === s.fromDoor) : undefined;
-  if (door) ({ pos, facing } = doorArrival(door.tiles, door.door.edge));
+  // Arrival uses the layout socket, including the arena doorway now presented as the hidden Vigil's sealed gate.
+  const door = s.arrival === 'door' ? room.doors.find(d => d.id === s.fromDoor) : undefined;
+  if (door) ({ pos, facing } = doorArrival(door.tiles.map(t => ({ x: t.x - o.x, y: t.y - o.y })), door.edge));
   else if ((s.arrival === 'entry' || s.arrival === 'respawn') && room.entryPoint) pos = { x: room.entryPoint.x - o.x, y: room.entryPoint.y - o.y };
   else if (s.arrival === 'trapdoor' && room.id === l.secret.roomId) pos = { x: l.secret.arrival.x - o.x, y: l.secret.arrival.y - o.y };
   else if (s.arrival === 'ladder' && room.id === l.secret.hostId) pos = besideTrapdoor(w, { x: l.secret.trapdoor.x - o.x, y: l.secret.trapdoor.y - o.y }, hero.radius);
@@ -793,7 +794,7 @@ export function ossuaryProgress(w: WorldLike): RoomProgress | null {
   const cur = st.current;
   const sorted = (s: ReadonlySet<number>): number[] => [...s].sort((a, b) => a - b);
   // The arena reports the phase REACHED (2 from the moment the 50 % transition starts), for C's recordBossDeath (R6).
-  const bossPhase = cur.vigil ? cur.vigil.phase : st.start.bossPhase;
+  const bossPhase = cur.vigil?.phase;
   const out: RoomProgress = {
     roomId: cur.room.id, arrival: st.arrival, fromDoor: st.arrival === 'door' ? st.fromDoor : null, cleared: cur.cleared,
     killedSpawns: sorted(cur.killed), chestsOpened: [...st.chestsOpened], fontsUsed: [...st.fontsUsed], secretRevealed: st.secretRevealed,

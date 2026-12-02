@@ -141,8 +141,8 @@ the iPhone 17 Pro reference insets; HUD: its measured safe-area insets).
 3. `updateActions` (action timers; markers fire hits)
 4. `updateProjectiles`
 5. `updatePhysics` (locomotion × modifiers, knockback decay, collision, separation)
-6. `updateStatuses` (DoT ticks), **M2 Inc 3** `updateFields` (`src/sim/fields.ts`: ground fields — ember lanes, rifts,
-   motes; a no-op for worlds without fields, the lab) and `updateVitals` (regen, rage decay, poise recovery, flashes)
+6. `updateStatuses` advances DoTs. `updateFields` runs sim-time power timers, then advances ember lanes, rifts and motes.
+   `updateVitals` handles regen, Rage decay, poise recovery and flashes.
 6a. **M2** `updateLoot(w, intent)` (`src/sim/loot/runtime.ts`): the dead-source sweep (every registered loot source that is
    dead and not yet rolled), then pickup, gather, magnet, landing — a no-op for worlds without `installLoot` (the lab)
 7. `updateDirector` (waves, victory/defeat) — the lab director; a no-op outside the lab
@@ -157,10 +157,21 @@ A run is recorded (persist/records) on the frame it ends; the results screen fol
 ## Data flow to presentation
 - Renderer reads entities/telegraphs/map every frame (read-only).
 - `world.drainFx()` once per frame → passed to renderer, audio, haptics, HUD (`FxConsumer.handleFx`).
-- Gameplay hooks (items, passives) subscribe to `world.events` (`GameEvents`) via `registerProc` (procs.ts): chance → internal cooldown → condition → effect, with `procDepth` limits preventing recursive loops. The EventBus also hard-limits nesting depth (8).
+- Gameplay procs subscribe to `world.events` through `registerProc`. Participant, depth, per-step budget, cooldown and condition checks precede the chance roll. The event bus limits nesting to eight levels.
 
-## Damage pipeline (see GAME_BALANCE.md for numbers)
-`DamageSpec` → attacker scaling (increased/more by type & tags, crit) → defender: i-frames → guard/block → armour (physical, hit-size dependent) → resistances (cap 75 %, penetration) → status damage-taken multipliers → barrier → life → poise/stagger → knockback → statuses → fx/events → death.
+## Damage pipeline
+
+`dealDamage` rejects invalid targets and checks invulnerability. Pure outgoing hooks convert the base damage,
+apply more multipliers and adjust crit chance. Conversions use the remaining damage in weapon, gloves, amulet,
+ring order. The calculation then applies attacker scaling, crit, incoming hooks, guard or block, armour or
+resistance, and damage-taken multipliers. Martyrdom defers a capped share of the mitigated total.
+`previewHitTotal` uses the same calculation hooks without a crit or block roll.
+
+On a confirmed hit, `appliedIncoming` reserves defender effects before another event can start a nested hit.
+Barrier absorbs damage first. Lethal hooks can keep the target at one life. Combat applies life and poise changes,
+knockback and statuses, emits hit events, resolves sustain, thorns and death, then calls source and target
+`commit` hooks. Penitent's Coil reserves its cooldown before nested hits and rewards the original hit on commit.
+The hook-free path remains available to the lab. Numeric rules are in GAME_BALANCE.md.
 
 ## Coordinate system
 World units = tiles. Isometric projection (2:1): `sx = (x − y) · 32`, `sy = (x + y) · 16 − z · 32` (at zoom 1, in logical points before camera transform). Depth sort key: `x + y` (then z).
@@ -621,80 +632,77 @@ section is now built unless stated otherwise here. `ossuary`, `forge` and `floor
   above every seq this instance has seen, so a stale instance that loaded the removed record conflicts instead of
   overwriting it.
 
-## Milestone 2 Increment 3 — W0 delta (2026-12-01; docs/M2_INC3_HANDOFF.md)
+## Milestone 2 Increment 3 — The Ashen Vigil
 
-Contracts for "The Ashen Vigil", additive only. Behaviour marked **planned** is built during Inc 3 by the stream named;
-the rest exists at the `m2-inc3-contracts` tag. Nothing of Inc 3 is reachable: `vigil` and `named` are `'off'`,
-`ACTIVE_POOL` is `'inc2'`, `GEN_VERSION` is 1. Rulings R1–R18 of the hand-off are summarised here.
+The original contract tag is `m2-inc3-contracts`. The stream handoff is in docs/M2_INC3_HANDOFF.md.
 
-### Sim contract (`src/sim/types.ts`, lead; SPEC §2.3 Inc 3 delta)
-- `EnemyBehaviour 'boss_vigil'` (B's `enemies/behaviours/bossVigil.ts`, a W0 stub that holds its ground, wired in ai.ts);
-  `DamageSpec.fromStatus?` (a DoT-tick origin, data for hooks); `DungeonHudState.boss?: BossHudState` (entityId, name,
-  phase, phases: set by B's Vigil script, read by E's BossBar with the boss entity's life / poise); FxEvent `'boss'`
-  (`'enter'` / `'phase'` / `'defeated'`) and FxEvent `'power'` (`PowerFxKind`: thunder, moteBurst, eruption, rift — one-shot
-  power bursts); GameEvent `bossPhase` (procs participant: the boss); SfxIds `boss_choir`, `ember_lane` (≈ 10 ms stubs).
+### Named items and combat
 
-### Hit hooks and powers (A-lead; SPEC §3.8, §2.9)
-- `sim/hitHooks.ts`: `Handle`, `HitCtx`, `HitHook` (`outgoing` / `incoming` pure, `commit`, `lethal`), `HOOK_ORDER`
-  (conversion 100 → more 200 → crit 300; reduce 100 → defer 200), `CostHook`, `HookRegistrar`; per-entity hook lists
-  sorted by (order, registration) in WeakMaps (`hitHooksOf` answers a shared empty list: the fast path);
-  `abilityParam(e, id, key, base)` = (base + Σ add) × Π mul over live `setAbilityParam` ops; `createHookRegistrar(w, owner,
-  source)` removes everything it registered with `removeAll()`. **Planned (A-lead):** damage.ts `computeHitImpl` /
-  `previewHitTotal` (preview purity), combat.ts `dealDamage` (`lethal`, `commit`), `player/slots.ts` cost hooks and the
-  three ability files' params consult them; at the tag nothing does, so a registered hook changes no hit.
-- `sim/items/powers/`: `index.ts` (`PowerInstallCtx`, `PowerImpl`, `POWER_IMPLS` — all 15 power files wired by
-  `NamedItemDef.powerId` — `powerInstallCtx(w, hero, item)`, `powerOfItem`; `installPowers` **planned**), `kit.ts`
-  (`PerTargetCooldown` with lazy pruning of dead targets, `dealPowerDamage` — always 'proc' and `procDepth = depth` —,
-  `fortify`, `addBarrier`, `isBehind`, `weaponAverage`; `tempMore` **planned**), `clock.ts` (`PowerClock` keyed
-  `uid + ':' + name`; the hero's clock in `hero.data['powers.clock']`, importing the carried map at world start; C's
-  `heroCarry` takes `exportHeroPowerCooldowns(w, hero)`), and 15 `<file>.ts` stubs (A1 / A2 / A3) that install nothing.
-- `sim/fields.ts`: ground fields for ember lanes (B), rifts and motes (A3): `addField`, `fieldsView` (render reads it:
-  state, never FX), `inField`; the step-6 hook `updateFields` expires fields — damage ticks and pull are **planned**
-  (A-lead). `sim/stealth.ts`: `setUnseen` / `isUnseen(w, e, viewer?)` (a boss viewer never loses sight), final.
+`FEATURES.named` is on and `ACTIVE_POOL` is `inc3`. Courtyard and Expedition sessions pass the pool returned
+by `worldLootPool` to the loot runtime. Disabling named drops caps the world at `inc2`. The Ossuary roll path
+uses the played-time Legendary anchor, pity, discovery weights and the Vigil's boss-specific area level.
+The simulation and the UI read saved power rolls against the same authored bounds.
 
-### Loot (A-lead; SPEC §4.3, §4.6)
-- `ACTIVE_POOL` stays `'inc2'` (flipping it would drop named items whose powers are W0 stubs, build-wide); named drops are
-  gated per world: `LootContext.pool?` (set by F from the `named` flag through `worldLootPool(enabled)`; absent =
-  ACTIVE_POOL), passed by the runtime to `rollDrops` as `opts.pool`. The lead flips ACTIVE_POOL to 'inc3' at the Inc 3
-  integration. `LEGENDARY_ANCHOR_MODE` 'playedTime' (Q2's default by the owner ruling); `ANCHORS_LIVE` false until the
-  A-lead's harness v2.
+`POWER_IMPLS` maps all 14 Legendary powers and the Mythic power by `NamedItemDef.powerId`.
+Both sessions call `syncHeroPowers` after hero creation and loadout changes. `installPowers` tracks each
+equipped UID on the hero and removes its registrations when it leaves the loadout. Item modifiers supply
+static power stats. The registrar owns procs, hit hooks, cost hooks and ability parameters. Power helpers
+clean up temporary modifiers, timers and item-owned fields on uninstall. `HeroCarry.powerCooldowns`
+stores remaining sim seconds by item UID and cooldown name. Each new world restores the hero's clock even
+when the item is in the bag. Enemy-specific effects use the target identity within the current world.
 
-### Dungeon and the Vigil (B; SPEC §6.1, §6.2, §6.12)
-- `GEN_VERSION` stays 1; B sets it to `VIGIL_GEN_VERSION` (2) in the commit that lands the 5 × 5 floor 3
-  (`OSSUARY_VIGIL_GRID`). A genVersion-1 RunDoc (any floor) then resumes 'shifted' at its floor's entry with its ground
-  rescued (pinned with a frozen Inc 2 floor-3 save).
-- Floor 3 (GEN_VERSION 2): the main path ends at the antechamber (role 'antechamber', `layout.exit === layout.antechamber`,
-  regular, a font); the 2 × 2 arena is role 'boss' (not regular, marker 'boss', one door, sealable on its side), with
-  `RoomInstance.vigil = { start, choir }` from the template's `K` / `Q`. `RoomStart.vigil` (F, from the `vigil` flag):
-  unset → the antechamber's arena door is the sealed Vigil gate (runEnd 'cleared'). After the defeat an open arena 'gate'
-  sets runEnd 'victory'; a floor-3 run end with Rare+ left asks "Leave it?" (`StairsSummary.runEnd`).
-- `content/dungeons/ossuary/boss.ts`: the Vigil's ids (`'ashen_vigil'` def, `'vigil'` boss id), texts, phases, the
-  presentation timings D animates from FxEvent 'boss', the rig look (`VIGIL_EQUIPMENT`, scale 1.6), XP 150. The authored
-  Vigil floor `OSSUARY_VIGIL_FALLBACK_FLOOR` (= `tests/fixtures/layouts/floor3-vigil.json`) is B's floor-3 fallback once
-  GEN_VERSION is 2. **Planned (B):** the boss def and behaviour, the director script, the generator change, the trapdoor
-  re-arm "only after leaving the room" (SPEC §6.9 r2.8).
+- `abilityCast.action` identifies the successful slotted cast. Its `paidCost` retains the actual payment for
+  Earthsplitter refunds. Reaping Gale spins and Earthsplitter fissure segments carry `DamageSpec.paidWithLife`
+  when their payment qualifies.
+  The Pact's bonus life steal belongs to that hit's normal sustain.
+- Martyrdom books the actual damage deferred by the incoming hook. Each wound drains over five seconds in
+  tagged DoT ticks. A slotted cast consumes the pool and its direct hits carry the captured bonus, including
+  Earthsplitter segments after the action ends. Last Rite uses the lethal hook and a cooldown per armour UID.
+- `strikeResolved` reports each resolved strike. `fissureOpened` reports the actual eruption geometry once for
+  Faultline. `killed.result` supplies the lethal damage breakdown and `killed.wasBurning` preserves Burn
+  before death clears statuses. `DamageSpec.fromStatus` identifies the origin of a DoT. Power-generated
+  damage carries the proc tag and depth for recursion filtering.
+- `fieldsView` exposes live lanes, rifts and motes to the renderer. `updateFields` owns their sim-time
+  effects and expiry. One-shot thunder, mote burst, eruption and rift visuals use the `power` FX event.
+  Enemy targeting checks `isUnseen` for The King's Betrayal. Bosses retain sight.
 
-### Persistence and flow (C, F; SPEC §5.6, §8.2)
-- No save schema change: every Inc 3 field exists in HeroDoc / AccountDoc / RunDoc v1 (pity, anchors, firsts, vigil kills,
-  Tears, journal bosses, bossPhase, phaseCarry, power cooldowns). `meta/expedition.ts` gains `recordBossPhase`,
-  `recordBossDeath` (a death in the arena retries there at the phase start with `phaseCarry`, never the floor entry) and
-  `vigilKillProgress`; `ProfileService.recordVigilKill?` (optional, **planned**, C) books the kill (floor 3 cleared, next
-  Descent unlocked, journal bosses); with the Vigil on F never calls `completeFloor(d, 3)`.
-- UI: `UiCallbacks.onTryReveal(rarity)` (required, stubbed; F builds the in-memory reveal world, E the Device-tests button).
+### Dungeon generation and the arena
 
+`GEN_VERSION = 2`. Floor 3 uses a 5 × 5 grid with a 2 × 2 boss room off the main-path antechamber.
+The template supplies the Vigil spawn and choir locations, and the authored floor-3 fallback has the same
+room contracts. When an older checkpoint's generation version differs, Continue regenerates its floor
+at the entry and rescues ground items under the existing recovery rules.
 
-### Increment 3 named powers in combat (2026-12-02)
+`FEATURES.vigil` is on. `RoomStart.vigil` enables the arena and its two-phase script in chamber and
+floor presentations. The whole-floor view remains a preview. With the Vigil disabled, the antechamber
+offers the sealed exit and `withoutVigil` moves an arena checkpoint back to the antechamber. The script
+publishes `DungeonHudState.boss` for the boss bar, `bossPhase` for checkpointing, and `boss` FX for
+the entrance, rekindling and defeat. The arena's exit opens after defeat. The floor-3 gate presents
+“Leave it?” when Rare-or-better loot remains.
 
-The Courtyard and Expedition sessions call `syncHeroPowers` after creating a hero or changing its loadout. Each
-world initializes the hero's power clock from its carry, including worlds where the item is in the bag. A power's
-item UID identifies its cooldown through a room change, re-equip and Continue.
+### Checkpoints and rewards
 
-- `HitHook.appliedIncoming` runs once a defender's hit is confirmed, before lethal hooks or gameplay events.
-  Penitent's Coil reserves its cooldown here. A nested hit therefore sees the cooldown, and the original hit's
-  commit grants the resource and applies Weaken. Damage previews only run the pure calculation hooks.
-- `ActionInstance.paidCost` stores the resource kind and amount deducted for a successful cast. Earthsplitter
-  uses it for interruption refunds. Its fissure and Reaping Gale's spins carry `DamageSpec.paidWithLife` on
-  qualifying hits. The Pact adds to `HitCtx.lifeStealBonus` for that hit's normal attacker sustain.
-- `GameEvents.killed.wasBurning` is true when the victim had Burn before death cleared its statuses.
-  Pyre-Penitent's Grasp uses this snapshot and the killer's identity to trigger its radius damage. Eruptions
-  carry proc depth, which prevents an eruption kill from triggering another.
+`recordBossPhase` stores the phase and its starting `HeroCarry` separately from the live run carry.
+The session captures the hero on the phase-two event and folds that snapshot into the next checkpoint.
+`recordBossDeath` and `startCarryOf` restore the saved phase and its starting vitals on retry.
+Successful victory leaves by the arena gate. Disabling the fight retains the previous cleared-floor route.
+
+`recordVigilKill` advances progression and records the boss journal entry. The optional version-1
+`HeroDoc.lastVigilKill` receipt identifies the expedition by run number and Descent and carries the
+original first-kill flags and cumulative journal entry. A replayed booking returns the same flags. The
+profile reconciles the account journal from the hero receipt if a crash interrupted the hero → run →
+account writes. The loot runtime separately de-duplicates boss rolls with its normal drop-source keys.
+
+### Reveal, sound and reports
+
+Device Tests opens `RevealSession`, a Courtyard session with a disposable debug profile, one forced
+Legendary or Mythic drop, and ordinary pickup and inventory handling. Its report marks debug drops.
+The reveal uses a 1.2-second bell and choir swell. A veiled label press or joystick tap-through calls
+`Haptics.press('loot')` within the gesture. The reveal sends one heavy vibration on supporting browsers
+or one native click on iOS. Walk-over reveals use a medium pulse. The four procedural Vigil cues are
+`boss_bell`, `boss_phase`, `boss_choir` and `ember_lane`.
+
+Report v3 logs sim-time duration and outcome for each Vigil phase, including checkpoint retries. The
+hits and deaths sections identify attacks and telegraph coverage. Veiled drop and reveal events match
+by item UID to measure mean and maximum elapsed play time and the number of observed pairs. A restored
+item can contribute to the reveal count even when its original drop was outside the recorded session.

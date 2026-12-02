@@ -1,34 +1,95 @@
-/**
- * Toll of the Last Vespers — power `last_vespers` (SPEC §3.7–3.8). OWNER: A2 (M2_PLAN §4.5: this file and src/sim/items/powers/tollLastVespers.ts).
- *
- * Inc 3 W0 pin (lead): the power is a registered stub that installs nothing. Replace this file with the SPEC §3.8 power
- * test (C3): the trigger fires on the right event and condition; each ICD holds (two triggers inside it give one effect);
- * the ICD survives a world swap, unequip / re-equip and resume (PowerClock export / import); the recursion guard ('proc'
- * tag, procDepth, no self-retrigger, the 64-per-step budget); unequip leaves no handler or modifier (entity hash back to
- * baseline); rolls stay in range; RNG draws counted for determinism. Harness: tests/helpers/powers.ts.
- */
 import { describe, expect, it } from 'vitest';
-import { NAMED } from '../../src/content/items/named';
-import { hitHooksOf } from '../../src/sim/hitHooks';
-import { POWER_IMPLS } from '../../src/sim/items/powers';
-import { tollLastVespers } from '../../src/sim/items/powers/tollLastVespers';
+import { dealDamage } from '../../src/sim/combat';
+import { heroCarry } from '../../src/sim/hero/create';
+import { installPowers } from '../../src/sim/items/powers';
+import { registerLootSource } from '../../src/sim/loot/runtime';
+import { applyStatus, getStatus, removeStatus } from '../../src/sim/status';
+import type { Entity, Tag, WorldLike } from '../../src/sim/types';
 import { sampleNamedItem } from '../fixtures/items/sampleNamed';
-import { countingCtx, powerWorld } from '../helpers/powers';
+import { spawnFighter, spec } from '../helpers/combatHarness';
+import { makeChamberWorld } from '../helpers/dungeonWorld';
+import { powerWorld } from '../helpers/powers';
 
-describe('Toll of the Last Vespers (W0 stub, A2)', () => {
-  it('is the registry entry of its named item', () => {
-    const def = NAMED.find((n) => n.powerId === 'last_vespers');
-    expect(def).toBeDefined();
-    expect(tollLastVespers.id).toBe('last_vespers');
-    expect(POWER_IMPLS[def!.powerId]).toBe(tollLastVespers);
+const maul = sampleNamedItem('lastVespers');
+function strike(w: WorldLike, owner: Entity, abilityId = 'grave_cleave', tags: Tag[] = ['slam']) {
+  w.events.emit('strikeResolved', { source: owner, abilityId, tags, pos: owner.pos, hits: 0 });
+}
+
+describe('Toll of the Last Vespers', () => {
+  it('only Sundering Slam tolls; nearby foes are stunned, bosses shocked, independent of the hit count', () => {
+    const { w, hero, foe } = powerWorld();
+    const boss = spawnFighter(w, { pos: hero.pos });
+    boss.rank = 'boss';
+    const far = spawnFighter(w, { pos: { x: hero.pos.x + 6, y: hero.pos.y } });
+    const ally = spawnFighter(w, { team: hero.team, pos: hero.pos });
+    installPowers(w, hero, { weapon: maul });
+    const rng = w.rng.state;
+    strike(w, hero, 'earthsplitter');
+    strike(w, hero, 'grave_cleave', ['melee']);
+    expect(getStatus(foe, 'stun')).toBeUndefined();
+    strike(w, hero);
+    expect(getStatus(foe, 'stun')).toMatchObject({ remaining: 0.6 });
+    expect(getStatus(boss, 'shock')).toMatchObject({ remaining: 3 });
+    expect(getStatus(boss, 'stun')).toBeUndefined();
+    expect([far.statuses, ally.statuses]).toEqual([[], []]);
+    expect(w.rng.state).toBe(rng);
   });
 
-  it('W0 stub: install registers nothing (no proc, hit or cost hook, no ability param)', () => {
-    const { w, hero } = powerWorld();
-    const { ctx, counts } = countingCtx(w, hero, sampleNamedItem('lastVespers'));
-    tollLastVespers.install(ctx);
-    expect(counts).toEqual({ procs: 0, hits: 0, costs: 0, params: 0 });
-    expect(hitHooksOf(w, hero)).toHaveLength(0);
-    ctx.hooks.removeAll();
+  it.each([25, 31, 35])('adds the %s percent more multiplier only on slam hits against stunned enemies', more => {
+    const { w, hero, foe } = powerWorld();
+    const hit = (tags: Tag[]) => {
+      hero.resource!.current = 0; // Hold Wrath constant across comparisons.
+      return dealDamage(w, hero, foe, spec({ tags, base: { physical: 20 } }))!.total;
+    };
+    installPowers(w, hero, { weapon: { ...maul, powerRolls: { more } } });
+    const ordinary = hit(['slam']);
+    applyStatus(w, foe, hero, 'stun', 1, 0);
+    expect(hit(['melee'])).toBe(ordinary);
+    expect(hit(['slam'])).toBeCloseTo(ordinary * (1 + more / 100), 1);
+    installPowers(w, hero, {});
+    expect(hit(['slam'])).toBe(ordinary);
+    removeStatus(w, foe, 'stun');
+    strike(w, hero);
+    expect(getStatus(foe, 'stun')).toBeUndefined();
+  });
+
+  it('tracks each enemy independently and preserves its six-second cooldown on re-equip', () => {
+    const { w, hero, foe } = powerWorld();
+    installPowers(w, hero, { weapon: maul });
+    strike(w, hero);
+    removeStatus(w, foe, 'stun');
+    installPowers(w, hero, {});
+    installPowers(w, hero, { weapon: maul });
+    const other = spawnFighter(w, { pos: hero.pos });
+    w.time = 5.99;
+    strike(w, hero);
+    expect(getStatus(foe, 'stun')).toBeUndefined();
+    expect(getStatus(other, 'stun')).toBeDefined();
+    w.time = 6;
+    strike(w, hero);
+    expect(getStatus(foe, 'stun')).toBeDefined();
+  });
+
+  it.each([false, true])('recognizes a resumed spawn and distinguishes a new floor and run (JSON = %s)', serialized => {
+    const a = powerWorld();
+    const spawn = { kind: 'kill' as const, key: 'o:1:d1:f1:r1:s0', pos: a.foe.pos, roomId: 1 };
+    registerLootSource(a.foe, spawn);
+    installPowers(a.w, a.hero, { weapon: maul });
+    strike(a.w, a.hero);
+    a.w.time = 2;
+    const carry = heroCarry(a.w, a.hero);
+    const b = makeChamberWorld({ heroSpec: { carry: serialized ? JSON.parse(JSON.stringify(carry)) : carry } });
+    const hero = b.hero!;
+    const foes = [spawn.key, 'o:2:d1:f1:r1:s0', 'o:1:d1:f2:r1:s0'].map(key => {
+      const e = spawnFighter(b.w, { pos: hero.pos });
+      registerLootSource(e, { ...spawn, key });
+      return e;
+    });
+    installPowers(b.w, hero, { weapon: maul });
+    strike(b.w, hero);
+    expect(foes.map(e => !!getStatus(e, 'stun'))).toEqual([false, true, true]);
+    b.w.time = 4;
+    strike(b.w, hero);
+    expect(getStatus(foes[0], 'stun')).toBeDefined();
   });
 });

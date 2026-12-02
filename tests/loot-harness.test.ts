@@ -1,8 +1,7 @@
 /**
- * The loot harness v1 (SPEC §4.13; tests/balance/lootHarness.ts) stays runnable and deterministic in `npm test`: short
+ * The loot harness v2 (SPEC §4.13; tests/balance/lootHarness.ts) stays runnable and deterministic in `npm test`: short
  * players per profile, same seed → same result, the game's own rollDrops path on generator layouts (keys, rosters,
- * chests, the urn, the secret; `generateFloor` is the W0 stub — the three authored floors — until B's generator lands,
- * and no assertion here depends on which), the C7 proxy and session bookkeeping, the calibration seam (lootPace.ts) and
+ * chests, the urn and the secret’s keeper pack when discovered), the C7 proxy and session bookkeeping, the calibration seam (lootPace.ts) and
  * the summary maths. The numbers themselves come from `npm run sim` (loot.sim.ts → docs/LOOT_REPORT.md) and loot-ci.
  */
 import { describe, expect, it } from 'vitest';
@@ -20,14 +19,13 @@ import {
 } from './balance/lootPace';
 import { sampleItem } from './fixtures/items/sample';
 
-/**
- * Enemies of every encounter of a layout's walk (the kills of a full clear). The secret reliquary is not walked (harness
- * `walkOrder`), so its Inc 3 keepers (B, ENCOUNTER_VERSION 2, floors 2–3) are left out — edited by stream B with the
- * keepers; whether the harness should count them when the secret is found is the A-lead's call.
- */
-const rosterSize = (l: DungeonLayout): number => l.rooms.reduce((a, room) => a + (room.role === 'secret' ? 0 : room.encounter?.packs.reduce((n, p) => n + p.defs.length, 0) ?? 0), 0);
+/** Kills on a full clear, including a reliquary's keepers only when the player finds the hatch. */
+function rosterSize(layout: DungeonLayout, foundSecret: boolean): number {
+  const rooms = layout.rooms.filter(room => room.role !== 'boss' && (room.role !== 'secret' || foundSecret));
+  return rooms.reduce((kills, room) => kills + (room.encounter?.packs.reduce((n, pack) => n + pack.defs.length, 0) ?? 0), 0);
+}
 
-describe('loot harness v1', () => {
+describe('loot harness v2', () => {
   it('is deterministic per seed and rolls through the real ledger (courtyard first, then generator Ossuary floors)', () => {
     const a = simulatePlayer(4, { hours: 0.5, profile: 'courtyardFirst', pool: 'inc1' });
     const b = simulatePlayer(4, { hours: 0.5, profile: 'courtyardFirst', pool: 'inc1' });
@@ -42,14 +40,14 @@ describe('loot harness v1', () => {
 
   it('an Ossuary expedition walks every regular room of the layouts it is given: kills, elites, chests, the urn once, 3 floors', () => {
     // The expected rosters come from the SAME layouts the player walked (recorded from the default generator source),
-    // so the test holds for the W0 stub's authored floors and for B's real generator alike.
+    // including each secret encounter only on discovery.
     const walked: DungeonLayout[] = [];
     const layouts: LayoutSource = (seed, d, f) => { const l = generatorLayouts(seed, d, f); walked.push(l); return l; };
     const r = simulatePlayer(7, { hours: 0.3, profile: 'ossuary', layouts });
     expect(r.expeditions).toBeGreaterThanOrEqual(1);
     expect(r.floors.slice(0, 3).map((f) => [f.descent, f.floor])).toEqual([[1, 1], [1, 2], [1, 3]]);
     expect(walked.slice(0, 3).map((l) => l.floor)).toEqual([1, 2, 3]);
-    expect(r.floors.slice(0, 3).map((f) => f.kills)).toEqual(walked.slice(0, 3).map(rosterSize));
+    expect(r.floors.slice(0, 3).map((f) => f.kills)).toEqual(walked.slice(0, 3).map((layout, i) => rosterSize(layout, r.floors[i].secret)));
     expect(r.floors[0].elites).toBeGreaterThanOrEqual(1);
     expect(r.floors[0].chests).toBeGreaterThanOrEqual(1);
     expect(r.rollsBySource.urn).toBe(r.expeditions); // one opening urn per expedition
@@ -62,10 +60,27 @@ describe('loot harness v1', () => {
     expect(r.report.anchorRare + r.report.anchorLegendary).toBe(0);
   });
 
+  it('rolls the keepers as normal kills only on a discovered reliquary', () => {
+    const layouts = ([1, 2, 3] as const).map(floor => generatorLayouts(5, 1, floor));
+    const skippedAndFound = new Set<boolean>();
+    for (const seed of [1, 2, 3, 4]) {
+      const player = simulatePlayer(seed, { hours: 0.6, profile: 'ossuary', layouts: fixedLayouts(layouts) });
+      for (const floor of player.floors) {
+        if (floor.floor === 1) continue;
+        const layout = layouts[floor.floor - 1];
+        const regularKills = rosterSize(layout, false);
+        expect(rosterSize(layout, true) - regularKills).toBe(3);
+        expect(floor.kills - regularKills).toBe(floor.secret ? 3 : 0);
+        skippedAndFound.add(floor.secret);
+      }
+    }
+    expect(skippedAndFound).toEqual(new Set([false, true]));
+  });
+
   it('a fixed layout list (the authored floors) is walked roster for roster', () => {
     const authored = [1, 2, 3].map((f) => fallbackLayout(0, 1, f));
     const r = simulatePlayer(7, { hours: 0.3, profile: 'ossuary', layouts: fixedLayouts(authored) });
-    expect(r.floors.slice(0, 3).map((f) => f.kills)).toEqual(authored.map(rosterSize));
+    expect(r.floors.slice(0, 3).map((f) => f.kills)).toEqual(authored.map((layout, i) => rosterSize(layout, r.floors[i].secret)));
   });
 
   it('different seeds differ; the C7 proxy and the session guarantees are computed', () => {
@@ -159,6 +174,11 @@ describe('loot harness v1', () => {
     expect(fixedLayouts(list)(9, 1, 3).floor).toBe(3);
     expect(walkOrder(fallbackLayout(0, 1, 1)).some((r) => r.role === 'secret')).toBe(false);
     expect(walkOrder(fallbackLayout(0, 1, 1))[0].role).toBe('entry');
+    const thirdFloor = generatorLayouts(5, 1, 3);
+    const regular = walkOrder(thirdFloor);
+    expect(regular).toHaveLength(thirdFloor.rooms.length - 2);
+    expect(regular.map(room => room.id)).toContain(thirdFloor.antechamber);
+    expect(regular.map(room => room.id)).not.toContain(thirdFloor.boss);
   });
 
   it('pace calibration seam: only B\'s DUNGEON_PACE export is read (bot seconds × humanPace); anything else throws', () => {

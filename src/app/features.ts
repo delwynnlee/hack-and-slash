@@ -47,8 +47,8 @@ export const FEATURES: Readonly<Record<FeatureId, FeatureState>> = {
   courtyard: 'on', // Inc 1: Courtyard Spoils (title card .hc-title__spoils); 'on' since the Inc 1 integration
   ossuary: 'on', // Inc 2: Descend into the Ossuary + Chapel; 'on' after the Inc 2 integration (owner ruling 2026-12-01: no device playtests)
   floorView: 'preview', // Inc 2 preview: floor presentation; its SPEC §6.1 device gate cannot be measured (no device playtests), so it stays opt-in
-  vigil: 'off', // Inc 3: The Ashen Vigil ('off' at the Inc 3 W0 tag; 'on' at the Inc 3 integration if green)
-  named: 'off', // Inc 3: Legendaries and the Mythic ('off' at the Inc 3 W0 tag; 'on' with ACTIVE_POOL 'inc3' at integration)
+  vigil: 'on', // Floor 3 leads to the Ashen Vigil
+  named: 'on', // All 15 powers are available from the inc3 loot pool
   forge: 'on', // Inc 2: Forge Salvage + Enhance (Socket + Seal in Inc 4); 'on' with the Ossuary after the Inc 2 integration
   stash: 'off', // Inc 4
   glyphs: 'off', // Inc 4

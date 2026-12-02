@@ -31,8 +31,11 @@ import { GROUND_CAP, GROUND_CAP_FLOOR } from '../src/content/loot/rules';
 import { emptyExpeditionStats, rescueNotice } from '../src/meta/expedition';
 import type { RunDoc } from '../src/meta/types';
 import { MemoryStorage } from '../src/persist/storage';
-import { killEntity } from '../src/sim/combat';
-import { dungeonHud, interactables } from '../src/sim/dungeon/director';
+import { createHeroStore } from '../src/persist/hero';
+import { createAccountStore } from '../src/persist/account';
+import { createRunStore } from '../src/persist/run';
+import { dealDamage, killEntity } from '../src/sim/combat';
+import { dungeonHud, interactables, vigilView } from '../src/sim/dungeon/director';
 import { dungeonVersions, generateFloor } from '../src/sim/dungeon/generate';
 import { mapDungeonInfo } from '../src/sim/dungeon/layout';
 import type { DungeonLayout } from '../src/sim/dungeon/types';
@@ -41,6 +44,8 @@ import { heroPowerClock, powerKey } from '../src/sim/items/powers/clock';
 import type { ItemInstance } from '../src/sim/items/types';
 import { dropFrom, lootLedger, lootStats, lootView } from '../src/sim/loot/runtime';
 import { WORLDS } from '../src/sim/loot/state';
+import { takeItem } from '../src/sim/loot/pickup';
+import { env, fs, path, REPO_ROOT } from './helpers/node';
 import { SIM_DT, stepWorld } from '../src/sim/step';
 import { emptyIntent, type FxEvent } from '../src/sim/types';
 import type { World } from '../src/sim/world';
@@ -1146,6 +1151,144 @@ describe('ExpeditionSession: death and the rise (SPEC §5.6, R7, R20)', () => {
   });
 });
 
+describe('ExpeditionSession: the Ashen Vigil', () => {
+  it('captures arena entry and phase 2, retries and reloads with the phase-start vitals', () => {
+    const storage = new MemoryStorage();
+    const c = cProfile(storage);
+    const s = new ExpeditionSession(opts(c.profile, { vigilEnabled: true, debug: { floor: 3 } }));
+    const h = fakeHost();
+    s.start(h);
+    const arena = s.layout.rooms.find(room => room.role === 'boss')!;
+    const door = arena.doors[0];
+    const crossing = (to: number) => {
+      setExit(s.world, { kind: 'door', doorId: door.id, to });
+      until(s, h, () => s.doc.current.roomId === to && s.state === 'play');
+    };
+    crossing(s.layout.antechamber!);
+    const first = s.world.player()!;
+    first.health!.hp = first.health!.max * 0.8;
+    crossing(arena.id);
+    expect(s.doc.current.bossPhase).toBe(1);
+    expect(s.doc.current.phaseCarry!.lifeFrac).toBeCloseTo(0.8, 2);
+    until(s, h, () => vigilView(s.world)?.stage === 'fighting');
+    const hero = s.world.player()!;
+    const boss = s.world.get(vigilView(s.world)!.bossId)!;
+    hero.health!.hp = hero.health!.max * 0.6;
+    boss.health!.hp = boss.health!.max / 2;
+    until(s, h, () => s.doc.current.bossPhase === 2);
+    expect(c.calls).toContain('checkpoint:bossPhase');
+    expect(s.doc.current.phaseCarry!.lifeFrac).toBeCloseTo(0.6, 2);
+    hero.health!.hp = 1;
+    kill(s);
+    frame(s, h);
+    expect(s.doc.current).toMatchObject({ roomId: arena.id, bossPhase: 2 });
+    expect(s.doc.stats.deaths).toBe(1);
+    until(s, h, () => s.state === 'play');
+    expect(s.world.player()!.health!.hp / s.world.player()!.health!.max).toBeCloseTo(0.6, 2);
+    s.world.player()!.health!.hp = 1;
+    s.onHidden();
+    const restored = new ExpeditionSession(opts(realProfile(storage), { start: { kind: 'continue' }, vigilEnabled: true }));
+    expect(restored.world.player()!.health!.hp / restored.world.player()!.health!.max).toBeCloseTo(0.6, 2);
+    const h2 = fakeHost();
+    restored.start(h2);
+    until(restored, h2, () => vigilView(restored.world)?.stage === 'fighting');
+    const resumedBoss = restored.world.get(vigilView(restored.world)!.bossId)!;
+    expect(resumedBoss.health!.hp / resumedBoss.health!.max).toBeCloseTo(0.5);
+    expect(restored.doc.stats.deaths).toBe(1);
+    for (const presentation of ['chamber', 'floor'] as const) {
+      const hidden = new ExpeditionSession(opts(realProfile(storage), { start: { kind: 'continue' }, vigilEnabled: false, presentation }));
+      const hh = fakeHost();
+      hidden.start(hh);
+      frame(hidden, hh);
+      expect(dungeonHud(hidden.world)?.roomId).toBe(hidden.layout.antechamber);
+      expect(hidden.doc.current.roomId).toBe(hidden.layout.antechamber);
+      expect(hidden.doc.current.phaseCarry).toBeUndefined();
+      expect(interactables(hidden.world)).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'gate', state: 'locked' })]));
+    }
+  });
+
+  it('the floor view checkpoints the in-world arena entry and its phase change', () => {
+    const profile = realProfile();
+    const s = new ExpeditionSession(opts(profile, { presentation: 'floor', vigilEnabled: true, debug: { floor: 3 } }));
+    const h = fakeHost();
+    s.start(h);
+    frame(s, h);
+    const hero = s.world.player()!;
+    const arena = s.layout.rooms.find(r => r.role === 'boss')!;
+    hero.health!.hp = hero.health!.max * 0.7;
+    Object.assign(hero.pos, arena.vigil!.start);
+    Object.assign(hero.prevPos, hero.pos);
+    until(s, h, () => s.doc.current.roomId === arena.id);
+    expect(s.doc.current.bossPhase).toBe(1);
+    expect(s.doc.current.phaseCarry!.lifeFrac).toBeCloseTo(0.7, 2);
+    until(s, h, () => vigilView(s.world)?.stage === 'fighting');
+    const boss = s.world.get(vigilView(s.world)!.bossId)!;
+    hero.health!.hp = hero.health!.max * 0.4;
+    boss.health!.hp = boss.health!.max / 2;
+    until(s, h, () => s.doc.current.bossPhase === 2);
+    expect(s.doc.current.phaseCarry!.lifeFrac).toBeCloseTo(0.4, 2);
+    expect(s.transitions).toBe(0);
+  });
+
+  it('books the kill, delivers the delayed Tears, and uses the open gate for victory', () => {
+    const profile = realProfile();
+    const s = new ExpeditionSession(opts(profile, { vigilEnabled: true, namedEnabled: true, debug: { bossPhase: 2 } }));
+    const h = fakeHost();
+    s.start(h);
+    until(s, h, () => vigilView(s.world)?.stage === 'fighting');
+    const boss = s.world.get(vigilView(s.world)!.bossId)!;
+    killEntity(s.world, boss, s.world.player()!, null);
+    frame(s, h);
+    expect(profile.view().progress).toMatchObject({ descentsUnlocked: 2, floorsCleared: 1 });
+    until(s, h, () => s.doc.rooms.cleared.includes(s.layout.boss!));
+    expect(s.doc.current.phaseCarry).toBeUndefined();
+    const exit = interactables(s.world).find(v => v.kind === 'gate' && v.state === 'open')!;
+    const hero = s.world.player()!;
+    Object.assign(hero.pos, exit.pos);
+    Object.assign(hero.prevPos, exit.pos);
+    frame(s, h);
+    if (s.state === 'stairs') {
+      expect(h.stairs.at(-1)?.runEnd).toBe('victory');
+      s.leaveIt('leave');
+    } else {
+      until(s, h, () => s.state === 'over');
+    }
+    expect(h.results.at(-1)?.expedition).toMatchObject({ end: 'victory', unlockedDescent: 2 });
+    expect(profile.view().progress?.floorsCleared).toBe(1);
+    expect(h.results.at(-1)?.spoils?.currency.tears).toBe(2);
+    expect(profile.expedition()).toBeNull();
+  });
+
+  it.each(['gate', 'victory'] as const)('asks before leaving a Rare in another room at the %s ending', result => {
+    const profile = realProfile();
+    const original = expeditionOps(profile);
+    const rare = sampleItems().find(item => item.rarity === 'rare')!;
+    const ops: ExpeditionOps = {
+      ...original,
+      begin(d, v, o) {
+        const start = original.begin(d, v, o);
+        return { ...start, doc: { ...start.doc, ground: [{ item: rare, roomId: start.doc.current.roomId + 1, x: 1, y: 1 }] } };
+      },
+    };
+    const s = new ExpeditionSession(opts(profile, { ops, vigilEnabled: result === 'victory', debug: { floor: 3 } }));
+    const h = fakeHost();
+    s.start(h);
+    const gate = () => { setExit(s.world, { kind: 'runEnd', result: result === 'victory' ? result : 'cleared' }); frame(s, h); };
+    gate();
+    expect(h.stairs.at(-1)).toMatchObject({ runEnd: result, leftBehind: [{ uid: rare.uid }] });
+    expect(profile.expedition()).not.toBeNull();
+    s.rest();
+    expect(h.chapel).toHaveLength(0);
+    s.leaveIt('goBack');
+    expect(s.state).toBe('play');
+    expect(dungeonHud(s.world)!.exit).toBeNull();
+    gate();
+    s.leaveIt('leave');
+    expect(h.results.at(-1)?.expedition?.end).toBe(result);
+    expect(profile.expedition()).toBeNull();
+  });
+});
+
 describe('ExpeditionSession: the sealed Vigil gate (floor 3, R8)', () => {
   it('ends the expedition (completeFloor, endExpedition gate) and shows the expedition results after the banner', () => {
     const c = cProfile();
@@ -1460,5 +1603,111 @@ describe('ExpeditionSession: report v3 Layouts (SPEC §6.5 step 10 "logged in th
     expect(text).toContain('**1 authored fallback floor**');
     // The recipe is restored: the floor generates normally again.
     expect(generateFloor(7, 1, 1).hash).not.toMatch(/^fallback/);
+  });
+});
+
+/** Frozen SaveStore payload produced with the real generator, loot and session checkpoint pipeline. */
+describe('Inc 3 save chain: a returning hero inside the phase-two Vigil arena', () => {
+  const file = path.join(REPO_ROOT, 'tests/fixtures/saves/inc3/profile-vigil.json');
+
+  function leaveThroughGate(session: ExpeditionSession, host: Host) {
+    const gate = interactables(session.world).find(v => v.kind === 'gate' && v.state === 'open')!;
+    Object.assign(session.world.player()!.pos, gate.pos);
+    frame(session, host);
+    if (session.state === 'stairs') session.leaveIt('leave');
+    until(session, host, () => session.state === 'over');
+  }
+
+  it.runIf(!!env.HC_SAVES_OUT_INC3)('writes an Inc 3 fixture candidate', () => {
+    const storage = new MemoryStorage();
+    const profile = createProfileService({ storage, now: () => 1_795_738_400_000, clock: () => 0, seed: () => 20261202 });
+    profile.load();
+    profile.attachWorld({ ledger: () => null, hero: () => ({ level: 10, xp: 20 }) });
+    profile.addPlaySec(7200); // The played-time Legendary anchor is eligible.
+    profile.attachWorld(null);
+    const first = new ExpeditionSession(opts(profile, { vigilEnabled: true, namedEnabled: true, debug: { bossPhase: 2 } }));
+    const h = fakeHost();
+    first.start(h);
+    until(first, h, () => vigilView(first.world)?.stage === 'fighting');
+    killEntity(first.world, first.world.get(vigilView(first.world)!.bossId)!, first.world.player()!, null);
+    until(first, h, () => first.doc.rooms.cleared.includes(first.layout.boss!));
+    const loot = WORLDS.get(first.world)!;
+    for (const drop of [...loot.view.ground]) takeItem(loot, first.world.player()!, drop, 'tap');
+    const relic = profile.view().bag.find(it => it?.namedId);
+    expect(relic?.namedId).toBe('penitents_coil');
+    expect(profile.actions.equip(relic!.uid).ok).toBe(true);
+    leaveThroughGate(first, h);
+
+    const second = new ExpeditionSession(opts(profile, {
+      start: { kind: 'new', descent: 2 }, vigilEnabled: true, namedEnabled: true, debug: { bossPhase: 1 },
+    }));
+    const h2 = fakeHost();
+    second.start(h2);
+    until(second, h2, () => vigilView(second.world)?.stage === 'fighting');
+    const hero = second.world.player()!;
+    const boss = second.world.get(vigilView(second.world)!.bossId)!;
+    dealDamage(second.world, boss, hero, { base: { physical: 20 }, tags: ['melee'], canCrit: false, stagger: 0, knockback: 0 });
+    boss.health!.hp = boss.health!.max / 2;
+    until(second, h2, () => second.doc.current.bossPhase === 2);
+    expect(second.doc.current.phaseCarry!.powerCooldowns[powerKey(relic!.uid, 'penance')]).toBeGreaterThan(0);
+    hero.health!.hp = 3; // The latest live carry differs from the phase-start carry restored by Continue.
+    second.onHidden();
+    const heroId = profile.view().heroId;
+    const slots: Record<string, string> = {};
+    for (const prefix of ['hc.account', 'hc.hero.' + heroId, 'hc.run.' + heroId]) {
+      for (const side of ['a', 'b']) {
+        const key = prefix + '.' + side;
+        const record = storage.getItem(key);
+        if (record !== null) slots[key] = record;
+      }
+    }
+    const out = {
+      key: 'inc3-profile-vigil', producedBy: 'tests/app-expedition.test.ts (M2 Inc 3, GEN_VERSION 2)',
+      note: 'Production SaveStore slots after one victory and the next expedition’s phase-two checkpoint. The boss fights were staged headless.',
+      heroId, versions: dungeonVersions(), slots,
+      values: { account: createAccountStore({ storage }).load(), hero: createHeroStore(heroId, { storage }).load(), run: createRunStore(heroId, { storage }).load() },
+    };
+    fs.writeFileSync(env.HC_SAVES_OUT_INC3!, JSON.stringify(out, null, 2) + '\n');
+  });
+
+  it('restores the relic, journal, phase and its cooldown, then closes the run after victory', () => {
+    const frozen = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+      heroId: string; slots: Record<string, string>; values: { account: unknown; hero: unknown; run: RunDoc };
+    };
+    const storage = new MemoryStorage();
+    for (const [key, value] of Object.entries(frozen.slots)) storage.setItem(key, value);
+    const heroStore = createHeroStore(frozen.heroId, { storage });
+    const accountStore = createAccountStore({ storage });
+    const runStore = createRunStore(frozen.heroId, { storage });
+    expect(heroStore.load()).toEqual(frozen.values.hero);
+    expect(accountStore.load()).toEqual(frozen.values.account);
+    expect(runStore.load()).toEqual(frozen.values.run);
+    const profile = realProfile(storage);
+    const gear = profile.view().equipped.ring1!;
+    expect(gear.namedId).toBe('penitents_coil');
+    const sec = frozen.values.run.current.phaseCarry!.powerCooldowns[powerKey(gear.uid, 'penance')];
+    expect(sec).toBeGreaterThan(0);
+    expect(frozen.values.run.carry.lifeFrac).toBeLessThan(frozen.values.run.current.phaseCarry!.lifeFrac);
+    for (const [key, value] of Object.entries(frozen.slots)) expect(storage.getItem(key)).toBe(value);
+    const session = new ExpeditionSession(opts(profile, { start: { kind: 'continue' }, vigilEnabled: true, namedEnabled: true }));
+    expect(session.startKind).toBe('exact');
+    const hero = session.world.player()!;
+    expect(installedPowers(session.world, hero)).toContain(gear.uid);
+    expect(heroPowerClock(session.world, hero).export(session.world.time)[powerKey(gear.uid, 'penance')]).toBe(sec);
+    expect(hero.health!.hp / hero.health!.max).toBeCloseTo(frozen.values.run.current.phaseCarry!.lifeFrac);
+    const host = fakeHost();
+    session.start(host);
+    until(session, host, () => vigilView(session.world)?.stage === 'fighting');
+    const boss = session.world.get(vigilView(session.world)!.bossId)!;
+    expect(boss.health!.hp).toBeCloseTo(boss.health!.max / 2);
+    killEntity(session.world, boss, hero, null);
+    until(session, host, () => session.doc.rooms.cleared.includes(session.layout.boss!));
+    leaveThroughGate(session, host);
+    expect(realProfile(storage).view().expedition).toBeNull();
+    expect(createRunStore(frozen.heroId, { storage }).load()).toBeNull();
+    expect(createHeroStore(frozen.heroId, { storage }).load()).toMatchObject({
+      equipped: { ring1: { uid: gear.uid } }, progress: { vigilKills: [1, 1] }, lastExpedition: { end: 'victory' },
+    });
+    expect(createAccountStore({ storage }).load()).toMatchObject({ wallet: { tears: 2 }, journal: { bosses: { vigil: { kills: 2 } }, named: { penitents_coil: 1 } } });
   });
 });

@@ -46,6 +46,8 @@ export interface DamageSpec {
   abilityId?: string;
   /** True on direct ability hits whose cast (or channel tick) was paid in Life. */
   paidWithLife?: boolean;
+  /** Bonus from Martyrdom spent on this cast; also travels with detached fissure segments. */
+  martyrdomBonus?: number;
   /** Proc recursion depth: 0 for direct actions; procs set parent depth + 1. */
   procDepth?: number;
   /** Requested global hit-stop on landing (ms). Clamped by World. Typical: light 0, heavy 45, slam 70. */
@@ -62,7 +64,7 @@ export interface DamageSpec {
    * hooks and procs (e.g. a power that must not react to its own drain); `status.ts` ticks may set it from Inc 3 (A-lead).
    * No lab spec sets it, so lab hashes do not move.
    */
-  fromStatus?: StatusId;
+  fromStatus?: StatusId | 'martyrdom';
 }
 
 export interface DamageResult {
@@ -171,6 +173,8 @@ export interface ActionInstance {
   spec: ActionSpec;
   /** Cost actually deducted for this cast, retained for its hit markers and interruption refunds. */
   paidCost?: { kind: AbilityDef['costKind']; amount: number };
+  /** Fractional more damage paid for by this cast's Martyrdom. */
+  martyrdomBonus?: number;
   /** Elapsed seconds. */
   t: number;
   /** Scaled duration in seconds (spec.duration / speed). */
@@ -353,18 +357,22 @@ export type FxEvent =
 
 // ───────────────────────────── Gameplay events (effect / proc system) ─────────────────────────────
 export interface GameEvents {
+  /** Earthsplitter has erupted. This is its wall-clipped lane before any segment deals damage. */
+  fissureOpened: { source: Entity; from: Vec2; dir: Vec2; length: number; width: number };
   attackStarted: { source: Entity; actionId: string; tags: Tag[] };
   hitLanded: { source: Entity; target: Entity; spec: DamageSpec; result: DamageResult };
   critHit: { source: Entity; target: Entity; spec: DamageSpec; result: DamageResult };
   damageTaken: { target: Entity; source: Entity | null; spec: DamageSpec; result: DamageResult };
   damageBlocked: { target: Entity; source: Entity | null; amountBlocked: number };
-  /** wasBurning is set when Burn was present before death cleared the target's statuses. */
-  killed: { target: Entity; killer: Entity | null; spec: DamageSpec | null; wasBurning?: boolean };
+  /** Damage kills include the resolved hit. wasBurning records Burn before death clears the target's statuses. */
+  killed: { target: Entity; killer: Entity | null; spec: DamageSpec | null; result?: DamageResult; wasBurning?: boolean };
   staggered: { target: Entity; source: Entity | null };
   resourceSpent: { entity: Entity; amount: number };
   resourceGained: { entity: Entity; amount: number };
-  abilityCast: { caster: Entity; abilityId: string; tags: Tag[] };
-  statusApplied: { target: Entity; source: Entity | null; status: StatusId };
+  abilityCast: { caster: Entity; abilityId: string; tags: Tag[]; action?: ActionInstance };
+  statusApplied: { target: Entity; source: Entity | null; status: StatusId;
+    /** Bleed applications expose their inputs before the stack cap and magnitude refresh. */
+    previousStacks?: number; appliedMagnitude?: number };
   cooldownCompleted: { entity: Entity; abilityId: string };
   dodged: { entity: Entity };
   healed: { target: Entity; amount: number; overheal: number };

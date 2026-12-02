@@ -73,6 +73,44 @@ describe('M2Telemetry: rooms, drops, pickups, firsts', () => {
     expect(r.levelsGained).toBe(1);
   });
 
+  it('separates Vigil phases across a death and a phase-2 retry, and prints their sim-time durations', () => {
+    const m = new M2Telemetry('expedition', 4, 4, false);
+    const boss = (event: 'enter' | 'phase' | 'defeated', phase: number): FxEvent =>
+      ({ type: 'boss', event, entityId: 9, phase });
+    m.handleFx([boss('enter', 1)], 1, 4);
+    m.handleFx([boss('phase', 2)], 1, 34);
+    m.handleFx([{ type: 'death', entityId: 1, pos: { x: 0, y: 0 }, rig: 'revenant', overkill: false, dir: { x: 1, y: 0 } }], 1, 47);
+    m.worldEnded(48);
+    m.handleFx([boss('enter', 2)], 1, 2);
+    m.handleFx([boss('defeated', 2)], 1, 20.2);
+    expect(m.report().vigilPhases).toEqual([
+      { phase: 1, seconds: 30, outcome: 'rekindled' }, { phase: 2, seconds: 13, outcome: 'hero died' },
+      { phase: 2, seconds: 18.2, outcome: 'defeated' },
+    ]);
+    const run = new RunTelemetry(meta('expedition'));
+    run.m2 = m;
+    expect(formatReport(run.report())).toContain('| 2 | 18.2 | defeated |');
+  });
+
+  it('matches veiled drop and reveal by item uid across a world swap, ignoring restores without a drop', () => {
+    const m = new M2Telemetry('expedition', 4, 4, false);
+    let play = 45;
+    m.setSources({ playSec: () => play });
+    const gem = (uid: string, phase: 'reveal' | 'drop'): FxEvent =>
+      ({ type: 'loot', phase, gid: 1, uid, rarity: 'mythic', veiled: true, pos: { x: 0, y: 0 } });
+    m.handleFx([gem('A', 'drop')], 1);
+    play += 3;
+    m.handleFx([gem('B', 'drop')], 1);
+    m.worldEnded(25);
+    play += 5;
+    m.handleFx([gem('A', 'reveal'), gem('B', 'reveal'), gem('previous-session', 'reveal')], 1);
+    expect(m.report().pickups.reveals).toBe(3);
+    expect(m.report().revealTiming).toEqual({ samples: 2, meanSec: 6.5, maxSec: 8 });
+    const run = new RunTelemetry(meta('expedition'));
+    run.m2 = m;
+    expect(formatReport(run.report())).toContain('Veiled drop to reveal: mean 6.5 s · max 8.0 s · 2 timed');
+  });
+
   it('the loot runtime counters are authoritative when present', () => {
     const m = new M2Telemetry('courtyard', 2, 1, false);
     m.lootTap('through', 4);

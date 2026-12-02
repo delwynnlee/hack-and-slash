@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, type Settings } from '../src/app/contracts';
 import { Haptics, PRESS_MAX_PER_SECOND } from '../src/audio/Haptics';
-import { isAppleTouchDevice, NullDriver, type HapticDriver } from '../src/audio/haptics/drivers';
+import { isAppleTouchDevice, NullDriver, VibrateDriver, type HapticDriver } from '../src/audio/haptics/drivers';
 import { MAX_PULSES_PER_SECOND, strongerPattern, type HapticPattern } from '../src/audio/haptics/patterns';
 import type { FxEvent } from '../src/sim/types';
 
@@ -110,6 +110,15 @@ describe('Haptics.press (gesture-bound control presses)', () => {
     expect(h.press('ability')).toBe(true);
     // Played inside the call (no timer / frame in between) and never the two-pulse 'heavy'.
     expect(played).toEqual(['light', 'medium', 'light', 'medium']);
+  });
+
+  it('uses one synchronous long vibration for a reveal tap; combat heavy still plays its two pulses', () => {
+    const played: VibratePattern[] = [];
+    const nav = { vibrate: (p: VibratePattern) => { played.push(p); return true; } } as Navigator;
+    const h = new Haptics(DEFAULT_SETTINGS, new VibrateDriver(nav), () => 1000);
+    h.press('loot');
+    h.heavy();
+    expect(played).toEqual([28, [28, 45, 28]]);
   });
 
   it('is not starved by combat haptics (separate budget)', () => {

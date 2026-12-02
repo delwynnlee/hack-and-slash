@@ -105,7 +105,8 @@ describe('Haptics: loot (best effort, SPEC §7.7)', () => {
     const { h, played } = haptics();
     expect(h.press('bag')).toBe(true);
     expect(h.press('loot')).toBe(true);
-    expect(played).toEqual(['light', 'medium']);
+    h.handleFx([loot('reveal', 'legendary', { method: 'tap' })]);
+    expect(played).toEqual(['light', 'heavy']);
   });
 });
 

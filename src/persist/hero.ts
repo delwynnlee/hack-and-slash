@@ -156,6 +156,17 @@ export function sanitizeHeroDoc(raw: unknown, expectHeroId?: string, dropped?: {
     firsts,
     unbanked: sanitizeBatches(o.unbanked),
   };
+  const kill = obj(o.lastVigilKill);
+  const boss = obj(kill?.journal);
+  if (kill && boss && Number.isSafeInteger(kill.run) && Number.isInteger(kill.descent)
+    && typeof kill.run === 'number' && kill.run >= 0 && kill.run <= doc.ledger.run
+    && typeof kill.descent === 'number' && kill.descent >= 1 && kill.descent <= 5
+    && Number.isSafeInteger(boss.kills) && typeof boss.kills === 'number' && boss.kills > 0) {
+    doc.lastVigilKill = {
+      run: kill.run, descent: kill.descent, firstOnDescent: kill.firstOnDescent === true, firstEver: kill.firstEver === true,
+      journal: { kills: boss.kills, firstAtSec: Math.max(0, num(boss.firstAtSec, 0)), bestSec: Math.max(0, num(boss.bestSec, 0)) },
+    };
+  }
   const last = sanitizeLastExpedition(o.lastExpedition);
   if (last) doc.lastExpedition = last;
   if (dropped) dropped.items += lost;

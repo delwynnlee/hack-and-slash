@@ -165,7 +165,8 @@ describe('order: settleLoot runs before the groundSnapshots of every world left 
     frame(g, h);
     expect(g.state).toBe('ending');
     expect(on(w).slice(0, 2)).toEqual(['settleLoot', 'groundSnapshots']);
-    expect(settles(w)).toEqual([{ leaving: true }]);
+    // Settle the gather to inspect the leave-behind list, then bank all currency once the exit is confirmed.
+    expect(settles(w)).toEqual([undefined, { leaving: true }]);
   });
 
   it('leaving to the title and Abandon settle before the fold', () => {

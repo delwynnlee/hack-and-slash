@@ -50,7 +50,8 @@
  * AccountDoc.journal at pickups and from the world's kill counts (marks kept across attaches).
  *
  * Inc 3 (C): `recordVigilKill` books the Vigil's kill (HeroDoc progress: vigilKills, floor 3 cleared, the next Descent;
- * AccountDoc.journal.bosses['vigil']) in memory — F's safe point after it writes hero → run → account. The phase
+ * AccountDoc.journal.bosses['vigil']) in memory. The hero's optional lastVigilKill receipt stores the cumulative journal
+ * entry. A safe point writes hero → run → account; a reload repairs an interrupted account write from that receipt. The phase
  * checkpoint needs nothing new here: `RunDoc.current.bossPhase` / `phaseCarry` travel in the checkpoint ('bossPhase' is a
  * frame-spread reason like a room clear) and the pure rules live in meta/expedition.ts. Pity, anchors, first kills and
  * named finds are LEDGER fields (A's runtime advances them): every hero write snapshots the attached world's ledger
@@ -183,6 +184,12 @@ const defaultClock = (): number => {
   return p && typeof p.now === 'function' ? p.now() : Date.now();
 };
 
+/** Account-wide cumulative journal entry booked alongside the hero's kill. Applying a receipt twice is harmless. */
+function withVigilJournal(a: AccountDoc, receipt: HeroDoc['lastVigilKill']): AccountDoc {
+  if (!receipt || (a.journal.bosses[VIGIL_BOSS_ID]?.kills ?? 0) >= receipt.journal.kills) return a;
+  return { ...a, journal: { ...a.journal, bosses: { ...a.journal.bosses, [VIGIL_BOSS_ID]: receipt.journal } } };
+}
+
 export function createProfileService(opts: ProfileServiceOptions = {}): RealProfileService {
   const mode: ProfileMode = opts.mode ?? 'normal';
   const isDebug = mode === 'debug';
@@ -248,11 +255,8 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
   let bestiaryFolded: Record<string, number> = {};
   let runMode: RunMode = 'courtyard';
   let runArea: number | null = null;
-  /**
-   * Inc 3: the Vigil kill already booked in this session (`recordVigilKill`), by ledger run and Descent: a second call for
-   * the same expedition (one Vigil per expedition — its kill ends it) returns the same answer and books nothing again.
-   */
-  let vigilBooked: { run: number; descent: number; info: VigilKillInfo } | null = null;
+  /** Only the journal covered by a successful hero write may reach storage, including on account-first Forge writes. */
+  let persistedVigilKill: HeroDoc['lastVigilKill'];
   let stateVersion = 0;
   let loadoutVersion = 0;
   const compareCache = new CompareCache();
@@ -404,6 +408,8 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
         stats.heroChars = store.lastWriteChars;
         if (overBudget('hero', stats.heroChars)) stats.overBudget++;
         foldPlaySec();
+        if (persistedVigilKill !== doc.lastVigilKill) dirty.add('account');
+        persistedVigilKill = doc.lastVigilKill;
         heroPersistedSeq = Math.max(heroPersistedSeq, ...doc.unbanked.map((b) => b.seq), 0);
         openSeq = 0;
         dirty.delete('hero');
@@ -424,7 +430,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       return storeRun(runDoc);
     }
     const sealed = hero.unbanked.filter((b) => b.seq <= heroPersistedSeq);
-    const doc = syncAccountHero(bankBatches(account, hero.heroId, sealed), hero);
+    const doc = syncAccountHero(bankBatches(withVigilJournal(account, persistedVigilKill), hero.heroId, sealed), hero);
     const t0 = clock();
     const ok = accountStore.save(doc);
     const dt = clock() - t0;
@@ -548,7 +554,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       // Destination (account: wallet + removedUids) first, then the source (hero bag).
       const prevAccount = account;
       const sealed = hero.unbanked.filter((b) => b.seq <= heroPersistedSeq);
-      const accDoc = syncAccountHero(bankBatches(r.account, hero.heroId, sealed), hero);
+      const accDoc = syncAccountHero(bankBatches(withVigilJournal(r.account, persistedVigilKill), hero.heroId, sealed), hero);
       const t0 = clock();
       const ok = accountStore.save(accDoc);
       stats.writes++;
@@ -731,8 +737,10 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       notes.push(...rec.report.notes);
       if (rec.report.removed || rec.report.deduplicated || rec.report.weaponRestored || rec.hero.ledger !== h.ledger) { dirty.add('hero'); heroCore = true; }
       if (rec.account !== acc) dirty.add('account');
-      account = rec.account;
       hero = rec.hero;
+      persistedVigilKill = hero.lastVigilKill;
+      account = withVigilJournal(rec.account, persistedVigilKill);
+      if (account !== rec.account) dirty.add('account');
       // A ground copy the hero already holds is dropped in memory only (the stored checkpoint is rewritten at the next one).
       runDoc = rec.run;
       let run: ProfileLoadReport['run'] = 'none';
@@ -766,7 +774,7 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       const doc = liveRunDoc();
       const heroNow = hero;
       const view = buildProfileView({
-        hero: heroNow, account, saveHealth: h, readOnlyCause: cause, isDebug, loadoutVersion, areaLevel: area, cache: compareCache,
+        hero: heroNow, account: withVigilJournal(account, heroNow.lastVigilKill), saveHealth: h, readOnlyCause: cause, isDebug, loadoutVersion, areaLevel: area, cache: compareCache,
         inc2: {
           expedition: () => (doc ? expeditionResumeView(doc, layoutOf(doc.runSeed, doc.descent, doc.floor), versions()) : null),
           spendable: bankedAccount().wallet,
@@ -1011,7 +1019,10 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
     },
     completeFloor(descent: number, floor: number): { descentsUnlocked: number } {
       ensure();
-      setHero(completeFloorProgress(hero, descent, floor));
+      const booked = hero.lastVigilKill;
+      if (!(floor === 3 && booked?.run === hero.ledger.run && booked.descent === descent)) {
+        setHero(completeFloorProgress(hero, descent, floor));
+      }
       return { descentsUnlocked: hero.progress.descentsUnlocked };
     },
     endExpedition(result: 'gate' | 'victory' | 'abandoned', s: ExpeditionStats): void {
@@ -1043,16 +1054,17 @@ export function createProfileService(opts: ProfileServiceOptions = {}): RealProf
       const d = Number.isFinite(descent) ? Math.max(1, Math.min(DESCENT_COUNT, Math.floor(descent))) : 1;
       const run = hero.ledger.run;
       // One Vigil per expedition (its kill ends it): a repeated call for the same run and Descent books nothing again.
-      if (vigilBooked && vigilBooked.run === run && vigilBooked.descent === d) return { ...vigilBooked.info };
+      const booked = hero.lastVigilKill;
+      if (booked?.run === run && booked.descent === d) return {
+        descentsUnlocked: hero.progress.descentsUnlocked, firstOnDescent: booked.firstOnDescent, firstEver: booked.firstEver,
+      };
       const firstOnDescent = vigilKillsOn(hero, d) === 0;
-      // HeroDoc: vigilKills[d − 1] + 1, floor 3 cleared, Descent d + 1 unlocked (the kill is floor 3's completion).
-      setHero(vigilKillProgress(hero, d));
-      // AccountDoc.journal.bosses['vigil']: kills, the hero's playSec at the first kill (live, as the C2 firsts), best fight.
       const sec = world?.playSec?.() ?? hero.playSec + pendingPlaySec;
-      const b = recordBossKill(account.journal, VIGIL_BOSS_ID, sec, fightSec);
-      setAccount({ ...account, journal: b.journal });
-      const info: VigilKillInfo = { descentsUnlocked: hero.progress.descentsUnlocked, firstOnDescent, firstEver: b.first };
-      vigilBooked = { run, descent: d, info };
+      const b = recordBossKill(withVigilJournal(account, booked).journal, VIGIL_BOSS_ID, sec, fightSec);
+      const next = vigilKillProgress(hero, d);
+      setHero({ ...next, lastVigilKill: { run, descent: d, firstOnDescent, firstEver: b.first, journal: b.journal.bosses[VIGIL_BOSS_ID] } });
+      dirty.add('account');
+      const info: VigilKillInfo = { descentsUnlocked: next.progress.descentsUnlocked, firstOnDescent, firstEver: b.first };
       // Nothing is written here: F follows the kill with a safe point (hero → run → account, destination first).
       return { ...info };
     },

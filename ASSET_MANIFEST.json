@@ -1183,11 +1183,12 @@
       "id": "audio.sfx.m2",
       "family": "audio",
       "status": "procedural-placeholder",
-      "description": "Milestone 2 procedural WebAudio SFX (stream F): Inc 1 loot drops by rarity, pickup, gather cascade, reveal, currency, bag full, equip, level up, urn break, chest open, Forge salvage; Inc 2 door seal, door open, trapdoor reveal, hollow trapdoor knock, stairs descend, font drink, unlit-room bell, Forge enhance. Baked after every M1 sound. The four Inc 3-4 ids (boss_bell, boss_phase, forge_socket, forge_seal) stay ~10 ms stub ticks (src/audio/synth/recipes/m2stubs.ts M2_STUB_IDS) until their recipes land. Inc 2 boot bake 431 280 of 431 760 samples (0.2497 of the 0.25 budget).",
+      "description": "Milestone 2 original procedural WebAudio cues cover loot, reveals, levelling, interactables, salvaging, enhancing, and the Vigil's bell, rekindling, choir and ember lanes. Socket and Seal still use stub ticks. All M2 cues bake after the M1 catalogue.",
       "source": [
         "src/audio/synth/recipes/loot.ts",
         "src/audio/synth/recipes/dungeon.ts",
         "src/audio/synth/recipes/forge.ts",
+        "src/audio/synth/recipes/boss.ts",
         "src/audio/synth/recipes/m2stubs.ts"
       ],
       "runtimeKeys": [
@@ -1213,11 +1214,13 @@
         "stairs_descend",
         "font_drink",
         "room_bell",
-        "forge_enhance"
-      ],
-      "stubKeys": [
+        "forge_enhance",
         "boss_bell",
         "boss_phase",
+        "boss_choir",
+        "ember_lane"
+      ],
+      "stubKeys": [
         "forge_socket",
         "forge_seal"
       ],

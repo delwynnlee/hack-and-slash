@@ -426,7 +426,7 @@ export class RunTelemetry {
 
   /** FX of one frame: perfect dodges (Riposte) of the player. */
   handleFx(events: readonly FxEvent[], playerId: number): void {
-    if (this.m2 && this.endedAt === null) this.m2.handleFx(events, playerId);
+    if (this.m2 && this.endedAt === null) this.m2.handleFx(events, playerId, this.world?.time);
     for (let i = 0; i < events.length; i++) {
       const e = events[i];
       if (e.type !== 'riposte' || e.entityId !== playerId) continue;
@@ -678,6 +678,7 @@ export class RunTelemetry {
    * forget it (without, it stays attached so report() reads its stats live).
    */
   private finishWorld(w: TelemetryWorld, carry: boolean): void {
+    this.m2?.worldEnded(w.time);
     if (this.cur && this.cur.result === 'open') this.closeWave(w, w.director.phase === 'defeat' ? 'died' : 'abandoned');
     if (!carry) return;
     const s = w.player()?.player?.stats;

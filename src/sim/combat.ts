@@ -348,7 +348,7 @@ function applyHit(w: WorldLike, source: Entity | null, target: Entity, spec: Dam
     if (thorns > 0 && source.alive && !source.remove && source.health) dealDamage(w, target, source, thornsSpec(thorns));
   }
 
-  if (killed && target.alive) killEntity(w, target, source, spec);
+  if (killed && target.alive) killEntity(w, target, source, spec, result);
   // ── commit hooks (after every event of the hit, the death included) ──
   if (ctx) runCommitHooks(w, ctx, result);
   return result;
@@ -429,7 +429,7 @@ function clearDeadTarget(w: WorldLike, dead: Entity): void {
   if (st && st.targetId === dead.id) { st.targetId = null; st.explicitTargetUntil = 0; }
 }
 
-export function killEntity(w: WorldLike, target: Entity, killer: Entity | null, spec: DamageSpec | null): void {
+export function killEntity(w: WorldLike, target: Entity, killer: Entity | null, spec: DamageSpec | null, result?: DamageResult): void {
   if (!target.alive) return;
   target.alive = false;
   clearDeadTarget(w, target);
@@ -465,7 +465,7 @@ export function killEntity(w: WorldLike, target: Entity, killer: Entity | null, 
       if (onKill > 0) heal(w, killer, onKill);
     }
   }
-  w.events.emit('killed', wasBurning ? { target, killer, spec, wasBurning } : { target, killer, spec });
+  w.events.emit('killed', { target, killer, spec, result, wasBurning });
 }
 
 /** Heal up to max life. Returns the amount applied; emits 'heal' fx and a 'healed' event (with overheal). */

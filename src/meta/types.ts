@@ -122,6 +122,11 @@ export interface HeroDoc {
    * is then hidden until the next expedition ends. Its `run` also marks a leftover RunDoc of that run as ended.
    */
   lastExpedition?: LastExpeditionRecord;
+  /** Once per expedition. A durable hero write can restore the boss journal after an interrupted account write. */
+  lastVigilKill?: {
+    run: number; descent: number; firstOnDescent: boolean; firstEver: boolean;
+    journal: AccountDoc['journal']['bosses'][string];
+  };
 }
 
 /** Inc 2 (C): HeroDoc.lastExpedition — the Chapel footer's view plus the ledger run it ended (see HeroDoc). */

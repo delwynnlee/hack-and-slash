@@ -21,8 +21,7 @@
  * SPEC §4.13 constants; the Vigil fight 8 s + 85 s × skill, 15 % retried × 1.6), the secret-find chances, deaths (5 % of
  * floors × 1.5 time, nothing lost), items above the hero's level are discarded (no bag; the `bag` sensitivity keeps
  * them), the Descent policy (highest unlocked; the `descentPolicy: 'parity'` sensitivity holds it at hero-level parity),
- * the C7 decision PROXY (below), and the Vigil's place: it is fought after floor 3 of the generator's floors as they are
- * in this build (until B's GEN_VERSION 2 floor 3 with its antechamber lands, floor 3 ends at its exit room), its first
+ * the C7 decision PROXY (below), and the Vigil's place: it is fought after the regular rooms of floor 3, in its arena. Its first
  * kill per Descent unlocks the next Descent. Defaults: pool ACTIVE_POOL, anchors `ANCHORS_LIVE`, no Vigil — loot.sim and
  * loot-ci pass the Inc 3 settings explicitly.
  *
@@ -367,7 +366,7 @@ function courtyardRun(p: SimPlayer): void {
   p.res.courtyardRuns++;
 }
 
-/** Regular rooms in the full-clear walk order: depth-first over door edges from the entry (the secret excluded). */
+/** Regular rooms in the full-clear walk order: depth-first over door edges from the entry (secret detour and boss fight are modelled separately). */
 export function walkOrder(layout: DungeonLayout): RoomInstance[] {
   const byId = new Map(layout.rooms.map((r) => [r.id, r]));
   const adj = new Map<number, number[]>();
@@ -383,14 +382,14 @@ export function walkOrder(layout: DungeonLayout): RoomInstance[] {
     if (seen.has(id)) return;
     seen.add(id);
     const r = byId.get(id);
-    if (!r || r.role === 'secret') return;
+    if (!r || r.role === 'secret' || r.role === 'boss') return;
     out.push(r);
     // Branches first, the main path last (the exit is left for the end of a full clear).
     const next = [...(adj.get(id) ?? [])].sort((a, b) => Number(main.has(a)) - Number(main.has(b)) || a - b);
     for (const n of next) visit(n);
   };
   visit(layout.entry);
-  for (const r of layout.rooms) if (!seen.has(r.id) && r.role !== 'secret') { seen.add(r.id); out.push(r); }
+  for (const r of layout.rooms) if (!seen.has(r.id) && r.role !== 'secret' && r.role !== 'boss') { seen.add(r.id); out.push(r); }
   return out;
 }
 
@@ -427,23 +426,30 @@ function ossuaryFloor(p: SimPlayer, layout: DungeonLayout, run: number, d: numbe
   const rooms = walkOrder(layout);
   const R = rooms.length;
   const deg = new Map<number, number>();
-  for (const e of layout.edges) if (e.kind === 'door') { deg.set(e.a, (deg.get(e.a) ?? 0) + 1); deg.set(e.b, (deg.get(e.b) ?? 0) + 1); }
+  for (const edge of layout.edges) {
+    if (edge.kind !== 'door' || edge.a === layout.boss || edge.b === layout.boss) continue;
+    deg.set(edge.a, (deg.get(edge.a) ?? 0) + 1);
+    deg.set(edge.b, (deg.get(edge.b) ?? 0) + 1);
+  }
   const leaves = rooms.filter((r) => r.id !== layout.entry && (deg.get(r.id) ?? 0) <= 1).length;
   const branch = rooms.filter((r) => !r.critical).length;
   const doorSec = ((R - 1) + (R - leaves)) * PACE.doorSec / Math.max(1, R);
   const died = p.rng.next() < PACE.deathChance;
+  function clearEncounter(room: RoomInstance): void {
+    let s = 0;
+    for (const pack of room.encounter?.packs ?? []) for (const def of pack.defs) {
+      const elite = def.elite !== undefined;
+      const xp = (ENEMIES[def.defId]?.xp ?? 0) * (elite ? ELITE_XP_MULT : 1);
+      roll(p, { kind: elite ? 'elite' : 'kill', key: ossuarySpawnKey(run, d, f, room.id, s++), pos, roomId: room.id }, where, xp);
+      res.kills++;
+      if (elite) res.elites++;
+    }
+  }
   for (const r of rooms) {
     p.playSec += doorSec + roomSec(p, r, pace) * (died ? PACE.deathMult : 1);
     const enc = r.encounter;
     if (enc) {
-      let s = 0;
-      for (const pack of enc.packs) for (const def of pack.defs) {
-        const elite = def.elite !== undefined;
-        const xp = (ENEMIES[def.defId]?.xp ?? 0) * (elite ? ELITE_XP_MULT : 1);
-        roll(p, { kind: elite ? 'elite' : 'kill', key: ossuarySpawnKey(run, d, f, r.id, s++), pos, roomId: r.id }, where, xp);
-        res.kills++;
-        if (elite) res.elites++;
-      }
+      clearEncounter(r);
       // The opening urn breaks on the expedition's first sealed-encounter clear (always on floor 1, SPEC §1.3, R13): the
       // director's and the session's rule (`sealsDoors`: combat, elite and guarded treasure; never a transit's stragglers).
       if (urn.pending && sealsDoors(r.role, enc)) {
@@ -456,6 +462,8 @@ function ossuaryFloor(p: SimPlayer, layout: DungeonLayout, run: number, d: numbe
     }
     if (secretFound && r.id === layout.secret.hostId) {
       p.playSec += PACE.secretDetourSec;
+      const secret = layout.rooms.find(room => room.id === layout.secret.roomId)!;
+      clearEncounter(secret);
       roll(p, { kind: 'secret', key: ossuarySecretKey(run, d, f), pos, roomId: layout.secret.roomId }, where);
     }
   }
@@ -484,9 +492,12 @@ function expedition(p: SimPlayer, layouts: LayoutSource, vigil: boolean, pace: P
   const firstRuns = p.runs < URN_MAGIC_RUNS;
   const urn = { pending: true };
   const session: SessionResult = { sec: 0, elites: 0, ash: 0 };
+  let vigilRoomId = 0;
   for (const f of [1, 2, 3] as const) {
     const ash0 = p.res.currency.ash;
-    const fr = ossuaryFloor(p, layouts(runSeed, d, f), run, d, f, firstRuns, urn, pace);
+    const layout = layouts(runSeed, d, f);
+    if (f === 3) vigilRoomId = layout.boss ?? layout.exit;
+    const fr = ossuaryFloor(p, layout, run, d, f, firstRuns, urn, pace);
     p.res.floors.push(fr);
     p.res.floorSecs.push(fr.sec);
     if (f <= 2) { session.sec += fr.sec; session.elites += fr.elites; session.ash += p.res.currency.ash - ash0; }
@@ -495,11 +506,11 @@ function expedition(p: SimPlayer, layouts: LayoutSource, vigil: boolean, pace: P
   if (vigil) {
     const va = vigilArea(d);
     p.playSec += vigilSec(p.rng, p.skill);
-    roll(p, { kind: 'boss', key: ossuaryVigilKey(run, d), pos, roomId: 13, descent: d },
+    roll(p, { kind: 'boss', key: ossuaryVigilKey(run, d), pos, roomId: vigilRoomId, descent: d },
       { areaId: 'ossuary', area: va, descent: d, floor: 3, firstRuns }, VIGIL_XP);
     if (d < 5 && p.ledger.vigilFirstKills.includes(d)) p.unlocked = Math.max(p.unlocked, d + 1);
   } else if (d < 5) {
-    // Inc 2: completing floor 3 (the sealed Vigil gate) unlocks the next Descent until the Vigil ships (M2_PLAN §3.2).
+    // With the Vigil disabled, the sealed floor-3 gate unlocks the next Descent.
     p.unlocked = Math.max(p.unlocked, d + 1);
   }
   p.runs++;
@@ -711,11 +722,10 @@ export function renderReport(summaries: readonly HarnessSummary[], meta: ReportM
     'hero\'s level), a greedy equip policy, the C7 decision PROXY (mixed-delta item or two competing Magic+ upgrades for one',
     'slot on a floor; navigation never counts), and **the Ashen Vigil**: fought after floor 3 (8 s + 85 s × skill, 15 % need',
     'a second attempt × 1.6) at area min(16, area(d, 3) + 1); its drops are the game\'s (`ossuaryVigilKey`, source `boss`); its',
-    'first kill per Descent unlocks the next one. Floor 3 is this build\'s generator floor (the GEN_VERSION stated above): B\'s',
-    'GEN_VERSION 2 floor 3 with its antechamber and arena lands at the Inc 3 integration, so re-run after it.',
-    '**Settings (harness v2):** pool `inc3` passed explicitly (all 14 Legendaries and the Mythic; the build\'s ACTIVE_POOL',
-    'stays `inc2` until the lead flips it at the integration, R2), anchors live (`ANCHORS_LIVE`, LEGENDARY_ANCHOR_MODE',
-    '`playedTime`), the Vigil modelled. The powers do not matter here (eligibility and selection only).', '',
+    'first kill per Descent unlocks the next one. The floor-3 antechamber counts as a regular room. The arena is timed once,',
+    'as the Vigil fight. Discovered reliquaries pay their authored keeper XP and kill drops before the chest.',
+    'The clock budgets 11 seconds for the whole secret detour, including these fights. Choir summons give no loot or XP.',
+    'Named powers do not change this model’s combat times. The build and harness can select loot pools independently.', '',
     `Pace constants (SPEC §4.13): ${JSON.stringify(PACE)}`, '',
   ];
   const tag = meta.provisional && meta.provisional.length > 0 ? `[${meta.provisional.join(', ')}] ` : '';
@@ -760,7 +770,7 @@ export function renderReport(summaries: readonly HarnessSummary[], meta: ReportM
     out.push(`- ${tag}P(interesting Rare by 30 min): ${pc(g.pInterestingBy30)} — ${v(g.pInterestingBy30 >= 0.8)} ≥ 80 %${g.anchors ? '' : ' (anchors off; the anchors-on sensitivity below)'}.`);
     out.push(`- ${tag}First interesting Rare P50 ${fmt(ir)} min (C2 band 17–23): ${v(ir !== null && ir >= 17 && ir <= 23)} the band.`);
     out.push(`- ${tag}Items above the hero's level at pickup: ${pc(g.aboveLevelShare)} of all items (${pc(g.rares30AboveLevelShare)} of the first-30-min Rares): the highest-Descent policy (a new Descent after every first Vigil kill) outruns the XP curve, which lowers the upgrade, interesting-Rare and C7 numbers above.`);
-    out.push(`- ${tag}Grave Ash ${g.ashPerHour.toFixed(0)} per hour of play (SPEC §4.12 estimate ≈ 240; the rate is unchanged pending the owner).`);
+    out.push(`- ${tag}Grave Ash ${g.ashPerHour.toFixed(0)} per hour of play (SPEC §4.12 estimate ≈ 240; calibration scheduled for Increment 5).`);
     out.push(`- ${tag}Anchor fallbacks ${g.anchorFallbacks}${g.anchors ? '' : ' (anchors off)'}; suppressed duplicates: not modelled (the runtime counts them; expected 0).`, '');
     const same = (s: HarnessSummary): boolean => s.descentPolicy === g.descentPolicy && s.bag === g.bag;
     for (const s of summaries.slice(1)) {
@@ -770,7 +780,7 @@ export function renderReport(summaries: readonly HarnessSummary[], meta: ReportM
     }
     const model = summaries.slice(1).filter((s) => s.profile === g.profile && s.anchors === g.anchors && !same(s));
     if (model.length > 0) {
-      out.push('**Model sensitivities** (is the C7 / 30-minute miss a model artefact?): the same profile with the Descent held at hero-level parity and / or a bag that keeps above-level items and offers them again on level-up.', '');
+      out.push('**Sensitivity of the C7 proxy and first-Rare timing**: the same profile with the Descent held at hero-level parity and / or a bag that keeps above-level items and offers them again on level-up.', '');
       out.push('| Run | C7 proxy (mixed · competing) | P(interesting Rare by 30 min) | first interesting Rare P50 | items above level | median Descent, first 30 min | bag kept / offered per player |', '|---|---|---|---|---|---|---|');
       for (const s of [g, ...model]) {
         out.push(`| ${policyText(s)} | ${pc(s.floorC7)} (${pc(s.floorMixed)} · ${pc(s.floorCompeting)}) | ${pc(s.pInterestingBy30)} | ${fmt(s.pct.firstInterestingRare[1])} min | ${pc(s.aboveLevelShare)} | ${s.descent30 ?? '—'} | ${s.bag ? `${s.bagKeptPerPlayer.toFixed(1)} / ${s.bagOfferedPerPlayer.toFixed(1)}` : '—'} |`);

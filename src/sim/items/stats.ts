@@ -22,7 +22,7 @@ import {
 } from '../../content/items/rules';
 import type { StatId, StatModifier } from '../types';
 import { affixRange, roundStep, tierDef, toStatValue } from './affixes';
-import { affixDef, baseDef, namedDef } from './catalog';
+import { affixDef, baseDef, namedDef, powerRollValue } from './catalog';
 import type { AffixTarget, BaseDef, EquipSlot, ItemInstance, ItemStatLine, ItemStatLines } from './types';
 
 export { toStatValue };
@@ -157,7 +157,7 @@ export function itemModifiers(item: ItemInstance, slot: EquipSlot, out: StatModi
   const named = item.namedId ? namedDef(item.namedId) : undefined;
   if (named?.power.stats) {
     for (const ps of named.power.stats) {
-      const v = typeof ps.value === 'number' ? ps.value : (item.powerRolls?.[ps.value.roll] ?? 0) * ps.value.scale;
+      const v = typeof ps.value === 'number' ? ps.value : powerRollValue(item, named, ps.value.roll) * ps.value.scale;
       if (v !== 0 && Number.isFinite(v)) out.push({ stat: ps.stat, kind: ps.kind, value: v, source });
     }
   }

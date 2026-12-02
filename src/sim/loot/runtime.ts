@@ -17,6 +17,7 @@
  * The runtime owns a COPY of the ledger it was given; the shell saves `lootLedger(w)` at safe points.
  * Loot never draws `world.rng`, so combat is identical with and without the runtime (loot-combat-isolation).
  */
+import { vigilArea } from '../../content/dungeons/ossuary/descents';
 import { GROUND_CAP } from '../../content/loot/rules';
 import { grantXp } from '../hero/xp';
 import type { Entity, InputIntent, WorldLike } from '../types';
@@ -85,7 +86,9 @@ function roll(st: LootState, ref: DropRef, origin: { x: number; y: number }): bo
   if (st.ledger.rolledKeys.includes(ref.key)) { st.stats.skippedKeys++; return false; }
   const out: Drop[] = [];
   // Inc 3 W0: the world's pool (LootContext.pool, F sets it from the `named` flag via worldLootPool); absent = ACTIVE_POOL.
-  rollDrops(ref, rollCtx(st), st.ledger, out, st.ctx.pool ? { report: st.stats.roll, pool: st.ctx.pool } : { report: st.stats.roll });
+  const ctx = rollCtx(st);
+  if (ref.kind === 'boss' && ctx.areaId === 'ossuary') ctx.areaLevel = vigilArea(ref.descent ?? ctx.descent);
+  rollDrops(ref, ctx, st.ledger, out, st.ctx.pool ? { report: st.stats.roll, pool: st.ctx.pool } : { report: st.stats.roll });
   spawnDrops(st, out, origin, ref.roomId, ref.key, ref.kind);
   return true;
 }

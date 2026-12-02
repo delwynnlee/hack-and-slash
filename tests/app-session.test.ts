@@ -19,6 +19,7 @@ import { DEFAULT_SETTINGS, type Settings } from '../src/app/contracts';
 import { createProfileService } from '../src/app/profile/ProfileService';
 import { bagViewOf, bestFind, CourtyardSession } from '../src/app/session/CourtyardSession';
 import { RESULTS_DELAY_MS } from '../src/app/session/LabSession';
+import { RevealSession } from '../src/app/session/RevealSession';
 import { SoakSession } from '../src/app/session/SoakSession';
 import type { GameSession, LaunchOpts, SessionHost, TelemetryEnd, TelemetryMeta } from '../src/app/session/types';
 import { RunTelemetry } from '../src/app/telemetry/RunTelemetry';
@@ -114,6 +115,26 @@ function newCourtyard(over: Partial<ConstructorParameters<typeof CourtyardSessio
   const host = fakeHost(true, profile);
   return { profile, s, host, storage };
 }
+
+describe('Device Tests reveal', () => {
+  it.each(['legendary', 'mythic'] as const)('starts with one veiled %s and reveals it into a disposable bag', rarity => {
+    const demo = new RevealSession(rarity, settings());
+    const host = fakeHost(true, demo.memoryProfile);
+    demo.start(host);
+    play(demo, host, 2);
+    const drops = lootView(demo.world)!.ground.filter(g => g.state === 'ground');
+    expect(drops).toHaveLength(1);
+    const { gid, item } = drops[0];
+    expect(item).toMatchObject({ rarity, veiled: true });
+    expect(demo.world.entities.some(e => e.team === 'enemy')).toBe(false);
+    stepWorld(demo.world, { ...emptyIntent(), pickupId: gid }, SIM_DT);
+    expect(demo.memoryProfile.view().bag).toContainEqual(expect.objectContaining({ uid: item.uid, rarity, veiled: false }));
+    expect(host.telemetry?.meta.debugDrops).toBe(true);
+    demo.end('abandoned');
+    const next = new RevealSession(rarity, settings());
+    expect(next.memoryProfile.view().bag.filter(Boolean)).toHaveLength(0);
+  });
+});
 
 describe('CourtyardSession (SPEC §6.11)', () => {
   it('starts the next run: hero from the profile, arena world in dungeon mode, loot installed, the run-start write', () => {

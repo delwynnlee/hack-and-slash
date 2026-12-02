@@ -294,6 +294,67 @@ describe('the Vigil session through the real ProfileService, reloaded at every s
   });
 });
 
+describe('Vigil kill booking across partial writes', () => {
+  it.each([0, 1, 2, 3, 4])('can replay defeat after %i pumps of the boss checkpoint', pumps => {
+    const storage = new FaultyStorage();
+    const p = profile(storage);
+    p.load();
+    const { doc } = p.beginExpedition(1, V3, { floor: 3 });
+    p.flushNow('pagehide');
+    p.attachWorld({ ledger: () => null, hero: () => null, playSec: () => 180 });
+    const first = p.recordVigilKill(1, 75);
+    p.checkpoint(doc, 'bossPhase');
+    for (let i = 0; i < pumps; i++) p.pump();
+    const stored = () => createHeroStore(p.view().heroId, { storage }).load()!;
+    const heroWasWritten = !!stored().lastVigilKill;
+    expect(heroWasWritten).toBe(pumps >= 2);
+
+    const q = reload(storage);
+    q.resumeExpedition(V3);
+    q.attachWorld({ ledger: () => null, hero: () => null, playSec: () => 200 });
+    expect(q.recordVigilKill(1, 50)).toEqual(first);
+    // Toggling the Vigil off after a partial checkpoint follows the old floor-3 gate.
+    q.completeFloor(1, 3);
+    q.flushNow('pagehide');
+    expect(stored().progress).toMatchObject({ vigilKills: [1], floorsCleared: 1, descentsUnlocked: 2 });
+    const account = createAccountStore({ storage }).load()!;
+    expect(account.journal.bosses.vigil).toEqual({
+      kills: 1, firstAtSec: heroWasWritten ? 180 : 200, bestSec: heroWasWritten ? 75 : 50,
+    });
+  });
+
+  it('repairs the account after a successful hero write without replaying the defeated boss', () => {
+    const storage = new FaultyStorage();
+    const p = profile(storage);
+    p.load();
+    p.beginExpedition(1, V3, { floor: 3 });
+    p.flushNow('pagehide');
+    p.recordVigilKill(1, 70);
+    storage.plan = { failKeys: /^hc\.account/ };
+    expect(p.flushNow('pagehide')).toBe(false);
+    expect(createAccountStore({ storage }).load()!.journal.bosses.vigil).toBeUndefined();
+    storage.plan = {};
+    const q = reload(storage);
+    q.flushNow('pagehide');
+    expect(createAccountStore({ storage }).load()!.journal.bosses.vigil).toMatchObject({ kills: 1, bestSec: 70 });
+  });
+
+  it('never publishes the journal before its kill is durable in the hero', () => {
+    const storage = new FaultyStorage();
+    const p = profile(storage);
+    p.load();
+    p.beginExpedition(1, V3, { floor: 3 });
+    p.flushNow('pagehide');
+    p.recordVigilKill(1, 70);
+    storage.plan = { failKeys: /^hc\.hero\./ };
+    expect(p.flushNow('pagehide')).toBe(false);
+    expect(createAccountStore({ storage }).load()!.journal.bosses.vigil).toBeUndefined();
+    storage.plan = {};
+    expect(p.flushNow('pagehide')).toBe(true);
+    expect(createAccountStore({ storage }).load()!.journal.bosses.vigil).toMatchObject({ kills: 1, bestSec: 70 });
+  });
+});
+
 describe('the Vigil session killed after write k / one refusal at write k, for every k', () => {
   const clean = new FaultyStorage();
   const base = vigilSession(clean);

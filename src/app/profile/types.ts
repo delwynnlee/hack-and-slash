@@ -276,7 +276,8 @@ export interface ProfileService {
    * ['vigil'] (kills + 1, firstAtSec = the hero's live playSec at the first kill, bestSec = the fastest fight; a
    * `fightSec` that is not a finite number > 0 leaves bestSec as it was) — the drops, Tears and the first-kill bonus roll
    * are the loot runtime's (`ledger.vigilFirstKills`), not this. Call it ONCE at the kill (FxEvent 'boss' 'defeated'); a
-   * repeated call in the same expedition (ledger run) and Descent books nothing again and returns the same answer.
+   * repeated call in the same expedition (ledger run) and Descent returns the original booking, including after reload.
+   * HeroDoc.lastVigilKill also repairs an interrupted account journal write.
    * Writes nothing: marks hero and account dirty; F follows it with a safe point ('roomClear' or 'bossPhase' — frame-spread
    * — or the run end's own write). A non-finite Descent counts as I. With the Vigil hidden F calls `completeFloor(d, 3)` at
    * the sealed gate instead.

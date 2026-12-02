@@ -1,21 +1,32 @@
-/**
- * Toll of the Last Vespers — power `last_vespers` (NamedItemDef.powerId, content/items/named.ts; SPEC §3.7–3.8, ITEM_DESIGN §8). OWNER: A2
- * (M2_PLAN §4.5: this file and tests/powers/tollLastVespers.test.ts).
- *
- * Seams (SPEC §3.8 table): `strikeResolved` (Sundering Slam) Stun via `PerTargetCooldown` 6 s (bosses: Shock 3 s); `more` vs Stunned hook; staggerPower +25 %.
- *
- * Inc 3 W0 STUB (lead): `install` registers nothing, so the item has no effect yet. Implement it against the W0
- * signatures (ctx.hooks: procs, hit / cost hooks, params — all removed together on uninstall; ctx.clock keyed
- * `powerKey(ctx.uid, name)`; ctx.rolls = the item's power rolls; helpers in ./kit). Item powers set `icd: 0` on procs and
- * gate on the clock (SPEC §3.8 "Cooldowns"). A needed seam is a request to the A-lead; never edit hitHooks.ts or kit.ts.
- * Replace the W0 pin in tests/powers/tollLastVespers.test.ts with the SPEC §3.8 power test (trigger, each ICD, ICD across swap /
- * unequip / resume, recursion guard, clean unequip, rolls in range, RNG draws counted).
- */
+import { clamp } from '../../../core/math';
+import { ABILITY_IDS } from '../../abilities/revenant/tuning';
+import { HOOK_ORDER } from '../../hitHooks';
+import { applyStatus, isStunned } from '../../status';
 import type { PowerImpl } from './index';
+import { targetCooldown } from './kit';
 
 export const tollLastVespers: PowerImpl = {
   id: 'last_vespers',
-  install(ctx): void {
-    void ctx; // W0 stub: no effect
+  install(ctx) {
+    const multiplier = 1 + clamp(ctx.rolls.more ?? 25, 25, 35) / 100;
+    const toll = targetCooldown(ctx, 'stun');
+    ctx.hooks.proc({
+      id: 'last_vespers.toll', event: 'strikeResolved', icd: 0,
+      condition: (_w, _owner, ev) => ev.abilityId === ABILITY_IDS.graveCleave && ev.tags.includes('slam'),
+      effect(w, owner, { pos }) {
+        for (const foe of w.queryRadius(pos, 5, owner.team)) {
+          if (!toll.ready(foe, w.time)) continue;
+          toll.arm(foe, w.time, 6);
+          if (foe.rank === 'boss') applyStatus(w, foe, owner, 'shock', 3, 0);
+          else applyStatus(w, foe, owner, 'stun', 0.6, 0);
+        }
+      },
+    });
+    ctx.hooks.hit({
+      id: 'last_vespers.slam', order: HOOK_ORDER.more,
+      outgoing(_w, _owner, hit) {
+        if (hit.spec.tags.includes('slam') && !hit.spec.unscaled && isStunned(hit.target)) hit.more *= multiplier;
+      },
+    });
   },
 };

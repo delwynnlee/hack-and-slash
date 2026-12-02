@@ -11,7 +11,7 @@
  *     (stat sheet and event listeners back to baseline), cooldowns survive unequip / re-equip, a world swap (heroCarry →
  *     createHero with the carry → install) and a resume (the carry through JSON), and the recursion guard holds ACROSS
  *     powers (two powers whose effects hit back terminate; every power hit carries 'proc' and procDepth ≥ 1).
- *  2. The real powers (POWER_IMPLS; W0 stubs until A1–A3 land, then theirs): all 15 installed together on one hero for
+ *  2. The real powers (POWER_IMPLS): all 15 installed together on one hero for
  *     60 s of scripted combat → EventBus.droppedEvents = 0, the proc budget never saturated, every proc-tagged hit has
  *     procDepth ≥ 1 and every procDepth ≥ 1 hit is proc-tagged, and uninstalling all of them returns the hero to baseline.
  */
@@ -21,6 +21,7 @@ import { addField, addSimTimer, fieldsView, simTimerCount } from '../src/sim/fie
 import { abilityParam, costHooksOf, hitHooksOf, HOOK_ORDER } from '../src/sim/hitHooks';
 import { heroCarry } from '../src/sim/hero/create';
 import { applyLoadout } from '../src/sim/hero/loadout';
+import { describeItem } from '../src/sim/items/describe';
 import { itemModifierList } from '../src/sim/items/stats';
 import { POWER_CLOCK_KEY, powerKey } from '../src/sim/items/powers/clock';
 import { installPowers, installedPowers, powerInstallCtx, powerOfItem, powerSource, syncHeroPowers } from '../src/sim/items/powers';
@@ -301,7 +302,7 @@ describe('the recursion guard across powers', () => {
 
 // ───────────────────────────── 2. the real powers ─────────────────────────────
 
-describe('the real 15 powers installed together (W0 stubs until A1–A3 land)', () => {
+describe('the 15 named powers installed together', () => {
   it('60 s of scripted combat: no dropped event, proc budget never saturated, proc tag ⇔ procDepth ≥ 1; uninstall = baseline', () => {
     expect(probes.map.size).toBe(0);
     const c = makeChamberWorld({ heroLevel: 20 });
@@ -344,8 +345,10 @@ describe('the real 15 powers installed together (W0 stubs until A1–A3 land)', 
     // Uninstall as installPowers does: the registrar, then the kit state. (The world's own listeners — spawns, the loot
     // runtime — may have grown during the fight; only the powers' must be gone.)
     const before = listeners(w);
-    for (const ctx of regs) { ctx.hooks.removeAll(); clearPowerState(hero, ctx.uid); }
+    for (const ctx of regs) { ctx.hooks.removeAll(); clearPowerState(hero, ctx.uid, w); }
     expect([hitHooksOf(w, hero).length, costHooksOf(w, hero).length]).toEqual([0, 0]);
+    expect(simTimerCount(w)).toBe(0);
+    expect(fieldsView(w)).toHaveLength(0);
     expect(listeners(w)).toBe(before - procs);
     expect(sheet(hero)).toEqual(baseSheet);
     expect(tempMoreOf(w, hero)).toBe(1);
@@ -442,5 +445,21 @@ describe('sim/fields.ts updateFields: damage ticks, pull, onEnd', () => {
     const hp = foe.health!.hp;
     for (let i = 0; i < 60; i++) stepWorld(w, emptyIntent(), SIM_DT);
     expect(foe.health!.hp).toBe(hp);
+  });
+});
+
+describe('saved power rolls', () => {
+  it('uses the same bounds for tooltips, combat hooks and loadout stats', () => {
+    const { w, hero } = makeChamberWorld();
+    const grasp = sampleNamedItem('pyrePenitent');
+    const bastion = sampleNamedItem('lastBastion');
+    delete grasp.powerRolls;
+    expect(powerInstallCtx(w, hero!, grasp).rolls.burn).toBe(20);
+    expect(describeItem(grasp).power?.rolls[0]?.value).toBe(20);
+    expect(itemModifierList(grasp, 'gloves')).toContainEqual(expect.objectContaining({ stat: 'burnChance', value: 0.2 }));
+
+    bastion.powerRolls = { cooldown: -1 };
+    expect(powerInstallCtx(w, hero!, bastion).rolls.cooldown).toBe(30);
+    expect(describeItem(bastion).power?.cooldowns[0]?.seconds).toBe(30);
   });
 });

@@ -95,11 +95,11 @@ describe('sim/stats: the 24 M2 stat ids (SPEC §2.3)', () => {
 });
 
 describe('FEATURES values (lead-owned, M2_PLAN §2.2, §3.4, SPEC §2.6)', () => {
-  it('Inc 2 integrated: courtyard, manifestIcons, ossuary and forge on; floorView preview; the rest off', () => {
+  it('Inc 2 integrated: courtyard, manifestIcons, ossuary and forge on; preview features opt in separately', () => {
     expect(FEATURES.courtyard).toBe('on');
     expect(FEATURES.manifestIcons).toBe('on');
     expect([FEATURES.ossuary, FEATURES.forge, FEATURES.floorView]).toEqual(['on', 'on', 'preview']);
-    const inc2 = ['courtyard', 'manifestIcons', 'ossuary', 'forge', 'floorView'];
+    const inc2 = ['courtyard', 'manifestIcons', 'ossuary', 'forge', 'floorView', 'vigil', 'named'];
     for (const id of FEATURE_IDS) if (!inc2.includes(id)) expect(FEATURES[id], id).toBe('off');
   });
 

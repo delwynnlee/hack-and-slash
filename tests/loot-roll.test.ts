@@ -122,8 +122,8 @@ describe('M2 areas (SPEC §4.3 gates; default pool inc1)', () => {
     expect(c).toBeLessThan(CRIT[df]);
   });
 
-  it('the active pool inc1 has no named item: the Legendary and Mythic checks are skipped even at area 40', () => {
-    const ch = rarityChances(ctxOf(), SOURCES.boss, createLedger(SEED));
+  it('the inc1 pool has no named item: the Legendary and Mythic checks are skipped even at area 40', () => {
+    const ch = rarityChances(ctxOf(), SOURCES.boss, createLedger(SEED), { pool: 'inc1' });
     expect(ch.legendary).toBe(0);
     expect(ch.mythic).toBe(0);
   });

@@ -13,7 +13,7 @@
 import {
   CATEGORY_LABELS, GRAIN_LABELS, INERT_NOTE, RAGE_COST_LABEL, RARITY_LABELS, SOURCE_LABELS, STAT_LABELS, VEILED_TITLE,
 } from '../../content/items/names';
-import { affixDef, baseDef, namedDef } from './catalog';
+import { affixDef, baseDef, namedDef, powerRollValue } from './catalog';
 import { itemStatLines } from './stats';
 import type { AffixTierN, AffixTarget, ItemInstance, ItemStatLine, ItemStatLineKind, Rarity, ValueUnit } from './types';
 
@@ -139,13 +139,13 @@ function describePower(item: ItemInstance): DescribedPower | null {
   if (!n) return null;
   const rolls = Object.keys(n.power.rolls).sort().map((key) => {
     const r = n.power.rolls[key];
-    return { key, value: item.powerRolls?.[key] ?? r.range[0], range: r.range };
+    return { key, value: powerRollValue(item, n, key), range: r.range };
   });
   let text = n.power.text;
   for (const r of rolls) text = text.split(`{${r.key}}`).join(fmtNum(r.value));
   const cooldowns = Object.keys(n.power.cooldowns).sort().map((key) => {
     const c = n.power.cooldowns[key];
-    return { key, seconds: typeof c === 'number' ? c : item.powerRolls?.[c.roll] ?? n.power.rolls[c.roll]?.range[0] ?? 0 };
+    return { key, seconds: typeof c === 'number' ? c : powerRollValue(item, n, c.roll) };
   });
   return { id: n.powerId, text, rolls, cooldowns, lore: n.lore, tag: n.tag };
 }

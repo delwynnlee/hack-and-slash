@@ -146,6 +146,7 @@ function spinHit(w: WorldLike, self: Entity, inst: ActionInstance, tap: boolean,
     ? { abilityId: ABILITY_IDS.reapingGale, tags: TAP_TAGS, stagger: G.tapStagger, knockback: G.tapKnockback }
     : { abilityId: ABILITY_IDS.reapingGale, tags: TICK_TAGS, stagger: G.tickStagger, knockback: G.tickKnockback });
   spec.paidWithLife = paidWithLife;
+  spec.martyrdomBonus = inst.martyrdomBonus;
   emitSwing(w, self, 'spin', self.facing, Math.PI, r, SWEEP_SPIN);
   const ticks = inst.data.ticks ?? 0;
   if (tap || ticks % 2 === 1) emitSfx(w, self, 'spin', tap ? 1 : 0.8);

@@ -32,11 +32,12 @@ import { createArenaMap } from '../../sim/arena';
 import { courtyardPlans } from '../../sim/dungeon/courtyard';
 import { courtyardArea, dungeonHud, startCourtyard } from '../../sim/dungeon/director';
 import { createHero } from '../../sim/hero/create';
+import { worldLootPool } from '../../content/items/pools';
 import { syncHeroPowers } from '../../sim/items/powers';
 import { applyLoadout } from '../../sim/hero/loadout';
 import { itemTitle } from '../../sim/items/describe';
 import type { ItemInstance } from '../../sim/items/types';
-import { collectGround, installLoot, lootLedger, lootStats, lootView, rarePlusLeft, setLootFilter, setLootOptions } from '../../sim/loot/runtime';
+import { collectGround, dropFrom, installLoot, lootLedger, lootStats, lootView, rarePlusLeft, setLootFilter, setLootOptions } from '../../sim/loot/runtime';
 import type { FxEvent, Rarity } from '../../sim/types';
 import { World } from '../../sim/world';
 import type { RunSummary, SpoilsSummary, StorageUsage } from '../../ui/types';
@@ -59,6 +60,9 @@ export interface CourtyardSessionOptions {
   runSeed?: number;
   /** `?forceDrop=<rarity>` (SPEC §8.7): the first item roll of the next source that dies. */
   debugForce?: Rarity;
+  namedEnabled?: boolean;
+  /** Device Tests uses a quiet world with one named item next to the hero. */
+  revealDemo?: 'legendary' | 'mythic';
   /** The report flag "debug drops: yes" (debug hero or forced drops). */
   debugDrops: boolean;
   /** Report v3 inputs the shell owns. */
@@ -159,20 +163,25 @@ export class CourtyardSession implements GameSession {
     this.world = w;
     const hero = createHero(w, { x: w.map.playerSpawn.x, y: w.map.playerSpawn.y }, profile.heroSpec(null));
     syncHeroPowers(w, hero);
-    startCourtyard(w, { runSeed: this.runSeed, run: info.run, heroLevel: info.heroLevel, areaLevel: this.areaLevel });
+    if (opts.revealDemo) w.director.mode = 'dungeon';
+    else startCourtyard(w, { runSeed: this.runSeed, run: info.run, heroLevel: info.heroLevel, areaLevel: this.areaLevel });
     const s = opts.settings;
     installLoot(w, {
       ledger: info.ledger,
       ctx: {
         areaId: 'courtyard', areaLevel: this.areaLevel, descent: 0, floor: 1, classId: 'revenant',
         playSecAtWorldStart: info.playSec, knownVerses: [], firstRuns: info.firstRuns,
-        ...(opts.debugForce ? { debugForce: opts.debugForce } : {}),
+        pool: worldLootPool(opts.namedEnabled ?? false),
+        debugForce: opts.revealDemo ?? opts.debugForce,
       },
       sink: profile.lootSink(),
       filter: { commonBelow: s.lootHideCommonBelow, magicBelow: s.lootHideMagicBelow },
       gather: s.lootGather,
-      autoPickup: s.autoPickup,
+      autoPickup: opts.revealDemo ? false : s.autoPickup,
     });
+    if (opts.revealDemo) {
+      dropFrom(w, { kind: 'kill', key: 'demo:reveal', pos: { x: hero.pos.x + 1.8, y: hero.pos.y }, roomId: 0 });
+    }
   }
 
   start(host: SessionHost): void {

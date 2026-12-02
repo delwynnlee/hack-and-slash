@@ -45,12 +45,20 @@ export const powerKey = (uid: string, name: string): string => `${uid}:${name}`;
 /** A fresh clock (nothing cooling down). */
 export function createPowerClock(): PowerClock {
   const readyAt = new Map<string, number>();
+  let nextSweep = 0;
+  // Named-item timers include spawn-specific keys. Retire old encounters in batches, outside the pure ready() path.
+  const pruneExpired = (now: number): void => {
+    if (readyAt.size < 32 || now < nextSweep) return;
+    for (const [key, until] of readyAt) if (until - now <= EPS) readyAt.delete(key);
+    nextSweep = now + 1;
+  };
   return {
     ready(key, now): boolean {
       const t = readyAt.get(key);
       return t === undefined || now >= t - EPS;
     },
     arm(key, now, seconds): void {
+      pruneExpired(now);
       readyAt.set(key, now + (Number.isFinite(seconds) && seconds > 0 ? seconds : 0));
     },
     export(now): Record<string, number> {
@@ -59,6 +67,7 @@ export function createPowerClock(): PowerClock {
       return out;
     },
     import(remaining, now): void {
+      pruneExpired(now);
       for (const [k, v] of Object.entries(remaining)) if (typeof v === 'number' && Number.isFinite(v) && v > 0) readyAt.set(k, now + v);
     },
   };

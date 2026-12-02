@@ -170,6 +170,7 @@ export function spawnVigil(w: WorldLike, vs: VigilScript): Entity | null {
   const hero = w.player();
   const facing = hero ? Math.atan2(hero.pos.y - start.y, hero.pos.x - start.x) : Math.PI / 2;
   const boss = createEnemy(w, VIGIL_DEF_ID, start, { areaLevel: vs.area, rank: 'boss', facing, grace: 0, announce: false });
+  boss.data['dungeon.vigilKey'] = ossuaryVigilKey(vs.run, vs.descent);
   setVigilPhase(boss, vs.startPhase);
   setVigilDormant(boss, true);
   boss.invulnerableUntil = Infinity;

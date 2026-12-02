@@ -8,7 +8,7 @@
 import { addGrains, addNoise } from '../layers/noise';
 import { addModal, PLATE, RING } from '../layers/modal';
 import { addThump, addTone } from '../layers/tonal';
-import { PRIORITY, RATE_MID, sound, type Recipe, type SoundDef } from '../types';
+import { PRIORITY, RATE_LO, sound, type Recipe, type SoundDef } from '../types';
 
 const salvage: Recipe = function* (out, sr, rng) {
   addModal(out, sr, rng, { freq: 440, partials: PLATE, gain: 0.55, decayScale: 0.3, strike: 0.45, strikeFreq: 3600, darken: 4000 });
@@ -32,6 +32,6 @@ const enhance: Recipe = function* (out, sr, rng) {
 };
 
 export const FORGE_SOUNDS = {
-  forge_enhance: sound(enhance, { duration: 0.85, rate: RATE_MID, level: -7, maxVoices: 1, priority: PRIORITY.critical, pitchJitter: 0.05, volumeJitter: 0.3, spatial: false }),
-  forge_salvage: sound(salvage, { duration: 0.75, rate: RATE_MID, level: -8, maxVoices: 1, priority: PRIORITY.critical, pitchJitter: 0.2, volumeJitter: 0.5, spatial: false }),
+  forge_enhance: sound(enhance, { duration: 0.85, rate: RATE_LO, level: -7, maxVoices: 1, priority: PRIORITY.critical, pitchJitter: 0.05, volumeJitter: 0.3, spatial: false }),
+  forge_salvage: sound(salvage, { duration: 0.75, rate: RATE_LO, level: -8, maxVoices: 1, priority: PRIORITY.critical, pitchJitter: 0.2, volumeJitter: 0.5, spatial: false }),
 } satisfies Record<string, SoundDef>;

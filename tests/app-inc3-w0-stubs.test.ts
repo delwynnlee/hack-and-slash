@@ -19,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 import { createProfileService } from '../src/app/profile/ProfileService';
 import { CHECKPOINT_SPREAD_REASONS, SPREAD_REASONS } from '../src/app/profile/savePoints';
 import { debugFromQuery } from '../src/app/debugQuery';
-import { FEATURES, Features, PREVIEW_KEY } from '../src/app/features';
+import { FEATURES, Features } from '../src/app/features';
 import { worldLootPool } from '../src/content/items/pools';
 import { roomStartOf } from '../src/meta/expedition';
 import { M2_STUB_IDS } from '../src/audio/synth/recipes/m2stubs';
@@ -29,15 +29,14 @@ import { sampleRunDoc } from './fixtures/runDoc';
 import { FaultyStorage } from './helpers/faultyStorage';
 
 describe('the Inc 3 flags and what F derives from them', () => {
-  it("vigil and named are 'off' at the W0 tag: no device sees them, opted in or not", () => {
-    expect([FEATURES.vigil, FEATURES.named]).toEqual(['off', 'off']);
-    const opted = new Features(FEATURES, new FaultyStorage({}, { [PREVIEW_KEY]: '["vigil","named"]' }), false);
-    expect([opted.enabled('vigil'), opted.enabled('named')]).toEqual([false, false]);
+  it('enables the Vigil and named drops on a fresh installation', () => {
+    const fresh = new Features(FEATURES, new FaultyStorage(), false);
+    expect([fresh.enabled('vigil'), fresh.enabled('named')]).toEqual([true, true]);
   });
 
   it("LootContext.pool = worldLootPool(enabled('named')); RoomStart.vigil = enabled('vigil') (roomStartOf never sets it)", () => {
     const on = new Features({ ...FEATURES, vigil: 'on', named: 'on' }, new FaultyStorage(), false);
-    const off = new Features(FEATURES, new FaultyStorage(), false);
+    const off = new Features({ ...FEATURES, vigil: 'off', named: 'off' }, new FaultyStorage(), false);
     expect([worldLootPool(on.enabled('named'), 'inc3'), worldLootPool(off.enabled('named'), 'inc3')]).toEqual(['inc3', 'inc2']);
     const l = vigilFixtureLayout();
     const doc = { ...sampleRunDoc(), floor: 3, current: { ...sampleRunDoc().current, roomId: l.antechamber!, arrival: 'door' as const, fromDoor: 6 } };
@@ -59,13 +58,15 @@ describe('Vigil flow seams', () => {
     expect(typeof (p as { recordVigilKill?: unknown }).recordVigilKill).toBe('function');
   });
 
-  it('?bossPhase selects the in-memory debug hero but is not parsed yet', () => {
+  it('?bossPhase selects a valid phase on the debug hero', () => {
     const q = debugFromQuery('?bossPhase=2');
     expect(q.mode).toBe('debug');
-    expect(Object.keys(q).sort()).toEqual(['debugDrops', 'mode']);
+    expect(q.bossPhase).toBe(2);
+    expect(debugFromQuery('?bossPhase=1').bossPhase).toBe(1);
+    expect(debugFromQuery('?bossPhase=0').bossPhase).toBeUndefined();
   });
 
-  it('the four Vigil sounds keep their W0 stubs until F lands recipes/boss.ts', () => {
-    for (const id of ['boss_bell', 'boss_phase', 'boss_choir', 'ember_lane'] as const) expect(M2_STUB_IDS as readonly string[]).toContain(id);
+  it('the four Vigil sounds have dedicated recipes', () => {
+    for (const id of ['boss_bell', 'boss_phase', 'boss_choir', 'ember_lane'] as const) expect(M2_STUB_IDS as readonly string[]).not.toContain(id);
   });
 });

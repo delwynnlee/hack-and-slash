@@ -379,6 +379,10 @@ function lootSection(m: M2Report, lines: string[]): void {
   lines.push(`firsts this run (play time, mode): Magic ${first('magic')} · Rare ${first('rare')} · Legendary ${first('legendary')}`
     + ` · anchor fallbacks ${l ? l.anchorFallbacks : 0} · suppressed duplicates ${l ? l.suppressedDuplicates : 0}`
     + (l && l.skippedKeys > 0 ? ` · re-rolls refused ${l.skippedKeys}` : '') + (l && l.debugForced > 0 ? ` · forced drops ${l.debugForced}` : ''));
+  if (m.revealTiming) {
+    const t = m.revealTiming;
+    lines.push(`Veiled drop to reveal: mean ${f1(t.meanSec)} s · max ${f1(t.maxSec)} s · ${t.samples} timed`);
+  }
   const p = m.pickups;
   lines.push(`pickups walk ${p.walk} · gather ${p.gather} · tap ${p.tap} · tap-through ${p.tapThrough} · nearest ${p.nearest} · run end ${p.runEnd} (reveals ${p.reveals})`
     + ` · drop→pickup p50 ${na(p.dropToPickupP50, (x) => `${f1(x)} s`)} · Rare+ left ${na(p.rarePlusLeft)} · filtered ${l ? l.filtered : 0} · bag full ${l ? l.bagFull : 0}`
@@ -558,6 +562,10 @@ function formatCourtyard(r: TelemetryReport): string {
   if (m) {
     roomsSection(m, lines);
     lines.push('');
+    if (m.vigilPhases?.length) {
+      lines.push('#### Ashen Vigil', '| phase | seconds | outcome |', '|---:|---:|---|');
+      for (const phase of m.vigilPhases) lines.push(`| ${phase.phase} | ${f1(phase.seconds)} | ${phase.outcome} |`);
+    }
     lootSection(m, lines);
     lines.push('');
     inventorySection(m, lines);

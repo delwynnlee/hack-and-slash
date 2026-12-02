@@ -31,6 +31,8 @@ import type { DamageSpec, Entity, FxEvent, InputIntent } from '../src/sim/types'
 import type { World } from '../src/sim/world';
 import { DT, fxOfType, makeWorld, spawnFighter } from './helpers/combatHarness';
 import { worldHash } from './helpers/simHash';
+import { installPowers } from '../src/sim/items/powers';
+import { sampleNamedItem } from './fixtures/items/sampleNamed';
 
 const hit = (over: Partial<DamageSpec> = {}): DamageSpec => ({ base: { physical: 20 }, tags: ['attack', 'melee'], canCrit: false, stagger: 0, knockback: 0, ...over });
 
@@ -45,6 +47,29 @@ function duel(seed = 3, atk: Parameters<typeof spawnFighter>[1] = {}, def: Param
 const noop = (id: string, order: number): HitHook => ({ id, order, outgoing: () => undefined, incoming: () => undefined, commit: () => undefined, lethal: () => false });
 
 describe('outgoing hooks (the source): conversion, more, crit — before the type pools', () => {
+  it('co-worn named conversions use weapon, gloves, amulet, then ring order through hot swaps and restore', () => {
+    const weapon = sampleNamedItem('stormSworn'), gloves = sampleNamedItem('pyrePenitent');
+    const amulet = { ...sampleNamedItem('listeningHeart'), powerRolls: { convert: 50 } };
+    const ring1 = { ...sampleNamedItem('sanguinePact'), powerRolls: { more: 30, cost: 0.5 } };
+    const gear = { weapon, gloves, amulet, ring1 };
+    const getMix = ({ w, a, t }: ReturnType<typeof duel>) => computeHit(w, a, t, hit({
+      base: { physical: 100 }, tags: ['attack', 'slam'], paidWithLife: true,
+    }), null).byType;
+    const live = duel();
+    installPowers(live.w, live.a, { ring1 });
+    installPowers(live.w, live.a, { ring1, amulet });
+    installPowers(live.w, live.a, { ring1, amulet, gloves });
+    installPowers(live.w, live.a, gear);
+    const expected = { physical: 11.4, fire: 11.4, lightning: 22.8, void: 45.5, blood: 39 };
+    expect(getMix(live)).toEqual(expected);
+    installPowers(live.w, live.a, { weapon, amulet, ring1 });
+    installPowers(live.w, live.a, gear);
+    expect(getMix(live)).toEqual(expected);
+    const restored = duel();
+    installPowers(restored.w, restored.a, JSON.parse(JSON.stringify(gear)));
+    expect(getMix(restored)).toEqual(expected);
+  });
+
   it('conversion moves raw damage before the pools: the converted part scales as its new type only and keeps its tags', () => {
     const stats = { physicalDamage: 1, meleeDamage: 0.5 };
     const plain = duel(3, { stats });

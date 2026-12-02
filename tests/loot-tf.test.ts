@@ -66,8 +66,8 @@ describe('TF touches nothing else (SPEC §4.4)', () => {
     }
   });
 
-  it('pity: rollsSinceLegendary advances by the same item count (no Legendary in the active pool)', () => {
-    const { la, lb } = compare('elite');
+  it('pity: rollsSinceLegendary advances by the same item count below the Legendary area gate', () => {
+    const { la, lb } = compare('elite', { areaLevel: 2, playSec: 0 });
     expect(la.rollsSinceLegendary).toBe(lb.rollsSinceLegendary);
     expect(la.rollsSinceLegendary).toBeGreaterThan(0);
   });

@@ -75,6 +75,7 @@ function land(w: WorldLike, self: Entity, inst: ActionInstance): void {
   const spec = makeHitSpec({
     abilityId: ABILITY_IDS.ruinousLeap, tags: TAGS, stagger: L.stagger, knockback: L.knockback, hitstopMs: L.hitstopMs, shake: L.shake,
   });
+  spec.martyrdomBonus = inst.martyrdomBonus;
   const targets = queryCircle(w, center, r, self.team);
   const landed = strikeAll(w, self, targets, spec, L.coefficient, nextSwingId(self), center, self.facing);
   if (landed > 0 && self.alive) gainResource(w, self, L.rageOnHit);

@@ -142,7 +142,7 @@ function stepFissure(w: WorldLike, e: Entity, f: Fissure): void {
 }
 
 /** Erupt a fissure from the caster along unit (dx, dy); the first segment resolves immediately. */
-export function startFissure(w: WorldLike, e: Entity, dx: number, dy: number, paidWithLife = false): void {
+export function startFissure(w: WorldLike, e: Entity, dx: number, dy: number, paidWithLife = false, martyrdomBonus?: number): void {
   const l = Math.hypot(dx, dy);
   const ux = l > 1e-9 ? dx / l : Math.cos(e.facing), uy = l > 1e-9 ? dy / l : Math.sin(e.facing);
   // M2 Inc 3: the fissure's length is an ability parameter (Faultline: + 4 u); exactly E.length without one.
@@ -151,6 +151,7 @@ export function startFissure(w: WorldLike, e: Entity, dx: number, dy: number, pa
   const length = Math.max(MIN_FISSURE_LENGTH, Math.hypot(end.x - e.pos.x, end.y - e.pos.y));
   const f = acquire(e);
   f.spec.paidWithLife = paidWithLife;
+  f.spec.martyrdomBonus = martyrdomBonus;
   f.active = true;
   f.ox = e.pos.x; f.oy = e.pos.y;
   f.dx = ux; f.dy = uy;
@@ -163,6 +164,9 @@ export function startFissure(w: WorldLike, e: Entity, dx: number, dy: number, pa
   f.hit.length = 0;
   emitSfx(w, e, 'slam');
   emitSfx(w, e, 'fissure');
+  w.events.emit('fissureOpened', {
+    source: e, from: { x: f.ox, y: f.oy }, dir: { x: ux, y: uy }, length, width: 2 * f.halfWidth,
+  });
   stepFissure(w, e, f);
 }
 
@@ -176,7 +180,7 @@ export function updateFissures(w: WorldLike, e: Entity): void {
 function onMarker(w: WorldLike, self: Entity, id: string, inst: ActionInstance): void {
   if (id !== 'erupt') return;
   inst.data.erupted = 1;
-  startFissure(w, self, inst.aim.x, inst.aim.y, inst.paidCost?.kind === 'life');
+  startFissure(w, self, inst.aim.x, inst.aim.y, inst.paidCost?.kind === 'life', inst.martyrdomBonus);
 }
 
 /**

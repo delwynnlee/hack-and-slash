@@ -191,7 +191,17 @@ export interface FloorLayoutLog {
 /** Keys of HeroDoc.firsts (SPEC §8.2). */
 export type HeroFirstKey = 'magic' | 'rare' | 'interestingRare' | 'legendary';
 
+export interface VigilPhaseLog {
+  phase: number;
+  seconds: number;
+  outcome: 'rekindled' | 'defeated' | 'hero died' | 'left';
+}
+
 export interface M2Report {
+  /** Completed or interrupted Vigil phases, including checkpoint retries. Absent in older reports. */
+  vigilPhases?: VigilPhaseLog[];
+  /** Named items for which this session witnessed both the drop and reveal. */
+  revealTiming?: { samples: number; meanSec: number; maxSec: number };
   mode: 'courtyard' | 'expedition';
   areaLevel: number;
   heroLevelStart: number;
@@ -293,6 +303,12 @@ export class M2Telemetry {
   private readonly throughGids = new Set<number>();
   private readonly firsts: Partial<Record<'magic' | 'rare' | 'legendary', number>> = {};
   private levels = 0;
+  private readonly vigilPhases: VigilPhaseLog[] = [];
+  private vigilPhase: { phase: number; start: number; bossId: number } | null = null;
+  private readonly veiledDrops = new Map<string, number>();
+  private timedReveals = 0;
+  private revealTotalSec = 0;
+  private revealMaxSec = 0;
   private time = 0;
   // inventory
   private opens = 0;
@@ -483,12 +499,39 @@ export class M2Telemetry {
     this.room = null;
   }
 
-  /** FX of one frame: drops by rarity, pickups by method, reveals, currency, level-ups. */
-  handleFx(events: readonly FxEvent[], playerId: number): void {
+  private endVigilPhase(now: number, outcome: VigilPhaseLog['outcome']): void {
+    if (!this.vigilPhase) return;
+    if (this.vigilPhases.length >= MAX_ROOMS) this.vigilPhases.shift();
+    this.vigilPhases.push({ phase: this.vigilPhase.phase, seconds: r1(Math.max(0, now - this.vigilPhase.start)), outcome });
+    this.vigilPhase = null;
+  }
+
+  /** A checkpoint retry starts a new world clock. Keep cross-room drop times only with the hero play clock. */
+  worldEnded(now: number): void {
+    this.endVigilPhase(now, 'left');
+    if (!this.sources.playSec) this.veiledDrops.clear();
+  }
+
+  /** FX of one frame, with the world time of the step that produced the batch. */
+  handleFx(events: readonly FxEvent[], playerId: number, now = this.time): void {
     for (let i = 0; i < events.length; i++) {
       const e = events[i];
-      if (e.type === 'loot') {
+      if (e.type === 'boss') {
+        if (e.event === 'enter') {
+          this.endVigilPhase(now, 'left');
+          this.vigilPhase = { phase: e.phase, start: now, bossId: e.entityId };
+        } else if (this.vigilPhase?.bossId === e.entityId) {
+          this.endVigilPhase(now, e.event === 'phase' ? 'rekindled' : 'defeated');
+          if (e.event === 'phase') this.vigilPhase = { phase: e.phase, start: now, bossId: e.entityId };
+        }
+      } else if (e.type === 'death' && e.entityId === playerId) {
+        this.endVigilPhase(now, 'hero died');
+      } else if (e.type === 'loot') {
         if (e.phase === 'drop') {
+          if (e.veiled && !this.veiledDrops.has(e.uid)) {
+            if (this.veiledDrops.size >= 128) this.veiledDrops.delete(this.veiledDrops.keys().next().value!);
+            this.veiledDrops.set(e.uid, this.sources.playSec?.() ?? now);
+          }
           const k = tallyKey(e.rarity);
           this.drops[k]++;
           if (this.room) this.room.drops[k]++;
@@ -501,7 +544,17 @@ export class M2Telemetry {
           this.noteFirst(e.rarity);
         } else if (e.phase === 'gather') {
           // 'gather' = an item flies to the bag (the pickup itself is counted by its 'pickup' event).
-        } else if (e.phase === 'reveal') this.pick.reveals++;
+        } else if (e.phase === 'reveal') {
+          this.pick.reveals++;
+          const at = this.veiledDrops.get(e.uid);
+          if (at !== undefined) {
+            this.veiledDrops.delete(e.uid);
+            const seconds = Math.max(0, (this.sources.playSec?.() ?? now) - at);
+            this.revealTotalSec += seconds;
+            this.timedReveals++;
+            this.revealMaxSec = Math.max(this.revealMaxSec, seconds);
+          }
+        }
       } else if (e.type === 'currency' && e.phase === 'pickup') {
         this.currency[e.id] += e.amount;
       } else if (e.type === 'level' && e.entityId === playerId) {
@@ -658,6 +711,8 @@ export class M2Telemetry {
     const d2p = ls ? median(ls.dropToPickupSec) : null;
     return {
       mode: this.mode,
+      ...(this.vigilPhases.length ? { vigilPhases: this.vigilPhases.map(p => ({ ...p })) } : {}),
+      ...(this.timedReveals ? { revealTiming: { samples: this.timedReveals, meanSec: r1(this.revealTotalSec / this.timedReveals), maxSec: r1(this.revealMaxSec) } } : {}),
       areaLevel: this.areaLevel,
       heroLevelStart: this.heroLevelStart,
       hero: s.hero?.() ?? null,

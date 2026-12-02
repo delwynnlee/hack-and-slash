@@ -3,6 +3,7 @@
  * Pure: no RNG, no world. Unknown ids return undefined (an item from a newer build, or a removed family, is
  * handled by C's item migrations; the stat builder skips what it cannot resolve).
  */
+import { clamp } from '../../core/math';
 import { AFFIXES } from '../../content/items/affixes';
 import { BASES } from '../../content/items/bases';
 import { NAMED } from '../../content/items/named';
@@ -22,6 +23,20 @@ const NAMED_MAP = byId(NAMED);
 export function baseDef(id: string): BaseDef | undefined { return BASE_MAP.get(id); }
 export function affixDef(id: string): AffixFamilyDef | undefined { return AFFIX_MAP.get(id); }
 export function namedDef(id: string): NamedItemDef | undefined { return NAMED_MAP.get(id); }
+
+/**
+ * Read a saved power roll using its authored bounds. Missing rolls use the first (worst) endpoint.
+ * Cooldowns can improve by getting shorter, so their endpoints may be in descending order.
+ */
+export function powerRollValue(item: Pick<ItemInstance, 'powerRolls'>, named: NamedItemDef, key: string): number {
+  const roll = named.power.rolls[key];
+  if (!roll) return 0;
+  const [worst, best] = roll.range;
+  const value = item.powerRolls?.[key];
+  return typeof value === 'number' && Number.isFinite(value)
+    ? clamp(value, Math.min(worst, best), Math.max(worst, best))
+    : worst;
+}
 
 /** The base of an item (throws on an unknown base: callers validate items they did not roll). */
 export function baseOf(item: Pick<ItemInstance, 'baseId'>): BaseDef {
