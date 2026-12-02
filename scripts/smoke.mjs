@@ -45,7 +45,7 @@
  *      the loot filter, a tap-through, a label tap, bag → Equip in ≤ 2 taps, stats changed, report v3, and a reload
  *      that keeps the equipped item.
  *
- *   4. M2 "ossuary" (SPEC §12.5 #2, scripts/smoke/ossuary.mjs; Inc 2): The Ossuary with `?devSave=1&dungeonSeed=120`,
+ *   4. M2 "ossuary" (SPEC §12.5 #2, scripts/smoke/ossuary.mjs; Inc 2): The Ossuary with `?devSave=1&dungeonSeed=50`,
  *      driven by real touch input and B's director — title → Chapel → Descend, walking through a door gap (fade to
  *      black, the swap inside it, tagged transition frames), chamber 1 seals / is fought / opens / gathers, a held-attack
  *      slam reveals the hidden trapdoor, stepping on it and the ladder, the stairs → floor 2 (the one scaffolded exit),

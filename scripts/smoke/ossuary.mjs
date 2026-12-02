@@ -1,22 +1,22 @@
 /**
  * Smoke pass "ossuary" (SPEC §12.5 #2; M2_PLAN §3.7 C6; stream F): The Ossuary on the iPhone-landscape touch context
- * with `?devSave=1&dungeonSeed=120` (real persistence under `hc.dev.`, a fixed expedition seed). The `ossuary` flag is
- * 'preview': the pass opts in through localStorage `hc.preview` (as the spoils pass did for `courtyard` in Inc 1).
+ * with `?devSave=1&dungeonSeed=50` (real persistence under `hc.dev.`, a fixed expedition seed). The pass uses
+ * chamber presentation.
  *
- * Seed 120, Descent I, floor 1 (the pass checks it from the session's layout first; a change of GEN_VERSION / the
+ * Seed 50, Descent I, floor 1 (the pass checks it from the session's layout first; a change of GEN_VERSION / the
  * recipe / the templates moves it — the pass then fails that check, never silently): the entry (room 0, one door) → room 1,
- * a sealed combat room (3 Hollow Hounds; the expedition's first sealed encounter, so it holds the opening urn, R13) →
- * room 12, a treasure room without an encounter that hosts the HIDDEN trapdoor into the reliquary (room 13).
+ * a sealed combat room (5 husks; the expedition's first sealed encounter, so it holds the opening urn, R13) →
+ * the treasure room without an encounter that hosts the HIDDEN trapdoor into the reliquary.
  *
  * Everything below is driven through the real game with real touch input (CDP multi-touch: the joystick, the attack
  * button) and the real director; the pass writes `dungeon.exit` only for the stairs (the one scaffolded exit, below):
  *   title: Settings → Loot → walk-over pickup off (so the clear's gather, not a footstep, takes the drops) → Chapel →
  *   Descend into Descent I → the entry chamber → WALK through its door gap (the director sets the door
  *   exit; the fade reaches black, the chamber is swapped inside the black, transition-tagged frames) → chamber 1: the
- *   doors SEAL, the fight (the smoke fight bot), the doors OPEN, the gather cascade → walk through the door into room 12
+ *   doors SEAL, the fight (the smoke fight bot), the doors OPEN, the gather cascade → walk through the door into the treasure room
  *   (the frame loop is held at the black for the fade screenshot) → hold attack beside the hidden trapdoor: the
  *   Sundering Slam (Grave Cleave step 3, a 'slam' strike) reveals it → step onto it: the reliquary → walk onto the
- *   ladder: back in room 12 → the stairs (SCAFFOLDING, below) → the stairs summary → floor 2's entry → walk through a
+ *   ladder: back in the treasure room → the stairs (SCAFFOLDING, below) → the stairs summary → floor 2's entry → walk through a
  *   door → a state no safe point writes (the hero's life set to a marker) → reload with NO explicit flush → the newest
  *   `hc.dev.run.<id>` slot holds the marker (only the shell's pagehide / hidden flush can have written it) → Continue →
  *   the same chamber with the marked life within 2 s → a forced WebGL context loss in that chamber.
@@ -47,9 +47,8 @@ import { TouchScreen } from './touch.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** The expedition seed and its floor-1 rooms (see the header). */
-const SEED = 120;
-const ROUTE = { entry: 0, chamber1: 1, host: 12, secret: 13 };
+/** GEN_VERSION 2 seed with the short combat → treasure → reliquary route. */
+const SEED = 50;
 
 /** In-page: the expedition's state (Game.expeditionDiag) plus the fade overlay's computed opacity and the mode. */
 function diag() {
@@ -62,11 +61,9 @@ function diag() {
 /** In-page: the floor's route facts (rooms, roles, sealing, the secret) from the session's layout. */
 function routeFacts() {
   const l = window.__hc.game.expedition.layout;
-  const R = (id) => l.rooms.find((r) => r.id === id);
   return {
     entry: l.entry, mainPath: l.mainPath, secret: { roomId: l.secret.roomId, hostId: l.secret.hostId },
     rooms: l.rooms.map((r) => ({ id: r.id, role: r.role, enc: !!r.encounter, doors: r.doors.map((d) => d.to) })),
-    host: R(l.secret.hostId) ? R(l.secret.hostId).role : null,
   };
 }
 
@@ -327,10 +324,14 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
   check('ossuary: the run recorder is an expedition (report v3)', await page.evaluate(() => window.__hc.game.runTelemetry && window.__hc.game.runTelemetry.meta.kind === 'expedition'));
   const facts = await page.evaluate(routeFacts);
   const room = (id) => facts.rooms.find((r) => r.id === id);
-  const routeOk = facts.entry === ROUTE.entry && facts.mainPath[1] === ROUTE.chamber1 && room(ROUTE.chamber1)?.role === 'combat' && room(ROUTE.chamber1)?.enc
-    && facts.secret.hostId === ROUTE.host && facts.secret.roomId === ROUTE.secret && room(ROUTE.chamber1)?.doors.includes(ROUTE.host) && room(ROUTE.host)?.enc === false;
-  check(`ossuary: ?dungeonSeed=${SEED} gives the floor this pass walks (entry → sealed combat room 1 → room 12 hosting the hidden trapdoor)`, routeOk,
-    { entry: facts.entry, main1: facts.mainPath[1], secret: facts.secret, chamber1: room(ROUTE.chamber1), host: room(ROUTE.host) });
+  const firstChamber = facts.mainPath[1];
+  const { hostId, roomId: reliquaryId } = facts.secret;
+  const chamber = room(firstChamber);
+  const host = room(hostId);
+  const routeOk = room(facts.entry)?.doors.includes(firstChamber) && chamber?.role === 'combat' && chamber.enc
+    && chamber.doors.includes(hostId) && host?.role === 'treasure' && !host.enc && room(reliquaryId)?.role === 'secret';
+  check(`ossuary: ?dungeonSeed=${SEED} gives the short route from the entry through a sealed combat room to the treasure room hosting the hidden trapdoor`, routeOk,
+    { entry: facts.entry, chamber, host, secret: facts.secret });
   await sleep(600);
   await shot(page, 'ossuary-01-entry');
 
@@ -437,7 +438,7 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
   // ── 2. The entry's door: walk the gap → fade out → swap at black → fade in ──
   const D1_CHECKS = ['ossuary: a door suspends the sim and fades out first', 'ossuary: the chamber is swapped (baked) inside the black: the overlay is opaque at the swap',
     "ossuary: the next chamber is the door's room, played after the fade-in", 'ossuary: the swap frame and the frame after it are transition-tagged (report v3 bucket)'];
-  const d1 = await walkDoor(ROUTE.chamber1);
+  const d1 = await walkDoor(firstChamber);
   exitByWalking(d1, 'entry → chamber 1');
   if (d1) {
     check(D1_CHECKS[0], d1.beforeSwap.some((x) => x.sus === 'transition') && d1.beforeSwap.some((x) => x.black),
@@ -477,9 +478,9 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
     gathered && !!loot && !!loot.urn && loot.urn.sources >= 1, { loot, urnView: urn && urn.state });
   await shot(page, 'ossuary-03-chamber-1-cleared');
 
-  // ── 4. Into room 12 through its door; the frame loop is held at the black for the fade screenshot ──
-  const d2 = await walkDoor(ROUTE.host, { hold: true });
-  exitByWalking(d2, 'chamber 1 → room 12');
+  // ── 4. Into the trapdoor host through its door; the frame loop is held at the black for the fade screenshot ──
+  const d2 = await walkDoor(hostId, { hold: true });
+  exitByWalking(d2, 'combat room → trapdoor host');
   check('ossuary: the session fades out before the swap (frame loop held for the screenshot)', !!d2 && d2.held);
   if (d2 && d2.held) {
     await sleep(400);   // the CSS opacity transition completes while the frame loop is held
@@ -487,10 +488,10 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
     await page.evaluate(releaseHold);
     const dark = h.darkFraction ? h.darkFraction(h.decodePng(shotBuf)) : 1;
     check('ossuary: the fade screenshot is dark (the overlay covers the chamber)', dark > 0.5, { darkFraction: Math.round(dark * 100) / 100 });
-  } else unreached(['ossuary: the fade screenshot is dark (the overlay covers the chamber)'], 'the walk into room 12 never faded out');
+  } else unreached(['ossuary: the fade screenshot is dark (the overlay covers the chamber)'], 'the walk into the trapdoor host never faded out');
   await waitPlayAfter(d2 ? d2.before.exp.transitions : 0);
   s = await state();
-  check('ossuary: room 12 (the treasure room hosting the trapdoor) is reached', s.exp && s.exp.roomId === ROUTE.host, s.exp);
+  check('ossuary: the treasure room hosting the trapdoor is reached', s.exp && s.exp.roomId === hostId, s.exp);
 
   // ── 5. The hidden trapdoor: a slam beside it reveals it; stepping on it → the reliquary; the ladder → back ──
   v = await page.evaluate(views);
@@ -529,7 +530,7 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
     }
     await waitPlayAfter(t);
     s = await state();
-    check(TRAP_CHECKS[1], s.exp.roomId === ROUTE.secret && s.exp.role === 'secret', s.exp);
+    check(TRAP_CHECKS[1], s.exp.roomId === reliquaryId && s.exp.role === 'secret', s.exp);
     await sleep(400);
     await shot(page, 'ossuary-06-reliquary');
     v = await page.evaluate(views);
@@ -538,7 +539,7 @@ export async function ossuaryPass(browser, baseUrl, errors, h) {
     if (ladder) await walkTo({ x: ladder.x, y: ladder.y }, async () => { const d = await page.evaluate(() => window.__hc.game.expeditionDiag()); return d.transitions > t || d.state !== 'play'; }, 20000, { pulseWithin: 2 });
     await waitPlayAfter(t);
     s = await state();
-    check(TRAP_CHECKS[2], !!ladder && s.exp.roomId === ROUTE.host, { ladder: !!ladder, exp: s.exp });
+    check(TRAP_CHECKS[2], !!ladder && s.exp.roomId === hostId, { ladder: !!ladder, exp: s.exp });
   } else unreached(TRAP_CHECKS, 'no trapdoor in the room reached');
 
   // ── 6. The stairs → floor 2 (SCAFFOLDING: the stairs exit is set as the director sets it, see the header) ──
