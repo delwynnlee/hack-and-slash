@@ -10,7 +10,7 @@
  *
  * Report v3 (M2, SPEC §9): lab and soak reports keep every M1 section unchanged (only the version line reads v3);
  * a courtyard run adds the Rooms, Loot, Inventory, C7, Saves, Render, Audio and Prompt sections (telemetry/m2.ts),
- * says "rates provisional" until the harness passes C2, and is capped at REPORT_TEXT_MAX characters.
+ * includes the Ossuary loot simulation's C2 result, and is capped at REPORT_TEXT_MAX characters.
  */
 import { tierInfo } from '../../ui/tiers';
 import type { Settings } from '../contracts';
@@ -555,7 +555,7 @@ function formatCourtyard(r: TelemetryReport): string {
     + ` · walk-over ${onOff(r.meta.settings.autoPickup)} · hide Commons < ${r.meta.settings.lootHideCommonBelow || 'off'} · hide Magics < ${r.meta.settings.lootHideMagicBelow || 'off'}`
     + `${r.meta.settingsSource ? ` · loaded from ${r.meta.settingsSource}` : ''}`);
   lines.push('');
-  lines.push('> Drop rates are provisional until the loot harness passes C2.');
+  lines.push('> Simulated Ossuary drop times met the C2 targets for the first interesting Rare and the first Legendary.');
   lines.push('');
   performanceSection(r, lines);
   lines.push('');

@@ -1,11 +1,16 @@
 # Milestone 2 — Increment Plan
 
-**Status:** r2, 2026-11-28 (r2 changes in §10). Companion to `docs/M2_SPEC.md` (the *what*; cited as SPEC §n). This file is the
+**Original plan, 2026-11-28.** Revisions are recorded in §10. Companion to `docs/M2_SPEC.md` (the *what*; cited as SPEC §n). This file is the
 *order*, the *owners* and the *checks*. ROADMAP criteria are cited C1–C9 (ROADMAP.md M2).
 
 ## 0. Summary
 
-| Inc | Name | On the owner's phone | Budget | The phone build delivers | ROADMAP criteria advanced |
+**Progress on 2026-12-02.** Increments 1–3 shipped to GitHub Pages. **Forge and Vault** is next, followed by
+**One More Run** for balance and verification. The dates, tester windows and device protocols below are the original
+plan. The owner waived further human and physical-device sessions and removed the calendar deadlines on 2026-12-01.
+The current criterion results and remaining checks are in the [status record](../STATUS.md#m2-acceptance-criteria).
+
+| Inc | Name | Original target | Original budget | Planned delivery | ROADMAP criteria advanced |
 |---|---|---|---|---|---|
 | 1 | **Courtyard Spoils** | **2026-12-02** | 4 days (11-29 → 12-02) | Loot in the M1 courtyard: Common/Magic from the first run, Rares once the courtyard ripens (hero Lv 5, SPEC §6.11), 25 base families and 51 affix families, ground beams and labels, walk-over and gather, the loot filter, the bag control, inventory with 2-tap equip and compare, XP to Lv 20, hero saves, report v3, the chamber bake probe | C4 (C/M/R), C5, C6 (hero + M1 data), C2 (cascade χ²) |
 | 2 | **The Ossuary** | 2026-12-09 | 7 days (12-03 → 12-09) | Descents I–V × 3 generated 5-minute floors (12–13 chambers, 5–6 encounters + 1 secret each; floor 3 ends at the sealed Vigil gate), chamber transitions, stairs, Chapel, resume in ≤ 2 s, all 46 families and 62 affix families with new hit stats, WeaponFeel, Forge Salvage + Enhance, harness v1, the sparse-floor probe | C1, C6, C7 (first evidence), C4 (all randoms), C2 (rates) |
@@ -84,6 +89,9 @@ Every increment merges to `main`, deploys to GitHub Pages and leaves the Laborat
 - Feel questions are never required; the measured fields and the three taps are the evidence.
 
 ### 1.6 M1 closure track (rides along; ROADMAP M1 quality gate 3, criteria 8–10)
+
+The owner waived this proposed device schedule on 2026-12-01. M1 closed on the automated gates with the
+132/132 hosted smoke pass for release `2c0ff5a`. [M1 status](../STATUS.md#m1-acceptance-criteria)
 
 | Owner session | Optional M1 task (≤ 5 min of attention) |
 |---|---|

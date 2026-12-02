@@ -4,9 +4,8 @@ A single-player, iPhone-first, 2.5D isometric dark-fantasy action RPG. It is an 
 written in TypeScript with PixiJS, played in landscape with touch controls (keyboard, mouse and
 gamepad also work). Loot is the heart of the design. There is no monetisation.
 
-**Development branch · M2 First Treasure Hunt.** The Ashen Vigil and 15 named relic powers are enabled in this
-checkout. Run the branch locally to play Increment 3. The verification record and remaining milestone criteria are
-in [STATUS.md](STATUS.md).
+**Live on GitHub Pages.** M2's first three increments are playable, through the two-phase Ashen Vigil and all 15
+named relic powers. Forge and Vault is the next increment. [Play Hollow Covenant](https://delwynnlee.github.io/hack-and-slash/) · [Roadmap](ROADMAP.md) · [Verification record](STATUS.md)
 
 ## What is playable
 

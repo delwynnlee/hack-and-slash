@@ -12,15 +12,17 @@ Day-to-day state lives in `STATUS.md` (lead-owned). This file defines **what "do
 5. Saves from the previous milestone load (migration test).
 6. Nothing is presented as finished while it is a placeholder.
 
-**Owner ruling (2026-12-01):** no further playtests; the roadmap is finished without them. Gate 3 and every criterion
-verified only by a device or by people are recorded as "not verifiable — waived by the owner" (STATUS.md); a milestone
-closes on gates 1, 2, 4, 5 and 6 and its automated criteria.
+**Owner ruling, 2026-12-01.** The remaining roadmap proceeds without further human or physical-device playtests.
+Gate 3 and the parts of criteria that require human or device evidence are recorded as waived. Milestones still require gates 1, 2, 4, 5 and 6
+and their automated criteria. The original calendar dates have been superseded. [Decision and evidence](STATUS.md#owner-ruling-2026-12-01-no-further-playtests)
+
+**Progress as of 2026-12-02**
 
 | M | Name | Status | Core question |
 |---|---|---|---|
 | 0 | Pre-production | **Done** | Can we build it, and how? |
-| 1 | Combat Laboratory | **In progress** | Is fighting fun without loot? |
-| 2 | First Treasure Hunt | **In progress** (**most important**) | Does loot make you want one more run? |
+| 1 | Combat Laboratory | **Done** under the owner’s device and human testing waiver | Is fighting fun without loot? |
+| 2 | First Treasure Hunt | **In progress** · increments 1–3 of 5 live | Does loot make you want one more run? |
 | 3 | Deep Systems | Planned | Do builds emerge? |
 | 4 | Classes | Planned | Do four classes feel distinct? |
 | 5 | Campaign | Planned | Does the world pull you through 12–15 h? |
@@ -39,7 +41,7 @@ Delivered:
 - Build scripts (PWA and single-file).
 - Design bible (this document set).
 
-## M1 — Combat Laboratory (In progress)
+## M1 — Combat Laboratory (Done under the owner waiver)
 
 **Scope**
 - One arena, the Revenant, 4 abilities plus dodge and flask, 5 enemy archetypes plus a dummy, 10 waves, elites.
@@ -64,20 +66,21 @@ Delivered:
 | 11 | Deterministic: the same seed and input script give the same results | Integration test |
 | 12 | Results screen shows time, kills, damage dealt/taken, highest hit, potions and dodges | Manual |
 
-**Status after polish round 2 (2026-11-27)** (details in STATUS.md)
-- **Met by automated evidence:** 1 (unit tests; TTK 54/54), 3, 4, 5, 7, 11 (tests and sim), 12 (smoke).
-- **Logic tested, feel not yet judged on a device:** 2 (input buffer and chaining) and 6 (hit-stop,
-  flash, shake, flinch, fling, burst).
-- **Simulated only:** 8 (Hollow skilled wave 4: 22 % life lost; Ascendant wave 7: 8.7 s worst case).
-  It needs 3 logged human sessions per tier.
-- **Not started:** 9 and 10 need the reference iPhone. The soak and report tooling is ready.
-- **Quality gate 3 (logged iPhone playtest) is open, so M1 is not Done.** Known open design issues:
-  Risen is a cliff at waves 6, 8 and 10, and Ascendant has chase tails.
+**Status on 2026-12-02.** The ten-wave lab is live at all three tiers. Automated evidence covers criteria 1, 3–5,
+7, 11 and 12, including all 54 time-to-kill checks. Criteria 2 and 6 have logic and presentation coverage.
+Earlier iPhone sessions covered some Hollow waves, Home Screen launch and backgrounding. The owner waived the
+remaining human and device verification, including full evidence for criteria 8–10. The hosted release run for
+`2c0ff5a` passed all 132 combined browser checks, closing gate 2. Sustained iPhone frame rate and thermal
+behaviour remain unmeasured. Risen difficulty spikes and end-of-wave chases remain documented balance issues.
+[Hosted smoke results](https://github.com/delwynnlee/hack-and-slash/actions/runs/46883212853/job/143467461374#step:6:1) · [Verification record](STATUS.md)
 
 ## M2 — First Treasure Hunt (In progress; most important)
 
-Specified in `docs/M2_SPEC.md` (the what) and planned in `docs/M2_PLAN.md` (5 increments, the first on the
-owner's phone on 2026-12-02). Notes written back from the spec (SPEC §15) are marked *M2 note*.
+**Three of five increments are live.** Courtyard Spoils introduced loot and inventory. The Ossuary added generated
+floors and the Forge's Salvage and Enhance actions. The Ashen Vigil added the two-phase boss and all 15 named relic
+powers. **Increment 4, Forge and Vault, is next** for glyphs, sockets, Verses, stash and journal. Increment 5,
+**One More Run**, covers tuning and final verification. The share of simulated floors offering a mixed item comparison
+or competing upgrades is 41.6% against the 80% target. [Criterion status](STATUS.md#m2-acceptance-criteria) · [Increment plan](docs/M2_PLAN.md)
 
 **Scope**
 - **One polished dungeon:** the Ossuary of the Vigil, 3 floors.
@@ -102,7 +105,7 @@ owner's phone on 2026-12-02). Notes written back from the spec (SPEC §15) are m
 | 5 | Inventory and stash usable one-handed on a 6.1" iPhone; equip and compare in ≤ 2 taps | Device playtest (*M2 note:* on a tester's 6.1" phone if Q5 finds one; otherwise the recorded substitution — the owner's 6.3" phone plus the 852 × 393 layout tests, SPEC §7.1) |
 | 6 | Saves survive app kill, reboot and update; M1 settings migrate | Save tests plus device |
 | 7 | A 5-minute session (one floor) produces at least one meaningful decision | Playtest log (*M2 note:* a "meaningful decision" is an **item or Forge decision** with a real alternative, SPEC §9: mixed-delta equip / keep / salvage, competing upgrades, Rare vs Legendary, a Forge spend with an alternative; navigation choices are logged apart and do not count) |
-| 8 | Boss is readable (all heavies telegraphed) and has a first-kill Legendary anchor | Data test plus playtest (*M2 note:* owner Q2 took its default under the 2026-12-01 ruling — the first-Legendary guarantee is by play time: after a hidden 45–75 minutes of play the next Ossuary elite, chest, secret or Vigil reward is a Legendary if none has dropped (SPEC §4.6); the Vigil adds a first-kill bonus roll per Descent and Martyr's Tears on the first kill. Verified by `boss-data`, `boss-script` and the anchor tests; the playtest half is not verifiable — waived by the owner) |
+| 8 | Boss attacks are readable and all heavies are telegraphed. The first Legendary is guaranteed by played time. The Vigil grants a first-kill bonus roll per Descent and two Martyr's Tears on the hero's first Vigil kill. | Under the Q2 decision, after a hidden 45–75 minutes of play the next eligible Ossuary elite, chest, secret or Vigil reward grants a Legendary if none has dropped. Boss data, script and anchor tests cover these rules. Human readability assessment was waived. [M2 spec](docs/M2_SPEC.md) |
 | 9 | ≥ 70 % of playtesters say "one more run" unprompted | Playtest log (≥ 5 testers; *M2 note:* evidence = the SPEC §9 tester protocol — no prompt on the results screen, one unprompted free-text question when a tester ends a session, judged independently by the lead and the owner) |
 
 ## M3 — Deep Systems (Planned)

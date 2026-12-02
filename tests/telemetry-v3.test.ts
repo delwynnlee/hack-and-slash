@@ -238,9 +238,10 @@ describe('report v3 Markdown', () => {
     const text = formatReport(r);
     expect(REPORT_VERSION).toBe(3);
     expect(text).toContain('(report v3)');
-    for (const h of ['**Run** Courtyard Spoils', '#### Rooms', '#### Loot', '#### Inventory', 'C7  decisions', '#### Saves', '#### Render', '#### Audio', '#### Prompt', 'provisional']) {
+    for (const h of ['**Run** Courtyard Spoils', '#### Rooms', '#### Loot', '#### Inventory', 'C7  decisions', '#### Saves', '#### Render', '#### Audio', '#### Prompt']) {
       expect(text, h).toContain(h);
     }
+    expect(text).toContain('Simulated Ossuary drop times met the C2 targets for the first interesting Rare and the first Legendary.');
     expect(text).toContain('taps bag→equip p50 2 / max 2');
     expect(text).toContain('debug drops: yes');
     expect(text).toContain('boot bake 410 ms · prepareForRun 6 ms');

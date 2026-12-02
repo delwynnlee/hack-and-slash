@@ -1,12 +1,18 @@
 # Hollow Covenant: Status
 
-**Updated 2026-12-02.** M2 Increment 3, “The Ashen Vigil”, is implemented on the development branch.
-The floor-three boss and the `inc3` loot pool are enabled by default. Fourteen Legendary items and one Mythic have
-working powers. The whole-floor view remains opt-in. M2 also includes the forthcoming Forge and Vault increment
-and final balance calibration.
+**Updated 2026-12-02.** M2 Increment 3, **The Ashen Vigil**, shipped to GitHub Pages from `main` at `2c0ff5a`.
+The published game opened the Ossuary Chapel under emulated touch controls. The floor-three boss and all 15
+named relic powers are enabled by default. The whole-floor view remains opt-in. [Play Hollow Covenant](https://delwynnlee.github.io/hack-and-slash/) · [Release workflow](https://github.com/delwynnlee/hack-and-slash/actions/runs/46883212853)
 
-### Increment 3 verification on the development branch
+M0 is complete. M1's ten-wave Combat Laboratory is complete under the owner's human and device testing waiver.
+M2 has shipped three of five increments. M3 through M7 are planned. [Milestone roadmap](ROADMAP.md)
 
+### Increment 3 verification
+
+- On release commit `2c0ff5a`, GitHub Actions passed typecheck, all 3,342 active unit tests and the production
+  build. The Pages deployment succeeded. The separate hosted smoke command passed **132/132 checks**, with
+  shell CPU work at 5.6 ms p95. That result satisfies roadmap quality gate 2 for this release.
+  [Hosted build](https://github.com/delwynnlee/hack-and-slash/actions/runs/46883212853/job/143467461622) · [Deployment](https://github.com/delwynnlee/hack-and-slash/actions/runs/46883212853/job/143467946081) · [Smoke log](https://github.com/delwynnlee/hack-and-slash/actions/runs/46883212853/job/143467461374#step:6:1)
 - On Node 22, three consecutive unit-suite runs each passed 3,342 tests across 245 files, with seven skips and two
   todos. TypeScript, the production PWA build and the single-file HTML build passed.
 - Session tests cover the arena door, both phase checkpoints, retries and Continue with saved vitals. They cover
@@ -14,10 +20,10 @@ and final balance calibration.
   repeated kill booking and recovery from interrupted profile writes. Each named power has combat tests.
 - The isolated Vigil browser pass completed **13/13 checks** in headless Chromium. It exercised Legendary and
   Mythic pickup, phase-two lane telegraphs, Continue, death and retry, and a killing blow through the victory screen.
-- The final eight-pass Chromium run on clean build `eadf30d` passed **130/132 checks**. All gameplay checks passed,
+- The final local eight-pass Chromium run on clean build `eadf30d` passed **130/132 checks**. All gameplay checks passed,
   including the touch-cast Earthsplitter screenshot, playtest-report copy, offline relaunch and both reveal demos
   with an existing saved hero. The run produced no browser errors or failed requests.
-- The two remaining checks measure the combat lab's frame timing. With software WebGL on this host, the final
+- The two local misses measured the combat lab's frame timing. With software WebGL on this host, the final
   run had a maximum frame interval of 2.50 s (limit 1 s) and p95 shell CPU work of 19.8 ms (limit 16 ms).
   An isolated mobile and soak run passed **43/43** with the same CPU allocation (517 ms maximum, 8.6 ms p95).
 - In `boss.sim` the skilled bot won 16/16 fights on each of Descents I and V. Median kill times were 77.2 s and
@@ -30,8 +36,23 @@ and final balance calibration.
   were 11.3/20.1/30.0 minutes, and first Legendary 29.2/48.0/66.1. **C7 remains open**.
   A mixed item comparison or two competing upgrades occurred on 41.6% of floors against an 80% target. Increment 5
   owns calibration. [Loot report](docs/LOOT_REPORT.md)
-- Earlier physical sessions cover the laboratory and Courtyard Spoils. Increment 3 has headless evidence only.
-  Device-only and human-only criteria are waived under the owner ruling below.
+- The hosted software-rendered soak reported 2.1 fps against the device-style 60 fps target. Earlier physical
+  sessions cover the laboratory and Courtyard Spoils. Physical frame rate and thermal behaviour for the Vigil
+  release remain unmeasured under the waiver below.
+
+## M2 acceptance criteria
+
+| Criterion | Status at Increment 3 | Evidence or outstanding work |
+|---|---|---|
+| C1 · Replayable dungeon | Passed in generation tests and simulation | The seeded three-floor generator validates connectivity and one secret per floor. The larger simulation produced 30,000 floors with zero fallbacks. |
+| C2 · Loot pacing | Passed in the Ossuary simulation | Across 1,000 simulated players, median play times were 20.1 minutes for the first interesting Rare and 48.0 for the first Legendary. [Loot report](docs/LOOT_REPORT.md) |
+| C3 · Named powers | Passed in combat tests | Each of the 14 Legendaries and the Mythic has power tests. Cross-item tests cover cooldown persistence and cleanup when unequipped. [Power tests](tests/powers/) |
+| C4 · Exact item tooltips | Covered for current items | Random and named item snapshots cover values, ranges and tiers where applicable. Socketed items and sealed Verses arrive in Increment 4. Human readability checks were waived. |
+| C5 · One-handed inventory and stash | Partial | The bag-to-equip flow passed the two-tap browser check. Increment 4 adds the stash. The physical 6.1-inch check was waived. |
+| C6 · Save continuity | Covered through Increment 3 | Migration, interrupted writes and checkpoint tests cover older saves and the Vigil. Stash saves and export/import remain in Increment 4. Physical reboot testing was waived. |
+| C7 · Meaningful choices per floor | Below target | The simulator found mixed item comparisons or competing upgrades on 41.6% of floors against an 80% target. Increment 5 owns tuning. [Loot report](docs/LOOT_REPORT.md) |
+| C8 · Boss telegraphs and rewards | Passed in automated checks | Attack data and scripts cover telegraphs. Tests cover the played-time Legendary guarantee, the first-kill bonus per Descent and first-kill Tears. Human readability checks were waived. |
+| C9 · Unprompted “one more run” | Human criterion waived | No tester percentage is available for the 70% target. |
 
 ## Owner ruling (2026-12-01): no further playtests
 
@@ -55,7 +76,7 @@ Each line below says how it was checked. Nothing is marked done unless it was ch
 | Label | Meaning |
 |---|---|
 | **Implemented** | The code exists and runs. |
-| **Auto-tested** | Covered by Vitest unit or integration tests (231 files, 2 997 tests after the M2 Inc 3 W0 delta; 209 files, 2 888 tests after the M2 Inc 2 integration, QA fix round and final check; 156 / 1 933 after the M2 Inc 2 W0 delta and its review fixes; 150 / 1 847 at Inc 1's end; 143 / 1 781 after the M2 Inc 1 fix pass; 138 / 1 753 after the integration; 91 / 1 038 after W0; M1 ended at 76 files, 960 tests). |
+| **Auto-tested** | Covered by Vitest unit or integration tests (245 files, 3,342 tests passed at the Increment 3 release; 231 files, 2 997 tests after the M2 Inc 3 W0 delta; 209 files, 2 888 tests after the M2 Inc 2 integration, QA fix round and final check; 156 / 1 933 after the M2 Inc 2 W0 delta and its review fixes; 150 / 1 847 at Inc 1's end; 143 / 1 781 after the M2 Inc 1 fix pass; 138 / 1 753 after the integration; 91 / 1 038 after W0; M1 ended at 76 files, 960 tests). |
 | **Simulated** | Measured by the headless balance harness (`npm run sim`: 64 seeds × 3 tiers × 3 bots). |
 | **Headless browser** | Exercised by `npm run smoke` (Playwright, headless Chromium, software WebGL) or by an automated critic. This is not a frame-rate or feel measurement. |
 | **Manually tested** | A person played it: the owner, 4 Hollow sessions of 50–95 s each, waves 1–5. No feel scores yet. |
@@ -181,14 +202,16 @@ Run by the lead on the final tree, not by the fixers:
 | Device playtest tooling: Copy playtest report, recent reports, performance soak, build id | Implemented · auto-tested · headless browser · **iPhone: Copy playtest report works** (3 reports pasted). Soak not yet run on the phone |
 | Backgrounding | iPhone: the run stayed paused through a 41-minute background; audio resumed within 2 s |
 | Balance harness (naive, reactive, skilled bots) | Implemented · it is itself the simulation evidence |
-| Loot, inventory, Forge, dungeons and named powers (M2) | Courtyard Spoils, the Ossuary, Forge Salvage/Enhance and the Ashen Vigil are playable. See Increment 3 verification above for the current branch. Stash, glyphs, Verses and journal screens are planned for Increment 4. |
+| Loot, inventory, Forge, dungeons and named powers (M2) | Courtyard Spoils, the Ossuary, Forge Salvage/Enhance and the Ashen Vigil are live on Pages. Stash, glyphs, Verses and journal screens are planned for Increment 4. |
 | Classes 2–4, regions, endgame | **Planned** (M3–M6) |
 | Generated item icons | **Generated (OpenRouter, logged), shipped with the Inc 1 build (2026-11-29), not yet seen on the iPhone.** 46 tier-I base icons (ASSET_MANIFEST `icons.items.base`) in `public/icons/items/base/`, drawn by ManifestIcons behind flag `manifestIcons` (on, owner Q1 = yes) in the inventory, results and gather flights; procedural icons (placeholders) are the per-key fallback and the only icons in the single-file build. Seen in headless screenshots only. Known issues: #14 Hunting Bow faint, #11 / #17 silhouettes close, #24 flame recoloured, no tier II/III |
 | Other generated art, music | **Planned.** Every other visual and every sound is procedural. |
 
 ## M1 acceptance criteria
 
-The detailed matrix is in ROADMAP.md (M1).
+M1 closed on release `2c0ff5a`. The production build, automated combat and save tests, balance simulation and
+full hosted smoke passed. The balance data and asset manifest are documented, and procedural placeholders
+remain labelled. [M1 acceptance criteria](ROADMAP.md#m1--combat-laboratory-done-under-the-owner-waiver)
 - **Met by automated evidence:** 1, 3, 4, 5, 7, 11, 12.
 - **Logic tested, feel not judged:** 2 and 6.
 - **Simulated, plus partial human evidence:** 8. Hollow wave 4 cost 74 % and 8 % of life in two
@@ -205,8 +228,8 @@ The detailed matrix is in ROADMAP.md (M1).
 1b. **Resolution governor selection bias (P3).** The level above a step is measured only in the noisy
    windows that triggered the step, so an undo can still end one level down (session 4 ended at
    ×0.85). With the pacer fixed there should be far fewer misses to trigger it; revisit with data.
-2. **Device and human evidence is still thin.** Criteria 2, 6, 8, 9 and 10 need more: feel scores,
-   the other two tiers, the soaks, offline launch. Haptics, audio and thermal behaviour unreported.
+2. **Device evidence is limited.** The owner waived further human assessment for the feel, tier and device
+   criteria. Haptics, audio and thermal behaviour have no new physical measurements.
 3. **Hollow wave 4 can be harsh by hand:** one Grave Knight Overhead Cleave took 45 % of life (session
    2, 74 % lost in the wave). Revisit after more sessions.
 4. **End-of-wave chases confirmed by a human:** the last 3 foes took 12–16 s in Hollow waves 4–5.
@@ -460,7 +483,6 @@ The W0 record, kept as written: every "W0 stub" below has since been replaced by
 
 ## Next objective
 
-The release gate still needs a combined browser run within both lab frame-time limits.
-The next gameplay increment is **M2 Increment 4, Forge and Vault**. Its first contract step covers glyphs, socketing
-and sealing Verses, the stash, journal and their save migrations. Increment 5 owns the C7 decision-rate and Grave Ash
-calibration. [M2 plan](docs/M2_PLAN.md)
+The next gameplay increment is **M2 Increment 4, Forge and Vault**. Start with the save and content contracts for
+depth-I glyphs, sockets, sealed Verses, the shared stash and journal. **Increment 5, One More Run**, owns the
+C7 decision rate, Grave Ash calibration and final automated verification. [M2 plan](docs/M2_PLAN.md)

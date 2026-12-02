@@ -4,7 +4,9 @@ All notable changes to Hollow Covenant. Dates are build dates; "headless" means 
 Chromium with software WebGL, not on an iPhone. Nothing listed here has been tested on a physical
 iPhone yet unless it says so.
 
-## 2026-12-02 — The Ashen Vigil (development branch)
+## 2026-12-02 — The Ashen Vigil
+
+Increment 3 shipped from `main` at `2c0ff5a`. [GitHub Pages deployment](https://github.com/delwynnlee/hack-and-slash/actions/runs/46883212853/job/143467946081)
 
 - The Ossuary's third floor now leads through an antechamber into the two-phase Vigil fight. Death and Continue
   restore the hero's vitals from the start of the phase. The first kill grants two Martyr's Tears. The far gate
@@ -12,7 +14,7 @@ iPhone yet unless it says so.
 - Fourteen Legendary relics and the Mythic Armour of the Last Martyr have working powers. Equipping and removing
   an item updates combat immediately in the Courtyard and Ossuary. Cooldowns persist through room changes and
   saved expeditions. Settings → Device tests offers Legendary and Mythic reveals with a temporary hero.
-- The branch enables `vigil` and `named`, selects loot pool `inc3` and uses generator version 2. On Continue,
+- The release enables `vigil` and `named`, selects loot pool `inc3` and uses generator version 2. On Continue,
   an older generator-version checkpoint restarts at the regenerated floor's entry, with eligible rescued drops sent
   to Recovered. Disabling the Vigil returns a saved arena hero to the antechamber.
 - Kill receipts handle interrupted saves and repeated kill-booking calls for the same expedition. The expedition
