@@ -808,8 +808,10 @@ async function soakPass(browser, baseUrl, errors) {
   const page = await ctx.newPage();
   collectErrors(page, 'soak', errors);
   const t0 = Date.now();
-  await page.goto(withQuery(baseUrl, 'noGovernor&soak=1&soakMinutes=0.5'));
-  const started = await page.waitForFunction(() => window.__hc && window.__hc.game.soakActive, null, { timeout: 30000 }).then(() => true, () => false);
+  // Observe the boot while assets are still loading. A slow load can otherwise return after the 30 s run ends.
+  await page.goto(withQuery(baseUrl, 'noGovernor&soak=1&soakMinutes=0.5'), { waitUntil: 'commit' });
+  const started = await page.waitForFunction(() => window.__hc?.game.soakActive, null, { timeout: 60000, polling: 100 })
+    .then(() => true, () => false);
   check('soak: ?soak=1 starts a performance soak at boot', started);
   const done = await page.waitForFunction(() => window.__hc.game.mode === 'results' && !window.__hc.game.soakActive
     && document.querySelector('.hc-screen--report') && document.querySelector('.hc-screen--report').classList.contains('is-open'),

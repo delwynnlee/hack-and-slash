@@ -14,6 +14,11 @@ and final balance calibration.
   repeated kill booking and recovery from interrupted profile writes. Each named power has combat tests.
 - The isolated Vigil browser pass completed **13/13 checks** in headless Chromium. It exercised Legendary and
   Mythic pickup, phase-two lane telegraphs, Continue, death and retry, and a killing blow through the victory screen.
+- Two complete eight-pass Chromium runs each passed 130/132 checks. The second run copied the Markdown playtest
+  report and filmed a live Earthsplitter eruption, covering both checks missed in the first. It recorded
+  a 2.55 s maximum frame interval and missed the active state of a 30 s soak that completed and produced its report.
+  The mobile and soak passes then passed all 43 checks on the host's four allocated CPUs. The maximum frame
+  interval was 517 ms in software WebGL, and the soak was observed from boot through its report.
 - In `boss.sim` the skilled bot won 16/16 fights on each of Descents I and V. Median kill times were 77.2 s and
   74.6 s respectively, within the 60–100 s band. The reactive bot won 14/16 and 12/16. The growth curve passed its
   four checks. The combat laboratory passed all 54 time-to-kill checks.
@@ -453,10 +458,6 @@ The W0 record, kept as written: every "W0 stub" below has since been replaced by
 - The lab's old names "The Ashen Vigil" / "Vigil Captain" now belong to the M2 boss.
 
 ## Next objective
-
-Complete the Increment 3 branch verification record with the repeated unit suite, both production builds, balance
-simulations and full browser smoke suite. The branch's enabled defaults are `vigil` and `named` on and
-`ACTIVE_POOL = 'inc3'`.
 
 The next gameplay increment is **M2 Increment 4, Forge and Vault**. Its first contract step covers glyphs, socketing
 and sealing Verses, the stash, journal and their save migrations. Increment 5 owns the C7 decision-rate and Grave Ash
