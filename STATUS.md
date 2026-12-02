@@ -14,11 +14,12 @@ and final balance calibration.
   repeated kill booking and recovery from interrupted profile writes. Each named power has combat tests.
 - The isolated Vigil browser pass completed **13/13 checks** in headless Chromium. It exercised Legendary and
   Mythic pickup, phase-two lane telegraphs, Continue, death and retry, and a killing blow through the victory screen.
-- Two complete eight-pass Chromium runs each passed 130/132 checks. The second run copied the Markdown playtest
-  report and filmed a live Earthsplitter eruption, covering both checks missed in the first. It recorded
-  a 2.55 s maximum frame interval and missed the active state of a 30 s soak that completed and produced its report.
-  The mobile and soak passes then passed all 43 checks on the host's four allocated CPUs. The maximum frame
-  interval was 517 ms in software WebGL, and the soak was observed from boot through its report.
+- The final eight-pass Chromium run on clean build `eadf30d` passed **130/132 checks**. All gameplay checks passed,
+  including the touch-cast Earthsplitter screenshot, playtest-report copy, offline relaunch and both reveal demos
+  with an existing saved hero. The run produced no browser errors or failed requests.
+- The two remaining checks measure the combat lab's frame timing. With software WebGL on this host, the final
+  run had a maximum frame interval of 2.50 s (limit 1 s) and p95 shell CPU work of 19.8 ms (limit 16 ms).
+  An isolated mobile and soak run passed **43/43** with the same CPU allocation (517 ms maximum, 8.6 ms p95).
 - In `boss.sim` the skilled bot won 16/16 fights on each of Descents I and V. Median kill times were 77.2 s and
   74.6 s respectively, within the 60–100 s band. The reactive bot won 14/16 and 12/16. The growth curve passed its
   four checks. The combat laboratory passed all 54 time-to-kill checks.
@@ -459,6 +460,7 @@ The W0 record, kept as written: every "W0 stub" below has since been replaced by
 
 ## Next objective
 
+The release gate still needs a combined browser run within both lab frame-time limits.
 The next gameplay increment is **M2 Increment 4, Forge and Vault**. Its first contract step covers glyphs, socketing
 and sealing Verses, the stash, journal and their save migrations. Increment 5 owns the C7 decision-rate and Grave Ash
 calibration. [M2 plan](docs/M2_PLAN.md)
